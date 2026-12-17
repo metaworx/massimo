@@ -13,6 +13,9 @@
 FD_PACKAGE=ch.metaworx.massimo
 FD_APK=massimo-android.apk
 
+# This directory, where choose-versions.sh is.
+FD_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
 # The version tags that are numbered releases (the shape of app-version.sh,
 # apt's publish.sh and the site's build.sh): release/devel and
 # release/nightly are not.
@@ -43,8 +46,11 @@ fd_cert_sha256() {
 # fd_require_rsa <pem>: the index-v1 jar is signed with SHA1withRSA, which
 # only an RSA key makes.
 fd_require_rsa() {
-	openssl x509 -in "$1" -noout -text 2>/dev/null | grep -q 'Public Key Algorithm: rsaEncryption' ||
-		fd_die "$1 is not the certificate of an RSA key"
+	local text
+	# Not a pipe into grep -q: grep stops at its first match, and openssl,
+	# still writing, would be killed and fail the pipeline under pipefail.
+	text=$(openssl x509 -in "$1" -noout -text 2>/dev/null) || text=""
+	grep -q 'Public Key Algorithm: rsaEncryption' <<<"$text" || fd_die "$1 is not the certificate of an RSA key"
 }
 
 # fd_build_tools: the SDK's build-tools directory, as app-sign.sh finds it.
@@ -52,15 +58,47 @@ fd_build_tools() {
 	printf '%s\n' "${BUILD_TOOLS:-${ANDROID_HOME:?neither BUILD_TOOLS nor ANDROID_HOME is set}/build-tools/36.0.0}"
 }
 
+# fd_asset_url <repo> <tag>: where a release's app is downloaded from. The one
+# form the scripts write and accept, so that no other address, and no other
+# repository's release, stands in apks.tsv: the strict tag shape needs no
+# escaping in it.
+fd_asset_url() {
+	printf 'https://github.com/%s/releases/download/%s/%s\n' "$1" "$2" "$FD_APK"
+}
+
 # fd_tag_of_url <download URL of a release asset>: the release's tag, the
 # directory above the asset's name, which the strict tag shape lets stand
-# in a URL.
+# in a URL. Whether the URL is the asset's own is fd_asset_url's to say.
 fd_tag_of_url() {
 	local dir tag
 	dir="${1%/*}"
 	tag="${dir##*/}"
 	[[ "$tag" =~ $FD_TAG_RE ]] || fd_die "$1 is not the asset of a numbered release"
 	printf '%s\n' "$tag"
+}
+
+# fd_chosen_releases <repo>: the releases the repository holds, one a line,
+# the tag and the download URL of its app, a tab between, the newest first.
+# publish.sh makes the repository from them and sign.sh asks again, so that
+# the job that holds the key does not take its list of releases from the one
+# that made the index: both list the numbered releases of <repo> that are no
+# draft and carry the app, and run choose-versions.sh (D176-E) on their tags.
+# A release published between the two runs can make them differ, which is
+# the second one's refusal: the site then keeps the index made last.
+fd_chosen_releases() {
+	local repo="$1" rows tags chosen tag
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | select(any(.assets[]; .name == "massimo-android.apk")) | .tag_name') ||
+		fd_die "the releases of $repo are not listed"
+	[ -n "$rows" ] || fd_die "no release of $repo carries $FD_APK"
+	tags=()
+	while IFS= read -r tag; do
+		[ -z "$tag" ] || tags+=("$tag")
+	done <<<"$rows"
+	chosen=$("$FD_LIB_DIR/choose-versions.sh" "${tags[@]}") || fd_die "choose-versions.sh failed"
+	[ -n "$chosen" ] || fd_die "no release is chosen"
+	while IFS= read -r tag; do
+		printf '%s\t%s\n' "$tag" "$(fd_asset_url "$repo" "$tag")"
+	done <<<"$chosen"
 }
 
 # fd_release_sum <repo> <tag> <release key> <dir>: downloads a release's
@@ -105,9 +143,11 @@ fd_check_apk() {
 
 # fd_apk_version <apk>: "<versionCode> <versionName>" of an APK.
 fd_apk_version() {
-	local line
-	line="$("$(fd_build_tools)/aapt2" dump badging "$1" 2>/dev/null |
-		sed -n "/^package: /{s/^package: name='[^']*' versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\1 \2/p;q;}")"
+	local badging line
+	# aapt2's output is read whole: sed stops at the package line, and
+	# aapt2, still writing the rest to a pipe, would be killed by it.
+	badging=$("$(fd_build_tools)/aapt2" dump badging "$1" 2>/dev/null) || fd_die "$1: aapt2 does not read it"
+	line=$(sed -n "/^package: /{s/^package: name='[^']*' versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\1 \2/p;q;}" <<<"$badging")
 	[ -n "$line" ] || fd_die "$1: no versionCode and versionName"
 	printf '%s\n' "$line"
 }

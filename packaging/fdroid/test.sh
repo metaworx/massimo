@@ -9,10 +9,15 @@
 # APKs made and signed here, and the index it writes; what publish.sh and
 # sign.sh refuse (an APK of another signer, another package, a sum that
 # SHA256SUMS does not name, a SHA256SUMS the release key did not sign, a key
-# that is not the committed one, an index that is not the releases', the size
-# limit); the signed result read back (entry.jar and index-v1.jar, signed by
-# the certificate) and the signed index asset, from which a site could serve
-# the repository again. No key of the project's is used.
+# that is not the committed one, an index that is not the releases': other
+# releases than the rule keeps, another URL, another versionCode or
+# versionName than the APK's, a suggested version that is not the newest
+# stable release's, fields and timestamps a client must not be given, links
+# among the files; the size limit); the signed result read back (entry.jar
+# and index-v1.jar, signed by the certificate, which a signing with another
+# key is refused for), the keystore's password reaching no program but the
+# three that open the keystore, and the signed index asset, from which a site
+# could serve the repository again. No key of the project's is used.
 #
 # Needs a JDK 17 or later (keytool, jarsigner, jar; JAVA_HOME's, else the
 # PATH's), the Android SDK's build-tools 36.0.0 (aapt2, apksigner, as
@@ -219,7 +224,7 @@ case "$cmd" in
 		[ ! -e "$d/.draft" ] || draft=true
 		names=$(cd "$d" && ls)
 		# shellcheck disable=SC2086
-		jq -nc --arg tag "$t" --argjson draft "$draft" --arg base "https://example.invalid/$repo/releases/download/$t" \
+		jq -nc --arg tag "$t" --argjson draft "$draft" --arg base "https://github.com/$repo/releases/download/$t" \
 			'{tag_name: $tag, draft: $draft, assets: ($ARGS.positional | map({name: ., browser_download_url: ($base + "/" + .)}))}' --args $names
 	done <"$STUB_DIR/tags" | jq -s '.' | jq -r "$jq"
 	;;
@@ -338,7 +343,7 @@ while IFS=$'\t' read -r path sum url; do
 	*_"$code_stable".apk) tag=v0.17.1 ;;
 	*) tag=v0.18.0-alpha.3 ;;
 	esac
-	[ "$url" = "https://example.invalid/metaworx/massimo/releases/download/$tag/massimo-android.apk" ] ||
+	[ "$url" = "https://github.com/metaworx/massimo/releases/download/$tag/massimo-android.apk" ] ||
 		fail "apks.tsv: $path comes from $url, not release $tag"
 done <"$pub/apks.tsv"
 # What is in repo/: the index files, the APKs, the icons; nothing of the
@@ -512,8 +517,10 @@ want_files=$(printf '%s\n' fdroid/apks.tsv fdroid/repo/entry.jar fdroid/repo/ent
 # has by design, and exits 0 either way: its line is the verdict, with that
 # one rule lifted.
 printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
-jar_verified() { # <jar>
-	jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1 | grep -qx 'jar verified\.'
+jar_verified() { # <jar>: not a pipe into grep -q, which ends the writer, and fails pipefail, once it has its line
+	local report
+	report=$(jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1) || true
+	grep -qx 'jar verified\.' <<<"$report"
 }
 jar_signer() { # <jar>: the SHA-256 of the signing certificate, of one signer
 	local report
@@ -534,8 +541,8 @@ mkdir "$work/v1jar"
 python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$repo_signed/index-v1.jar" "$work/v1jar"
 grep -q '^SHA1-Digest: ' "$work/v1jar/META-INF/MANIFEST.MF" || fail "index-v1.jar's manifest has no SHA1 digest"
 grep -q '^SHA1-Digest-Manifest: ' "$work/v1jar/META-INF/FDROID.SF" || fail "index-v1.jar's signature file has no SHA1 digest of the manifest"
-openssl pkcs7 -inform DER -in "$work/v1jar/META-INF/FDROID.RSA" -print 2>/dev/null | grep -q 'algorithm: sha1 ' ||
-	fail "index-v1.jar is not signed with SHA1"
+report=$(openssl pkcs7 -inform DER -in "$work/v1jar/META-INF/FDROID.RSA" -print 2>/dev/null) || report=""
+grep -q 'algorithm: sha1 ' <<<"$report" || fail "index-v1.jar is not signed with SHA1"
 # entry.jar by apksigner, the JAR signature alone, for the algorithms of Android 6 and 7
 report=$("$bt/apksigner" verify --min-sdk-version 23 --max-sdk-version 24 --verbose --print-certs "$repo_signed/entry.jar")
 grep -qx 'Verified using v1 scheme (JAR signing): true' <<<"$report" || fail "entry.jar has no valid JAR signature"
@@ -572,7 +579,7 @@ if [ ! -s "$work/asset/fdroid/apks.tsv" ] || [ ! -s "$work/asset/fdroid/repo/ent
 fi
 cmp -s "$work/asset/fdroid/apks.tsv" "$pub/apks.tsv" || fail "the asset's apks.tsv is not publish.sh's"
 while IFS=$'\t' read -r path sum url; do
-	rel=${url#https://example.invalid/metaworx/massimo/releases/download/}
+	rel=${url#https://github.com/metaworx/massimo/releases/download/}
 	cp "$good/releases/${rel%/massimo-android.apk}/massimo-android.apk" "$work/asset/fdroid/repo/$path"
 	[ "$(sha256sum "$work/asset/fdroid/repo/$path" | cut -d' ' -f1)" = "$sum" ] || fail "the asset's list: $path is not the release's APK"
 done <"$work/asset/fdroid/apks.tsv"
@@ -716,6 +723,269 @@ for case in "another signer:is signed by the certificate:ch.metaworx.massimo:oth
 	swap_apk "$work/in" "ch.metaworx.massimo_$code.apk" "$foreign"
 	STUB_DIR=$stub2 sign_refused "an APK of $what that the releases' SHA256SUMS name" "$message" "$work/in"
 done
+# 10b. WHICH releases the repository holds. The job that holds the key lists
+# the releases itself and runs the rule on them; the first job's list is not
+# taken as it is. A list that is not the rule's is refused, whether it leaves
+# out the newest release, keeps only old ones, keeps a pre-release that the
+# rule leaves out, or adds an old release: and so is a list that was right
+# until a release was published, which a new run makes again.
+asset_url() { echo "https://github.com/metaworx/massimo/releases/download/$1/massimo-android.apk"; }
+good_plus() { # <name> <tag>: a copy of the stub $good with one more release, with the app
+	local stub=$work/stub-$1
+	rm -rf "$stub"
+	cp -R "$good" "$stub"
+	add_release "$stub" "$2" "$(app_apk "$2")"
+	echo "$stub"
+}
+copy_from() { rm -rf "$work/in"; cp -R "$1" "$work/in"; }
+copy_in
+newer=$(good_plus newer v0.17.2)
+STUB_DIR=$newer sign_refused "a list that leaves out the newest release" "and the rule keeps" "$work/in"
+newer=$(good_plus stable18 v0.18.0)
+STUB_DIR=$newer sign_refused "a list that keeps a pre-release older than the newest stable release" "and the rule keeps" "$work/in"
+sed -i '\#/v0.18.0-alpha.3/#d' "$work/in/apks.tsv"
+sign_refused "a list of old releases alone" "and the rule keeps" "$work/in"
+copy_in
+printf 'ch.metaworx.massimo_17000300.apk\t%064d\t%s\n' 0 "$(asset_url v0.17.0)" >>"$work/in/apks.tsv"
+sign_refused "a list that adds an old release" "and the rule keeps" "$work/in"
+copy_in
+cp "$work/in/apks.tsv" "$work/apks-once.tsv"
+cat "$work/apks-once.tsv" >>"$work/in/apks.tsv"
+sign_refused "a list that names a release twice" "twice" "$work/in"
+
+# The URL of each APK is the asset of its release in the repository, and none else.
+copy_in
+sed -i 's#github.com/metaworx/massimo/#github.com/other/massimo/#' "$work/in/apks.tsv"
+sign_refused "a list that names another repository's asset" "is not the asset of the release" "$work/in"
+copy_in
+sed -i 's#https://github.com/#https://example.invalid/#' "$work/in/apks.tsv"
+sign_refused "a list that names another host" "is not the asset of the release" "$work/in"
+copy_in
+sed -i 's#massimo-android.apk$#massimo-android.apk?x=1#' "$work/in/apks.tsv"
+sign_refused "a list whose URL carries a query" "is not the asset of the release" "$work/in"
+
+# The suggested version is the newest stable release's, and no other. The
+# index of two versions, a stable release and an alpha above it.
+copy_in
+CODE_ALPHA=$code_alpha PATCH='a = v1["apps"][0]; a["suggestedVersionCode"] = os.environ["CODE_ALPHA"]; a["suggestedVersionName"] = "0.18.0-alpha.3"' patch_index "$work/in"
+sign_refused "an index-v1 that suggests the alpha" "index-v1.json suggests the versionCode" "$work/in"
+copy_in
+PATCH='v1["apps"][0]["suggestedVersionName"] = "0.17.0"' patch_index "$work/in"
+sign_refused "an index-v1 that suggests another version name" "index-v1.json suggests the version name" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v.pop("releaseChannels", None)' patch_index "$work/in"
+sign_refused "an index-v2 that leaves the alpha unmarked" "has the release channels" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["releaseChannels"] = ["Beta"]' patch_index "$work/in"
+sign_refused "an index-v2 that marks the stable release as Beta" "has the release channels" "$work/in"
+# ... where an older stable release is in the repository too: it is not the suggested one.
+three=$(good_plus three v0.16.0)
+STUB_DIR=$three publish "$work/pub3" >/dev/null
+code_old=$(code_of v0.16.0)
+copy_from "$work/pub3"
+CODE_OLD=$code_old PATCH='a = v1["apps"][0]; a["suggestedVersionCode"] = os.environ["CODE_OLD"]; a["suggestedVersionName"] = "0.16.0"' patch_index "$work/in"
+STUB_DIR=$three sign_refused "an index-v1 that suggests an older stable release" "index-v1.json suggests the versionCode" "$work/in"
+copy_from "$work/pub3"
+CODE_OLD=$code_old PATCH='
+for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values():
+    if v["manifest"]["versionCode"] > int(os.environ["CODE_OLD"]):
+        v["releaseChannels"] = ["Beta"]
+' patch_index "$work/in"
+STUB_DIR=$three sign_refused "an index-v2 that marks the stable release above an older one as Beta" "has the release channels" "$work/in"
+# Alphas alone: no suggestion, and an index that makes one is refused; the one that does not is signed.
+alphas_stub=$work/stub-alphas
+STUB_DIR=$alphas_stub sign "$work/alphas" "$work/signed-alphas" >/dev/null || fail "sign.sh refused the repository of alphas alone"
+code_first=$(code_of v0.17.0-alpha.1)
+copy_from "$work/alphas"
+CODE_FIRST=$code_first PATCH='a = v1["apps"][0]; a["suggestedVersionCode"] = os.environ["CODE_FIRST"]' patch_index "$work/in"
+STUB_DIR=$alphas_stub sign_refused "an index-v1 of alphas alone that suggests the older one" "index-v1.json suggests the versionCode" "$work/in"
+copy_from "$work/alphas"
+CODE_FIRST=$code_first PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values():
+    if v["manifest"]["versionCode"] > int(os.environ["CODE_FIRST"]):
+        v["releaseChannels"] = ["Beta"]' patch_index "$work/in"
+STUB_DIR=$alphas_stub sign_refused "an index-v2 of alphas alone that marks the newer one as Beta" "has the release channels" "$work/in"
+
+# check-index.py itself, one defect at a time: what each index says of its
+# APKs, the fields it may carry, its timestamps and its files. Called as sign.sh
+# calls it, with the versions the APKs have (aapt2) and the suggested one.
+versions_of() { # <in dir>: file name, versionCode and versionName of each APK of its apks.tsv
+	local path badging
+	while IFS=$'\t' read -r path _; do
+		badging=$("$bt/aapt2" dump badging "$1/repo/$path" 2>/dev/null)
+		printf '%s\t' "$path"
+		sed -n "/^package: /{s/^package: name='[^']*' versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\1\t\2/p;q;}" <<<"$badging"
+	done <"$1/apks.tsv"
+}
+versions_pub=$work/versions-pub.tsv
+versions_of "$pub" >"$versions_pub"
+[ "$(wc -l <"$versions_pub")" = 2 ] || fail "no versions read from the APKs of $pub"
+check_index() { # <in dir> [<check-index.py options>]
+	local in=$1
+	shift
+	python3 -I "$here/check-index.py" --repo "$in/repo" --apks "$in/apks.tsv" --versions "$versions_pub" \
+		--suggested "$code_stable" --signer "$app_sum" --address https://massimo.metaworx.ch/fdroid/repo "$@"
+}
+index_refused() { # <what> <message> <in dir> [<check-index.py options>]
+	local what=$1 message=$2 in=$3
+	shift 3
+	refuses "$what" "$message" check_index "$in" "$@"
+}
+check_index "$pub" || fail "check-index.py refuses the index publish.sh made"
+versions_alphas=$work/versions-alphas.tsv
+versions_of "$work/alphas" >"$versions_alphas"
+check_index "$work/alphas" --versions "$versions_alphas" --suggested none ||
+	fail "check-index.py refuses the index of alphas alone, with no suggested version"
+index_refused "an index of alphas alone, held to the older one as the suggested version" "has the release channels" "$work/alphas" \
+	--versions "$versions_alphas" --suggested "$code_first"
+
+# The version the index names is the one the APK has, in both indexes.
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["manifest"]["versionCode"] += 1' patch_index "$work/in"
+index_refused "an index-v2 with another versionCode than its APK's" "index-v2.json: .* has the versionCode" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["manifest"]["versionName"] = "9.9.9"' patch_index "$work/in"
+index_refused "an index-v2 with another versionName than its APK's" "index-v2.json: .* has the versionName" "$work/in"
+copy_in
+PATCH='for p in v1["packages"]["ch.metaworx.massimo"]: p["versionCode"] += 1' patch_index "$work/in"
+index_refused "an index-v1 with another versionCode than its APK's" "index-v1.json: .* has the versionCode" "$work/in"
+copy_in
+PATCH='for p in v1["packages"]["ch.metaworx.massimo"]: p["versionName"] = "9.9.9"' patch_index "$work/in"
+index_refused "an index-v1 with another versionName than its APK's" "index-v1.json: .* has the versionName" "$work/in"
+copy_in
+PATCH='for p in v1["packages"]["ch.metaworx.massimo"]: p["packageName"] = "ch.example.evil"' patch_index "$work/in"
+index_refused "an index-v1 package of another packageName" "another sum or signer" "$work/in"
+
+# Fields that a version of an APK alone does not have: a source archive and
+# OBB files name files besides the APK, a preferred signer another key.
+for field in src obbMainFile obbPatchFile; do
+	copy_in
+	FIELD=$field PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v[os.environ["FIELD"]] = {"name": "/evil.bin", "sha256": "0" * 64, "size": 1}' patch_index "$work/in"
+	index_refused "an index-v2 version with a $field" "has the field $field" "$work/in"
+done
+for field in srcname obbMainFile obbPatchFile; do
+	copy_in
+	FIELD=$field PATCH='for p in v1["packages"]["ch.metaworx.massimo"]: p[os.environ["FIELD"]] = "evil.bin"' patch_index "$work/in"
+	index_refused "an index-v1 package with a $field" "has the field $field" "$work/in"
+done
+copy_in
+PATCH='v2["packages"]["ch.metaworx.massimo"]["metadata"]["preferredSigner"] = "0" * 64' patch_index "$work/in"
+index_refused "an index-v2 with another preferred signer" "preferred signer" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["releaseChannels"] = ["Alpha"]' patch_index "$work/in"
+index_refused "an index-v2 with a release channel other than Beta" "has the release channels" "$work/in"
+
+# The timestamps, which F-Droid's client compares with the ones it holds: a
+# date in the future would leave every later index unread. Within a day of now.
+ts_refused() { # <what> <message> <python: the assignment>
+	copy_in
+	PATCH="import time
+$3" patch_index "$work/in"
+	index_refused "$1" "$2" "$work/in"
+}
+ts_refused "an entry.json dated in the year 2100" "entry.json's timestamp is" 'e["timestamp"] = 4102444800000'
+ts_refused "an entry.json dated in the year 2000" "entry.json's timestamp is" 'e["timestamp"] = 946684800000'
+ts_refused "an entry.json dated a day and an hour ahead" "entry.json's timestamp is" 'e["timestamp"] = int(time.time() * 1000) + 25 * 3600 * 1000'
+ts_refused "an entry.json dated in seconds" "entry.json's timestamp is" 'e["timestamp"] = int(time.time())'
+ts_refused "an index-v2 dated in the year 2100" "index-v2.json's repo.timestamp is" 'v2["repo"]["timestamp"] = 4102444800000'
+ts_refused "an index-v2 dated in the year 2000" "index-v2.json's repo.timestamp is" 'v2["repo"]["timestamp"] = 946684800000'
+ts_refused "an index-v2 dated a day and an hour back" "index-v2.json's repo.timestamp is" 'v2["repo"]["timestamp"] = int(time.time() * 1000) - 25 * 3600 * 1000'
+ts_refused "an index-v1 dated in the year 2100" "index-v1.json's repo.timestamp is" 'v1["repo"]["timestamp"] = 4102444800000'
+ts_refused "an index-v1 dated in the year 2000" "index-v1.json's repo.timestamp is" 'v1["repo"]["timestamp"] = 946684800000'
+ts_refused "an index-v1 dated a day and an hour ahead" "index-v1.json's repo.timestamp is" 'v1["repo"]["timestamp"] = int(time.time() * 1000) + 25 * 3600 * 1000'
+copy_in
+PATCH='e["timestamp"] = 4102444800000; v2["repo"]["timestamp"] = e["timestamp"]; v1["repo"]["timestamp"] = e["timestamp"]' patch_index "$work/in"
+sign_refused "an index of every timestamp in the year 2100" "entry.json's timestamp is" "$work/in"
+
+# No link among the index files, here or in sign.sh, which copies them.
+for f in entry.json index-v1.json index-v2.json; do
+	copy_in
+	mv "$work/in/repo/$f" "$work/in/repo/$f.real"
+	ln -s "$f.real" "$work/in/repo/$f"
+	sign_refused "$f as a link" "is not a plain file (it is missing, or a link)" "$work/in"
+done
+copy_in
+mv "$work/in/apks.tsv" "$work/in/apks.tsv.real"
+ln -s apks.tsv.real "$work/in/apks.tsv"
+sign_refused "apks.tsv as a link" "is not a plain file (it is missing, or a link)" "$work/in"
+copy_in
+mv "$work/in/repo/ch.metaworx.massimo_$code.apk" "$work/in/repo/apk.real"
+ln -s apk.real "$work/in/repo/ch.metaworx.massimo_$code.apk"
+sign_refused "an APK as a link" "is not a plain file of" "$work/in"
+for f in entry.json index-v1.json; do
+	copy_in
+	mv "$work/in/repo/$f" "$work/in/repo/$f.real"
+	ln -s "$f.real" "$work/in/repo/$f"
+	index_refused "$f as a link, for check-index.py" "$f is a link" "$work/in"
+done
+copy_in
+mv "$work/in/repo/index-v2.json" "$work/in/repo/index-v2.json.real"
+ln -s index-v2.json.real "$work/in/repo/index-v2.json"
+index_refused "index-v2.json as a link, for check-index.py" "index-v2.json is missing" "$work/in"
+copy_in
+mv "$work/in/repo/ch.metaworx.massimo_$code.apk" "$work/in/repo/apk.real"
+ln -s apk.real "$work/in/repo/ch.metaworx.massimo_$code.apk"
+index_refused "an APK as a link, for check-index.py" "is not in the repository" "$work/in"
+
+# The keystore's password is given to the programs that open the keystore,
+# keytool, apksigner sign and jarsigner, and to no other, though the caller
+# has it in its environment: every program here is stood in for by a spy that
+# notes it, and that is the real one otherwise. The spies also sign with a
+# second key where told to, which the signature read back must refuse.
+spy=$work/spy
+mkdir "$spy" "$work/bt-spy"
+cat >"$spy/spy" <<'SPY'
+#!/usr/bin/env bash
+# The real program, noting that it ran and whether it had FDROID_KS_PASS.
+name=$(basename "$0")
+echo "$name" >>"$SPY_CALLS"
+args=("$@")
+signing=0
+alt=""
+case "$name" in
+apksigner)
+	[ "${1:-}" != sign ] || signing=1
+	alt=${SPY_KS_APKSIGNER:-}
+	;;
+jarsigner)
+	signing=1
+	for a in "$@"; do [ "$a" != -verify ] || signing=0; done
+	alt=${SPY_KS_JARSIGNER:-}
+	;;
+keytool) [ "${1:-}" != -exportcert ] || signing=1 ;;
+esac
+if [ "$signing" = 0 ] && [ -n "${FDROID_KS_PASS:-}" ]; then
+	echo "$name $*" >>"$SPY_SEEN"
+fi
+if [ "$signing" = 1 ] && [ -n "$alt" ]; then
+	for i in "${!args[@]}"; do
+		case "${args[$i]}" in --ks | -keystore) args[i + 1]=$alt ;; esac
+	done
+fi
+if [ -x "$SPY_BT/$name" ]; then
+	exec "$SPY_BT/$name" "${args[@]}"
+fi
+PATH=${PATH#"$SPY_DIR:"}
+exec "$name" "${args[@]}"
+SPY
+chmod +x "$spy/spy"
+for n in gh openssl python3 sha256sum base64 tar gzip keytool jarsigner; do ln -s spy "$spy/$n"; done
+for n in aapt2 apksigner; do ln -s "$spy/spy" "$work/bt-spy/$n"; done
+spied() { # <command...>: with the spies in front, noting in $SPY_SEEN what saw the password
+	PATH=$spy:$PATH BUILD_TOOLS=$work/bt-spy SPY_DIR=$spy SPY_BT=$bt SPY_CALLS=$work/spy-calls SPY_SEEN=$work/spy-seen "$@"
+}
+: >"$work/spy-calls"
+: >"$work/spy-seen"
+spied sign "$pub" "$work/signed-spied" --index-asset "$work/spied.tar.gz" >/dev/null || fail "sign.sh failed beside the spies"
+[ -n "$FDROID_KS_PASS" ] || fail "the test has no password to look for"
+[ ! -s "$work/spy-seen" ] || { cat "$work/spy-seen" >&2; fail "a program that does not open the keystore had the keystore's password"; }
+for n in gh openssl python3 sha256sum base64 tar gzip keytool jarsigner aapt2 apksigner; do
+	grep -qx "$n" "$work/spy-calls" || fail "the spy of $n never ran: the check of the password's reach looks at nothing"
+done
+rm -rf "$work/signed-spied" "$work/spied.tar.gz"
+# apksigner signing entry.jar with another key than the committed one
+SPY_KS_APKSIGNER=$keys/fdroid2.p12 spied sign_refused "an entry.jar signed by another key" "apksigner reads entry.jar as signed by" "$pub"
+# jarsigner signing index-v1.jar with another key than the committed one
+SPY_KS_JARSIGNER=$keys/fdroid2.p12 spied sign_refused "an index-v1.jar signed by another key" "keytool reads index-v1.jar as signed by" "$pub"
 echo "fdroid test: what sign.sh refuses: ok"
 
 # 11. What is passed on is a list: whatever else the first job's directory

@@ -20,10 +20,26 @@ client could be made to do with it:
   - neither index names a mirror or another address than the repository's,
     and index-v1.json asks a client to install or uninstall nothing.
 
+  - each version carries the versionCode and versionName of its APK
+    (--versions: file name, versionCode and versionName as aapt2 reads
+    them, which sign.sh makes), and only the fields an APK alone gives it
+    (no source archive, no OBB file, no preferred signer but --signer);
+  - the suggested version, F-Droid's CurrentVersionCode, is --suggested,
+    the versionCode of the newest stable release, or none while there is
+    none: the versions above it are marked Beta, in index-v2.json, and no
+    other is, and index-v1.json names it as the suggested one (while none is
+    suggested, it names the newest version and the index marks none);
+  - the timestamps of entry.json and of both indexes lie within a day of
+    now, in milliseconds as fdroid update writes them: F-Droid's client
+    takes an index as new where entry.json's timestamp is above the one it
+    holds, and would take no later index for new after one dated in the future;
+  - no index file is a link.
+
 What is not held: the texts, the icons and the other metadata of the app,
 which a bad first job can spoil but which install nothing.
 
-usage: check-index.py --repo <dir> --apks <apks.tsv> --signer <sha256 of the app certificate>
+usage: check-index.py --repo <dir> --apks <apks.tsv> --versions <versions.tsv>
+                      --suggested <versionCode or none> --signer <sha256 of the app certificate>
                       --address <repository URL> [--package <name>]
 
 Exit 0 where it holds, 1 and each finding on standard error where it does not,
@@ -36,9 +52,44 @@ import json
 import os
 import re
 import sys
+import time
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
 SUM_RE = re.compile(r"^[0-9a-f]{64}$")
+
+# A timestamp of an index is milliseconds since the epoch (fdroidserver's
+# index.py writes them so), and is held to a day either way of now.
+WINDOW_MS = 24 * 3600 * 1000
+
+# The fields of a version in index-v2.json that fdroidserver 2.4.6 writes
+# for an APK alone (index.py, convert_version), without "src", "obbMainFile"
+# and "obbPatchFile", which name files besides the APK.
+V2_VERSION_KEYS = {"added", "antiFeatures", "file", "manifest", "releaseChannels", "whatsNew"}
+
+# The fields of a package in index-v1.json that fdroidserver 2.4.6 writes
+# for an APK alone (update.py, scan_apk_androguard and index.py), without
+# "srcname", "obbMainFile", "obbMainFileSha256", "obbPatchFile" and
+# "obbPatchFileSha256".
+V1_PACKAGE_KEYS = {
+    "added",
+    "antiFeatures",
+    "apkName",
+    "features",
+    "hash",
+    "hashType",
+    "maxSdkVersion",
+    "minSdkVersion",
+    "nativecode",
+    "packageName",
+    "sig",
+    "signer",
+    "size",
+    "targetSdkVersion",
+    "uses-permission",
+    "uses-permission-sdk-23",
+    "versionCode",
+    "versionName",
+}
 
 
 def sha256(path):
@@ -50,6 +101,9 @@ def sha256(path):
 
 
 def load(path, errors):
+    if os.path.islink(path):
+        errors.append("%s is a link" % os.path.basename(path))
+        return None
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -83,11 +137,49 @@ def read_list(path, errors):
     return listed
 
 
-def check(repo, apks, signer, address, package):
+def read_versions(path, errors):
+    """The versions file: file name -> (versionCode, versionName)."""
+    versions = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f.read().splitlines():
+            fields = line.split("\t")
+            if len(fields) != 3 or not NAME_RE.match(fields[0]) or not re.match(r"^[0-9]+$", fields[1]):
+                errors.append("versions.tsv: a line that is not an APK, its versionCode and versionName: %r" % line)
+                continue
+            versions[fields[0]] = (int(fields[1]), fields[2])
+    return versions
+
+
+def same_int(a, b):
+    return type(a) is int and a == b
+
+
+def fresh(what, value, now, errors):
+    if type(value) is not int or abs(value - now) > WINDOW_MS:
+        errors.append("%s is %r, not within a day of now (%d, in milliseconds since the epoch)" % (what, value, now))
+
+
+def check(repo, apks, versions_file, suggested, signer, address, package, now):
     errors = []
     listed = read_list(apks, errors)
     if not listed:
         errors.append("apks.tsv lists no APK")
+    apk_versions = read_versions(versions_file, errors)
+    if set(apk_versions) != set(listed):
+        errors.append("versions.tsv names %s, the list %s" % (sorted(apk_versions), sorted(listed)))
+    # What the suggested version is in index-v1.json, and which versions are
+    # above it: the one --suggested names, or without one the newest.
+    suggested_code = suggested
+    suggested_name = None
+    if suggested is None:
+        if apk_versions:
+            suggested_code = max(code for code, _name in apk_versions.values())
+    else:
+        names = [vname for code, vname in apk_versions.values() if code == suggested]
+        if len(names) != 1:
+            errors.append("the suggested versionCode %d is not that of one APK of the list" % suggested)
+        else:
+            suggested_name = names[0]
     sizes = {}
     for name, total in listed.items():
         path = os.path.join(repo, name)
@@ -114,16 +206,21 @@ def check(repo, apks, signer, address, package):
                 v2 = load(path, errors)
         if entry.get("diffs") not in ({}, None):
             errors.append("entry.json names diffs, which are not checked")
+        fresh("entry.json's timestamp", entry.get("timestamp"), now, errors)
     v1 = load(os.path.join(repo, "index-v1.json"), errors)
 
     if v2 is not None:
         repo2 = v2.get("repo")
         if not isinstance(repo2, dict) or repo2.get("address") != address or "mirrors" in repo2:
             errors.append("index-v2.json: the repository's address is not %s, or it names a mirror" % address)
+        fresh("index-v2.json's repo.timestamp", repo2.get("timestamp") if isinstance(repo2, dict) else None, now, errors)
         packages = v2.get("packages")
         if not isinstance(packages, dict) or list(packages) != [package]:
             errors.append("index-v2.json holds %r, not %s alone" % (list(packages) if isinstance(packages, dict) else packages, package))
         else:
+            metadata = packages[package].get("metadata") if isinstance(packages[package], dict) else None
+            if isinstance(metadata, dict) and "preferredSigner" in metadata and metadata["preferredSigner"] != signer:
+                errors.append("index-v2.json: the preferred signer is %r, not the one certificate of the app" % metadata["preferredSigner"])
             versions = packages[package].get("versions") if isinstance(packages[package], dict) else None
             found = {}
             if not isinstance(versions, dict):
@@ -140,10 +237,27 @@ def check(repo, apks, signer, address, package):
                     errors.append("index-v2.json: %s is not an APK of the list, or has another sum" % name)
                 elif f.get("size") != sizes.get(name):
                     errors.append("index-v2.json: %s has another size than the file" % name)
+                for field in sorted(set(version) - V2_VERSION_KEYS):
+                    errors.append("index-v2.json: %s has the field %s, which an APK alone does not give a version" % (name, field))
                 manifest = version.get("manifest")
-                signers = manifest.get("signer") if isinstance(manifest, dict) else None
+                if not isinstance(manifest, dict):
+                    manifest = {}
+                signers = manifest.get("signer")
                 if not isinstance(signers, dict) or signers.get("sha256") != [signer]:
                     errors.append("index-v2.json: %s is not signed by the one certificate of the app" % name)
+                if name in apk_versions:
+                    code, vname = apk_versions[name]
+                    if not same_int(manifest.get("versionCode"), code):
+                        errors.append("index-v2.json: %s has the versionCode %r, the APK has %d" % (name, manifest.get("versionCode"), code))
+                    if manifest.get("versionName") != vname:
+                        errors.append("index-v2.json: %s has the versionName %r, the APK has %r" % (name, manifest.get("versionName"), vname))
+                    # Beta is what is above the suggested version, and nothing else.
+                    want = ["Beta"] if suggested is not None and code > suggested else None
+                    if version.get("releaseChannels") != want:
+                        errors.append(
+                            "index-v2.json: %s has the release channels %r, where the suggested version is %s: %r"
+                            % (name, version.get("releaseChannels"), "none" if suggested is None else suggested, want)
+                        )
             if set(found) != set(listed):
                 errors.append("index-v2.json lists %s, the list %s" % (sorted(found), sorted(listed)))
 
@@ -151,11 +265,18 @@ def check(repo, apks, signer, address, package):
         repo1 = v1.get("repo")
         if not isinstance(repo1, dict) or repo1.get("address") != address or "mirrors" in repo1:
             errors.append("index-v1.json: the repository's address is not %s, or it names a mirror" % address)
+        fresh("index-v1.json's repo.timestamp", repo1.get("timestamp") if isinstance(repo1, dict) else None, now, errors)
         if v1.get("requests") != {"install": [], "uninstall": []}:
             errors.append("index-v1.json asks a client to install or uninstall something")
         apps = v1.get("apps")
-        if not isinstance(apps, list) or [a.get("packageName") for a in apps if isinstance(a, dict)] != [package]:
+        if not isinstance(apps, list) or not all(isinstance(a, dict) for a in apps) or [a.get("packageName") for a in apps] != [package]:
             errors.append("index-v1.json has apps other than %s" % package)
+        else:
+            app = apps[0]
+            if app.get("suggestedVersionCode") != (None if suggested_code is None else str(suggested_code)):
+                errors.append("index-v1.json suggests the versionCode %r, not %s" % (app.get("suggestedVersionCode"), suggested_code))
+            if app.get("suggestedVersionName") != suggested_name:
+                errors.append("index-v1.json suggests the version name %r, not %r" % (app.get("suggestedVersionName"), suggested_name))
         packages = v1.get("packages")
         if not isinstance(packages, dict) or list(packages) != [package]:
             errors.append("index-v1.json holds packages other than %s" % package)
@@ -164,6 +285,15 @@ def check(repo, apks, signer, address, package):
             for p in packages[package]:
                 name = p.get("apkName") if isinstance(p, dict) else None
                 found[name] = p.get("hash") if isinstance(p, dict) else None
+                if isinstance(p, dict):
+                    for field in sorted(set(p) - V1_PACKAGE_KEYS):
+                        errors.append("index-v1.json: %s has the field %s, which an APK alone does not give a package" % (name, field))
+                    if name in apk_versions:
+                        code, vname = apk_versions[name]
+                        if not same_int(p.get("versionCode"), code):
+                            errors.append("index-v1.json: %s has the versionCode %r, the APK has %d" % (name, p.get("versionCode"), code))
+                        if p.get("versionName") != vname:
+                            errors.append("index-v1.json: %s has the versionName %r, the APK has %r" % (name, p.get("versionName"), vname))
                 if (
                     listed.get(name) is None
                     or p.get("hash") != listed[name]
@@ -181,6 +311,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--repo", required=True)
     p.add_argument("--apks", required=True)
+    p.add_argument("--versions", required=True)
+    p.add_argument("--suggested", required=True)
     p.add_argument("--signer", required=True)
     p.add_argument("--address", required=True)
     p.add_argument("--package", default="ch.metaworx.massimo")
@@ -188,7 +320,11 @@ def main():
     if not SUM_RE.match(a.signer):
         print("check-index: --signer is no SHA-256", file=sys.stderr)
         return 2
-    errors = check(a.repo, a.apks, a.signer, a.address, a.package)
+    if a.suggested != "none" and not re.match(r"^[0-9]+$", a.suggested):
+        print("check-index: --suggested is no versionCode and not none", file=sys.stderr)
+        return 2
+    suggested = None if a.suggested == "none" else int(a.suggested)
+    errors = check(a.repo, a.apks, a.versions, suggested, a.signer, a.address, a.package, int(time.time() * 1000))
     for e in errors:
         print("check-index: " + e, file=sys.stderr)
     return 1 if errors else 0

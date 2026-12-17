@@ -14,7 +14,10 @@
 #
 # Run it once the first job's repository (publish.sh --out) is here, in the
 # job that holds the repository key. The key is the keystore's alone; its
-# password is FDROID_KS_PASS in the environment, never on a command line.
+# password is FDROID_KS_PASS in the environment, never on a command line:
+# the script takes it out of the environment at once and gives it to the three
+# programs that sign or open the keystore alone (keytool, apksigner sign and
+# jarsigner), so that gh, openssl, python3, aapt2 and the rest never see it.
 set -euo pipefail
 
 FD_PROG=sign.sh
@@ -48,10 +51,16 @@ usage: sign.sh --in <dir> --out <dir> --keystore <p12> --cert <fdroid-cert.pem> 
                        the APKs, and fdroid/apks.tsv, from which the site fetches each APK by its URL and
                        checks its SHA-256
 
-Checked again before it signs: every APK of apks.tsv against its release's SHA256SUMS, fetched here and
-verified with the release key, the package and the one signer; the index of fdroid update named by
-entry.json, with the sum it names, listing those APKs and no other package, address or request.
-Signed: entry.jar and index-v1.jar, read back with apksigner and jarsigner against --cert.
+Checked again before it signs: which releases are in it (the releases of --repo are listed here, as
+publish.sh lists them, and choose-versions.sh's rule is run on them: apks.tsv must name exactly those,
+each by the release asset's own URL; a release published since publish.sh ran fails this, and the run
+is made again); every APK of apks.tsv against its release's SHA256SUMS, fetched here and verified with
+the release key, the package, the one signer, and its versionCode and versionName, which the index must
+carry; the index of fdroid update named by entry.json, with the sum it names, listing those APKs and
+no other package, address or request, with timestamps of the day, the newest stable release as the
+suggested version (and no other as one) and no file but the APKs; and no link among the index files,
+the list and the APKs. Signed: entry.jar and index-v1.jar, read back with apksigner and jarsigner
+against --cert.
 
 Needs gh, openssl, python3, keytool, jarsigner, tar and gzip, and the SDK's apksigner and aapt2
 (BUILD_TOOLS, or ANDROID_HOME's build-tools/36.0.0).
@@ -91,11 +100,23 @@ fi
 [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fd_die "--repo $repo is no owner/name"
 [[ "$repo_url" =~ ^https?://[A-Za-z0-9._:/@-]+$ ]] || fd_die "--repo-url $repo_url is no plain URL"
 [ -n "${FDROID_KS_PASS:-}" ] || fd_die "FDROID_KS_PASS is empty"
-export FDROID_KS_PASS
-for f in "$ks" "$cert" "$app_cert" "$release_key" "$in/apks.tsv"; do
+# The password is kept in a variable of the shell and left out of the
+# environment, which every program started here would be given: with_pass
+# hands it to the one command that opens the keystore, and to none other.
+ks_pass=$FDROID_KS_PASS
+unset FDROID_KS_PASS
+with_pass() { FDROID_KS_PASS=$ks_pass "$@"; }
+for f in "$ks" "$cert" "$app_cert" "$release_key"; do
 	[ -f "$f" ] || fd_die "$f is missing"
 done
 [ -d "$in/repo" ] || fd_die "$in/repo is missing"
+# What the first job made is read and copied as plain files: a link would
+# be followed to whatever it names, here, where the key is.
+for f in "$in/apks.tsv" "$in/repo/entry.json" "$in/repo/index-v1.json" "$in/repo/index-v2.json"; do
+	if [ ! -f "$f" ] || [ -L "$f" ]; then
+		fd_die "$f is not a plain file (it is missing, or a link)"
+	fi
+done
 if [ -e "$out/fdroid" ]; then
 	fd_die "$out/fdroid exists"
 fi
@@ -116,7 +137,7 @@ trap 'rm -rf "${work:?}"' EXIT
 fd_require_rsa "$cert"
 cert_sum=$(fd_cert_sha256 "$cert")
 app_sum=$(fd_cert_sha256 "$app_cert")
-keytool -exportcert -alias "$alias" -keystore "$ks" -storetype PKCS12 -storepass:env FDROID_KS_PASS \
+with_pass keytool -exportcert -alias "$alias" -keystore "$ks" -storetype PKCS12 -storepass:env FDROID_KS_PASS \
 	-file "$work/key-cert.der" >/dev/null 2>"$work/keytool.log" ||
 	fd_die "the key $alias is not read from $ks (the password in FDROID_KS_PASS, the alias)"
 key_sum=$(sha256sum "$work/key-cert.der" | cut -d' ' -f1)
@@ -124,38 +145,86 @@ if [ "$key_sum" != "$cert_sum" ]; then
 	fd_die "the key $alias of $ks has the certificate $key_sum, not $cert's ($cert_sum); nothing signed"
 fi
 
-# 2. The first job's output again, from the releases: the list's APKs, each
-# the one its release's signed SHA256SUMS names, ours and signed by the app's
-# certificate; nothing in repo/ is an APK that the list does not name.
-repo_in=$in/repo
-declare -A sum_of_tag=()
-declare -A listed=()
+# 2. The first job's output again, from the releases. WHICH releases first:
+# the releases of --repo are listed here, with publish.sh's own list, and
+# choose-versions.sh's rule (D176-E) run on them; apks.tsv must name exactly
+# the tags that come out, each by the asset's own URL. The first job lists
+# the releases too, and it is not trusted with the choice: it could leave the
+# newest out, keep only old ones, keep a pre-release the rule drops, or point
+# the suggested version at an old release with a known flaw. A release
+# published between the two jobs makes the lists differ: that is a refusal,
+# and the site then keeps the index made last, which is the cost of not
+# trusting the first job.
+rows=$(fd_chosen_releases "$repo")
+chosen=()
+while IFS=$'\t' read -r tag _; do
+	chosen+=("$tag")
+done <<<"$rows"
+declare -A tag_seen=()
+listed_tags=()
 paths=()
+sums=()
+tags=()
 while IFS=$'\t' read -r path total url; do
 	[ -n "$path" ] || continue
 	[[ "$path" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || fd_die "apks.tsv names $path, no APK of the repository"
-	if [ ! -f "$repo_in/$path" ] || [ -L "$repo_in/$path" ]; then
-		fd_die "$path is not in $repo_in"
-	fi
 	tag=$(fd_tag_of_url "$url")
-	if [ -z "${sum_of_tag[$tag]:-}" ]; then
-		sum_of_tag[$tag]=$(fd_release_sum "$repo" "$tag" "$release_key" "$work/release/$tag")
+	if [ "$url" != "$(fd_asset_url "$repo" "$tag")" ]; then
+		fd_die "apks.tsv: $url is not the asset of the release $tag of $repo ($(fd_asset_url "$repo" "$tag"))"
 	fi
-	got=$(sha256sum "$repo_in/$path" | cut -d' ' -f1)
-	if [ "$got" != "${sum_of_tag[$tag]}" ] || [ "$got" != "$total" ]; then
-		fd_die "$path has the SHA-256 $got; $tag's signed SHA256SUMS name ${sum_of_tag[$tag]}, apks.tsv $total"
-	fi
-	fd_check_apk "$repo_in/$path" "$app_sum"
+	[ -z "${tag_seen[$tag]:-}" ] || fd_die "apks.tsv names the release $tag twice"
+	tag_seen[$tag]=1
+	listed_tags+=("$tag")
 	paths+=("$path")
-	listed[$path]=1
+	sums+=("$total")
+	tags+=("$tag")
 done <"$in/apks.tsv"
 [ "${#paths[@]}" -gt 0 ] || fd_die "apks.tsv lists no APK"
+if [ "$(printf '%s\n' "${chosen[@]}" | sort)" != "$(printf '%s\n' "${listed_tags[@]}" | sort)" ]; then
+	fd_die "apks.tsv names the releases ${listed_tags[*]}, and the rule keeps ${chosen[*]} of the releases of $repo now (a release published since publish.sh ran also fails this: sign again from a new run)"
+fi
+# Then each APK: the one its release's signed SHA256SUMS name, ours and signed
+# by the app's certificate, with the versionCode and versionName that the
+# index has to carry; nothing in repo/ is an APK that the list does not name.
+repo_in=$in/repo
+declare -A code_of_tag=()
+declare -A listed=()
+: >"$work/versions.tsv"
+for i in "${!paths[@]}"; do
+	path=${paths[$i]}
+	total=${sums[$i]}
+	tag=${tags[$i]}
+	if [ ! -f "$repo_in/$path" ] || [ -L "$repo_in/$path" ]; then
+		fd_die "$path is not a plain file of $repo_in (it is missing, or a link)"
+	fi
+	want=$(fd_release_sum "$repo" "$tag" "$release_key" "$work/release/$tag")
+	got=$(sha256sum "$repo_in/$path" | cut -d' ' -f1)
+	if [ "$got" != "$want" ] || [ "$got" != "$total" ]; then
+		fd_die "$path has the SHA-256 $got; $tag's signed SHA256SUMS name $want, apks.tsv $total"
+	fi
+	fd_check_apk "$repo_in/$path" "$app_sum"
+	version=$(fd_apk_version "$repo_in/$path")
+	read -r code name <<<"$version"
+	code_of_tag[$tag]=$code
+	printf '%s\t%s\t%s\n' "$path" "$code" "$name" >>"$work/versions.tsv"
+	listed[$path]=1
+done
 for apk in "$repo_in"/*.apk; do
 	if [ -e "$apk" ] && [ -z "${listed[$(basename "$apk")]:-}" ]; then
 		fd_die "$(basename "$apk") is in $repo_in and not in apks.tsv"
 	fi
 done
-python3 -I "$here/check-index.py" --repo "$repo_in" --apks "$in/apks.tsv" --signer "$app_sum" --address "$repo_url" ||
+# The suggested version is the newest stable release's, the first stable tag
+# of the chosen list, which is newest first; none while no release is stable.
+suggested=none
+for tag in "${chosen[@]}"; do
+	if [[ "$tag" != *-* ]]; then
+		suggested=${code_of_tag[$tag]}
+		break
+	fi
+done
+python3 -I "$here/check-index.py" --repo "$repo_in" --apks "$in/apks.tsv" --versions "$work/versions.tsv" \
+	--suggested "$suggested" --signer "$app_sum" --address "$repo_url" ||
 	fd_die "the index is not the one of the releases"
 
 # 3. What is passed on, by a list: the three index files, the APKs of the
@@ -196,11 +265,11 @@ sign_failed() {
 	cat "$log" >&2
 	fd_die "$1"
 }
-"$bt/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias "$alias" --ks-pass env:FDROID_KS_PASS \
+with_pass "$bt/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias "$alias" --ks-pass env:FDROID_KS_PASS \
 	--min-sdk-version 23 --max-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled false \
 	--v3-signing-enabled false --v4-signing-enabled false "$repo_out/entry.jar" >"$log" 2>&1 ||
 	sign_failed "apksigner does not sign entry.jar"
-jarsigner -keystore "$ks" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 -sigalg SHA1withRSA \
+with_pass jarsigner -keystore "$ks" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 -sigalg SHA1withRSA \
 	"$repo_out/index-v1.jar" "$alias" >"$log" 2>&1 || sign_failed "jarsigner does not sign index-v1.jar"
 
 # 5. Read back, against the committed certificate: each jar holds its JSON
@@ -222,7 +291,7 @@ report=$("$bt/apksigner" verify --min-sdk-version 23 --max-sdk-version 24 --verb
 grep -qx 'Verified using v1 scheme (JAR signing): true' <<<"$report" || fd_die "entry.jar carries no JAR signature"
 [ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$report")" = 1 ] || fd_die "entry.jar has not one signer"
 got=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$report" | fd_hex)
-[ "$got" = "$cert_sum" ] || fd_die "entry.jar is signed by ${got:-none}, not by $cert ($cert_sum)"
+[ "$got" = "$cert_sum" ] || fd_die "apksigner reads entry.jar as signed by ${got:-none}, not by $cert ($cert_sum)"
 # jarsigner holds a SHA1 signature of a jar to be weak and disabled, as it is,
 # and says so with an exit status of 0: the check is the line it prints, with
 # that one rule lifted for this run.
@@ -233,7 +302,7 @@ for name in entry index-v1; do
 	report=$(keytool -printcert -jarfile "$repo_out/$name.jar" 2>&1)
 	[ "$(grep -c '^Signer #[0-9]*:' <<<"$report")" = 1 ] || fd_die "$name.jar has not one signer"
 	got=$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$report" | fd_hex)
-	[ "$got" = "$cert_sum" ] || fd_die "$name.jar is signed by ${got:-none}, not by $cert ($cert_sum)"
+	[ "$got" = "$cert_sum" ] || fd_die "keytool reads $name.jar as signed by ${got:-none}, not by $cert ($cert_sum)"
 done
 
 # 6. Done: the signed repository, and the index without the APKs.

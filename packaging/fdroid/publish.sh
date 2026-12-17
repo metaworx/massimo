@@ -106,21 +106,15 @@ fd=$work/fd
 mkdir -p "$fd/repo" "$fd/metadata/$FD_PACKAGE"
 
 # 1. The releases that carry the app, by the tags of numbered versions, and
-# the ones the rule keeps. One call lists them all with their asset URLs.
-# shellcheck disable=SC2016
-# The jq filter is single-quoted on purpose: its $t is jq's, not the shell's.
-rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | .tag_name as $t | .assets[] | select(.name == "massimo-android.apk") | [$t, .browser_download_url] | @tsv') ||
-	fd_die "the releases of $repo are not listed"
+# the ones the rule keeps: lib.sh's list, which sign.sh makes again. The URL
+# written for each is the one form sign.sh accepts.
+rows=$(fd_chosen_releases "$repo")
 declare -A url_of=()
-tags=()
+chosen=()
 while IFS=$'\t' read -r tag url; do
-	[ -n "$tag" ] || continue
 	url_of[$tag]=$url
-	tags+=("$tag")
+	chosen+=("$tag")
 done <<<"$rows"
-[ "${#tags[@]}" -gt 0 ] || fd_die "no release of $repo carries $FD_APK"
-chosen=$("$here/choose-versions.sh" "${tags[@]}")
-[ -n "$chosen" ] || fd_die "no release is chosen"
 
 # 2. Each chosen release: the APK, the signed sums, the checks; the APK
 # under the name F-Droid uses, <package>_<versionCode>.apk.
@@ -128,7 +122,7 @@ declare -A code_of=()
 : >"$work/apks.tsv"
 stable_tag=""
 total=0
-while read -r tag; do
+for tag in "${chosen[@]}"; do
 	d=$work/dl/$tag
 	mkdir -p "$d"
 	gh release download "$tag" --repo "$repo" --pattern "$FD_APK" --dir "$d" --clobber >/dev/null ||
@@ -152,7 +146,7 @@ while read -r tag; do
 		stable_name=$name
 	fi
 	echo "publish.sh: $tag is versionCode $code"
-done <<<"$chosen"
+done
 
 # 3. The size limit (D176-E): a person decides what goes, not the script.
 limit=$((max_mb * 1024 * 1024))
