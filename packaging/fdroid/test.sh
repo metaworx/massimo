@@ -1041,10 +1041,49 @@ cp -R "$good" "$site_stub"
 qr=$work/fdroid-qr.svg
 printf '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><title>stand-in</title></svg>\n' >"$qr"
 fp=${fdroid_sum^^}
+# A curl of the test's own, first on the PATH for the site's build and nowhere
+# else: the one address GitHub gives a release's app, and only where --proto
+# and --proto-redir are both =https, is a file of the release in $STUB_DIR;
+# every other address is refused, whatever its scheme.
+mkdir "$work/curl-bin"
+cat >"$work/curl-bin/curl" <<'CURL'
+#!/usr/bin/env bash
+# curl for the site's build: the releases of $STUB_DIR.
+set -euo pipefail
+out="" url="" proto="" redir=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-o) out=$2; shift ;;
+	--proto) proto=$2; shift ;;
+	--proto-redir) redir=$2; shift ;;
+	--retry) shift ;;
+	-*) ;;
+	*) url=$1 ;;
+	esac
+	shift
+done
+if [ "$proto" != =https ] || [ "$redir" != =https ]; then
+	echo "curl stub: --proto and --proto-redir are not both =https" >&2
+	exit 2
+fi
+prefix=https://github.com/metaworx/massimo/releases/download/
+case "$url" in
+"$prefix"*/massimo-android.apk) ;;
+*)
+	echo "curl stub: $url is no asset of a release of metaworx/massimo" >&2
+	exit 3
+	;;
+esac
+src=${url#"$prefix"}
+src=$STUB_DIR/releases/${src%/massimo-android.apk}/massimo-android.apk
+[ -f "$src" ] || { echo "curl stub: (22) the requested URL returned error: 404" >&2; exit 22; }
+cp "$src" "$out"
+CURL
+chmod +x "$work/curl-bin/curl"
 build_site() { # <out> [<build.sh options>]
 	local out=$1
 	shift
-	"$site_sh" --out "$out" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" --fdroid-qr "$qr" "$@"
+	PATH=$work/curl-bin:$PATH "$site_sh" --out "$out" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" --fdroid-qr "$qr" "$@"
 }
 # edit_asset <index asset> <out> <command run in the unpacked asset>: the asset
 # again, packed as sign.sh packs it, after the command.
@@ -1055,12 +1094,6 @@ edit_asset() {
 	tar -C "$t" -xzf "$1"
 	(cd "$t" && eval "$3")
 	tar -C "$t" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - fdroid | gzip -9 -n >"$2"
-}
-# local_asset <index asset> <out> [<stub>]: the asset with each APK's URL
-# pointing at the file of the stub release, which a file:// URL stands in for
-# GitHub's.
-local_asset() {
-	edit_asset "$1" "$2" "sed -i 's#https://github.com/metaworx/massimo/releases/download/#file://${3:-$site_stub}/releases/#' fdroid/apks.tsv"
 }
 repo_apks() { find "$1" -maxdepth 1 -name '*.apk' -printf '%f ' | tr ' ' '\n' | sort | tr '\n' ' '; }
 # repo_copy <dir>: a fresh copy of the signed repository, which the tests then spoil.
@@ -1114,8 +1147,7 @@ build_site "$work/site-a" --fdroid "$signed/fdroid/repo" >"$work/site-a.out"
 diff -r "$signed/fdroid/repo" "$work/site-a/fdroid/repo" >/dev/null || fail "the site's repository is not the signed one"
 page_ok "$work/site-a"
 # From the index alone, the APKs fetched by the list and every one checked.
-local_asset "$asset" "$work/local-index.tar.gz"
-build_site "$work/site-b" --fdroid-index "$work/local-index.tar.gz" >"$work/site-b.out"
+build_site "$work/site-b" --fdroid-index "$asset" >"$work/site-b.out"
 diff -r "$signed/fdroid/repo" "$work/site-b/fdroid/repo" >/dev/null || fail "the repository built from the index alone is not the signed one"
 page_ok "$work/site-b"
 echo "fdroid test: the site from the repository and from the index alone: ok"
@@ -1125,8 +1157,8 @@ echo "fdroid test: the site from the repository and from the index alone: ok"
 # newer, and a rolling release and a draft carry newer ones still, which are
 # no numbered release's.
 STUB_DIR=$work/stub-alphas sign "$work/alphas" "$work/signed-alphas" --index-asset "$work/alphas-index.tar.gz" >/dev/null
-local_asset "$asset" "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
-local_asset "$work/alphas-index.tar.gz" "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz"
+cp "$asset" "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
+cp "$work/alphas-index.tar.gz" "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz"
 cp "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz" "$site_stub/releases/release_devel/"
 cp "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz" "$site_stub/releases/v0.19.0-alpha.1/"
 touch -d '2026-12-01 10:00:00 UTC' "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
@@ -1179,13 +1211,11 @@ site_refused() { # <what> <message> <build.sh options>
 broken=$work/stub-broken
 cp -R "$site_stub" "$broken"
 rm "$broken/releases/v0.18.0-alpha.3/massimo-android.apk"
-local_asset "$asset" "$work/broken-index.tar.gz" "$broken"
-site_refused "an index whose APK is gone" "not fetched from" --fdroid-index "$work/broken-index.tar.gz"
+STUB_DIR=$broken site_refused "an index whose APK is gone" "not fetched from" --fdroid-index "$asset"
 cp -R "$site_stub" "$work/stub-swapped"
 cp "$(app_apk v0.18.0-alpha.2)" "$work/stub-swapped/releases/v0.18.0-alpha.3/massimo-android.apk"
-local_asset "$asset" "$work/swapped-index.tar.gz" "$work/stub-swapped"
-site_refused "an APK that is not the one the index names" "is not the APK the signed index names" \
-	--fdroid-index "$work/swapped-index.tar.gz"
+STUB_DIR=$work/stub-swapped site_refused "an APK that is not the one the index names" "is not the APK the signed index names" \
+	--fdroid-index "$asset"
 STUB_DIR=$site_stub STUB_FAIL=1 site_refused "a listing of the releases that fails" "not listed" --fdroid-index newest
 site_refused "a repository signed by another certificate" "is not signed by" --fdroid "$signed/fdroid/repo" --fdroid-cert "$keys/fdroid2.pem"
 site_refused "a repository whose certificate is no certificate" "is no certificate" --fdroid "$signed/fdroid/repo" --fdroid-cert "$qr"
@@ -1204,21 +1234,21 @@ mkdir "$work/incomplete"
 cp -R "$signed/fdroid/repo/." "$work/incomplete/"
 ln -s /dev/null "$work/incomplete/evil.png"
 site_refused "a repository that holds a link" "is no file" --fdroid "$work/incomplete"
-edit_asset "$work/local-index.tar.gz" "$work/with-apk.tar.gz" 'echo x >fdroid/repo/ch.metaworx.massimo_1.apk'
+edit_asset "$asset" "$work/with-apk.tar.gz" 'echo x >fdroid/repo/ch.metaworx.massimo_1.apk'
 site_refused "an index that holds an APK" "holds APKs" --fdroid-index "$work/with-apk.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/odd-path.tar.gz" "sed -i '1s#^[^\\t]*#../evil.apk#' fdroid/apks.tsv"
+edit_asset "$asset" "$work/odd-path.tar.gz" "sed -i '1s#^[^\\t]*#../evil.apk#' fdroid/apks.tsv"
 site_refused "an index that lists an APK outside the repository" "no APK of the repository" --fdroid-index "$work/odd-path.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/empty-list.tar.gz" 'echo >fdroid/apks.tsv'
+edit_asset "$asset" "$work/empty-list.tar.gz" 'echo >fdroid/apks.tsv'
 site_refused "an index whose list names no APK" "lists no APK" --fdroid-index "$work/empty-list.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/odd-sum.tar.gz" "sed -i '1s#\\t[0-9a-f]\\{64\\}\\t#\\tnot-a-sum\\t#' fdroid/apks.tsv"
+edit_asset "$asset" "$work/odd-sum.tar.gz" "sed -i '1s#\\t[0-9a-f]\\{64\\}\\t#\\tnot-a-sum\\t#' fdroid/apks.tsv"
 site_refused "an index whose list has a sum that is none" "has no SHA-256 for" --fdroid-index "$work/odd-sum.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/with-link.tar.gz" 'ln -s /dev/null fdroid/repo/evil.png'
+edit_asset "$asset" "$work/with-link.tar.gz" 'ln -s /dev/null fdroid/repo/evil.png'
 site_refused "an index that holds a link" "is no file" --fdroid-index "$work/with-link.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/link-list.tar.gz" 'rm fdroid/apks.tsv; ln -s /dev/null fdroid/apks.tsv'
+edit_asset "$asset" "$work/link-list.tar.gz" 'rm fdroid/apks.tsv; ln -s /dev/null fdroid/apks.tsv'
 site_refused "an index whose list is a link" "is no file" --fdroid-index "$work/link-list.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/no-list.tar.gz" 'rm fdroid/apks.tsv'
+edit_asset "$asset" "$work/no-list.tar.gz" 'rm fdroid/apks.tsv'
 site_refused "an index without its list" "has no fdroid/apks.tsv" --fdroid-index "$work/no-list.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/no-jar.tar.gz" 'rm fdroid/repo/index-v1.jar'
+edit_asset "$asset" "$work/no-jar.tar.gz" 'rm fdroid/repo/index-v1.jar'
 site_refused "an index without index-v1.jar" "has no index-v1.jar" --fdroid-index "$work/no-jar.tar.gz"
 # Each of the two jars is held to the certificate: a repository whose
 # entry.jar or whose index-v1.jar another key signed is refused, whatever
@@ -1233,7 +1263,7 @@ done
 site_refused "a repository served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \
 	--fdroid "$signed/fdroid/repo" --fdroid-cert "$work/no-cert.pem"
 site_refused "an index served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \
-	--fdroid-index "$work/local-index.tar.gz" --fdroid-cert "$work/no-cert.pem"
+	--fdroid-index "$asset" --fdroid-cert "$work/no-cert.pem"
 # What the jars hold. A jar that carries the right certificate and whose
 # entry.json was replaced inside, the file beside it replaced the same way, is
 # one only jarsigner refuses: its digest does not fit.
@@ -1301,31 +1331,46 @@ repo_copy "$work/dir-apks"
 rm "$work/dir-apks/ch.metaworx.massimo_$code.apk"
 site_refused "an APK the index lists that the directory lacks" "which the F-Droid repository does not hold" --fdroid "$work/dir-apks"
 # What the tarball may hold: what sign.sh writes into one, and no more.
-edit_asset "$work/local-index.tar.gz" "$work/extra-file.tar.gz" 'echo x >fdroid/repo/notes.txt'
+edit_asset "$asset" "$work/extra-file.tar.gz" 'echo x >fdroid/repo/notes.txt'
 site_refused "an index with a file of the repository that sign.sh does not write" "does not write into an index" --fdroid-index "$work/extra-file.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/extra-script.tar.gz" 'echo x >fdroid/evil.sh'
+edit_asset "$asset" "$work/extra-script.tar.gz" 'echo x >fdroid/evil.sh'
 site_refused "an index with a file beside apks.tsv" "does not write into an index" --fdroid-index "$work/extra-script.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/extra-icon.tar.gz" 'mkdir -p fdroid/repo/icons; echo x >fdroid/repo/icons/evil.html'
+edit_asset "$asset" "$work/extra-icon.tar.gz" 'mkdir -p fdroid/repo/icons; echo x >fdroid/repo/icons/evil.html'
 site_refused "an index with a web page among the icons" "does not write into an index" --fdroid-index "$work/extra-icon.tar.gz"
 # apks.tsv and the signed index name the same APKs, each once, with the same
 # sums: one that lacks an APK, names one the index does not, names one twice,
 # or gives one the sum of another file is refused. The last is an APK of
 # another package, which a release's SHA256SUMS would not carry, with its own sum.
-edit_asset "$work/local-index.tar.gz" "$work/short-list.tar.gz" 'sed -i 1d fdroid/apks.tsv'
+edit_asset "$asset" "$work/short-list.tar.gz" 'sed -i 1d fdroid/apks.tsv'
 site_refused "an apks.tsv that lacks an APK of the index" "which apks.tsv does not" --fdroid-index "$work/short-list.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/unlisted.tar.gz" "sed -i '1s#^[^\\t]*#ch.metaworx.massimo_1.apk#' fdroid/apks.tsv"
+edit_asset "$asset" "$work/unlisted.tar.gz" "sed -i '1s#^[^\\t]*#ch.metaworx.massimo_1.apk#' fdroid/apks.tsv"
 site_refused "an apks.tsv that names an APK the index does not list" "which the signed index does not list" --fdroid-index "$work/unlisted.tar.gz"
-edit_asset "$work/local-index.tar.gz" "$work/twice.tar.gz" 'head -n 1 fdroid/apks.tsv >>fdroid/apks.tsv'
+edit_asset "$asset" "$work/twice.tar.gz" 'head -n 1 fdroid/apks.tsv >>fdroid/apks.tsv'
 site_refused "an apks.tsv that names an APK twice" "names .* twice" --fdroid-index "$work/twice.tar.gz"
 foreign_apk=$(mkapk ch.example.other "$code" "$name" app)
 foreign_sum=$(sha256sum "$foreign_apk" | cut -d' ' -f1)
 cp -R "$site_stub" "$work/stub-foreign"
 cp "$foreign_apk" "$work/stub-foreign/releases/v0.18.0-alpha.3/massimo-android.apk"
 edit_asset "$asset" "$work/foreign-sum.tar.gz" "sed -i 's#^\\(ch.metaworx.massimo_$code.apk\\t\\)[0-9a-f]\\{64\\}#\\1$foreign_sum#' fdroid/apks.tsv"
-local_asset "$work/foreign-sum.tar.gz" "$work/foreign-index.tar.gz" "$work/stub-foreign"
-site_refused "an apks.tsv row for another package's APK, with its own sum" "apks.tsv gives" --fdroid-index "$work/foreign-index.tar.gz"
+STUB_DIR=$work/stub-foreign site_refused "an apks.tsv row for another package's APK, with its own sum" "apks.tsv gives" \
+	--fdroid-index "$work/foreign-sum.tar.gz"
+# The address of an APK in apks.tsv is the one GitHub gives a release's app, in
+# this repository, a numbered tag, and nothing else: another host, a file:// URL,
+# another repository's release, a tag that is no version, a query, plain http.
+# The curl of this test refuses each of them too, with a message of its own, so
+# that a refusal by the build is told from one by the stand-in.
+url_refused() { # <what> <the address of the first APK>
+	edit_asset "$asset" "$work/odd-url.tar.gz" "sed -i '1s#[^\\t]*\$#$2#' fdroid/apks.tsv"
+	site_refused "$1" "not the massimo-android.apk of a numbered release of metaworx/massimo" --fdroid-index "$work/odd-url.tar.gz"
+}
+url_refused "an apks.tsv that points off GitHub" "https://example.invalid/metaworx/massimo/releases/download/v0.18.0-alpha.3/massimo-android.apk"
+url_refused "an apks.tsv that points at a file:// URL" "file:///etc/hostname"
+url_refused "an apks.tsv that points at another repository's release" "https://github.com/other/massimo/releases/download/v0.18.0-alpha.3/massimo-android.apk"
+url_refused "an apks.tsv that points at a release that is no numbered version" "https://github.com/metaworx/massimo/releases/download/release/devel/massimo-android.apk"
+url_refused "an apks.tsv that points at an address with a query" "https://github.com/metaworx/massimo/releases/download/v0.18.0-alpha.3/massimo-android.apk?x=1"
+url_refused "an apks.tsv that points at plain http" "http://github.com/metaworx/massimo/releases/download/v0.18.0-alpha.3/massimo-android.apk"
 # A last line without its newline is a line: the repository is made.
-edit_asset "$work/local-index.tar.gz" "$work/no-newline.tar.gz" 'truncate -s -1 fdroid/apks.tsv'
+edit_asset "$asset" "$work/no-newline.tar.gz" 'truncate -s -1 fdroid/apks.tsv'
 [ "$(tar -xzOf "$work/no-newline.tar.gz" fdroid/apks.tsv | tail -c 1 | wc -l)" = 0 ] || fail "the test's apks.tsv still ends with a newline"
 build_site "$work/site-f" --fdroid-index "$work/no-newline.tar.gz" >"$work/site-f.out" 2>&1 || {
 	cat "$work/site-f.out" >&2
@@ -1339,8 +1384,7 @@ mkdir -p "$work/in-icons/repo/icons-120" "$work/in-icons/repo/ch.metaworx.massim
 cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/icons-120/ch.metaworx.massimo.png"
 cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png"
 sign "$work/in-icons" "$work/signed-icons" --index-asset "$work/icons-index.tar.gz" >/dev/null
-local_asset "$work/icons-index.tar.gz" "$work/icons-local.tar.gz"
-build_site "$work/site-icons" --fdroid-index "$work/icons-local.tar.gz" >"$work/site-icons.out" 2>&1 || {
+build_site "$work/site-icons" --fdroid-index "$work/icons-index.tar.gz" >"$work/site-icons.out" 2>&1 || {
 	cat "$work/site-icons.out" >&2
 	fail "an index with the icons sign.sh writes was refused"
 }

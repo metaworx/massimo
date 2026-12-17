@@ -62,6 +62,10 @@ EOF
 }
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# The one form of an APK's address and of a numbered tag, as publish.sh writes
+# them and sign.sh accepts them.
+# shellcheck source=packaging/fdroid/lib.sh
+. "$root/packaging/fdroid/lib.sh"
 out=""
 apt_dir=""
 apt_index=""
@@ -418,11 +422,13 @@ PY
 # apks.tsv; it fails, saying why, on anything that does not check out. The
 # repository is checked first (check_fdroid: the signatures, the index files
 # against each other), and then apks.tsv is held to the signed index, one APK
-# for one: the same names, each once, the same sums. Each APK is fetched by
-# its address and checked against the sum the index names. apks.tsv is beside
+# for one: the same names, each once, the same sums. An APK is fetched from the
+# one address a release's app has (lib.sh's fd_asset_url: this repository's
+# release, a numbered tag, massimo-android.apk), over https alone, redirects
+# included, and checked against the sum the index names. apks.tsv is beside
 # repo/, not in it, and so stays out of the site.
 unpack_fdroid() { # <index tarball> <dir>
-	local index=$1 dir=$2 path sum url n=0 name
+	local index=$1 dir=$2 path sum url tag n=0 name
 	local -A index_sum=() listed=()
 	mkdir -p "$dir"
 	fdroid_members "$index" || return 1
@@ -459,7 +465,13 @@ unpack_fdroid() { # <index tarball> <dir>
 			echo "build.sh: apks.tsv gives $path the SHA-256 $sum, the signed index ${index_sum[$path]}" >&2
 			return 1
 		}
-		curl -fsSL --retry 3 -o "$dir/fdroid/repo/$path" "$url" || {
+		tag=${url#"https://github.com/$repo/releases/download/"}
+		tag=${tag%"/$FD_APK"}
+		{ [[ "$tag" =~ $FD_TAG_RE ]] && [ "$url" = "$(fd_asset_url "$repo" "$tag")" ]; } || {
+			echo "build.sh: apks.tsv names $url for $path, not the $FD_APK of a numbered release of $repo" >&2
+			return 1
+		}
+		curl -fsSL --retry 3 --proto =https --proto-redir =https -o "$dir/fdroid/repo/$path" "$url" || {
 			echo "build.sh: $path not fetched from $url" >&2
 			return 1
 		}
