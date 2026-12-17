@@ -242,6 +242,7 @@ func TestCubeClockSet(t *testing.T) {
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	conns := r.fc.Connections()
+	checks := clockChecks(r)
 	_, estimate := clockOffOf(t, r)
 	if v := clockView(t, r); v.ClockDevicesAnswering != 4 || v.ClockDevicesSilent != 2 {
 		t.Fatalf("the view's clock_devices_answering %d and clock_devices_silent %d: want 4 and 2", v.ClockDevicesAnswering, v.ClockDevicesSilent)
@@ -265,7 +266,7 @@ func TestCubeClockSet(t *testing.T) {
 		t.Fatalf("clock_set events %+v", evs)
 	}
 	// the read-back: a new greeting, its clock checked
-	waitClockChecks(t, r, 2)
+	waitClockChecks(t, r, checks+1)
 	if r.fc.Connections() <= conns {
 		t.Fatal("no reconnect read the clock back")
 	}
