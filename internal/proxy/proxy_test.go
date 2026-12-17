@@ -1130,3 +1130,49 @@ func TestProxyDeleteOfSeveralDevices(t *testing.T) {
 		t.Fatalf("the Cube received %q", order)
 	}
 }
+
+// A client accepted just before the stop, held after its greeting and
+// before it is added to the connected ones, is cut at the stop all the
+// same: the stop closes the clients it holds, and one that joins them
+// later finds the proxy stopped and goes. Without that, the proxy keeps
+// serving a client after the switch says off.
+func TestProxyStopCutsAClientHeldBeforeItsRegistration(t *testing.T) {
+	_, p, _, _ := setup(t)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	held, release := make(chan struct{}), make(chan struct{})
+	releaseHold := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseHold)
+	p.beforeRegister = func() {
+		close(held)
+		<-release
+	}
+	ln := testkit.Listen(t)
+	done := make(chan error, 1)
+	go func() { done <- p.ServeTCP(ctx, ln) }()
+
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	r := cube.NewReader(conn)
+	for readLine(t, r).Type != 'L' {
+	}
+	select {
+	case <-held:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("the client was not held before its registration")
+	}
+	stop()
+	select {
+	case <-done:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("ServeTCP did not return at the stop")
+	}
+	// ServeTCP returns once the stop's close of the held clients is over:
+	// the client is not among them, so only its own registration can cut it.
+	releaseHold()
+	closedByProxy(t, r, "the client held at the stop")
+}

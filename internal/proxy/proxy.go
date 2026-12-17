@@ -158,6 +158,12 @@ type Proxy struct {
 	// reads the Cube's state, so that the test can hold the watch between
 	// two reads. It is nil otherwise.
 	beforeWatchRead func()
+
+	// beforeRegister is a test hook: set by a test before ServeTCP, it is
+	// called by serve after the greeting, right before the client is
+	// added to the connected ones, so that the test can hold the client
+	// between its accept and the set the stop closes. It is nil otherwise.
+	beforeRegister func()
 }
 
 type session struct {
@@ -220,7 +226,9 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 	wctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go p.watchLost(wctx)
+	closed := make(chan struct{})
 	go func() {
+		defer close(closed)
 		<-ctx.Done()
 		ln.Close()
 		p.mu.Lock()
@@ -233,6 +241,7 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 		conn, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
+				<-closed // the clients held are closed when ServeTCP returns
 				return ctx.Err()
 			}
 			return err
@@ -370,9 +379,19 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			return
 		}
 	}
+	if p.beforeRegister != nil {
+		p.beforeRegister()
+	}
+	// The stop (ServeTCP) ends ctx first, then closes the clients held
+	// under p.mu. A client that registers before that close is closed by
+	// it; one that registers after sees ctx ended, and goes, so that no
+	// client accepted just before the stop outlives it.
 	p.mu.Lock()
 	p.conns[s] = struct{}{}
 	p.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 
 	r := cube.NewReader(conn)
 	for {
