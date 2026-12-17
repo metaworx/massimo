@@ -185,9 +185,10 @@ function serverReached(ok, cannotSign = "") {
 // (ui/src/header/ServerSign.tsx; AP ServerTrust, Block 13, D45-A). Read at
 // the page's start (app.js init), at a sign-in (login.js afterLogin) and
 // where the server is back after it was gone, never by the poll, and kept
-// while it is gone.
+// while it is gone. Nothing behind the sign-in card or the first owner's,
+// as no read of the page's is made there.
 async function loadHomeAddress() {
-  if (appBridge() || !state.me || !hasCap("read")) return;
+  if (appBridge() || loginPromise || !state.me || !hasCap("read")) return; // loginPromise: login.js, the card open
   let link;
   try {
     link = await apiRequest("GET", "api/v1/app-link");
