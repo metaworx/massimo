@@ -118,13 +118,15 @@ def test_server_gone(page, case, watch):
 def test_server_home_address(page, case, watch):
     """The server gone while the box's address at home is known: the list's
     second item opens it in a new tab that keeps no hold of the page; none
-    where the server names none (AP ServerTrust, Block 13)."""
-    link = {"link": "", "qr": "", "addresses": [], "lan": ["https://box.example.invalid:62910/"], "proxy_lan": []}
+    where the server names none but the page's own (AP ServerTrust, Block
+    13). The address is read where the server is back, not by the poll."""
+    own = page.evaluate("location.origin + '/'")
+    link = {"link": "", "qr": "", "addresses": [], "lan": [own, "https://box.example.invalid:62910/"], "proxy_lan": []}
     safe_route(page, "**/api/v1/app-link", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(link)))
     page.evaluate("() => { window.__opened = []; window.open = (...a) => { window.__opened.push(a); return null; }; }")
     try:
-        page.evaluate("serverReached(false); serverReached(true); loadHomeAddress()")  # read anew, as once back
-        assert page.evaluate("state.homeAddress") == "https://box.example.invalid:62910/", "the address learned"
+        page.evaluate("serverReached(false); serverReached(true)")  # read anew, as once back
+        assert wait_until(page, "state.homeAddress === 'https://box.example.invalid:62910/'", 5), "the first that is not the page's own"
         watch.expected.append(("/healthz", 503))  # the refusal is the test's
         safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "gone"}'))
         page.evaluate("checkVersion()")
@@ -135,8 +137,8 @@ def test_server_home_address(page, case, watch):
         item.click()
         assert page.evaluate("window.__opened") == [["https://box.example.invalid:62910/", "_blank", "noopener,noreferrer"]]
         page.unroute("**/healthz")
-        link["lan"] = []
-        page.evaluate("checkVersion()")  # back: read again at this poll, and none named
+        link["lan"] = [own]
+        page.evaluate("checkVersion()")  # back: read again, and none named but the page's own
         assert wait_until(page, "state.homeAddress === ''", 5), "read again, none named"
     finally:
         page.unroute("**/healthz")

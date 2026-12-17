@@ -7750,7 +7750,7 @@ else, unless the server listens on a loopback address alone,
 the addresses and the announced name of "The link" below.
 `MASSIMO_PUBLIC_URL` is none of them.
 The app keeps them beside the server's saved addresses,
-and the web page offers the first one
+and the web page offers the first `https://` one that is not its own
 while the server cannot be reached ("Open at home address").
 `proxy_lan` is the reverse proxy's address in the home network,
 as `MASSIMO_PROXY_LAN_ADDRESS` names it,

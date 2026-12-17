@@ -1064,8 +1064,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   Cube read says how long ago the last update came,
   and the page tries again at every poll.
   In a browser the list's second item is then **Open at home address**,
-  the box's address at home (`lan` of `GET /api/v1/app-link`,
-  read while the server answered, its host under the label),
+  the box's address at home (the first `https://` one of `lan` of
+  `GET /api/v1/app-link` that is not the page's own,
+  read at the page's start, at a sign-in and once the server is back,
+  its host under the label),
   in a new tab without a hold on this one, which stays;
   none where the server names no address of another origin than the page's.
   A new origin asks for its own sign-in.
