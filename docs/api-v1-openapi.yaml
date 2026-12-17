@@ -2700,6 +2700,170 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/rooms:
+    get:
+      summary: The apartment's rooms with their devices and states
+      x-capability: read
+      description: |
+        Needs apartments beside read (AP Apartments v1.4, Block 7). The
+        rooms the apartment holds, as GET /cubes/{sn}/rooms shows them, in
+        the apartment's order (Cube, then room number), each with the
+        keyed part of its Cube (cube) and each device with its uid. A room
+        that is lost, hidden, or of a Cube the server does not serve or
+        has not read yet is not in the answer. Names are resolved to the
+        caller's language as the Cubes' views resolve them.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {$ref: "#/components/parameters/devicesView"}]
+      responses:
+        "200":
+          description: The apartment's rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ApartmentViewRoom"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/apartments/{id}/rooms/{room_uid}/setpoint:
+    put:
+      summary: Set mode and setpoint of a whole room of an apartment
+      x-capability: setpoint
+      description: Needs apartments beside setpoint. It runs PUT /cubes/{sn}/rooms/{id}/setpoint of the room's Cube. A room the apartment does not hold, or one of a Cube the server does not serve, is 404 apartment_room_absent; a hidden room is that route's own 404.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody: {$ref: "#/components/requestBodies/Setpoint"}
+      responses:
+        "200": {$ref: "#/components/responses/CommandResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/apartments/{id}/rooms/{room_uid}/config:
+    get:
+      summary: The settings of a room of an apartment
+      x-capability: read
+      description: Needs apartments beside read. It runs GET /cubes/{sn}/rooms/{id}/config of the room's Cube.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}]
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RoomConfig"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      summary: Write settings to every thermostat of a room of an apartment
+      x-capability: configure
+      description: Needs apartments beside configure. It runs PUT /cubes/{sn}/rooms/{id}/config of the room's Cube.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody: {$ref: "#/components/requestBodies/Config"}
+      responses:
+        "200":
+          description: Per-device results; ok is true when every device took the write
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  devices:
+                    type: array
+                    items: {$ref: "#/components/schemas/DeviceResult"}
+                  budget: {$ref: "#/components/schemas/Budget"}
+                  confirmation: {type: string, enum: [pending, confirmed], description: "Pending until each device that took the write shows it in its configuration; absent where none did"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "502": {$ref: "#/components/responses/CubeError"}
+  /api/v1/apartments/{id}/rooms/{room_uid}/program:
+    get:
+      summary: The week programme of a room of an apartment
+      x-capability: read
+      description: Needs apartments beside read. It runs GET /cubes/{sn}/rooms/{id}/program of the room's Cube.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}]
+      responses:
+        "200":
+          description: Programme keyed by weekday, plus source, its tag, pending and program_consistent
+          headers:
+            ETag: {description: "The programme's tag, quoted", schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProgramWithTag"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      summary: Write the week programme of a whole room of an apartment
+      x-capability: configure
+      description: Needs apartments beside configure. It runs PUT /cubes/{sn}/rooms/{id}/program of the room's Cube, its If-Match included.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/ifMatch"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WeekProgram"}
+      responses:
+        "200": {$ref: "#/components/responses/CommandResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "412": {$ref: "#/components/responses/ProgramChanged"}
+        "502": {$ref: "#/components/responses/CubeError"}
+  /api/v1/apartments/{id}/devices/{device_uid}/setpoint:
+    put:
+      summary: Set mode and setpoint of one thermostat of an apartment
+      x-capability: setpoint
+      description: Needs apartments beside setpoint. It runs PUT /cubes/{sn}/devices/{rf}/setpoint of the device's Cube. A device that is no live life, or in no room of the apartment, is 404 device_unknown.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: device_uid, in: path, required: true, schema: {type: string}, description: "The uid of a live life of a device in a room of the apartment (Device.uid)"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody: {$ref: "#/components/requestBodies/Setpoint"}
+      responses:
+        "200": {$ref: "#/components/responses/CommandResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "502": {$ref: "#/components/responses/CubeError"}
+  /api/v1/apartments/{id}/devices/{device_uid}/lock:
+    put:
+      summary: Lock or unlock the buttons of one thermostat of an apartment
+      x-capability: lock
+      description: Needs apartments beside lock. It runs PUT /cubes/{sn}/devices/{rf}/lock of the device's Cube.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: device_uid, in: path, required: true, schema: {type: string}, description: "The uid of a live life of a device in a room of the apartment (Device.uid)"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locked]
+              properties:
+                locked: {type: boolean}
+      responses:
+        "200": {$ref: "#/components/responses/CommandResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "502": {$ref: "#/components/responses/CubeError"}
   /api/v1/apartments/{id}/users/{name}/stays:
     post:
       summary: Add a stay of a user in an apartment
@@ -9378,6 +9542,14 @@ components:
         link_error: {type: boolean, description: "The link error the device reports: its radio communication with another MAX! device of its room is disturbed (the original software's transmitError)"}
         panel_locked: {type: boolean, description: Key lock active on the device; present when true}
         consistent: {type: boolean, description: "A virtual wall thermostat's alone: false while the room's thermostats disagree on mode, setpoint or until"}
+    ApartmentViewRoom:
+      description: "A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's own view of the room, with the keyed part of its Cube"
+      allOf:
+        - $ref: "#/components/schemas/Room"
+        - type: object
+          required: [cube]
+          properties:
+            cube: {type: string, description: "The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of the Cube's serial under the server's current tenant.id, cut to 48 bits; bits 66 to 113 of the uid of a device life made under that tenant.id): it names the Cube without its serial or its name"}
     Device:
       type: object
       required: [rf_address, type, name, room_id, reported]
@@ -9386,6 +9558,7 @@ components:
         type: {$ref: "#/components/schemas/DeviceType"}
         name: {type: string, description: "The name as the caller reads it: its label in the caller's language, else the default label, else the stored name (docs/api-v1.md, Labels)"}
         stored_name: {type: string, description: "The name the Cube holds, which a rename writes; a form edits this one, not name. Absent where the server resolved no label"}
+        uid: {type: string, description: "The uuid of the device's live life, the name the apartment's device routes take (…/apartments/{id}/devices/{device_uid}); absent for a virtual wall thermostat and where the server has none"}
         room_id: {type: integer}
         serial: {type: string}
         unlisted: {type: boolean, description: Paired but not assigned to a room}

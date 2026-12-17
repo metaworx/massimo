@@ -312,12 +312,12 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
-| `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
-| `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
-| `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
+| `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
+| `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
+| `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names, and their labels ("Labels", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}` |
 | `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
@@ -3640,6 +3640,81 @@ Each change is an audit row and a line of the log's configuration
 `apartment.stay_end`),
 naming the apartment, the user, the zone and the local dates, and no secret.
 
+### The apartment's view: /api/v1/apartments/{id}/rooms
+
+AP Apartments v1.4, Block 7a.
+The routes below show and drive the rooms an apartment holds, from the apartment,
+whichever Cubes the rooms are on.
+Each stands for the Cube route it is named after and runs its handler as it is:
+the queue, the radio budget, the confirmations, `Idempotency-Key`, `If-Match`,
+the answers and their codes are the Cube route's own.
+Each needs `apartments` **beside** the capability of that route
+(`read`, `setpoint`, `configure` or `lock`), until a stay's scope bounds the
+view (Block 9); a caller that lacks one of the two is `403 capability_required`
+naming the missing capability, the route's own first, then `apartments`.
+`{id}` is the apartment's key or its `uid`, as everywhere above.
+
+| Route | Stands for | Capability beside `apartments` |
+|---|---|---|
+| `GET …/{id}/rooms` | `GET /api/v1/cubes/{sn}/rooms`, over the apartment's rooms | `read` |
+| `GET …/{id}/rooms/{room_uid}/config`, `…/program` | `GET …/cubes/{sn}/rooms/{id}/config`, `…/program` | `read` |
+| `PUT …/{id}/rooms/{room_uid}/config`, `…/program` | `PUT …/cubes/{sn}/rooms/{id}/config`, `…/program` | `configure` |
+| `PUT …/{id}/rooms/{room_uid}/setpoint` | `PUT …/cubes/{sn}/rooms/{id}/setpoint` | `setpoint` |
+| `PUT …/{id}/devices/{device_uid}/setpoint` | `PUT …/cubes/{sn}/devices/{rf}/setpoint` | `setpoint` |
+| `PUT …/{id}/devices/{device_uid}/lock` | `PUT …/cubes/{sn}/devices/{rf}/lock` | `lock` |
+
+`{room_uid}` is the `room_uid` of a room the apartment holds;
+`{device_uid}` is the `uid` of a device (a life's uuid, "Device lives")
+that is in a room the apartment holds.
+
+`GET …/{id}/rooms` answers the array of `GET /api/v1/cubes/{sn}/rooms`
+(`?devices=` as there), over the rooms the apartment holds, in the order of
+its Cubes' serial numbers and then of the room numbers.
+Each room carries `cube`, the **keyed part** of its Cube: 12 hexadecimal digits,
+the HMAC-SHA-256 of the Cube's serial under the server's current `tenant.id`
+cut to 48 bits.
+It is bits 66 to 113 of the `uid` of a device life made under that `tenant.id`
+(a life kept from a box with another `tenant.id` carries the part it was made with),
+not a stretch of the uid's text.
+Where the server cannot read its `tenant.id` the answer is `500`, never a room
+with an empty `cube`.
+It names the Cube to the caller without its serial or its name;
+the apartments' own answers ("Apartments", above) are the ones that give the serial.
+A room that is lost, a hidden room, and a room of a Cube the server does not serve
+or has not read yet are not in the answer, which stays an array.
+Names are resolved to the caller's language as the Cubes' views resolve them ("Labels").
+
+```json
+[{"id": 1, "name": "Kitchen", "stored_name": "Küche", "room_uid": "0196…", "cube": "ae27a85f9b7d", "ready": true,
+  "devices": [{"rf_address": "0a0201", "uid": "73acf9b4-b9c6-80ac-ab89-ea17e6df4000", "type": "wall_thermostat", "…": "…"}], "…": "…"}]
+```
+
+The refusals, besides the Cube route's own:
+
+| Status | Code | Where |
+|---|---|---|
+| `403` | `capability_required` | any route, without `apartments` (`capability` says which is missing) |
+| `404` | `apartment_unknown` | no apartment of that key or uid |
+| `404` | `apartment_room_absent` | a room route: the apartment holds no such room, the room is lost, hidden, or of a Cube that is not served or not read yet; `room` is the uid as sent |
+| `404` | `device_unknown` | a device route: no live life of that uid (one ended or merged), a device in no room, in a room the apartment does not hold or that the Cube holds in another room, hidden, or of a Cube not read yet; `device` is the uid as sent |
+
+A hidden or unreachable room or device is answered exactly as an unknown one,
+in code, text and parameters, naming the uid as sent and no room number or radio
+address, so that an apartment's caller cannot tell them apart (Block 10).
+
+The audit row and the command row of a write name what the Cube route's own name:
+the room (`room:<n>`) or the device (`device:<serial>`) and its Cube,
+with the action of the Cube route
+(`setpoint`, `device.lock`, `room.config`, `room.program`),
+so that the log and the notifications read alike; the row's `path` is the apartment's.
+A request that the resolving refuses (an apartment that is none, a room or a
+device that is absent or unknown) is a row of the request as it was typed,
+its target `apartment:<ref>` with the ref as sent, in lower case, key or uid,
+and no Cube, result `failed`; it writes a command row too, of the action,
+without a Cube, in state `dropped`.
+One that lacks `apartments` is a row with result `refused` and no command row.
+A read is no row.
+
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
 **You can only add to a role the capabilities you currently have yourself**
@@ -5512,6 +5587,11 @@ each with its `room_uid` and the devices the view (`devices=`, see
 
 Device types: `radiator_thermostat`, `radiator_thermostat_plus`,
 `wall_thermostat`, `shutter_contact`, `eco_switch`.
+Each device in a view of rooms or devices, and in the events' states,
+carries its `uid` (AP Apartments v1.4, Block 7): the uuid of its live life,
+which the apartment's device routes take ("The apartment's view");
+a virtual wall thermostat has none, and neither has a device the server has
+no life for.
 `reported` says whether the Cube holds state for the device;
 it is false for every device after a Cube restart until the device transmits
 again (window contacts only do so on a window change),

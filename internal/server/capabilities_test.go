@@ -287,6 +287,17 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			// The users routes admit a guests holder too; the handlers narrow.
 			// A route of capOwner admits the owner alone.
 			want := role == store.RoleOwner || has[r.capability] || r.capability == capNone || r.capability == capAny || r.capability == "users" && has["guests"]
+			// An apartment's route of the Cube route's capability needs apartments
+			// beside it (apartment_view.go): the first of the two the role lacks is named.
+			missing := r.capability
+			if strings.HasPrefix(r.path, "/api/v1/apartments/") && r.capability != "apartments" {
+				if want && !has["apartments"] && role != store.RoleOwner {
+					want = false
+				}
+				if has[r.capability] {
+					missing = "apartments"
+				}
+			}
 			if r.capability == capOwner {
 				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
 				if want != !refused {
@@ -298,9 +309,9 @@ func TestRolesAgainstRoutes(t *testing.T) {
 				t.Errorf("%s: %s %s refused: %s", role, r.method, r.path, text)
 			}
 			if !want && !refused {
-				t.Errorf("%s: %s %s answered %d %s, want 403 for %q", role, r.method, r.path, code, text, r.capability)
+				t.Errorf("%s: %s %s answered %d %s, want 403 for %q", role, r.method, r.path, code, text, missing)
 			}
-			if !want && (errorOf(text) != `capability "`+r.capability+`" required` || answerCode(text) != "capability_required") {
+			if !want && (errorOf(text) != `capability "`+missing+`" required` || answerCode(text) != "capability_required") {
 				t.Errorf("%s: %s %s: message %q", role, r.method, r.path, text)
 			}
 		}

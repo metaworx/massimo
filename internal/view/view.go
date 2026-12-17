@@ -153,6 +153,11 @@ type Device struct {
 	RFAddress string          `json:"rf_address"`
 	Type      cube.DeviceType `json:"type"`
 	Name      string          `json:"name"`
+	// UID is the uuid of the device's live life in the server's store
+	// (AP Apartments v1.4, Block 7), the name the apartment's device
+	// routes take; empty where the server has none, a virtual wall
+	// thermostat among them.
+	UID string `json:"uid,omitempty"`
 	// StoredName is the name the Cube holds, where Name is resolved to a
 	// label (AP Apartments v1.4, Block 5); empty where none was resolved.
 	StoredName string `json:"stored_name,omitempty"`

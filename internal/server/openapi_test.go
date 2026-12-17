@@ -23,7 +23,7 @@ type route struct {
 	method, path, capability string
 }
 
-// registeredRoutes reads the api( calls of the package's files.
+// registeredRoutes reads the api( and apiApt( calls of the package's files.
 func registeredRoutes(t *testing.T) []route {
 	t.Helper()
 	code := ""
@@ -39,7 +39,7 @@ func registeredRoutes(t *testing.T) []route {
 		code += string(b)
 	}
 	var out []route
-	for _, m := range regexp.MustCompile(`api\("(GET|PUT|POST|DELETE) (/api/v1/[^"]+)", "([a-z.]+)"`).FindAllStringSubmatch(code, -1) {
+	for _, m := range regexp.MustCompile(`api(?:Apt)?\("(GET|PUT|POST|DELETE) (/api/v1/[^"]+)", "([a-z.]+)"`).FindAllStringSubmatch(code, -1) {
 		out = append(out, route{method: m[1], path: m[2], capability: m[3]})
 	}
 	if len(out) == 0 {
@@ -55,7 +55,7 @@ func registeredRoutes(t *testing.T) []route {
 }
 
 // TestOpenAPICoversRoutes checks that every /api route registered in the
-// package (the api( calls of its files) has its operation in
+// package (the api( and apiApt( calls of its files) has its operation in
 // docs/api-v1-openapi.yaml with the same capability as x-capability,
 // and the other way round, so the three cannot drift apart.
 func TestOpenAPICoversRoutes(t *testing.T) {

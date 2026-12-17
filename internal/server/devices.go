@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/view"
 )
 
 // syncDevices brings the runtime's device cache in step with the Cube's
@@ -68,6 +69,25 @@ func (s *Server) returned(ctx context.Context, rt *runtime, b store.Return) {
 	// log, though the line is at warn, an alert (T13).
 	s.log.Info("replaced device returned", "cube", rt.cubeSerial(), "device", b.Device.RFAddress, "successor", b.Successor)
 	rt.emit(event{Kind: "device_returned", Device: b.Device.RFAddress, Serial: b.Device.Serial, Source: "device", Level: "warn", Time: s.now(), Summary: summary})
+}
+
+// setUID gives a device's view the uuid of its live life, where the
+// runtime's cache has one.
+func (rt *runtime) setUID(d *view.Device) {
+	if d.Virtual {
+		return
+	}
+	if life, ok := rt.deviceOf(d.RFAddress); ok {
+		d.UID = life.UUID
+	}
+}
+
+// withUIDs gives each device of a list its uid.
+func (rt *runtime) withUIDs(devs []view.Device) []view.Device {
+	for i := range devs {
+		rt.setUID(&devs[i])
+	}
+	return devs
 }
 
 // deviceOf returns the device's life and room, by radio address, from the

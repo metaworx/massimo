@@ -34,6 +34,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -61,6 +62,24 @@ func deviceKey(tenantID, serial string) []byte {
 // with the low 48 bits set.
 func cubeKey(tenantID, serial string) []byte {
 	return keyed(tenantID, "cube", serial, cubeKeyBits)
+}
+
+// CubeKey is the keyed Cube part of a Cube's serial as the current tenant.id
+// makes it: the 48 bits of cubeKey in 12 hexadecimal digits, which are bits
+// 66..113 of the uuid of a device life keyed under the current tenant.id (a
+// life matched under another key_tenant keeps the Cube part it was made
+// with, DeviceByUUID). It names a Cube to a caller that is not to learn its
+// serial (AP Apartments v1.4, Block 7, D13, P2). It fails where the tenant
+// is not read.
+func (s *Store) CubeKey(serial string) (string, error) {
+	tenant, err := s.TenantID()
+	if err != nil {
+		return "", fmt.Errorf("store: a Cube's key part: %w", err)
+	}
+	if tenant == "" {
+		return "", errors.New("store: a Cube's key part: no tenant.id")
+	}
+	return hex.EncodeToString(cubeKey(tenant, serial)[2:]), nil
 }
 
 // keyed returns the low bits of HMAC-SHA-256(tenantID, label + "\x00" +

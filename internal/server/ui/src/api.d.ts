@@ -3008,6 +3008,20 @@ export interface State {
   consistent?: boolean;
 }
 
+/**
+ * A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's
+ * own view of the room, with the keyed part of its Cube
+ */
+export interface ApartmentViewRoom extends Room {
+  /**
+   * The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of
+   * the Cube's serial under the server's current tenant.id, cut to 48 bits;
+   * bits 66 to 113 of the uid of a device life made under that tenant.id): it
+   * names the Cube without its serial or its name
+   */
+  cube: string;
+}
+
 export interface Device {
   rf_address: string;
   type: DeviceType;
@@ -3021,6 +3035,12 @@ export interface Device {
    * name. Absent where the server resolved no label
    */
   stored_name?: string;
+  /**
+   * The uuid of the device's live life, the name the apartment's device routes
+   * take (…/apartments/{id}/devices/{device_uid}); absent for a virtual wall
+   * thermostat and where the server has none
+   */
+  uid?: string;
   room_id: number;
   serial?: string;
   /** Paired but not assigned to a room */

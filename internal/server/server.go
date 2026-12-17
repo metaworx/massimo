@@ -1368,6 +1368,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				}
 				if _, ok := rt.client.Snapshot().State(e.Device); ok {
 					dv := view.DeviceOf(rt.client.Snapshot(), e.Device, s.staleness())
+					rt.setUID(&dv)
 					dv.SetWindow(s.windowLimits())
 					if r, ok := batteryReport(dv); ok && e.Kind == cubelan.EventState {
 						batteryChanges = rt.battery.Report(ev.Device, ev.Time, r)
@@ -1707,10 +1708,11 @@ func (s *Server) routes() {
 		}
 		writeJSON(w, http.StatusOK, h)
 	})
-	// api registers a route with the capability it needs (auth.go): the
-	// wrapper authenticates, checks the capability, and maps the handler's
-	// error to a status.
-	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+	// register is what api and apiApt register a route with, with the
+	// capability it needs (auth.go): the wrapper authenticates, checks the
+	// capability, resolves an apartment's route (apt), and maps the
+	// handler's error to a status.
+	register := func(pattern, capability string, apt aptResolver, h func(http.ResponseWriter, *http.Request) error) {
 		if capability != capNone && capability != capAny && capability != capOwner && !validCapability(capability) {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
@@ -1732,6 +1734,22 @@ func (s *Server) routes() {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
 			}
+			// An apartment's route is resolved to the Cube route it stands
+			// for before the audit row and the command row, which name the
+			// room or the device and its Cube (apartment_view.go).
+			var res *aptResolved
+			var resErr error
+			if apt != nil && ok {
+				if !s.allowed(p, "apartments", r) {
+					s.refuseApartments(w, p)
+					ok = false
+				} else if res, resErr = apt(r, p); res != nil {
+					res.bind(r)
+					if res.apt != nil {
+						r = r.WithContext(context.WithValue(r.Context(), apartmentKey, res.apt))
+					}
+				}
+			}
 			var au *auditInfo
 			if sw != nil {
 				au, r = s.beginAudit(sw, r, pattern, action, ok)
@@ -1744,11 +1762,18 @@ func (s *Server) routes() {
 			if capability != capNone {
 				s.noteProxied(r)
 			}
+			if res != nil && res.target != "" {
+				auditTarget(r, res.target)
+			}
 			if au != nil && !noCommand[action] && s.beginCommand(w, r, au) {
 				return
 			}
 			r = s.withLabels(withPrincipal(r, p), p)
-			if err := h(w, r); err != nil {
+			handler := h
+			if resErr != nil {
+				handler = func(http.ResponseWriter, *http.Request) error { return resErr }
+			}
+			if err := handler(w, r); err != nil {
 				var he *httpError
 				if errors.As(err, &he) {
 					if he.retryAfter > 0 {
@@ -1766,6 +1791,15 @@ func (s *Server) routes() {
 				writeError(w, http.StatusInternalServerError, err.Error())
 			}
 		})
+	}
+	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, nil, h)
+	}
+	// apiApt registers a route of an apartment: api with the capability
+	// apartments beside the one given and a resolver (apartment_view.go)
+	// that turns the route into the Cube route it stands for.
+	apiApt := func(pattern, capability string, resolve aptResolver, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, resolve, h)
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
 	api("GET /api/v1/key-statements", "none", s.keyStatements)
@@ -1849,6 +1883,17 @@ func (s *Server) routes() {
 	api("GET /api/v1/apartments/{id}", "apartments", s.getApartment)
 	api("PUT /api/v1/apartments/{id}", "apartments", s.putApartment)
 	api("DELETE /api/v1/apartments/{id}", "apartments", s.deleteApartment)
+	// The apartment's view (apartment_view.go): each of these stands for
+	// the Cube route of its room or device, and needs apartments beside
+	// that route's capability.
+	apiApt("GET /api/v1/apartments/{id}/rooms", "read", s.resolveApartment, s.getApartmentRooms)
+	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/config", "read", s.resolveRoom, s.getRoomConfig)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/config", "configure", s.resolveRoom, s.setRoomConfig)
+	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/program", "read", s.resolveRoom, s.getRoomProgram)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/program", "configure", s.resolveRoom, s.setRoomProgram)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint", "setpoint", s.resolveRoom, s.setRoomSetpoint)
+	apiApt("PUT /api/v1/apartments/{id}/devices/{device_uid}/setpoint", "setpoint", s.resolveDevice, s.setDeviceSetpoint)
+	apiApt("PUT /api/v1/apartments/{id}/devices/{device_uid}/lock", "lock", s.resolveDevice, s.setDeviceLock)
 	api("PUT /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.putApartmentRoom)
 	api("DELETE /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.deleteApartmentRoom)
 	api("GET /api/v1/apartments/{id}/labels", "apartments", s.getLabels(s.apartmentLabelTarget))
@@ -2392,6 +2437,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 	d.SetWindow(s.windowLimits())
 	labelsOf(r.Context()).labelDevice(rt, &d.Device)
 	rt.setBattery(&d.Device)
+	rt.setUID(&d.Device)
 	s.setClock(rt, &d.Device)
 	rt.setConfirmation(&d.Device)
 	rt.setMismatches(&d.Device)

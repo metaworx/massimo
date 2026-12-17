@@ -405,7 +405,9 @@ func (s *Server) emitWatch(rt *runtime, rf cube.RFAddress, level string, at time
 	snap := rt.client.Snapshot()
 	ev := event{Kind: "error_watch", Source: "device", Device: rf.String(), Serial: snap.Serial(rf), Level: level, Time: at, Summary: summary}
 	if _, ok := snap.State(rf); ok {
-		ev.State = view.DeviceOf(snap, rf, s.staleness())
+		dv := view.DeviceOf(snap, rf, s.staleness())
+		rt.setUID(&dv)
+		ev.State = dv
 	}
 	rt.emit(ev)
 }

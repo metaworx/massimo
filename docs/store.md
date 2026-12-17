@@ -1083,6 +1083,9 @@ Notes on the tables:
   `key_tenant` keeps the `tenant.id` a row's key was made with, so a restore
   onto a box with another one still matches; the key hides serials from scoped
   and API-only users, not from holders of `settings`, who can read `tenant.id`.
+  `Store.CubeKey(serial)` gives that Cube part, as 12 hexadecimal digits under
+  the current `tenant.id`, to name a Cube without its serial
+  (docs/api-v1.md, "The apartment's view").
   A re-pairing whose `device_key` has an ended, answered life on the Cube
   runs on a `provisional` life until someone answers it
   (docs/api-v1.md, "Device lives"):
