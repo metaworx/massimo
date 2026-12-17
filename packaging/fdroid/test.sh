@@ -130,6 +130,18 @@ table "v1.0.0-alpha.1 v0.18.5 v0.18.4 | v1.0.0-alpha.1 v0.18.5"
 table "release/devel release/nightly v1.2 verification-test v1..2-alpha.1 v1.2.3-rc v0.1.0-alpha.1 v1.2.3 | v1.2.3"
 # a second major's alpha keeps the first major's newest stable release
 table "v1.0.0-alpha.1 v0.1.0 | v1.0.0-alpha.1 v0.1.0"
+# the current major is the newest stable release's: a new major's first
+# pre-release leaves the stable line its minors, whichever its stage
+table "v1.0.0-rc.1 v0.18.2 v0.17.5 v0.16.0 | v1.0.0-rc.1 v0.18.2 v0.17.5 v0.16.0"
+table "v1.0.0-alpha.1 v0.18.2 v0.18.1 v0.17.5 v0.16.0 | v1.0.0-alpha.1 v0.18.2 v0.17.5 v0.16.0"
+# a major above the current one holds the newest version of that major, as an earlier one does
+table "v2.0.0-alpha.1 v1.1.0-alpha.1 v1.0.0-rc.1 v1.0.0-beta.1 v0.18.2 v0.17.5 | v2.0.0-alpha.1 v1.1.0-alpha.1 v0.18.2 v0.17.5"
+table "v1.1.0-alpha.1 v1.0.0-rc.1 v0.18.2 v0.17.5 | v1.1.0-alpha.1 v0.18.2 v0.17.5"
+# the new major's first stable release makes it the current one: the older major keeps its newest alone
+table "v1.0.0 v1.0.0-rc.1 v0.18.2 v0.17.5 | v1.0.0 v0.18.2"
+table "v1.1.0 v1.0.0 v0.18.2 v0.17.5 | v1.1.0 v1.0.0 v0.18.2"
+# no stable release: the highest major is the current one, whichever stage
+table "v1.0.0-alpha.1 v0.18.0-alpha.2 v0.18.0-alpha.1 v0.17.0-alpha.1 | v1.0.0-alpha.1 v0.18.0-alpha.2"
 [ -z "$(choose release/devel v1.2)" ] || fail "choose-versions.sh chose something where no tag is a release"
 echo "fdroid test: the table of tags: ok"
 

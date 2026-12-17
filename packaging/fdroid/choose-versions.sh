@@ -18,8 +18,12 @@
 #   - a pre-release older than the newest stable release is left out,
 #     since F-Droid marks as unstable only what is above the suggested
 #     version, and would offer such a one as stable;
-#   - of what is left, the newest version of every minor of the highest
-#     major, and the newest version of every earlier major;
+#   - of what is left, the newest version of every minor of the current
+#     major, which is the newest stable release's, or the highest major
+#     while no release is stable, and the newest version of every other
+#     major, a higher one included: the first alpha of a new major does not
+#     make it the current one, so that the stable line keeps its minors,
+#     which a phone with an old Android takes its last fitting version from;
 #   - and always the newest stable release itself, the version the
 #     repository suggests: where a later patch's pre-release is the newest of
 #     its minor, the rule above alone would drop the stable release it
@@ -82,17 +86,23 @@ for i in "${!tags[@]}"; do
 	fi
 done
 
+# The current major: the newest stable release's, else the highest.
+if [ "$newest_stable" -ge 0 ]; then
+	current=${majors[$newest_stable]}
+else
+	current=${majors[0]}
+fi
+
 # What is left after the pre-releases older than it go: everything before
 # it in the list (newer), it, and the stable releases after it.
-highest=${majors[0]}
 declare -A seen=()
 chosen=()
 for i in "${!tags[@]}"; do
 	if [ "$newest_stable" -ge 0 ] && [ "$i" -gt "$newest_stable" ] && [ "${stables[$i]}" = 0 ]; then
 		continue
 	fi
-	if [ "${majors[$i]}" = "$highest" ]; then
-		key="$highest.${minors[$i]}"
+	if [ "${majors[$i]}" = "$current" ]; then
+		key="$current.${minors[$i]}"
 	else
 		key="${majors[$i]}"
 	fi
