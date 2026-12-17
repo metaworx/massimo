@@ -39,7 +39,7 @@ usage: publish.sh --out <dir> --cert <fdroid-cert.pem> [--app-cert <app-cert.pem
   --max-size-mb <n>    fail where the APKs come to more than <n> MiB (default 200)
   --repo-url <url>     the repository's address in the index (default https://massimo.metaworx.ch/fdroid/repo)
   --metadata <dir>     the app's texts, <locale>/title.txt, short_description.txt and full_description.txt
-                       (default app/android/fastlane/metadata/android), and images/ beside them if any
+                       (default fastlane/metadata/android), and images/ beside them if any
   --repo-icon <png>    the repository's icon (default internal/server/ui/brand/tile-192.png)
 
 The releases are those of a numbered version tag that carry massimo-android.apk; a release without it
@@ -62,7 +62,7 @@ release_key=$root/internal/update/release-key.pem
 repo=metaworx/massimo
 max_mb=200
 repo_url=https://massimo.metaworx.ch/fdroid/repo
-metadata=$root/app/android/fastlane/metadata/android
+metadata=$root/fastlane/metadata/android
 repo_icon=$root/internal/server/ui/brand/tile-192.png
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -184,8 +184,11 @@ EOF
 		printf "CurrentVersion: '%s'\nCurrentVersionCode: %s\n" "$stable_name" "$stable_code"
 	fi
 } >"$fd/metadata/$FD_PACKAGE.yml"
-# The texts are kept once, in Fastlane's layout (app/android/fastlane/metadata/android),
-# which F-Droid's own build reads too. fdroidserver cuts a text at its limit without a word.
+# The texts are kept once, in Fastlane's layout (fastlane/metadata/android, at the
+# root of the checkout, where fdroidserver's own build of the app looks for them:
+# update.py reads <checkout>/fastlane/metadata/android/<locale>, and
+# <checkout>/src/<flavor>/fastlane/..., and not a subdirectory of the app).
+# fdroidserver cuts a text at its limit without a word.
 limit_of() { # <file name>
 	case "$1" in title.txt) echo 50 ;; short_description.txt) echo 80 ;; full_description.txt) echo 4000 ;; esac
 }
