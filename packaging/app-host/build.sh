@@ -5,9 +5,9 @@
 # Builds the pages of the app's host, https://app.massimo.metaworx.ch
 # (packaging/README.md, "The app's host"): the files of this directory that
 # are the host's, and /.well-known/assetlinks.json, made from the signing
-# certificates the host names. Run by the host's publishing workflow
-# (publish.yml.in) from a commit of this repository's main; nothing here
-# publishes anything.
+# certificates the host names. Run by the publishing workflow of the host's
+# repository, metaworx/massimo-app-host (.github/workflows/publish.yml), from
+# a commit of this repository's main; nothing here publishes anything.
 #
 # The fingerprints in assetlinks.json come from three places and are never
 # made up: the certificates of the app key and the rolling key

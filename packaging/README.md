@@ -867,7 +867,6 @@ Its pages and their tests are in this repository, `packaging/app-host/`
 | `.nojekyll` | empty, so that no Jekyll build skips the folder `.well-known` |
 | `build.sh` | makes the pages, and `/.well-known/assetlinks.json`, into a folder |
 | `fingerprints.txt` | the fingerprints `build.sh` cannot read from a certificate |
-| `publish.yml.in` | the template of the host repository's workflow (below) |
 
 **The page `/add`** is static: one script of its own, `add.js`,
 no resource from another host, no referrer sent, and kept out of search
@@ -916,19 +915,31 @@ where `upload-cert.pem` is there.
 Play's fingerprint is public (Android reads it from the file),
 and the owner takes it from the Play Console, "App signing".
 
-**Publishing** is the host repository's own workflow, run by hand
-(`workflow_dispatch`): it checks out this repository's public `main`,
+**Publishing** is the host repository's own workflow,
+`.github/workflows/publish.yml` of `metaworx/massimo-app-host`,
+run by hand (`workflow_dispatch`).
+It tests its own checks, checks out this repository's public `main`
+(`packaging/app-host/` and `app/android/signing/` only),
 runs `packaging/app-host/build.sh --out site`,
-uploads the folder with `include-hidden-files` and deploys it to Pages,
-writing the finished `assetlinks.json` into the run's summary.
-No secret is anywhere, what is published is tied to a commit of `main`
-(its run summary names it), and a push publishes nothing by itself.
+checks the folder before anything is published
+(exactly the files the host serves, the `CNAME`,
+and an `assetlinks.json` that parses and names the two packages),
+uploads it with `include-hidden-files`, deploys it to Pages,
+and checks the published site:
+the pages and `assetlinks.json` answer 200 with their content type,
+without a redirect, and with the bytes deployed.
+Its inputs are `play_fingerprint`, Play's certificate where `fingerprints.txt`
+does not hold it, `without_play`, which passes `build.sh --without play` as a
+choice made out loud (the run then warns that the app from Play does not open
+the host's links), and `check_published`, which a run before the DNS record is
+there turns off.
+The run's summary names the commit of `main` it published and shows the
+finished `assetlinks.json`.
+No secret is anywhere, and a push publishes nothing by itself.
 The workflow lives in the other repository, so that anything that can run a
-workflow on `main` here cannot name another app.
-`publish.yml.in` is its text, with the instructions in its header:
-the owner copies it as `.github/workflows/publish.yml`.
-It is a template, not a workflow of this repository, and no check reads it but
-`packaging/app-host/`'s own test.
+workflow on `main` here cannot name another app;
+that repository's README has the owner's steps, and no check of this
+repository reads the workflow.
 
 **Tests:**
 `go test ./packaging/app-host`.
