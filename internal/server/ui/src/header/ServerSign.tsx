@@ -56,7 +56,8 @@ function openSoftware(): void {
  * list: while an update is out, Software update; once the server runs a
  * new version, the page's reload; while it cannot be reached, "Open at
  * home address" where the page has learned one, in a new tab that keeps no
- * hold of this one (header.js loadHomeAddress); nothing otherwise, where
+ * hold of this one (header.js loadHomeAddress), with the session's handover
+ * token where the page holds one (homeLink); nothing otherwise, where
  * Refresh now is what there is to do.
  */
 export function ServerItem({ st }: { st: string }) {
@@ -69,7 +70,7 @@ export function ServerItem({ st }: { st: string }) {
   const home = state.homeAddress;
   if (st === "down" && !state.cannotSign && home) {
     return <MenuItem cls="server-item" icon={<Icon symbol="icon-house" cls="ni" />} label={t("server.openHome")} sub={new URL(home).host}
-      onClick={() => window.open(home, "_blank", "noopener,noreferrer")} />;
+      onClick={() => window.open(homeLink(), "_blank", "noopener,noreferrer")} />;
   }
   return null;
 }

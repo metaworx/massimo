@@ -1068,7 +1068,11 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   read while the server answered, its host under the label),
   in a new tab without a hold on this one, which stays;
   none where the server names no address of another origin than the page's.
-  A new origin asks for its own sign-in.
+  Where the page signed in with a password, a code or a provider,
+  the link carries the session's handover token and the user's name
+  after the `#`, on the click alone
+  (see "A session taken to the home address");
+  else the new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
   no setting being edited, no panel and none of the settings pages.
 - In expert mode a line under the first shows the chosen Cube's name,
@@ -2165,6 +2169,47 @@ an attempt made while the page runs shows at the next.
   and the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
+
+## A session taken to the home address
+
+A browser keeps each address's storage apart,
+so that the page at the box's home address has no session of its own
+(AP ServerTrust, Block 14, D46-B, D52-A).
+While the page is signed in by a sign-in of its own,
+not with an API key or the server's token,
+and knows an address at home,
+it holds a handover token for its session
+(`POST /api/v1/me/handover`): asked for at the start and at a sign-in,
+renewed at a poll once it is ten minutes old or a link has carried it,
+and kept in the browser's storage, `massimo.handover`, for every tab alike.
+It goes nowhere until **Open at home address** is clicked:
+the new tab's address is the home address
+with `#handover=<token>&user=<name>`, and this page keeps both.
+The app's page does neither.
+
+The page opened so reads the two and removes them from the address bar
+before anything else (`boot.js`), and asks **Continue as <name>?**
+in a dialog, also where this browser has a session there already,
+saying that the page it came from is signed out.
+**Cancel** sends nothing; the page goes on as it was, or to the sign-in.
+**Continue** exchanges the token (`POST /api/v1/login/handover`):
+the page is then signed in, a session it had before is ended,
+and the page it came from is signed out at its next request.
+The name only words the question:
+an answer of another user ends the new session.
+Where the token no longer works
+(replaced, used, ended, or a password changed),
+or the box does not take it because the request did not come from home,
+the dialog says so, and its **Close** leads to the sign-in or the page.
+Where the exchange got no answer, the dialog says so and stays,
+for another try.
+
+The box's certificate is what protects the token on the way:
+whoever answers at the home address after a user clicked past
+the browser's certificate warning could pass the token on;
+with the box's CA installed they cannot.
+A browser may keep the opened address, the token in it, in its history:
+the token is good once and four hours at most.
 
 ## Personal settings
 
@@ -4552,7 +4597,7 @@ The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the toast,
 all but the loading state (`#boot`)
 and the places the dialogs are drawn into
-(`#leaving`, `#password-ask`, `#unlock-ask`),
+(`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
 so that a dialog outside the browser's top layer can make it inert
 (`PageModal`, "The password asked again"); `connect.html` has one alike.
 A long page is a grid of section cards (`section.section-card`,
@@ -4617,7 +4662,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`), `#handover-ask` (the question of a session handed over, `Handover.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js), `askHandover` (login.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -4801,6 +4846,9 @@ in the order the page loads them:
   and shows only `#boot`, Massimo's mark in the middle of the window (`style.css`);
   no answer to the read of who is in in 15 s shows the error there, with Retry;
   a read that fails ends the state as it always did;
+  and the link of a session handed over, `#handover=…&user=…`,
+  read and removed from the address bar before any other script runs
+  (`handedOver`);
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
 - `components.js`, the builders the connect page, `login.js`,
@@ -4821,7 +4869,9 @@ in the order the page loads them:
 - `header.js`, what stays plain of the header:
   the chosen Cube's radio budget line, the server's clock and its last answer,
   a Cube's link's sign and word, the version check, the certificate's text,
-  the server's state; `home.js`, the home notice's place shown or hidden,
+  the server's state, the address at home and the session's handover token
+  (`loadHomeAddress`, `keepHandover`, `homeLink`);
+  `home.js`, the home notice's place shown or hidden,
   the Cubes a `cube_found` event adds and the way to them,
   and what a Cube's address outside the networks needs;
 - `rooms.js` and `tiles.js`,
@@ -4845,7 +4895,9 @@ in the order the page loads them:
   makes it once in an element it leaves to it and puts its two resets beside
   Cancel and Send;
 - `login.js`, the session: who is in, `askLogin` and what follows a sign-in,
-  the sign-in by OPAQUE and through a provider, the pushes,
+  the sign-in by OPAQUE and through a provider,
+  the question and the exchange of a session handed over (`takeHandover`),
+  the pushes,
   the settings that follow the user,
   the first owner asked for at a read of who is in (`askLogin("owner")`) and a
   running page held still behind the card the user opened (its poll stopped,

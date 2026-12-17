@@ -1053,12 +1053,12 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .new-code-value { font-size: 1.4rem; text-align: center; letter-spacing: 0.05em; user-select: all; }
 /* the dialog that unlocks a session (signin/Unlock.tsx), and the fields of
    a one-time code there and in the password's dialog */
-dialog.unlock-ask { width: min(92vw, 440px); }
-.unlock-ask h3 { margin: 0 0 8px; }
-.unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.unlock-ask .unlock-error:empty { display: none; }
+dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
+.unlock-ask h3, .handover-ask h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask p, .handover-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask .unlock-error:empty, .handover-ask .handover-error:empty { display: none; }
 .unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.unlock-ask .actions { flex-wrap: wrap; }
+.unlock-ask .actions, .handover-ask .actions { flex-wrap: wrap; }
 .factor-provider { margin-top: 12px; }
 /* the setup of a second factor inside a sign-in (shared/second.tsx): its
    words, and the field, as the code's form has them */

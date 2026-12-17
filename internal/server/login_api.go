@@ -691,9 +691,21 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		s.cleared(ctx, in.attempt)
 	}
 	s.logSignIn("login", u.Name, u.ID, ip)
-	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
+	answer, err := s.sessionAnswer(r, u, tok, secret)
 	if err != nil {
 		return err
+	}
+	maps.Copy(answer, extra)
+	writeJSON(w, http.StatusOK, answer)
+	return nil
+}
+
+// sessionAnswer is the answer of a new session of u, tok, with its secret,
+// as a sign-in answers it.
+func (s *Server) sessionAnswer(r *http.Request, u store.User, tok store.Token, secret string) (map[string]any, error) {
+	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
+	if err != nil {
+		return nil, err
 	}
 	answer := map[string]any{"token": secret, "expires_at": tok.ExpiresAt, "user": me.User, "role": me.Role, "capabilities": me.Capabilities}
 	if len(me.FailedSignIns) > 0 {
@@ -702,9 +714,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if len(me.FactorResets) > 0 {
 		answer["factor_resets"] = me.FactorResets
 	}
-	maps.Copy(answer, extra)
-	writeJSON(w, http.StatusOK, answer)
-	return nil
+	return answer, nil
 }
 
 // loginKeyRequest is the optional body of POST /api/v1/login/key.

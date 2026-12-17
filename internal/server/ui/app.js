@@ -1648,8 +1648,10 @@ async function init() {
   initHelpSlots();
   initAppearance(); // theme.js: the system's changes the appearance follows
   applySettings();
+  await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
+  loadHomeAddress().then(keepHandover); // header.js: the address at home and the session's handover token, had before the server is lost
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it

@@ -140,7 +140,7 @@ async function checkVersion() {
   }
   serverReached(true);
   updateDue();
-  loadHomeAddress();
+  loadHomeAddress().then(keepHandover);
   const v = h && h.version ? h.version : "";
   renderTLS(h && h.tls);
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
@@ -203,6 +203,70 @@ async function loadHomeAddress() {
   }
   const home = origins.find((u) => u.protocol === "https:");
   state.homeAddress = home && !origins.some((u) => u.origin === location.origin) ? home.href : "";
+}
+
+// The handover token of the page's session, with which "Open at home
+// address" takes the session along (docs/api-v1.md, "A session taken to
+// the home address"; AP ServerTrust, Block 14, D46-B). It is kept in the
+// browser's storage, which holds the session itself, for every tab of the
+// origin alike, so that no tab replaces another's: {session, token, at,
+// used}, the session's id, the token, when it was given and whether a link
+// has carried it.
+const HANDOVER_KEY = "massimo.handover";
+const HANDOVER_RENEW_MS = 600000; // ten minutes: a password change empties it at the server, and nearly four hours are left as the connection is lost
+const HANDOVER_LIFE_MS = 4 * 3600000;
+
+let handoverAsking = false;
+let handoverRefusedFor = 0; // the session's id the server gives none to
+
+function keptHandover() {
+  try {
+    const kept = JSON.parse(readStored(HANDOVER_KEY) || "null");
+    return kept && typeof kept.token === "string" && typeof kept.at === "number" ? kept : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// handoverSession is the id of the session a handover token is for: the
+// page's, where it signed in as a user with a session; else 0.
+function handoverSession() {
+  const me = state.me;
+  return me && me.user && me.token && me.token.kind === "session" ? me.token.id : 0;
+}
+
+// keepHandover asks for the session's handover token where the page knows
+// an address at home to take it to, has none, or has one a link has carried
+// or ten minutes old: at the page's start, at a sign-in and at each poll the
+// server answers.
+async function keepHandover() {
+  const session = handoverSession();
+  if (handoverAsking || !state.homeAddress || appBridge() || !session || session === handoverRefusedFor || !hasCap("read")) return;
+  const kept = keptHandover();
+  if (kept && kept.session === session && !kept.used && Date.now() - kept.at < HANDOVER_RENEW_MS) return;
+  handoverAsking = true;
+  try {
+    const got = await apiRequest("POST", "api/v1/me/handover");
+    if (handoverSession() === session) store(HANDOVER_KEY, JSON.stringify({ session, token: got.token, at: Date.now(), used: false }));
+  } catch (e) {
+    // refused for this session (a key's, or one handed over), or a server without the call; else asked at the next poll
+    if (e.code === "handover_refused" || e.status === 404) handoverRefusedFor = session;
+  } finally {
+    handoverAsking = false;
+  }
+}
+
+// homeLink is the address "Open at home address" opens at its click: the
+// address at home, with the session's handover token and the user's name
+// after the #, which a browser sends to no server, where the page holds one.
+// The token stays good for another try; the next answer of this server
+// replaces it.
+function homeLink() {
+  const home = state.homeAddress;
+  const kept = keptHandover();
+  if (!kept || !handoverSession() || kept.session !== handoverSession() || Date.now() - kept.at >= HANDOVER_LIFE_MS) return home;
+  store(HANDOVER_KEY, JSON.stringify({ ...kept, used: true }));
+  return home + "#handover=" + kept.token + "&user=" + encodeURIComponent(state.me.user.name);
 }
 
 // updateDue loads, for one who may install updates or choose their

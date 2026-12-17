@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package store
+
+// A browser takes its session to the home address (AP ServerTrust, Block
+// 14, D46-B, D52-A; docs/store.md section 6). A session of a sign-in may
+// hold one handover token: a secret good once, for HandoverLifetime, of
+// which the store keeps the hash alone, on the session's row. Its exchange
+// ends that session and opens another of the same user in one
+// transaction, which gets no handover token of its own (handed_over).
+// Every function that sets or removes a password empties the user's
+// hashes (endHandovers); a sign-in's rehash and upgrade of a stored record
+// change no password and leave them.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// HandoverLifetime is how long a handover token may be exchanged.
+const HandoverLifetime = 4 * time.Hour
+
+// ErrNoHandover is the error of a handover token the store does not hold:
+// never made, exchanged, replaced by a newer one, or emptied by a password
+// change.
+var ErrNoHandover = errors.New("store: no such handover token")
+
+// ErrHandoverEnded is the error of a handover token the store holds that
+// may no longer be exchanged: past its end, or its session ended.
+var ErrHandoverEnded = errors.New("store: the handover token has ended")
+
+// HandedOver is what the exchange of a handover token did: the session it
+// ended (From), the one it made (To), their user, and the new session's
+// secret, shown once.
+type HandedOver struct {
+	From, To Token
+	User     User
+	Secret   string
+}
+
+// SetHandover gives the session a new handover token in place of any it
+// holds, and returns its secret, shown once, and its end. ErrNoToken for
+// anything but a session of a sign-in that is not revoked: an API key, a
+// session made from a key, and one an exchange made. Whether the session
+// lives otherwise is the caller's question, which let its request in.
+func (s *Store) SetHandover(ctx context.Context, sessionID int64) (string, time.Time, error) {
+	if err := s.writable(); err != nil {
+		return "", time.Time{}, err
+	}
+	secret, err := NewSecret()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	until := s.now().Add(HandoverLifetime)
+	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET handover_hash = ?, handover_expires_at = ?
+		WHERE id = ? AND kind = ? AND parent_id IS NULL AND handed_over = 0 AND deleted_at IS NULL`,
+		HashToken(secret), formatTime(until), sessionID, TokenSession)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("store: handover of token %d: %w", sessionID, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", time.Time{}, fmt.Errorf("%w: %d is no session of a sign-in", ErrNoToken, sessionID)
+	}
+	return secret, until, nil
+}
+
+// ExchangeHandover exchanges the handover token secret, in one
+// transaction, so that of two exchanges at once one succeeds: the token is
+// used up, the session that held it ends as a revoke ends it, and a new
+// session of the same user is made, which ends at expires, with the
+// second factor's mark of the old one, the label label makes of the old
+// one's, and no handover token of its own. check refuses a user that may
+// not be signed in at now; it must not call the store. ErrNoHandover for a
+// token the store does not hold, ErrHandoverEnded for one it holds whose
+// end has passed or whose session has ended.
+func (s *Store) ExchangeHandover(ctx context.Context, secret string, expires time.Time, label func(old string) string, check func(User) error) (HandedOver, error) {
+	if err := s.writable(); err != nil {
+		return HandedOver{}, err
+	}
+	failed := func(err error) (HandedOver, error) {
+		return HandedOver{}, fmt.Errorf("store: handover: %w", err)
+	}
+	newSecret, err := NewSecret()
+	if err != nil {
+		return failed(err)
+	}
+	r, err := s.rule(ctx, s.now()) // before the transaction, which holds the store's one connection
+	if err != nil {
+		return failed(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	hash := HashToken(secret)
+	old, err := scanToken(tx.QueryRowContext(ctx, `SELECT `+liveTokenColumns+tokenJoins+`
+		WHERE t.handover_hash = ? AND t.handover_expires_at > ? AND t.kind = ? AND t.parent_id IS NULL AND t.handed_over = 0 AND `+alive,
+		append([]any{hash, formatTime(r.now), TokenSession}, r.args()...)...))
+	if errors.Is(err, sql.ErrNoRows) {
+		var held bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tokens WHERE handover_hash = ?)`, hash).Scan(&held); err != nil {
+			return failed(err)
+		}
+		if held {
+			return HandedOver{}, ErrHandoverEnded
+		}
+		return HandedOver{}, ErrNoHandover
+	}
+	if err != nil {
+		return failed(err)
+	}
+	u, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+userFrom+`WHERE u.id = ?`, old.UserID))
+	if err != nil {
+		return failed(err)
+	}
+	if err := check(u); err != nil {
+		return HandedOver{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handover_hash = NULL, handover_expires_at = NULL WHERE id = ?`, old.ID); err != nil {
+		return failed(err)
+	}
+	if _, err := s.revokeToken(ctx, tx, old.ID); err != nil {
+		return failed(err)
+	}
+	id, err := s.insertToken(ctx, tx, r, u.ID, TokenSession, HashToken(newSecret), revokeHashOf(newSecret), expires,
+		KeyOptions{Label: label(old.Label), Factor: old.Factor}, false)
+	if err != nil {
+		return failed(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handed_over = 1 WHERE id = ?`, id); err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	made, _, err := s.Token(ctx, id)
+	if err != nil {
+		return failed(err)
+	}
+	return HandedOver{From: old, To: made, User: u, Secret: newSecret}, nil
+}
+
+// endHandovers empties the handover tokens of the sessions of a user, in q,
+// the database or a transaction, as every change of their password does.
+func endHandovers(ctx context.Context, q execer, userID int64) error {
+	if _, err := q.ExecContext(ctx, `UPDATE tokens SET handover_hash = NULL, handover_expires_at = NULL WHERE user_id = ? AND handover_hash IS NOT NULL`, userID); err != nil {
+		return fmt.Errorf("store: handovers of user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// endAllHandovers is endHandovers for every user, as a new key, which
+// clears every password, and a restore, which takes the backup's, do.
+func endAllHandovers(ctx context.Context, q execer) error {
+	if _, err := q.ExecContext(ctx, `UPDATE tokens SET handover_hash = NULL, handover_expires_at = NULL WHERE handover_hash IS NOT NULL`); err != nil {
+		return fmt.Errorf("store: handovers: %w", err)
+	}
+	return nil
+}

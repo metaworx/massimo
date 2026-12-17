@@ -470,12 +470,16 @@ CREATE TABLE tokens (
     bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
     refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
     refused_at     TEXT,                         -- migration 0200: the time of that request, written at most once a minute per key
-    factor         INTEGER NOT NULL DEFAULT 0    -- migration 0201: 1 for a token that gave a second factor, 0 else
+    factor         INTEGER NOT NULL DEFAULT 0,   -- migration 0201: 1 for a token that gave a second factor, 0 else
+    handover_hash  TEXT,                         -- migration 0204: SHA-256 of a session's handover token, hex; NULL while it holds none
+    handover_expires_at TEXT,                    -- migration 0204: when that token ends; NULL with it
+    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
 CREATE UNIQUE INDEX tokens_revoke ON tokens (revoke_hash) WHERE revoke_hash IS NOT NULL;  -- migration 0100
 CREATE INDEX tokens_made_by ON tokens (made_by) WHERE made_by IS NOT NULL;  -- migration 0101
+CREATE UNIQUE INDEX tokens_handover_hash ON tokens (handover_hash) WHERE handover_hash IS NOT NULL;  -- migration 0204
 
 CREATE TABLE settings (
     key        TEXT    NOT NULL,   -- 'stale_after', 'poll_interval', 'log.keep_days', 'backups.keep_days_auto', 'auth.key_idle_days', …
@@ -1533,6 +1537,18 @@ which the API does not give for a user without a password.
 Its down part, `0203_password_changed_at.down.sql`, drops the column,
 taking the file back to 202;
 it loses when each password was set, and only that.
+`0204_session_handover.sql`, the fifth of 0.19's block,
+after 0203 (AP ServerTrust, Block 14, D46-B, D52-A),
+adds `tokens.handover_hash`, `handover_expires_at` and `handed_over`
+with their index, additively, keeping `min_reader` 202
+("A session taken to the home address").
+A binary for 202 ignores them; it has no exchange,
+and writes passwords without emptying a hash,
+so after a rollback to one and back a handover token of before
+lives out its four hours at most.
+Its down part, `0204_session_handover.down.sql`, drops them,
+taking the file back to 203;
+it loses the handover tokens held, and which sessions were moved home.
 
 Rules:
 
@@ -2103,6 +2119,28 @@ whoever made it, as the API revokes it neither by a revoke nor with its user
 `massimo user`, which runs no bootstrap, knows no such hash.
 A key's end, by its end date, takes none:
 an heir lives past its maker's end, and only a revoke reaches it.
+
+### A session taken to the home address
+
+A session of a sign-in may hold one handover token,
+with which a browser takes it to the box's home address
+(docs/api-v1.md, "A session taken to the home address").
+The store keeps its hash alone, on the session's row (`handover_hash`),
+and its end four hours on (`handover_expires_at`).
+A new one replaces it.
+Every function that sets or removes a password empties the user's hashes:
+`SetPassword` and `SetOpaqueRecord` with their kin,
+a password chosen at a one-time code's sign-in, a rename, Key only,
+a one-time code in a password's place, a new key and a restore.
+A sign-in's rehash of a hash or upgrade of a record changes no password
+and leaves them.
+The exchange empties the hash, checks the session again by the rule alive,
+ends it as a revoke does and makes the new one, in one transaction,
+so that of two at once one succeeds.
+The new session has `handed_over` 1, the old one's `factor`
+and a label that names the old one's;
+it is otherwise a session of a sign-in,
+and it holds no handover token.
 
 ### A token's revoke code
 
@@ -3862,6 +3900,9 @@ A restore, in this order:
      the sessions of a user removed among them.
      A target that holds a copy of a pinned backup stays whatever the backup says,
      so that the backup taken first keeps its copy and undoes the restore by its id.
+   - Whatever the scopes, every session's handover token is emptied
+     (section 6, "A session taken to the home address"),
+     since the restore may bring other passwords.
    - With users and sign-in or the integrations,
      a push subscription made through an integration whose identity no longer acts
      for its user once the scopes are replaced goes,

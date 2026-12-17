@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/applink"
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+)
+
+const (
+	// homeName is the address the box announces in the tests, homeURL its
+	// exchange's, homePeer a browser of the home network and proxyPeer a
+	// trusted proxy in it.
+	homeName  = "home.example.invalid:62910"
+	homeURL   = "https://" + homeName + "/api/v1/login/handover"
+	homePeer  = "10.0.0.5:40000"
+	proxyPeer = "10.0.0.9:40000"
+)
+
+// handoverServer is a server that announces homeName, with anna signed in
+// by her password.
+type handoverServer struct {
+	*rig
+	st      *store.Store
+	anna    store.User
+	session string
+}
+
+func newHandoverServer(t *testing.T) *handoverServer {
+	t.Helper()
+	opts := askingOptions(t, t.TempDir(), "secret")
+	lan, err := applink.ParseHosts(homeName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.LAN = lan
+	trusted, err := ParseTrustedProxies("10.0.0.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.TrustedProxies = trusted
+	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
+	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.session = passwordSignIn(t, h.ts, "anna", "placeholder-pass-1")
+	return h
+}
+
+// token asks for the handover token of a session.
+func (h *handoverServer) token(t *testing.T, bearer string) string {
+	t.Helper()
+	code, text := callAPI(t, h.ts, "POST", "/api/v1/me/handover", bearer, "")
+	var out struct {
+		Token   string    `json:"token"`
+		Expires time.Time `json:"expires_at"`
+	}
+	if json.Unmarshal([]byte(text), &out); code != 200 || out.Token == "" {
+		t.Fatalf("handover token: %d %s", code, text)
+	}
+	if d := time.Until(out.Expires); d < store.HandoverLifetime-time.Minute || d > store.HandoverLifetime {
+		t.Errorf("it lives %v", d)
+	}
+	return out.Token
+}
+
+// exchange is a request for the exchange of a token, from peer at url, with
+// the headers given; a nil edit keeps it as it is.
+func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Request)) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(`{"token":"`+token+`"}`))
+	r.RemoteAddr = peer
+	r.Header.Set("Content-Type", "application/json")
+	if edit != nil {
+		edit(r)
+	}
+	rec := httptest.NewRecorder()
+	h.s.Handler().ServeHTTP(rec, r)
+	return rec
+}
+
+// taken is the session an exchange answered.
+func taken(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var out struct {
+		Token string `json:"token"`
+		User  struct {
+			Name string `json:"name"`
+		} `json:"user"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Token == "" || out.User.Name != "anna" {
+		t.Fatalf("exchange: %d %s", rec.Code, rec.Body.String())
+	}
+	return out.Token
+}
+
+// The exchange gives a session of the user in the place of the one that
+// held the token, with its rights and factor mark alone: the old one ends,
+// the new one asks for the password at its first change that gives access
+// and gets no handover token. The audit names both sessions and the
+// address, and no row or log line holds a token.
+func TestHandover(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	old, ok, err := h.st.TokenByHash(t.Context(), store.HashToken(h.session))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	mark := h.log.Mark()
+	token := h.token(t, h.session)
+	rec := h.exchange(token, homePeer, homeURL, nil)
+	made := taken(t, rec)
+
+	if code, _ := callAPI(t, h.ts, "GET", "/api/v1/me", h.session, ""); code != 401 {
+		t.Errorf("the old session: %d", code)
+	}
+	var me meView
+	if code := getJSON(t, h.ts, made, "/api/v1/me", &me); code != 200 || me.User.Name != "anna" || me.PasswordUntil != nil {
+		t.Errorf("the new session: %d %+v", code, me)
+	}
+	code, answer := askedWith(t, h.ts, "POST", "/api/v1/users/anna/tokens", made, `{"label":"x"}`, "")
+	wantAsk(t, "a change that gives access", code, answer, 403, "password_needed")
+	if code, text := callAPI(t, h.ts, "POST", "/api/v1/me/handover", made, ""); code != 403 || answerCode(text) != "handover_refused" {
+		t.Errorf("a handover for it: %d %s", code, text)
+	}
+	tok, ok, err := h.st.TokenByHash(t.Context(), store.HashToken(made))
+	if err != nil || !ok || tok.Factor != old.Factor || !strings.HasPrefix(tok.Label, "Moved home from ") || tok.ParentID != 0 {
+		t.Errorf("the new session %+v %v %v", tok, ok, err)
+	}
+	// used up
+	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 || answerCode(rec.Body.String()) != "handover_gone" {
+		t.Errorf("a second time: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rows, err := h.st.AuditList(t.Context(), time.Time{}, 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		for _, secret := range []string{token, made} {
+			if strings.Contains(string(row.Detail), secret) || strings.Contains(row.Target, secret) {
+				t.Errorf("the audit row %s holds a token: %s", row.Action, row.Detail)
+			}
+		}
+		if row.Action == "session.handover" && row.Result == store.ResultOK {
+			found = true
+			var d struct {
+				From int64 `json:"from_token"`
+				To   int64 `json:"to_token"`
+			}
+			json.Unmarshal(row.Detail, &d)
+			if d.From != old.ID || d.To != tok.ID || row.TokenID != old.ID || row.Remote != "10.0.0.5" || row.Target != "user:anna" {
+				t.Errorf("the row %+v %s", row, row.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Error("no audit row of the exchange")
+	}
+	if h.log.Count(mark, func(r testkit.Record) bool { return r.Msg == "api: session handed over" }) != 1 {
+		t.Error("no log line of the exchange")
+	}
+	for _, r := range h.log.Since(mark, nil) {
+		for _, secret := range []string{token, made, h.session} {
+			if strings.Contains(r.Line, secret) {
+				t.Errorf("a log line holds a token: %s", r.Msg)
+			}
+		}
+	}
+}
+
+// An exchange is taken from the home network alone, straight to the box,
+// under one of its announced addresses; a refused one uses the token up
+// not, and counts nothing.
+func TestHandoverNotHome(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	header := func(name string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(name, "x") }
+	}
+	for name, c := range map[string]struct {
+		peer, url string
+		edit      func(*http.Request)
+	}{
+		"the loopback":            {peer: "127.0.0.1:40000"},
+		"the loopback, IPv6":      {peer: "[::1]:40000"},
+		"a public address":        {peer: "203.0.113.5:40000"},
+		"a public address, IPv6":  {peer: "[2001:db8::5]:40000"},
+		"a trusted proxy":         {peer: proxyPeer},
+		"without TLS":             {edit: func(r *http.Request) { r.TLS = nil }},
+		"another name":            {url: "https://other.example.invalid:62910/api/v1/login/handover"},
+		"another port":            {url: "https://home.example.invalid/api/v1/login/handover"},
+		"the request's own local": {url: "https://10.0.0.1:62910/api/v1/login/handover"},
+		"X-Forwarded-For":         {edit: header("X-Forwarded-For")},
+		"X-Forwarded-Proto":       {edit: header("X-Forwarded-Proto")},
+		"X-Forwarded-Host":        {edit: header("X-Forwarded-Host")},
+		"X-Forwarded-Port":        {edit: header("X-Forwarded-Port")},
+		"X-Real-IP":               {edit: header("X-Real-IP")},
+		"Forwarded":               {edit: header("Forwarded")},
+		"Cf-Connecting-IP":        {edit: header("Cf-Connecting-IP")},
+		"True-Client-IP":          {edit: header("True-Client-IP")},
+		"Via":                     {edit: header("Via")},
+	} {
+		if c.peer == "" {
+			c.peer = homePeer
+		}
+		if c.url == "" {
+			c.url = homeURL
+		}
+		if rec := h.exchange(token, c.peer, c.url, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// still good, from a link-local address
+	taken(t, h.exchange(token, "[fe80::1%25eth0]:40000", homeURL, nil))
+}
+
+// A token is given to a session of a sign-in alone.
+func TestHandoverIssue(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	refused := func(what, bearer string, headers map[string]string) {
+		t.Helper()
+		resp, text := callWith(t, h.ts, "POST", "/api/v1/me/handover", bearer, "", headers)
+		if resp.StatusCode != 403 || answerCode(text) != "handover_refused" {
+			t.Errorf("%s: %d %s", what, resp.StatusCode, text)
+		}
+	}
+	_, key, err := h.st.AddKey(t.Context(), h.anna.ID, store.KeyOptions{Label: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("an API key", key, nil)
+	code, text := callAPI(t, h.ts, "POST", "/api/v1/login/key", key, "")
+	var made struct {
+		Token string `json:"token"`
+	}
+	if json.Unmarshal([]byte(text), &made); code != 200 {
+		t.Fatalf("login by key: %d %s", code, text)
+	}
+	refused("a session from a key", made.Token, nil)
+	_, haKey := registerHA(t, h.st, []string{"read"})
+	refused("an integration's key", haKey, nil)
+	refused("an integration's call for a user", haKey, as(haAnna, LevelView))
+	// a session that was open before, made without a sign-in's request
+	h.token(t, signedIn(t, h.st, "anna"))
+}
+
+// A wrong token counts against the address as a wrong bearer does; one
+// that ended with its session does not.
+func TestHandoverCounted(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	ended := h.token(t, h.session)
+	if code, text := callAPI(t, h.ts, "POST", "/api/v1/logout", h.session, ""); code != 200 {
+		t.Fatalf("logout: %d %s", code, text)
+	}
+	for i := range 30 {
+		if rec := h.exchange(ended, homePeer, homeURL, nil); rec.Code != 401 {
+			t.Fatalf("an ended one, %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	locked := 0
+	for i := range 30 {
+		rec := h.exchange("wrong"+strconv.Itoa(i), homePeer, homeURL, nil)
+		if rec.Code == 429 {
+			locked++
+		} else if rec.Code != 401 {
+			t.Fatalf("a wrong one: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if locked == 0 {
+		t.Error("wrong tokens lock nothing out")
+	}
+}

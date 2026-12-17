@@ -330,6 +330,32 @@ async function oidcReturn() {
   }
 }
 
+// --- a session handed over to the home address --------------------------
+
+// takeHandover asks about the session the page was opened with (handedOver,
+// boot.js; AP ServerTrust, Block 14, D46-B, D52-A): "Continue as <name>?",
+// also where this browser has a session of its own, and only on Continue is
+// the token exchanged. The name only says what is asked: where the server
+// answers another user's session, that session is ended and the handover no
+// longer works. A session the page held is ended as a new token replaces it.
+// Nothing in the app, which takes its own way home.
+async function takeHandover() {
+  const link = handedOver;
+  handedOver = null;
+  if (!link || appBridge()) return;
+  endLoading(); // the question is the page's next state
+  await MassimoParts.askHandover(link.user, async () => {
+    const made = await apiRequest("POST", "api/v1/login/handover", { token: link.token }, { auth: false });
+    if (!made.user || made.user.name !== link.user) {
+      endSession(made.token);
+      throw Object.assign(new Error(t("err.handover_gone")), { status: 401 });
+    }
+    const old = state.token;
+    setToken(made.token);
+    endSession(old);
+  });
+}
+
 // renderLoginProviders hands the sign-in's card the enabled providers,
 // a button each (ui/src/signin/Card.tsx); none in the app, whose WebView
 // the providers refuse.
@@ -460,6 +486,7 @@ async function forgetSession(synced) {
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   state.homeRead = false;
+  store(HANDOVER_KEY, null); // header.js: the handover token of the session that ended
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
   closeEvents();
@@ -841,6 +868,7 @@ function afterLogin(read = true) {
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
       MassimoParts.notify.renew(); // ui/src/notify/
+      loadHomeAddress().then(keepHandover); // header.js, as at the page's start
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again

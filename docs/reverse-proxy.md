@@ -239,6 +239,20 @@ with no internet, or behind a router that does not loop back.
 A proxy on the internet needs none.
 The box tells both to signed-in users.
 
+In a browser, "Open at home address" takes the page's session along:
+the page at home asks "Continue as <name>?"
+and, on Continue, the box moves the session there
+(docs/api-v1.md, "A session taken to the home address").
+The box does that only for a request that came to it straight
+from the home network, under one of the addresses it names:
+a request with a header a proxy adds, or from `-trusted-proxies`,
+is refused, and the user signs in as before.
+A proxy or forwarder that passes the TCP or TLS connection through unread
+adds no header;
+where one stands in the home network in front of the box's own address,
+name it in `-trusted-proxies`,
+or the box cannot tell its requests from a browser's at home.
+
 ## nginx
 
 ```nginx
