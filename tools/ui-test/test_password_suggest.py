@@ -86,7 +86,7 @@ SPOKEN = """() => {
     return copy.textContent;
   };
   for (const el of document.querySelectorAll('[role=status], [aria-live], [role=alert]')) out.push(told(el));
-  for (const el of document.querySelectorAll('[aria-label], [title]')) out.push(el.getAttribute('aria-label') || '', el.getAttribute('title') || '');
+  for (const el of document.querySelectorAll('[aria-label], [title], [data-tip]')) out.push(el.getAttribute('aria-label') || '', el.getAttribute('title') || '', el.getAttribute('data-tip') || '');
   return out;
 }"""
 
@@ -136,12 +136,13 @@ NEXT = {"words": "password.suggestWords", "chars": "password.suggestChars"}
 
 
 def says_next(page, field, kind, what):
-    """The dice labelled, aria-label and title, by what its next press
-    gives: five words or twenty characters."""
+    """The dice labelled, aria-label and tooltip (data-tip), by what its
+    next press gives: five words or twenty characters; no title of the
+    browser's."""
     dice = dice_of(page, field)
     want = page_text(page, NEXT[kind])
-    got = [dice.get_attribute("aria-label"), dice.get_attribute("title")]
-    assert got == [want, want], f"{field}: {what}: the dice says {kind} next: {got}"
+    got = [dice.get_attribute("aria-label"), dice.get_attribute("data-tip"), dice.get_attribute("title")]
+    assert got == [want, want, None], f"{field}: {what}: the dice says {kind} next: {got}"
 
 
 # What the field's row holds besides its label and the field's box: the
@@ -267,7 +268,7 @@ SHOWN_LINE = """([field, worst]) => {
     copy: {role: copy.getAttribute('role'), tabindex: copy.getAttribute('tabindex'), name: copy.getAttribute('aria-label'), title: copy.getAttribute('title'),
            copyable: copy.classList.contains('copyable'), words: text ? text.data : null,
            wordsHidden: !!hiddenWords && copy.contains(hiddenWords) && hiddenWords !== copy, spanHidden: copy.getAttribute('aria-hidden')},
-    icon: icon ? {name: icon.getAttribute('aria-label'), title: icon.getAttribute('title'), tag: icon.tagName,
+    icon: icon ? {name: icon.getAttribute('aria-label'), title: icon.getAttribute('data-tip'), native: icon.getAttribute('title'), tag: icon.tagName,
                   after: i.left >= c.right - 0.5, within: i.right <= f.right + 0.5 && i.top >= l.top - 0.5 && i.bottom <= l.bottom + 0.5} : null,
     order: tabbable.map((el) => (el === copy ? 'copy' : el === icon ? 'icon' : el.tagName)),
     lines: text ? countLines(copy) : 0, breaks, most, room: c.width,
@@ -320,7 +321,8 @@ def shown_line(page, field, value):
     assert c["role"] == "button" and c["tabindex"] == "0" and c["copyable"] and c["name"] == name and c["title"] == name, \
         f"{field}: the suggestion copies itself, named {name!r}: {c}"
     assert c["wordsHidden"] and c["spanHidden"] is None, f"{field}: its words hidden from a screen reader inside the copy: {c}"
-    assert i is not None and i["tag"] == "BUTTON" and i["name"] == name and i["title"] == name, f"{field}: its copy icon, named alike: {i}"
+    assert i is not None and i["tag"] == "BUTTON" and i["name"] == name and i["title"] == name and i["native"] is None, \
+        f"{field}: its copy icon, named alike, its tooltip the page's and no title: {i}"
     assert s["order"] == ["copy", "icon"], f"{field}: the copy, then its icon, to the keyboard: {s['order']}"
     assert s["after"] and s["before"] and s["under"] and s["inside"], f"{field}: right under the field, before the rule's line: {s}"
     assert abs(s["width"] - s["rowWidth"]) <= 0.5 and s["fontSize"] == "16px", f"{field}: the row's width, 16 px: {s}"
@@ -877,7 +879,7 @@ def test_the_dice_names_its_next_kind_in_every_language(new_context, case, watch
 
         def says(kind, what):
             want = said[0 if kind == "words" else 1]
-            got = [dice.get_attribute("aria-label"), dice.get_attribute("title")]
+            got = [dice.get_attribute("aria-label"), dice.get_attribute("data-tip")]
             assert got == [want, want], f"{lang}: {what}: the dice says {kind} next in its words, {want!r}: {got}"
         says("words", "before the first press")
         v = press(page, "setup-password")

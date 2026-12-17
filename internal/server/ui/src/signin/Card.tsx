@@ -81,7 +81,7 @@ import { ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
 import { hid } from "../shared/cls";
 import { Select } from "../shared/field";
-import { Icon } from "../shared/icon";
+import { Icon, IconButton } from "../shared/icon";
 import { languageOptions, tParts, useLang } from "../shared/lang";
 import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
@@ -104,7 +104,7 @@ function Menu() {
   useLang(); // the language and the mode chosen are state.settings', signals (shared/data.ts)
   const servers = !!appConnect();
   return (
-    <Dropdown id="login-menu" cls="nav-menu login-menu" summaryCls="nav-btn" label={t("login.menu")} summary={<Icon symbol="icon-menu" cls="ni" />}>
+    <Dropdown id="login-menu" cls="nav-menu login-menu" summaryCls="nav-btn" label={t("login.menu")} icon summary={<Icon symbol="icon-menu" cls="ni" />}>
       <VersionRow id="login-menu-version" />
       <hr class="menu-sep" />
       <Select label={t("settings.language")} id="login-lang" wide options={languageOptions()} value={state.settings.lang} onChange={(v) => {
@@ -334,6 +334,7 @@ export function Card() {
     );
   };
   const fpLabel = fpShown && st ? t("connect.loginAs", { name: st.user || "" }) : t("login.fingerprint");
+  const fpWay = busyProps("login-way login-way-fp" + hid(!fpShown), fp.busy, pw.busy || kb.busy);
   const v = version.value;
   const keepFailed = card.keepFailed;
   const code = card.code;
@@ -354,8 +355,8 @@ export function Card() {
       </div>
       <div id="login-row" class="login-row">
         <div id="login-ways" class={"login-ways" + hid(card.waysOff || owner || !!code)} role="group" aria-label={t("login.ways")}>
-          <button type="button" id="login-way-fp" {...busyProps("login-way login-way-fp" + hid(!fpShown), fp.busy, pw.busy || kb.busy)} aria-label={fpLabel} title={fpLabel}
-            onClick={fingerprint}><Icon symbol="icon-fingerprint" cls="ni" /></button>
+          <IconButton symbol="icon-fingerprint" id="login-way-fp" cls={fpWay.class} disabled={fpWay.disabled} aria-busy={fpWay["aria-busy"]} label={fpLabel}
+            onClick={fingerprint} />
           {WAYS.map(([w, key]) => (
             <button key={w} type="button" class="login-way" data-way={w} aria-pressed={way === w ? "true" : "false"} onClick={() => chooseWay(w)}>{t(key)}</button>
           ))}

@@ -49,11 +49,15 @@
  * grown, or the window shrunk, so far that not even LEAST of it fits there:
  * then the page is scrolled for it as when it opened. A button that
  * is pinned itself, in the header or a page's row, stays where it is
- * whatever the page does, so the page does not scroll for it. No box opens
- * upward, but one in a modal dialog, whose edge would cut it off: a box placed
- * under its button (under) is fixed in the window there, past the dialog's
- * edge, follows its button as the dialog scrolls, and is moved up where it
- * would end below the window.
+ * whatever the page does, so the page does not scroll for it. No box of the
+ * stack opens upward, but one in a modal dialog, whose edge would cut it off: a
+ * box placed under its button (under) is fixed in the window there, past the
+ * dialog's edge, follows its button as the dialog scrolls, and is moved up
+ * where it would end below the window. What opens above its button is a
+ * tooltip (tooltip.tsx), which is no box of the stack: it closes no menu or
+ * tip and counts nothing for Back. It is placed by across, which the file
+ * exports for it, above its button and centred on it, under it where there is
+ * no room above, and lies in the modal dialog its button is in (modalOf).
  *
  * It imports Preact and its signals alone, so that a bundle of its own, the
  * app's page's, can have it.
@@ -94,8 +98,8 @@ export interface Floating {
   leave?: boolean;
   /** Puts it under its button, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
   under?: boolean;
-  /** With under, the button's edge the box lines up with; "left" where not given. */
-  align?: "left" | "right";
+  /** With under, the button's edge the box lines up with, or "center" on its middle; "left" where not given. */
+  align?: "left" | "right" | "center";
 }
 
 /** A box float has taken. */
@@ -419,20 +423,25 @@ function pageUnder(o: Open, box: HTMLElement): void {
  * across puts a box inside the window's sides, EDGE from them. With under, it
  * is put GAP under its button, wherever the markup holds it (placed where a
  * left and top of 0 put it, and moved from there), its left edge with the
- * button's, or with align "right" its right one, and from there just as far
- * as it takes to be inside. Without under it stays where the style sheet puts
- * it; where that runs out of the window, it goes to its button's other edge
- * where it fits there, else just inside.
+ * button's, or with align "right" its right one, or with "center" its middle
+ * on the button's, and from there just as far as it takes to be inside; with
+ * above too, GAP above the button where the box then stays EDGE inside the
+ * window's top, else under it as before. Without under it stays where the
+ * style sheet puts it; where that runs out of the window, it goes to its
+ * button's other edge where it fits there, else just inside. Exported for a
+ * box that is not in the file's stack (tooltip.tsx).
  */
-function across(box: HTMLElement, button: HTMLElement, under?: boolean, align?: Floating["align"]): void {
+export function across(box: HTMLElement, button: HTMLElement, under?: boolean, align?: Floating["align"], above?: boolean): void {
   Object.assign(box.style, under ? { left: "0px", right: "auto", top: "0px" } : { left: "", right: "" });
   const b = button.getBoundingClientRect();
   const r = box.getBoundingClientRect();
   const width = document.documentElement.clientWidth;
   const inside = (x: number) => Math.max(EDGE, Math.min(x, width - EDGE - r.width));
   if (under) {
-    const x = inside(align === "right" ? b.right - r.width : b.left);
-    Object.assign(box.style, { left: x - r.left + "px", top: b.bottom + GAP - r.top + "px" });
+    const x = inside(align === "right" ? b.right - r.width : align === "center" ? b.left + (b.width - r.width) / 2 : b.left);
+    const up = b.top - GAP - r.height;
+    const y = above && up >= EDGE ? up : b.bottom + GAP;
+    Object.assign(box.style, { left: x - r.left + "px", top: y - r.top + "px" });
     return;
   }
   const fits = (x: number) => x >= EDGE - 0.5 && x + r.width <= width - EDGE + 0.5;
@@ -457,7 +466,7 @@ function modals(): HTMLDialogElement[] {
 }
 
 /** modalOf is the modal dialog (modals) an element is in, null for none. */
-function modalOf(el: Element | null | undefined): Element | null {
+export function modalOf(el: Element | null | undefined): Element | null {
   return (el && modals().find((d) => d.contains(el))) || null;
 }
 

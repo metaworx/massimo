@@ -910,7 +910,7 @@ function settingsPanel(s, tab) {
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
-  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), title: t("action.close") }, () => closeSettingsAsked());
+  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), icon: true }, () => closeSettingsAsked());
   const head = elem("div", "server-panel-head", textEl("h3", shownName(s), "server-panel-title"), close);
   for (const [key, sec] of [["login", login], ["info", info]]) {
     sec.id = `server-section-${n}-${key}`;

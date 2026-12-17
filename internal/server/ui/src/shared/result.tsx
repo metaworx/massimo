@@ -21,6 +21,7 @@ import { type ComponentChildren, Fragment } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Outcome } from "./action";
 import { Countdown, useHold } from "./countdown";
+import { tipAttrs } from "./icon";
 import { useLang } from "./lang";
 import { msOf } from "./time";
 
@@ -174,7 +175,7 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
       {...hold}>
       <span class="result-text" role={role}><Fragment key={life?.n}>{shown?.text}</Fragment></span>
       {children}
-      {x && res && <button type="button" class="result-x" hidden={!shown} aria-label={t("action.close")} title={t("action.close")} onClick={close} />}
+      {x && res && <button type="button" class="result-x" hidden={!shown} aria-label={t("action.close")} {...tipAttrs(t("action.close"))} onClick={close} />}
     </p>
   );
 }

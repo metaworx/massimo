@@ -69,6 +69,7 @@ import { fmtShortTime, speedHost } from "./shared/time";
 import { type ToastPart, toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
 import { stayHost } from "./shared/toaststore";
+import { mountTooltip } from "./shared/tooltip";
 
 /** The parts the plain code calls, by region. */
 export interface MassimoParts {
@@ -260,4 +261,5 @@ register("signedOut", () => {
 });
 window.MassimoParts = parts as unknown as MassimoParts;
 mountToasts();
+mountTooltip();
 toastsReady(); // the calls made before the parts ran (components.js)

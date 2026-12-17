@@ -599,26 +599,28 @@ def scroll_width(page):
 
 def named_buttons(page, where):
     """Every button of the page has an accessible name: its text, an
-    aria-label, an aria-labelledby or a title. The scripts build most of
-    them, so this runs on every page the tests open."""
+    aria-label, an aria-labelledby or a title (an icon-only button's, its
+    tooltip, a data-tip). The scripts build most of them, so this runs on
+    every page the tests open."""
     nameless = page.evaluate("""() => [...document.querySelectorAll('button')].filter((b) => {
       const by = (b.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => document.getElementById(id))
         .filter((e) => e).map((e) => e.textContent).join('');
-      return ![b.textContent, b.getAttribute('aria-label'), b.title, by].some((n) => n && n.trim());
+      return ![b.textContent, b.getAttribute('aria-label'), b.title, b.dataset.tip, by].some((n) => n && n.trim());
     }).map((b) => b.outerHTML.slice(0, 160))""")
     assert not nameless, f"every button has a name on {where}: {nameless}"
 
 
-def ax_name(page, selector):
+def ax_name(page, selector, what="name"):
     """The accessible name Chromium gives the element selector finds,
-    as a screen reader is told it (its accessibility tree, through CDP)."""
+    as a screen reader is told it (its accessibility tree, through CDP);
+    with what="description", its accessible description."""
     cdp = page.context.new_cdp_session(page)
     try:
         cdp.send("Accessibility.enable")
         root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
         node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
         nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
-        return nodes[0].get("name", {}).get("value")
+        return nodes[0].get(what, {}).get("value")
     finally:
         cdp.detach()
 
@@ -1820,7 +1822,7 @@ def copies(page, sel, value, name, keeps_text=False):
     (src/shared/copy.tsx; the icon the button right after it in its
     copy-pair), the clipboard granted (grant_clipboard): a button to the
     keyboard, it and its icon named name for a screen reader and as the
-    tooltip, value in neither; a click on it, Enter and Space on it, and
+    tooltip (the text's title, the icon's data-tip), value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
     each. With keeps_text (the connect page's fingerprints, connect.js
     fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
@@ -1829,13 +1831,14 @@ def copies(page, sel, value, name, keeps_text=False):
     assert value, f"{sel}: something to copy"
     text, icon = page.locator(sel), page.locator(sel + " + .copy-icon")
     assert text.get_attribute("role") == "button" and text.get_attribute("tabindex") == "0", f"{sel}: a button to the keyboard"
-    named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label")]
+    named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label"), icon.get_attribute("data-tip")]
+    assert icon.get_attribute("title") is None, f"{sel}: its icon shows the page's tooltip, no title of the browser's"
     if keeps_text:
-        assert named == [None, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
+        assert named == [None, name, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
         assert page.get_by_role("button", name=value, exact=True).count() == 1, f"{sel}: its text is its accessible name"
         named = named[1:]
     else:
-        assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
+        assert named == [name] * 4, f"{sel}: it and its icon named {name!r}: {named}"
     assert not any(value in (n or "") for n in named), f"{sel}: its name and tooltip do not tell what it copies"
     for what, act in (("a click on it", text.click), ("Enter on it", lambda: (text.focus(), page.keyboard.press("Enter"))),
                       ("Space on it", lambda: (text.focus(), page.keyboard.press("Space"))), ("a click on its icon", icon.click)):
@@ -2471,6 +2474,114 @@ def wait_bubble_foot(page, text, seconds=3):
                 raise gave_up("wait_bubble_foot", seconds, err) from err
             return where
         page.wait_for_timeout(50)
+
+
+# --- the tooltip ------------------------------------------------------------
+
+# The page's tooltip (ui/src/shared/tooltip.tsx) while it shows: its text,
+# role and aria-hidden, its box, the window's size, the modal dialog it is
+# drawn in (null for the body) and its z-index; null while it does not
+# show. #tooltip is drawn while a tip shows, and not otherwise.
+TOOLTIP = """() => {
+  const b = document.getElementById('tooltip');
+  if (!b || !b.getClientRects().length) return null;
+  const r = b.getBoundingClientRect();
+  const d = b.closest('dialog');
+  return { text: b.textContent, role: b.getAttribute('role'), hidden: b.getAttribute('aria-hidden'), left: r.left, right: r.right, top: r.top,
+           bottom: r.bottom, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight,
+           dialog: d ? d.id || d.className || 'dialog' : null, z: Number(getComputedStyle(b).zIndex) };
+}"""
+
+# Where the tooltip shows against the element of sel: "above" or "below" it,
+# at most 8 px from it, centred on it or, where the window has no room for
+# that, 16 px inside the window's side, and inside the window; else what is
+# wrong. Its text is the element's data-tip, and where a modal dialog is
+# open it is drawn in the dialog that holds the element, the top layer
+# hiding what is in the body.
+TOOLTIP_AT = """(sel) => {
+  const b = document.getElementById('tooltip');
+  const el = document.querySelector(sel);
+  if (!el) return 'no element ' + sel;
+  if (!b || !b.getClientRects().length) return 'no tooltip';
+  if (b.textContent !== el.dataset.tip) return 'it says ' + JSON.stringify(b.textContent) + ', not ' + JSON.stringify(el.dataset.tip);
+  const dialog = el.closest('dialog');
+  if (dialog && !dialog.contains(b)) return 'outside its dialog';
+  if (!dialog && b.closest('dialog')) return 'in a dialog the element is not in';
+  const r = b.getBoundingClientRect(), c = el.getBoundingClientRect();
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  if (r.left < -0.5 || r.right > w + 0.5 || r.top < -0.5 || r.bottom > h + 0.5) return 'outside the window: ' + JSON.stringify(r);
+  const off = (r.left + r.right) / 2 - (c.left + c.right) / 2;
+  if (Math.abs(off) > 1 && !(off > 0 ? r.left <= 16.5 : r.right >= w - 16.5)) return 'not centred on it: ' + off.toFixed(1) + ' px';
+  if (r.bottom <= c.top + 0.5 && c.top - r.bottom <= 8) return 'above';
+  if (r.top >= c.bottom - 0.5 && r.top - c.bottom <= 8) return 'below';
+  return 'far from it: ' + JSON.stringify({ tooltip: r, it: c });
+}"""
+
+
+# The icon-only buttons and summaries the page shows now, in the page's
+# open menus and fold-ups only where the user can see them: each as
+# where it is, its name, its title, its tip, its description. A text of
+# letters or digits makes a button no icon-only one; a character such as ×
+# or ⋯ does not.
+ICON_ONLY = """() => {
+  const where = (e) => { const p = []; for (let x = e; x && x !== document.body && p.length < 4; x = x.parentElement) p.push(x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + (typeof x.className === 'string' && x.className.trim() ? '.' + x.className.trim().split(/\\s+/).slice(0, 2).join('.') : '')); return p.join(' < '); };
+  const closed = (e) => {
+    for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+      const sum = d.querySelector(':scope > summary');
+      if (!d.open && !(sum && sum.contains(e))) return true;
+    }
+    return false;
+  };
+  const out = [];
+  for (const el of document.querySelectorAll('button, summary, a.icon-btn')) {
+    if (!el.getClientRects().length || closed(el) || el.closest('[hidden], .hidden')) continue;
+    const text = (el.innerText || '').trim();
+    if (/[\\p{L}\\p{N}]/u.test(text.replace(/[⌃⌄]/g, ''))) continue;
+    out.push({ at: where(el), name: el.getAttribute('aria-label'), title: el.getAttribute('title'), tip: el.dataset.tip || null, desc: el.getAttribute('aria-description') });
+  }
+  return out;
+}"""
+
+def lacking_tooltip(page, where):
+    """The icon-only buttons and summaries the page shows now (ICON_ONLY)
+    as (the list of where each is, what is wrong with each): each has the
+    page's tooltip, data-tip, which says its description, that is its title
+    where it had one that says more than its name, else its name; has a
+    name; and has no title of the browser's, which would show a second
+    tooltip. where names the page's state in each line."""
+    seen, wrong = [], []
+    for e in page.evaluate(ICON_ONLY):
+        seen.append(e["at"])
+        tip = e["tip"]
+        if not tip:
+            wrong.append(f"{where}: no tooltip: {e}")
+        elif e["title"] is not None:
+            wrong.append(f"{where}: a title of the browser's beside the tooltip: {e}")
+        elif tip != (e["desc"] or e["name"]):
+            wrong.append(f"{where}: its tip is neither its description nor its name: {e}")
+        elif not e["name"]:
+            wrong.append(f"{where}: no name: {e}")
+    return seen, wrong
+
+
+def tooltip(page):
+    """The page's tooltip while it shows (TOOLTIP), None while it does
+    not."""
+    return page.evaluate(TOOLTIP)
+
+
+def tooltip_at(page, sel):
+    """Where the tooltip shows against the element of sel: "above" or
+    "below" it, else what is wrong (TOOLTIP_AT)."""
+    return page.evaluate(TOOLTIP_AT, sel)
+
+
+def tip_of(page, sel):
+    """What the tooltip of the element of sel says, its data-tip: the
+    element's title where it has one, else its accessible name
+    (ui/src/shared/tooltip.tsx); None for an element with none. A button
+    keeps no native title then, which would show a second tooltip."""
+    return page.evaluate("(sel) => { const e = document.querySelector(sel); return e ? e.dataset.tip || null : undefined; }", sel)
 
 
 # --- one moment ------------------------------------------------------------
@@ -3885,7 +3996,7 @@ EYE_STATE = """(id) => {
                keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
   if (!eye) return out;
   const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect(), br = box.getBoundingClientRect();
-  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
+  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), tip: eye.dataset.tip, title: eye.getAttribute('title'),
     icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
     inside: er.left >= br.left && er.right <= br.right + 0.5 && er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5 && br.right - er.right < 8,
     beside: fr.right <= er.left + 0.5});

@@ -133,7 +133,7 @@ function Menu({ view }: { view: string }) {
   return (
     <>
       <Dropdown id="nav-menu" cls="nav-menu" summaryCls={view in MENU_VIEWS ? "nav-btn active" : "nav-btn"} summaryRef={mainMenuButton} label={label} title={title}
-        arrows={MENU_BUTTONS} summary={
+        icon arrows={MENU_BUTTONS} summary={
           <>
             <Icon symbol="icon-menu" cls="ni" />
             {badge && (

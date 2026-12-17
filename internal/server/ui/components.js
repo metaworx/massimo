@@ -43,12 +43,28 @@ function elem(tag, cls, ...children) {
 
 // buttonOpts reads the options of button and iconButton: a string is the
 // class; an object gives cls, aria (the accessible name, when the text
-// alone does not say it) and title (the tooltip).
+// alone does not say it) and title (the tooltip); with icon the button
+// shows no word (an icon, or a character such as ×), so its tooltip is the
+// page's own, tipped, and not the browser's title.
 function buttonOpts(b, opts) {
   const o = typeof opts === "string" ? { cls: opts } : opts || {};
   if (o.cls) b.className = o.cls;
   if (o.aria) b.setAttribute("aria-label", o.aria);
-  if (o.title) b.title = o.title;
+  if (o.icon) tipped(b, o.title || o.aria, o.aria);
+  else if (o.title) b.title = o.title;
+}
+
+// tipped gives an icon-only element the text of its tooltip, the page's own
+// (data-tip, which ui/src/shared/tooltip.tsx shows on hover, on focus and on
+// a long press, where the browser's title would show on hover alone and not
+// on a phone), and, where that text says more than the element's name, the
+// text as its description for a screen reader, which a title did. Again for
+// a text that changes (copyLabel).
+function tipped(el, tip, name) {
+  if (tip) el.dataset.tip = tip;
+  else delete el.dataset.tip;
+  if (tip && tip !== name) el.setAttribute("aria-description", tip);
+  else el.removeAttribute("aria-description");
 }
 
 // button is a type=button with a text, its options (see buttonOpts) and
@@ -468,20 +484,18 @@ function copyable(el, get, label, { foot = false } = {}) {
 }
 
 // copyLabel names a copyable element: what it copies, for a screen
-// reader and as its tooltip.
+// reader and as its tooltip, the page's where it shows no word (the copy
+// icon), the browser's title where it does.
 function copyLabel(el, label) {
   el.setAttribute("aria-label", label);
-  el.title = label;
+  if (el.textContent.trim()) el.title = label;
+  else tipped(el, label, label);
 }
 
 // copyIcon is a small button with the copy icon that copies what get()
 // returns; label names what it copies; opts as copyable's.
 function copyIcon(get, label, opts) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "copy-icon";
-  b.appendChild(iconEl("icon-copy", "ni"));
-  return copyable(b, get, label, opts);
+  return copyable(iconButton("icon-copy", label, null, "copy-icon"), get, label, opts);
 }
 
 // copyEl is a text that copies itself, as a mono span, and with icon a
@@ -495,9 +509,12 @@ function copyEl(text, { label, icon, cls } = {}) {
 }
 
 // iconButton is a button that shows an icon of the page only, so its
-// name is aria; opts as for button, iconCls the icon's class ("ni").
+// name is aria and its tooltip title where it has one, else aria (the
+// page's tooltip, tipped); opts as for button, iconCls the icon's class
+// ("ni"). A button that shows a character in place of an icon, a ×,
+// is button(character, { icon: true, aria, … }).
 function iconButton(symbol, aria, onClick, opts) {
-  const o = Object.assign({}, typeof opts === "string" ? { cls: opts } : opts, { aria });
+  const o = Object.assign({}, typeof opts === "string" ? { cls: opts } : opts, { aria, icon: true });
   const b = button("", o, onClick);
   b.appendChild(iconEl(symbol, o.iconCls || "ni"));
   return b;

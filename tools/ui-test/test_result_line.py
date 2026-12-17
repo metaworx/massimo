@@ -70,6 +70,7 @@ def test_a_success_goes_after_its_automatic_time(page, case):
         assert said != waiting, f"the outcome: {said!r}"
         close = page.locator(line + " .result-x")
         assert close.is_visible() and close.get_attribute("aria-label") == page.evaluate("t('action.close')"), "a × named Close"
+        assert close.get_attribute("data-tip") == page.evaluate("t('action.close')") and close.get_attribute("title") is None, "its tooltip the page's, no title"
         sizes = page.evaluate("""(s) => { const p = document.querySelector(s), b = p.querySelector('.result-x');
           const height = () => p.getBoundingClientRect().height;
           const box = b.getBoundingClientRect(), withIt = height();

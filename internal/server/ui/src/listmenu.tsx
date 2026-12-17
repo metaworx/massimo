@@ -57,7 +57,7 @@ function ListMenu({ state, act }: { state: { value: ListMenuState }; act: ListMe
   if (!s.version && !s.signOutAll && !s.forgetAll && !s.exit) return null;
   const items = s.signOutAll || s.forgetAll || s.exit;
   return (
-    <Dropdown id="servers-menu" cls="nav-menu servers-menu" summaryCls="nav-btn" label={t("connect.menu")} arrows={MENU_BUTTONS}
+    <Dropdown id="servers-menu" cls="nav-menu servers-menu" summaryCls="nav-btn" label={t("connect.menu")} icon arrows={MENU_BUTTONS}
       summary={<Icon symbol="icon-menu" cls="ni" />}>
       {!!s.version && <VersionRow id="menu-version" value={s.version} named={(v) => t("connect.version", { version: v })} />}
       {!!s.version && items && <hr id="menu-version-sep" class="menu-sep" />}
