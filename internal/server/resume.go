@@ -4,9 +4,11 @@
 package server
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -61,12 +63,84 @@ type subscriber struct {
 	// IntegrationLeftovers, D9-A).
 	told map[string]bool
 	gone chan struct{}
+	// goneOnce, where the subscribers of an apartment's stream share one
+	// gone, makes the close happen once whichever Cube's subscriber falls
+	// behind first; nil for a subscriber of its own.
+	goneOnce *sync.Once
+	// rooms, uids and part are those of a subscriber of an apartment's
+	// stream, for one Cube of it (apartment_events.go): rooms the numbers
+	// of the held rooms, which sees keeps events of and no others (nil for
+	// a Cube's own stream, which sees all), uids the rooms' uuids, which
+	// give the numbers anew where the Cube renumbers (refreshRooms), and
+	// part the Cube's keyed part, which each event it gets is stamped with.
+	// All three are under the runtime's subsMu.
+	rooms map[uint8]bool
+	uids  []string
+	part  string
+}
+
+// end tells the stream to end, once however often it is called.
+func (sub *subscriber) end() {
+	if sub.goneOnce == nil {
+		close(sub.gone)
+		return
+	}
+	sub.goneOnce.Do(func() { close(sub.gone) })
+}
+
+// stamp is the event as the subscriber is handed it: with the Cube's
+// keyed part where the stream is an apartment's.
+func (sub *subscriber) stamp(ev event) event {
+	if sub.part != "" {
+		ev.part = sub.part
+	}
+	return ev
+}
+
+// refreshRooms gives the subscriber of an apartment's stream the numbers
+// its rooms have now, by their uids; the room numbers of a Cube are read
+// from info. subsMu must be held.
+func (sub *subscriber) refreshRooms(info map[uint8]view.RoomInfo) {
+	if sub.rooms == nil {
+		return
+	}
+	rooms := make(map[uint8]bool, len(sub.uids))
+	for n, ri := range info {
+		if slices.Contains(sub.uids, ri.UID) {
+			rooms[n] = true
+		}
+	}
+	sub.rooms = rooms
+}
+
+// aptKinds are the kinds of event an apartment's stream carries, those of
+// a room and its devices; a kind not in the list is dropped, so that one
+// added later does not leak a Cube's own facts (AP Apartments v1.4,
+// Block 7b). mismatch, device_returned and device_replaces are left out:
+// they name a second room, or a predecessor, which belong to the Cube's
+// own view.
+var aptKinds = map[string]bool{
+	"state": true, "change": true, "config": true, "battery": true, "unconfirmed": true,
+	"disagree": true, "drift": true, "clock": true, "wall_reset": true,
+	"error_reset": true, "error_watch": true, "command": true,
+	"device_revived": true, "device_forgotten": true,
+}
+
+// holdsRoom reports whether an apartment's stream shows the event: of a
+// kind of a room and its devices, resolved to one of the held rooms
+// (markRoom). A Cube's own stream shows every event. The Cube's own
+// events, the server's and the user's notifications are none of them.
+func (sub *subscriber) holdsRoom(ev event) bool {
+	if sub.rooms == nil {
+		return true
+	}
+	return aptKinds[ev.Kind] && !ev.server && ev.Notification == nil && ev.inRoom != 0 && sub.rooms[ev.inRoom]
 }
 
 // sees reports whether the subscriber gets an event published for user
 // (0 for every subscriber).
 func (sub *subscriber) sees(ev event, user int64) bool {
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
 }
 
 // replays reports whether the ring's event ev goes to sub as it resumes,
@@ -156,10 +230,64 @@ func (rt *runtime) markRealWall(ev *event) {
 	}
 }
 
+// markRoom sets the room an event resolves to, for the apartment's stream
+// (holdsRoom): its own room where the event has one, else a virtual wall
+// thermostat's (its state's room, else its serial's), else the room the
+// Cube's configuration puts the device in. 0 for none.
+func (rt *runtime) markRoom(ev *event) {
+	switch {
+	case ev.room != 0:
+		ev.inRoom = ev.room
+	case ev.virtual:
+		switch st := ev.State.(type) {
+		case view.Device:
+			ev.inRoom = st.RoomID
+		case *view.Device:
+			if st != nil {
+				ev.inRoom = st.RoomID
+			}
+		}
+		if ev.inRoom == 0 {
+			var n uint8
+			if _, err := fmt.Sscanf(ev.Serial, "VWT%07d", &n); err == nil && view.VirtualSerial(n) == ev.Serial {
+				ev.inRoom = n
+			}
+		}
+	case ev.Device != "":
+		if rf, err := cube.ParseRFAddress(ev.Device); err == nil {
+			if c := rt.client.Snapshot().Config(rf); c != nil {
+				if c.RoomID != cube.HiddenRoom {
+					ev.inRoom = c.RoomID
+				}
+			} else if st, ok := ev.State.(view.Device); ok && st.RoomID != cube.HiddenRoom {
+				// a device the snapshot has dropped (device_forgotten): the
+				// room its state, which the pump took from the snapshot
+				// before the drop, says
+				ev.inRoom = st.RoomID
+			}
+		}
+	}
+}
+
 // publishLocked is publish with subsMu held. A subscriber whose channel
 // is full is dropped and told to end, so that it reconnects and resumes
 // rather than going on with a gap it cannot see.
 func (rt *runtime) publishLocked(ev event, user int64) {
+	rt.markRoom(&ev)
+	if ev.Kind == "metadata" || ev.Kind == "connected" {
+		// a room the Cube deleted drops out of an apartment's stream's set at
+		// once, by its uid (the pump synced the rooms before the event; a
+		// renumbered room is a new room, which the apartment lost)
+		var info map[uint8]view.RoomInfo
+		for _, sub := range rt.subs {
+			if sub.rooms != nil {
+				if info == nil {
+					info = rt.roomInfo()
+				}
+				sub.refreshRooms(info)
+			}
+		}
+	}
 	rt.seq++
 	ev.seq = rt.seq
 	rt.replay = append(rt.replay, published{user: user, ev: ev})
@@ -171,10 +299,10 @@ func (rt *runtime) publishLocked(ev event, user int64) {
 			continue
 		}
 		select {
-		case ch <- ev:
+		case ch <- sub.stamp(ev):
 		default:
 			delete(rt.subs, ch)
-			close(sub.gone)
+			sub.end()
 		}
 	}
 }
@@ -201,7 +329,7 @@ func (rt *runtime) since(last string, sub *subscriber) ([]event, bool) {
 		if p.ev.seq <= seq || !sub.sees(p.ev, p.user) || !sub.replays(p.ev) {
 			continue
 		}
-		out = append(out, p.ev)
+		out = append(out, sub.stamp(p.ev))
 	}
 	return out, true
 }

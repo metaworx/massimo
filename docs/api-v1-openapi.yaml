@@ -2726,6 +2726,79 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/apartments/{id}/events:
+    get:
+      summary: Server-sent events of the apartment's rooms, of every Cube
+      x-capability: read
+      description: |
+        Needs apartments beside read (AP Apartments v1.4, Block 7b). One
+        stream of the events of the rooms the apartment holds and of
+        their devices, of every Cube: state, change, config, battery,
+        unconfirmed, disagree, drift, clock, wall_reset, error_reset,
+        error_watch, command, device_revived and device_forgotten, those
+        that resolve to a held room (mismatch, device_returned,
+        device_replaces and hold are dropped). The Cubes' own events, the server's, the
+        users' notifications and any other kind are dropped, in the
+        replay as live. Each event carries "cube", its Cube's keyed part.
+        A connection opens with the state of the held rooms' devices of
+        each Cube. An id is the whole cursor,
+        "<part>:<epoch>-<number>" for each Cube read from, joined by a
+        comma; a client that reconnects with it in Last-Event-ID or
+        last_event_id gets what came since from each Cube, merged by the
+        events' times, each Cube's own order kept, and no state burst. A
+        Cube the cursor has no item for, or cannot resume, gets a resync
+        event naming it in "cube", then its state, the others resume.
+        The stream promises no order between the events of two Cubes. It
+        ends at the next keep-alive when the apartment is gone, its Cubes
+        or rooms changed, or the caller no longer holds apartments; the
+        client resumes with a new ticket. A keep-alive comment every 30
+        seconds keeps it alive.
+      security:
+        - bearer: []
+        - ticket: []
+        - {}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}
+        - {name: ticket, in: query, description: "Single-use ticket from POST /apartments/{id}/events/ticket", schema: {type: string}}
+        - {name: lang, in: query, description: "The language names are resolved in, as GET /cubes/{sn}/events has it", schema: {type: string, example: de}}
+        - {name: last_event_id, in: query, description: "The last cursor the client read; Last-Event-ID wins where both are given", schema: {type: string}}
+        - {$ref: "#/components/parameters/devicesView"}
+        - {name: Last-Event-ID, in: header, description: "The last cursor the client read", schema: {type: string}}
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/apartments/{id}/events/ticket:
+    post:
+      summary: A single-use ticket that opens the apartment's event stream
+      x-capability: read
+      description: |
+        Needs apartments beside read. Valid for one connection to this
+        apartment's stream within a minute, bound to the apartment's uid:
+        it opens no Cube's stream, and a Cube's ticket not this one. As
+        POST /cubes/{sn}/events/ticket otherwise.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}]
+      responses:
+        "200":
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/apartments/{id}/rooms/{room_uid}/setpoint:
     put:
       summary: Set mode and setpoint of a whole room of an apartment

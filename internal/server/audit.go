@@ -101,6 +101,7 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/backups":                            "backup.take",
 	"DELETE /api/v1/cubes/{sn}/backups/{id}":                     "backup.delete",
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
+	"POST /api/v1/apartments/{id}/events/ticket":                 "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",
@@ -726,6 +727,13 @@ func (s *Server) logChange(a *auditInfo) {
 	rt := s.cubes[strings.ToLower(sn)]
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
+		if ev.Serial != "" {
+			// the device's radio address too, so that a stream resolves the
+			// event's room by it
+			if rf, ok := rt.client.Snapshot().BySerial(ev.Serial); ok {
+				ev.Device = rf.String()
+			}
+		}
 		s.emitBy(rt, ev)
 		return
 	}

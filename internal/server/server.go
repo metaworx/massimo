@@ -33,6 +33,8 @@
 //	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
+//	GET  /api/v1/apartments/{id}/events              the apartment's rooms' events of every Cube, merged
+//	POST /api/v1/apartments/{id}/events/ticket       a single-use ticket that opens the apartment's stream
 //	POST /api/v1/cubes/{sn}/pairing                  start pairing (inclusion mode), {"seconds":60}
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
@@ -880,6 +882,12 @@ type event struct {
 	// real wall thermostat in a room: the stream's view (?devices=) says
 	// which of them a subscriber gets (vwt.go).
 	virtual, wallRoom, realWall bool
+	// inRoom is the room the event resolves to (markRoom), which an
+	// apartment's stream shows it by; 0 for none, the Cube's own events.
+	inRoom uint8
+	// part is the keyed part of the Cube whose event it is, set as an
+	// apartment's stream is handed it (subscriber.stamp), for its writer.
+	part string
 	// seq is the event's number on the Cube's stream, its id there
 	// (resume.go); 0 for an event the stream did not publish.
 	seq uint64
@@ -1950,6 +1958,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
+	apiApt("GET /api/v1/apartments/{id}/events", "read", s.resolveApartment, s.apartmentEvents)
+	apiApt("POST /api/v1/apartments/{id}/events/ticket", "read", s.resolveApartment, s.issueApartmentTicket)
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
@@ -2774,10 +2784,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// open server (auth.go), nor a key's list of addresses narrowed past
 	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
-		q, ok := s.admittedNow(r.Context(), p)
-		if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
-			ok = false
-		}
+		q, ok := s.streamAdmitted(r, p)
 		if !ok {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false

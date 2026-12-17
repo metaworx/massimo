@@ -425,6 +425,7 @@ func (s *Server) deleteApartment(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "apartment:"+a.Key)
 	auditSubject(r, apartmentSubject(a))
 	s.log.Info("apartment removed", "apartment", a.Key, "remote", s.clientIP(r))
+	s.streamNudge.nudge() // its streams end at once
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": a.Key, "uid": a.UUID})
 	return nil
 }
@@ -464,6 +465,7 @@ func (s *Server) apartmentRoom(w http.ResponseWriter, r *http.Request, add bool)
 	subject["room"] = room
 	auditSubject(r, subject)
 	s.log.Info("apartment rooms changed", "apartment", a.Key, "room", room, "added", add, "remote", s.clientIP(r))
+	s.streamNudge.nudge() // its streams end at once
 	writeJSON(w, http.StatusOK, s.apartmentDetailOf(r.Context(), a, st.Now()))
 	return nil
 }

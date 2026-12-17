@@ -312,7 +312,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
@@ -3714,6 +3714,85 @@ and no Cube, result `failed`; it writes a command row too, of the action,
 without a Cube, in state `dropped`.
 One that lacks `apartments` is a row with result `refused` and no command row.
 A read is no row.
+
+#### The apartment's stream: …/{id}/events
+
+AP Apartments v1.4, Block 7b.
+`POST /api/v1/apartments/{id}/events/ticket` gives a single-use ticket, as
+`POST …/cubes/{sn}/events/ticket` does, and `GET /api/v1/apartments/{id}/events`
+(`?ticket=`, or the token in a header, `?devices=`, `?lang=`,
+`Last-Event-ID` or `?last_event_id=`, as the Cube's stream takes them) opens
+**one stream of the apartment's rooms of every Cube** that holds some.
+Both need `apartments` beside `read`, until a stay's scope bounds the view
+(Block 9), and answer `404 apartment_unknown` for an apartment that is none.
+The ticket is bound to the apartment's uid, whichever of key and uid the path
+named, and opens that apartment's stream alone: a Cube's ticket never opens an
+apartment's, nor an apartment's a Cube's, nor one apartment's another's.
+The Cube streams are as they were.
+
+The stream carries the events of the apartment's rooms and of their devices
+(`state`, `change`, `config`, `battery`, `unconfirmed`, `disagree`, `drift`,
+`clock`, `wall_reset`, `error_reset`, `error_watch`, `command`,
+`device_revived`, `device_forgotten`) that
+**resolve to a room the apartment holds**:
+the room an event is of, else the room of its virtual wall thermostat,
+else the room the Cube's configuration has the device in.
+It drops every other event, `mismatch`, `device_returned`, `device_replaces`
+and `hold` among them (the first three name a second room or a predecessor
+device, and belong to the Cube's own view; a `hold` is of no room):
+the Cubes' own (`hello`, `connected`, `disconnected`, `metadata`, `slots`,
+`cube_clock`, `restart`, `update`, `pairing_*`, `paired`, `backup`, `restore_*`,
+`structure`, …), the server's, the
+users' `notification`s, one that resolves to no room, and any kind not in the
+list above.
+The replay drops exactly what the live stream does.
+What the page shows for a Cube's own facts, its connection among them, it reads
+from `GET …/{id}/rooms`.
+Each event carries `cube`, the keyed part of its Cube ("The apartment's view",
+above), and the Cube's own `cube` of a `cube_found` event is never among them.
+
+A connection opens with the state of the devices of the held rooms of each
+Cube, each Cube's events one after the other, and the last of each Cube's
+carries an id.
+**The id is the whole cursor**, on every event that has one:
+`<part>:<epoch>-<seq>`, one item for each Cube read from, in the order of the
+Cubes' serial numbers, joined by `,`; `<part>` is the Cube's keyed part and
+`<epoch>-<seq>` the id the Cube's own stream gives ("GET …/events").
+A client that reconnects sends the last id it read in `Last-Event-ID` or
+`last_event_id`.
+Each Cube is then resumed by its own item: the events after it that the stream
+shows, no state burst.
+A Cube the cursor has no item for, or has one the Cube cannot resume (another
+epoch, a number not issued yet, a malformed item, a number the ring has
+dropped), gets a `resync` event **for that Cube alone**, with its part in `cube`,
+then the state of its held rooms' devices; the page reloads the apartment's
+rooms.
+The other Cubes go on from their items.
+A first connection, with no cursor, has no `resync`.
+
+The events replayed are merged by their times, each Cube's own order kept.
+The live events come as they arrive.
+**The stream promises no order between the events of two Cubes**, only within
+one; a client that needs one order uses the events' `time`.
+
+The stream's room set is read again at each keep-alive and when a Cube's
+`metadata` or `connected` event arrives: a room the Cube deleted drops out of
+the set at its `metadata` event, before the keep-alive that ends the stream
+for the apartment's changed rooms.
+(A Cube that renumbers a room makes a new room, which the apartment does not
+hold, and the old one is lost.)
+
+**The stream ends at its next keep-alive** (every 30 seconds, or at once where
+a change of a user's rights, or a write that puts a room into an apartment or
+takes one out, or deletes an apartment, wakes the streams)
+when its caller would not be let in, as the Cube stream's does,
+and also when the apartment is gone, its Cubes or its rooms have changed
+(a room added or taken out, lost or found again, a Cube
+added, removed or replaced), or the caller no longer holds `apartments`.
+The client takes a new ticket and resumes by its cursor; a Cube that is new to
+the stream is a `resync` of its own.
+A client that falls behind is ended as on the Cube's stream.
+The end of a stay by the clock is not the stream's yet (Block 11).
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
@@ -8063,8 +8142,9 @@ what `changes` from and to where the server knows both (a Cube's `name`,
 and the `subject` it concerns as it was then (a user's `id`, `uuid`, `name`,
 `display_name` and `role`; a role's `id`, `key` and `name`; a key's `id`,
 `uuid`, `name` and its user).
-A change of a Cube is that Cube's line, one of a device carries its `serial`,
-every other is the server's; it names its request's `command`.
+A change of a Cube is that Cube's line, one of a device carries its `serial`
+and its radio address in `device`, every other is the server's;
+it names its request's `command`.
 The queue's, source `queue`:
 `command`, a step of a command on the Cube's radio, with `command` naming the
 request (`GET /api/v1/commands/{id}`) and its `summary` the `step`'s id, its
@@ -8338,6 +8418,9 @@ or, without a store, another token.
 The client's next ticket then asks it to sign in.
 
 ### POST /api/v1/cubes/{sn}/events/ticket
+
+(The apartment's ticket, `POST /api/v1/apartments/{id}/events/ticket`, is the
+same for the apartment's stream: "The apartment's view".)
 
 A single-use ticket for that Cube's event stream, valid for a minute:
 

@@ -1146,7 +1146,8 @@ func newLimiter(opts Options, log *slog.Logger) failureLimiter {
 }
 
 // ticketStore holds the stream tickets: random, single-use, bound to one
-// Cube and to the principal that asked, valid for TicketLifetime.
+// stream, a Cube's ("cube:<key>") or an apartment's ("apt:<uuid>"), and to
+// the principal that asked, valid for TicketLifetime.
 type ticketStore struct {
 	now func() time.Time
 
@@ -1155,7 +1156,7 @@ type ticketStore struct {
 }
 
 type ticket struct {
-	cube    string // lower-case key of the Cube
+	target  string // "cube:" and the lower-case key of the Cube, or "apt:" and the apartment's uuid
 	expires time.Time
 	p       *principal
 }
@@ -1167,9 +1168,9 @@ func newTicketStore(now func() time.Time) *ticketStore {
 	return &ticketStore{now: now, tickets: map[string]ticket{}}
 }
 
-// issue creates a ticket for the event stream of the Cube with the
-// given key, on behalf of p.
-func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, error) {
+// issue creates a ticket for the event stream of the target (cubeTarget,
+// aptTarget), on behalf of p.
+func (s *ticketStore) issue(target string, p *principal) (string, time.Time, error) {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", time.Time{}, err
@@ -1187,13 +1188,13 @@ func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, er
 		return "", time.Time{}, errTooManyTickets
 	}
 	exp := now.Add(TicketLifetime)
-	s.tickets[id] = ticket{cube: cubeKey, expires: exp, p: p}
+	s.tickets[id] = ticket{target: target, expires: exp, p: p}
 	return id, exp, nil
 }
 
 // redeem uses up a ticket and returns its principal when it was valid
-// for the Cube.
-func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
+// for the target: a ticket of one target never opens the other's stream.
+func (s *ticketStore) redeem(id, target string) (*principal, bool) {
 	if id == "" {
 		return nil, false
 	}
@@ -1204,7 +1205,7 @@ func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
 		return nil, false
 	}
 	delete(s.tickets, id)
-	if !t.expires.After(s.now()) || t.cube != cubeKey {
+	if !t.expires.After(s.now()) || t.target != target || target == "" {
 		return nil, false
 	}
 	return t.p, true
@@ -1564,7 +1565,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
 		q := r.URL.Query()
 		ticket, tok := q.Get("ticket"), q.Get("token")
-		if tp, ok := s.tickets.redeem(ticket, strings.ToLower(r.PathValue("sn"))); ok {
+		target := ""
+		if ticket != "" {
+			target = s.streamTarget(ctx, r)
+		}
+		if tp, ok := s.tickets.redeem(ticket, target); ok {
 			// The ticket's caller is asked again before the stream sends
 			// anything, as at each keep-alive: one no longer let in since
 			// the ticket was issued (its key revoked, its user disabled,
@@ -1679,6 +1684,31 @@ func (s *Server) lockedOut(w http.ResponseWriter, ctx context.Context, addrKey, 
 	return nil
 }
 
+// cubeTarget is the ticket target of a Cube's event stream.
+func cubeTarget(sn string) string { return "cube:" + strings.ToLower(sn) }
+
+// aptTarget is the ticket target of an apartment's event stream.
+func aptTarget(uuid string) string { return "apt:" + uuid }
+
+// streamTarget is the ticket target of the event stream the request opens,
+// by its route: the Cube's of {sn}, or the apartment's of {id}, a key or a
+// uid, which is bound by its uuid. "" for an apartment the store does not
+// know, which no ticket is for.
+func (s *Server) streamTarget(ctx context.Context, r *http.Request) string {
+	if sn := r.PathValue("sn"); sn != "" {
+		return cubeTarget(sn)
+	}
+	ref := r.PathValue("id")
+	if ref == "" || s.opts.Store == nil {
+		return ""
+	}
+	a, ok, err := s.opts.Store.Apartment(ctx, ref)
+	if err != nil || !ok {
+		return ""
+	}
+	return aptTarget(a.UUID)
+}
+
 // issueTicket handles POST /cubes/{sn}/events/ticket: a single-use
 // ticket that opens that Cube's event stream within TicketLifetime, so
 // that the token never has to go into a URL.
@@ -1686,7 +1716,22 @@ func (s *Server) issueTicket(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.cube(r); err != nil {
 		return err
 	}
-	id, exp, err := s.tickets.issue(strings.ToLower(r.PathValue("sn")), principalOf(r))
+	return s.writeTicket(w, cubeTarget(r.PathValue("sn")), principalOf(r))
+}
+
+// issueApartmentTicket handles POST /apartments/{id}/events/ticket: the
+// ticket of an apartment's event stream, bound to the apartment's uuid.
+func (s *Server) issueApartmentTicket(w http.ResponseWriter, r *http.Request) error {
+	a, _ := r.Context().Value(apartmentKey).(*store.Apartment)
+	if a == nil {
+		return fail(http.StatusInternalServerError, "the apartment was not resolved")
+	}
+	return s.writeTicket(w, aptTarget(a.UUID), principalOf(r))
+}
+
+// writeTicket issues a ticket for the target and answers it.
+func (s *Server) writeTicket(w http.ResponseWriter, target string, p *principal) error {
+	id, exp, err := s.tickets.issue(target, p)
 	if errors.Is(err, errTooManyTickets) {
 		return refuseSaying(http.StatusServiceUnavailable, err.Error(), codeStreamTicketsTooMany)
 	}
