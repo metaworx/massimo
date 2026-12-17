@@ -43,6 +43,7 @@ import { problemsLabel, roomEntries, unsetReason } from "./facts";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
+import { inApartment, roomKey, roomScope } from "./route";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
 import { SetValue } from "./SetValue";
@@ -151,6 +152,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   const thermostats = room.devices.filter(isThermostat).length;
   const off = !!ui.sending;
   const master = (room.mismatches || []).some((m) => m.finding === "master");
+  // an apartment's view has no route for Delete, Wake up and Repair…: they are not offered (rooms/route.ts)
+  const apt = inApartment(room);
   const remove = useAsk<HTMLElement>({
     get asking() {
       return ui.confirm;
@@ -161,7 +164,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      <Dots cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+      <Dots cls={(thermostats === 0 && (apt || (room.devices.length > 0 && !master))) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
         summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
@@ -174,18 +177,22 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
-        <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
-          closeMenu(tile());
-          remove.ask();
-        }} />
-        <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
-          onClick={() => wakeRoom(room, tile())} />
-        <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
-          closeMenu(tile());
-          toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
-        }} />
+        {!apt && (
+          <>
+            <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
+              closeMenu(tile());
+              remove.ask();
+            }} />
+            <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
+              onClick={() => wakeRoom(room, tile())} />
+            <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
+              closeMenu(tile());
+              toggleRepair(repairScope(roomScope(room), "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
+            }} />
+          </>
+        )}
       </Dots>
-      {remove.asking && (
+      {!apt && remove.asking && (
         <Question ask={remove} kind="warning" text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
           await deleteRoom(room);
           remove.done();
@@ -320,7 +327,7 @@ export function Tile({ room }: { room: PageRoom }) {
   const write = (cls: string, key: string) => busyProps(cls, ui.sending === key, off);
   const modeButton = (cls: string, key: string, send: () => void) => (greyed ? { class: cls, ...greyed } : { ...write(cls, key), onClick: send });
   return (
-    <article ref={ref} class="tile room" data-id={String(room.id)}>
+    <article ref={ref} class="tile room" data-id={String(roomKey(room))}>
       <header class="tile-head">
         <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h2 class="room-name">{room.name}</h2></button>
         <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
@@ -360,7 +367,7 @@ export function Tile({ room }: { room: PageRoom }) {
             // is dropped. Without a known setpoint nothing is guessed: the user
             // picks a temperature with the stepper, which sends manual itself.
             leaveEditing(room);
-            if (current === null) showTileResult(room.id, t("room.noSetpoint"), false);
+            if (current === null) showTileResult(roomKey(room), t("room.noSetpoint"), false);
             else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
           })} aria-pressed={manual.aria}>{t("mode.manu")}</button>
           <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} greyed={greyed} />
@@ -375,7 +382,7 @@ export function Tile({ room }: { room: PageRoom }) {
       </div>
       {tip.box}
       <Vacation room={room} ui={ui} />
-      <RepairBox scope={repairScope(state.roomsOf || "", "room", room.id)} />
+      {!inApartment(room) && <RepairBox scope={repairScope(roomScope(room), "room", room.id)} />}
       <ResultLine res={res} cls="tile-result" />
       <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>
       <Config room={room} ui={ui} />

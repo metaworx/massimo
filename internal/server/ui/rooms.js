@@ -88,8 +88,16 @@ function received(d, field) {
 // written to the room that its thermostats do not all show yet
 // (awaitMembers).
 function roomUI(room) {
-  if (!state.ui[room.id]) state.ui[room.id] = MassimoParts.rooms.ui();
-  return state.ui[room.id];
+  const key = roomKeyOf(room);
+  if (!state.ui[key]) state.ui[key] = MassimoParts.rooms.ui();
+  return state.ui[key];
+}
+
+// roomKeyOf is what a room's tile and its state are kept by: its id in a
+// Cube's view, its uid in an apartment's, where the Cubes' room numbers
+// repeat (ui/src/rooms/route.ts roomKey).
+function roomKeyOf(room) {
+  return MassimoParts.rooms.route.roomKey(room);
 }
 
 function clampTemp(v) {
@@ -121,21 +129,27 @@ function renderRooms() {
 }
 
 
-// updateDevice applies a state event to the room or the unlisted list:
-// a room's fields are signals (ui/src/shared/data.ts), so that its tile
+// updateDevice applies a state event to the room or the unlisted list;
+// cube, in an apartment's view, is the keyed part of the event's Cube, which
+// the room it is of is found by too (the Cubes' radio addresses and room
+// numbers are theirs alone), and which the device keeps for its route.
+// A room's fields are signals (ui/src/shared/data.ts), so that its tile
 // follows in place, its configuration with it, with the focus in it or
 // not; the list is written whole, and its row follows, the form under it
 // as it is.
-function updateDevice(d) {
+function updateDevice(d, cube) {
+  const of = (r) => !cube || r.cube === cube;
   if (d.virtual) {
-    const r = state.rooms.find((x) => x.id === d.room_id);
-    if (r) r.vwt = d;
+    const r = state.rooms.find((x) => x.id === d.room_id && of(x));
+    if (r) r.vwt = cube ? { ...d, cube, apt: r.apt } : d;
     return;
   }
   for (const r of state.rooms) {
+    if (!of(r)) continue;
     const i = r.devices.findIndex((x) => x.rf_address === d.rf_address);
     if (i >= 0) {
-      r.devices = r.devices.map((x, k) => (k === i ? d : x));
+      // in an apartment's view the event's device keeps the uid its route is by, which the rooms' read gave it
+      r.devices = r.devices.map((x, k) => (k === i ? (cube ? { ...d, cube, apt: r.apt, uid: d.uid || x.uid } : d) : x));
       r.ready = r.devices.every((x) => x.reported);
       r.stale = r.devices.some((x) => x.stale);
       settleAwaiting(r, true);
@@ -151,12 +165,12 @@ function updateDevice(d) {
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
-function updateBattery(ev) {
+function updateBattery(ev, cube) {
   const level = ev.summary && ev.summary.level;
   if (!ev.device || !level) return;
-  const all = state.rooms.flatMap((r) => r.devices).concat(state.unlisted);
+  const all = state.rooms.filter((r) => !cube || r.cube === cube).flatMap((r) => r.devices).concat(state.unlisted);
   const d = all.find((x) => x.rf_address === ev.device);
-  if (d && d.state && d.battery !== level) updateDevice({ ...d, battery: level });
+  if (d && d.state && d.battery !== level) updateDevice({ ...d, battery: level }, cube);
 }
 
 // --- results ----------------------------------------------------------
@@ -200,8 +214,8 @@ function typeName(type) {
 // result, MassimoParts.rooms.result), or on the page's message line when
 // the tile is gone; state marks what is under way, "waiting", which is no
 // result yet.
-function showTileResult(roomId, text, ok, state) {
-  if (!MassimoParts.rooms.result(roomId, text, ok, state)) showMessage(text, ok);
+function showTileResult(roomKey, text, ok, state) {
+  if (!MassimoParts.rooms.result(roomKey, text, ok, state)) showMessage(text, ok);
 }
 
 // --- actions ----------------------------------------------------------
@@ -254,11 +268,11 @@ function cancelSetpoint(room) {
 // its way gets its own answer.
 function dropPendingSetpoints() {
   for (const room of state.rooms) {
-    const ui = state.ui[room.id];
+    const ui = state.ui[roomKeyOf(room)];
     if (!ui || !ui.timer || ui.pending === null) continue;
     const label = t("label.manual", { temp: fmtSetpoint(ui.pending) });
     cancelSetpoint(room);
-    showTileResult(room.id, t("result.error", { label, error: notSentText() }), false); // app.js
+    showTileResult(roomKeyOf(room), t("result.error", { label, error: notSentText() }), false); // app.js
   }
 }
 
@@ -327,7 +341,7 @@ function awaitMembers(room, body, res) {
 // event of another kind (a valve, a window contact, a configuration)
 // while they still show the setpoints from before ends nothing.
 function settleAwaiting(room, event) {
-  const ui = state.ui[room.id];
+  const ui = state.ui[roomKeyOf(room)];
   const want = ui && ui.awaiting;
   if (!want) return;
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
@@ -355,30 +369,33 @@ function sendRoomSetpoint(room, body, label, key) {
 }
 
 async function setpointRequest(room, body, label) {
-  showTileResult(room.id, t("result.waiting", { label }), true, true);
+  const key = roomKeyOf(room);
+  showTileResult(key, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
-    const res = await api("PUT", base() + "/rooms/" + room.id + "/setpoint", body);
+    const res = await api("PUT", MassimoParts.rooms.route.roomRoute(room) + "/setpoint", body);
     if (!MassimoParts.stillSession(n)) return null; // answered after the session ended: no line on the next user's tile
     awaitMembers(room, body, res);
-    showTileResult(room.id, resultText(label, res), !(res && res.discarded));
+    showTileResult(key, resultText(label, res), !(res && res.discarded));
     return res;
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return null;
-    showTileResult(room.id, errorText(label, e), false);
+    showTileResult(key, errorText(label, e), false);
     return null;
   } finally {
     if (MassimoParts.stillSession(n)) loadCubes().catch(() => {});
   }
 }
 
-async function setLock(d, locked) {
+// setLock locks or unlocks a device, its result on its room's tile (the
+// room it is in: its number alone would name the wrong one in an apartment).
+async function setLock(d, locked, room) {
   const label = t(locked ? "label.lock" : "label.unlock", { name: deviceName(d) });
-  const roomId = d.room_id;
+  const roomId = room ? roomKeyOf(room) : d.room_id;
   showTileResult(roomId, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
-    const res = await api("PUT", devicePath(d) + "/lock", { locked });
+    const res = await api("PUT", MassimoParts.rooms.route.deviceRoute(d) + "/lock", { locked });
     if (!MassimoParts.stillSession(n)) return false; // answered after the session ended
     showTileResult(roomId, resultText(label, res), !(res && res.discarded));
   } catch (e) {
@@ -393,7 +410,7 @@ async function lockRoom(room, locked, el) {
   closeMenu(el);
   await tileWrite(room, locked ? "lock" : "unlock", async () => {
     for (const d of room.devices.filter(isThermostat)) {
-      if (!(await setLock(d, locked))) return; // the session ended: the next device is not written
+      if (!(await setLock(d, locked, room))) return; // the session ended: the next device is not written
     }
   });
 }
@@ -407,7 +424,7 @@ async function wakeRoom(room, el) {
   closeMenu(el);
   await tileWrite(room, "wakeup", async () => {
     const label = t("label.wakeup", { name: room.name });
-    showTileResult(room.id, t("result.waiting", { label }), true, true);
+    showTileResult(roomKeyOf(room), t("result.waiting", { label }), true, true);
     const n = MassimoParts.session();
     try {
       const res = await api("POST", base() + "/rooms/" + room.id + "/wakeup");
@@ -415,10 +432,10 @@ async function wakeRoom(room, el) {
       const ok = !(res && res.accepted === false);
       let text = ok ? t("result.roomAwake", { name: room.name }) : t("result.discarded", { label });
       if (ok && res && res.budget) text = t("result.budget", { text, duty: res.budget.duty_cycle_pct, slots: res.budget.free_memory_slots });
-      showTileResult(room.id, text, ok);
+      showTileResult(roomKeyOf(room), text, ok);
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
-      showTileResult(room.id, errorText(label, e), false);
+      showTileResult(roomKeyOf(room), errorText(label, e), false);
     }
     loadCubes().catch(() => {});
   });
@@ -427,8 +444,9 @@ async function wakeRoom(room, el) {
 // lockDevice locks or unlocks one device from its row, as a write of
 // its room's tile, or with its button busy for a device in no room.
 function lockDevice(d, locked, btn) {
-  const room = state.rooms.find((r) => r.id === d.room_id);
-  if (room) return tileWrite(room, "device:" + d.rf_address, () => setLock(d, locked));
+  // by the radio address, which the Cubes of an apartment may share, with the device's own Cube
+  const room = state.rooms.find((r) => (!d.cube || r.cube === d.cube) && r.devices.some((x) => x.rf_address === d.rf_address)) || state.rooms.find((r) => !d.cube && r.id === d.room_id);
+  if (room) return tileWrite(room, "device:" + d.rf_address, () => setLock(d, locked, room));
   return whileBusy(btn, () => setLock(d, locked));
 }
 
@@ -452,7 +470,7 @@ async function deleteRoom(room) {
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
   for (const room of state.rooms) {
-    const ui = state.ui[room.id];
+    const ui = state.ui[roomKeyOf(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }
 }

@@ -24,7 +24,7 @@ import "./chrome";
 import type { ChromePart } from "./chrome";
 import { signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
-import "./header";
+import { signedOut as headerSignedOut } from "./header";
 import type { HeaderPart } from "./header";
 import "./leaving";
 import type { LeavingPart } from "./leaving";
@@ -239,6 +239,7 @@ register("signedOut", () => {
   forgetRepairs();
   forgetLives();
   cubesSignedOut();
+  headerSignedOut();
   adminSignedOut();
   integrationsSignedOut();
   apartmentsSignedOut();

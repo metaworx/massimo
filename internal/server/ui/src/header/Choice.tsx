@@ -7,19 +7,23 @@
  * The Cube choice in the header, a menu of the page (the shared Picker):
  * closed, the cube in the chosen Cube's link's colour and its name;
  * open, each Cube with the cube, its name, its sign and the icons of its
- * problems after it, its serial and address, then those found on the LAN and not served, then
+ * problems after it, its serial and address, then for a holder of apartments
+ * a group of the apartments, each with the house and its name (choosing
+ * one shows its rooms in place of a Cube's; AP Apartments v1.4, Block 7c),
+ * then those found on the LAN and not served, then
  * the entry that searches the LAN for new ones, and in the app "Select
  * server", which shows the app's servers. Built once and updated in
  * place, so that an open choice stays open, with the focus where it was,
  * and shows what a poll brings.
  */
 
-import type { Cube } from "../api";
+import type { Apartment, Cube } from "../api";
 import { CubeIcon, CubeSign, chosenCube, cubeEntry } from "../model/cube";
 import { Picker, type PickEntry } from "../shared/menu";
 import { KindIcons, problemKinds } from "../shared/problems";
 import { discoverCubes } from "./send";
-import { discovery } from "./store";
+import { apartments, discovery, loadApartments } from "./store";
+import { APARTMENT_ICON, Icon } from "../shared/icon";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
 
@@ -59,9 +63,20 @@ function entryOf(c: Cube): PickEntry {
   };
 }
 
-/** pick acts on a choice: the search, the app's servers, a found Cube's way to System settings, or the Cube chosen. */
+/** The values of the apartments' entries begin with this, so that no Cube's serial is taken for one. */
+const APT = "apt:";
+
+/** aptEntry is an apartment's entry: the house, its name (its key without one), its key under it where it has a name. */
+function aptEntry(a: Apartment): PickEntry {
+  return { value: APT + a.uid, label: a.name || a.key, sub: a.name ? a.key : "", icon: <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" /> };
+}
+
+/** pick acts on a choice: the search, the app's servers, a found Cube's way to System settings, an apartment, or the Cube chosen. */
 function pick(v: string): void {
-  if (v === DISCOVER) discoverCubes();
+  if (v.startsWith(APT)) {
+    const a = apartments.value.find((x) => APT + x.uid === v);
+    selectApartment(v.slice(APT.length), a ? a.name || a.key : "");
+  } else if (v === DISCOVER) discoverCubes();
   else if (v === SERVERS) connectOf()?.().catch(() => {});
   else if (v.startsWith("found:")) showFound();
   else selectCube(v);
@@ -81,6 +96,11 @@ function pick(v: string): void {
 export function Choice() {
   useLook();
   const entries: PickEntry[] = state.cubes.map(entryOf);
+  // a holder of apartments and read only (the routes need both, until a stay's scope bounds the view)
+  if (can("apartments") && can("read") && apartments.value.length) {
+    entries.push({ group: t("header.apartments") });
+    entries.push(...apartments.value.map(aptEntry));
+  }
   if (state.found.length) {
     entries.push({ group: t("discover.group") });
     for (const c of state.found) entries.push({ value: "found:" + c.serial, label: c.serial, sub: c.address || "", disabled: !can("cubes") });
@@ -94,11 +114,19 @@ export function Choice() {
     entries.push({ value: SERVERS, label: t("app.selectServer") });
   }
   const cube = chosenCube();
+  const apt = state.apt;
   const name = cube ? cube.name || cube.serial : t("header.cube");
   const conn = cube ? linkWord(cube) : "";
+  const aptName = apt ? apt.name || apt.uid : "";
   return (
-    <Picker id="cube-menu" cls="cube-menu" summaryId="cube-choice" summaryCls="cube-choice" entries={entries} value={state.serial || ""} onPick={pick}
-      shown={{
+    <Picker id="cube-menu" cls="cube-menu" summaryId="cube-choice" summaryCls="cube-choice" entries={entries} value={apt ? APT + apt.uid : state.serial || ""} onPick={pick}
+      onOpen={() => void loadApartments().catch(() => {})}
+      shown={apt ? {
+        icon: <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" />,
+        label: aptName,
+        title: aptName,
+        aria: t("header.apartmentChoice", { name: aptName }),
+      } : {
         icon: <CubeIcon state={cube ? linkSign(cube) : undefined} />,
         label: name,
         title: cube ? [name, cube.name ? cube.serial : "", cube.address || "", conn].filter(Boolean).join(" · ") : name,

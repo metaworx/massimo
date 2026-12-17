@@ -21,6 +21,7 @@ import type { Device, Mismatch } from "../api";
 import { deviceEntry, deviceProblems, mismatchArgs, mismatchText, WINDOW_TONE, windowState } from "../model/device";
 import { unsavedItems } from "../shared/forms";
 import { kindsLabel, type Entry, type Item } from "../shared/problems";
+import { roomScope } from "./route";
 import { cfgFormKey, vwtFormKey } from "./store";
 import { confirmItem, staleText } from "../model/room";
 
@@ -110,7 +111,7 @@ function roomOwnItems(room: PageRoom): Item[] {
   if (room.stale && !room.devices.some((d) => d.stale)) items.push(staleItem(t("room.stale")));
   const own = new Set(room.devices.map((d) => d.rf_address));
   for (const m of room.mismatches || []) if (!m.device || !own.has(m.device)) items.push(mismatchItem(m, true));
-  items.push(...unsavedItems(cfgFormKey(state.roomsOf || "", room.id)));
+  items.push(...unsavedItems(cfgFormKey(roomScope(room), room.id)));
   return items;
 }
 
@@ -154,7 +155,7 @@ export function roomEntries(room: PageRoom): Entry[] {
  * the disk, whose click opens them.
  */
 export function vwtItems(room: PageRoom): Item[] {
-  return unsavedItems(vwtFormKey(state.roomsOf || "", room.id));
+  return unsavedItems(vwtFormKey(roomScope(room), room.id));
 }
 
 /** A badge of a device's row in words: its text, its kind, and the time of the value for its age. */

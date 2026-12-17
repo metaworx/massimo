@@ -20,18 +20,14 @@ set's own Cube and the changes of the first tests are the server's."""
 import json
 
 from conftest import CUBE, api_call
-from helpers import (card_dots, choose_dots, named_buttons, page_text, reads_of, safe_route, scroll_width, sent_requests, show_view, stub_me, undo, wait_until)
+from helpers import (answered, card_dots, choose_dots, held_poll, key_of, make_apartment, named_buttons, page_text, reads_of, safe_route, scroll_width,
+                     sent_requests, show_view, stub_me, undo, wait_held, wait_until)
 
 SECOND = "KEQ0000200"
 LOFT = "01a9a000-0000-7000-8000-0000000000f1"
 STUB_UID = "01a9a000-0000-7000-8000-00000000a001"
 LOST_ROOM = "01a9a000-0000-7000-8000-0000000000e1"
 JSON = "application/json"
-
-
-def key_of(case, tail=""):
-    """An apartment key of this case's own: the cases of a file share one server."""
-    return f"t{case.width}{case.lang}{tail}"
 
 
 def panel_of(page, key):
@@ -44,15 +40,6 @@ def open_panel(panel):
     if not panel.evaluate("(d) => d.open"):
         panel.locator("> summary").click()
     return panel
-
-
-def make_apartment(case, after_pages, tail="", name="Casa"):
-    """An apartment made by the API, removed once the test's pages are closed (a read the page has under way meets no 404); its key and uid."""
-    key = key_of(case, tail)
-    undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key))
-    made = api_call("POST", "api/v1/apartments", {"key": key, "name": name})
-    after_pages(lambda: undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key)))
-    return key, made["uid"]
 
 
 def test_the_card_is_for_a_holder_of_apartments(page, case):
@@ -242,22 +229,29 @@ def test_a_role_without_read_sees_names_and_zone_and_cannot_pick_a_room(page, ca
     try:
         stub_me(page, ["apartments"])
         assert wait_until(page, "!document.body.classList.contains('no-apartments')", 5), "the card for apartments alone"
+        # Rooms shown makes the page poll at once (the Cubes, the rooms, the devices): that poll is waited for and the poll held, so that
+        # what is counted below is the apartments' card's own reads and no read of the page's, which under load lands after a count is taken
+        polled = sent_requests(page, "GET", "**/api/v1/cubes/*/rooms?devices=all")
         show_view(page, "tiles")
-        asked = [sent_requests(page, "GET", pattern) for pattern in ("**/api/v1/cubes**", "**/api/v1/system**")]
-        show_view(page, "system")
-        panel = open_panel(panel_of(page, key))
-        row = panel.locator(f".apartment-room[data-uid='{real['room_uid']}']")
-        row.wait_for()
-        assert row.locator(".apartment-room-name").inner_text() == real["name"], "the room named from the apartment's answer"
-        assert wait_until(page, f"document.querySelector('.stay-zone-name').textContent === {json.dumps(page_text(page, 'apartments.stayZone', zone=zone))}", 5), \
-            f"the zone named from the apartment's answer: {zone!r}"
-        grey = panel.locator(".apartment-room-add-grey button")
-        assert grey.get_attribute("aria-disabled") == "true", "the room picker greyed"
-        assert panel.locator(f"#apartment-room-add-{uid}").count() == 0, "no picker"
-        grey.click(force=True)
-        panel.locator(".apartment-room-add-grey .tip-text").wait_for(state="visible")
-        assert panel.locator(".apartment-room-add-grey .tip-text").inner_text() == page_text(page, "apartments.roomNeedsRead"), "its reason"
-        assert [r.url for sent in asked for r in sent] == [], "neither the Cubes nor the system was asked"
+        assert wait_held(page, polled), "Rooms shown reads the rooms"
+        with held_poll(page):
+            answered(page)
+            asked = [sent_requests(page, "GET", pattern) for pattern in ("**/api/v1/cubes**", "**/api/v1/system**")]
+            show_view(page, "system")
+            panel = open_panel(panel_of(page, key))
+            row = panel.locator(f".apartment-room[data-uid='{real['room_uid']}']")
+            row.wait_for()
+            assert row.locator(".apartment-room-name").inner_text() == real["name"], "the room named from the apartment's answer"
+            assert wait_until(page, f"document.querySelector('.stay-zone-name').textContent === {json.dumps(page_text(page, 'apartments.stayZone', zone=zone))}", 5), \
+                f"the zone named from the apartment's answer: {zone!r}"
+            grey = panel.locator(".apartment-room-add-grey button")
+            assert grey.get_attribute("aria-disabled") == "true", "the room picker greyed"
+            assert panel.locator(f"#apartment-room-add-{uid}").count() == 0, "no picker"
+            grey.click(force=True)
+            panel.locator(".apartment-room-add-grey .tip-text").wait_for(state="visible")
+            assert panel.locator(".apartment-room-add-grey .tip-text").inner_text() == page_text(page, "apartments.roomNeedsRead"), "its reason"
+            answered(page)
+            assert [r.url for sent in asked for r in sent] == [], "the apartments' card asked neither the Cubes nor the system"
     finally:
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")

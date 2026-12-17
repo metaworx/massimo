@@ -222,6 +222,15 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   an entry of the Cube choice by its value.
 - `choose_cube`:
   the Cube choice opened and an entry chosen, as a user does.
+- `key_of`, `make_apartment`, `apartment_with_rooms`:
+  an apartment key of the case's own (the cases of a file share one server),
+  an apartment made by the API and removed once the pages are closed,
+  and one that holds every room of the set's Cube (its key, uid and those rooms).
+- `apartment_item`, `choose_apartment`, `apartment_tile`:
+  the Cube choice's entry of an apartment by its uid;
+  the apartment chosen, as a user does, once the choice lists it,
+  with the page showing its rooms;
+  a room's tile in the apartment's view by the room's uid (its `data-id` there).
 - `dots_button`:
   the button ⋯ of a row, or of what else has one such menu;
   with `own`, of the menu of the element itself, in its head or directly in it,

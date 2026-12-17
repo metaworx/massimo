@@ -264,7 +264,7 @@ export type PickEntry =
  * Alt+ArrowUp and F4 open it closed, and opening puts the focus on the
  * chosen one. id, cls, summaryId and summaryCls are the Dropdown's.
  */
-export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, shown }: {
+export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, onOpen, shown }: {
   id?: string;
   cls?: string;
   summaryId?: string;
@@ -272,12 +272,14 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   entries: PickEntry[];
   value: string;
   onPick: (value: string) => void;
+  /** Told each time the list opens, as Dropdown's onOpen is. */
+  onOpen?: () => void;
   shown: { icon?: ComponentChildren; label: string; title?: string; aria?: string };
 }) {
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      arrows={MENU_BUTTONS} focusCurrent summary={
+      arrows={MENU_BUTTONS} focusCurrent onOpen={onOpen} summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

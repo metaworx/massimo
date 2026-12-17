@@ -20,6 +20,7 @@
 async function presetTemps(room) {
   const p = roomPresets(room);
   if (p.eco !== undefined && p.comfort !== undefined) return p;
+  if (room.cube) return p; // an apartment's room has no device detail to ask: what its entry gives is all
   const th = roomThermostat(room);
   if (!th) return {};
   const detail = await deviceDetail(th);
@@ -62,12 +63,12 @@ function sendPreset(room, which) {
       temp = (await presetTemps(room))[which];
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return null;
-      showTileResult(room.id, errorText(what, e), false);
+      showTileResult(roomKeyOf(room), errorText(what, e), false);
       return null;
     }
     if (!MassimoParts.stillSession(n)) return null; // read after the session ended: no setpoint under the next user's key
     if (temp === undefined) {
-      showTileResult(room.id, t("result.error", { label: what, error: t(which === "eco" ? "house.noEco" : "house.noComfort") }), false);
+      showTileResult(roomKeyOf(room), t("result.error", { label: what, error: t(which === "eco" ? "house.noEco" : "house.noComfort") }), false);
       return null;
     }
     const body = presetBody(room, temp);

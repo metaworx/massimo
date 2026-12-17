@@ -43,6 +43,7 @@ import { useTipOn } from "../shared/tip";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
+import { deviceCube, inApartment } from "./route";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
 
@@ -326,9 +327,12 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const batteries = useNewBatteries(d, setBattery);
   const lock = useLock(d, ui);
   const virtual = !!d.virtual;
+  // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
+  // by the room where there is one: the page's rooms are of one view alone
+  const apt = room ? inApartment(room) : !!deviceCube(d);
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
-  const { detail, error, again } = useDetail(d, values || virtual);
+  const { detail, error, again } = useDetail(d, (values || virtual) && !apt);
   const serial = state.roomsOf || "";
   // the virtual thermostat's row is an expert's, but while its settings have changes not saved
   const expert = virtual && !(room && hasChanges(vwtFormKey(serial, room.id)));
@@ -364,7 +368,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const noHistory = useTipOn(noLife);
   // what greys the life items, the device's detail and the lives it may replace, is read as the menu opens: nothing for a row whose menu stays shut
   const lifeItemsRead = (open: boolean) => {
-    if (!open || virtual) return;
+    if (!open || virtual || apt) return;
     const n = session();
     deviceDetail(d).then((x) => {
       if (!stillSession(n)) return;
@@ -403,31 +407,31 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
       label={t("device.menuLabel", { device: name })}
       items={(
         <>
-          {newBatteriesOffered(d) && can("configure") && (
+          {!apt && newBatteriesOffered(d) && can("configure") && (
             <MenuItem cls="device-batteries" label={t("device.newBatteries")} title={t("device.newBatteriesTitle")} aria={t("device.newBatteriesLabel", { device: name })}
               busy={batteries.busy} onClick={batteries.send} />
           )}
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
-          {!virtual && can("repair") && (
+          {!apt && !virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
               onClick={() => toggleRepair(scope, "device", devicePath(d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
           )}
-          {!virtual && can("structure") && (
+          {!apt && !virtual && can("structure") && (
             <MenuItem cls="life-replace-open" label={t("life.replaceOpen")} aria={t("life.replaceOpenLabel", { device: name })} current={replacing}
               greyed={noReplace.box ? noReplace.greyed : undefined}
               onClick={() => toggleLife(replaceScope, "replace", state.roomsOf || "", d)} />
           )}
-          {!virtual && can("configure") && (
+          {!apt && !virtual && can("configure") && (
             <MenuItem cls="life-restore-open" label={t("life.restoreOpen")} aria={t("life.restoreOpenLabel", { device: name })} current={restoring}
               greyed={noRestore.box ? noRestore.greyed : undefined}
               onClick={() => toggleLife(restoreScope, "restore", state.roomsOf || "", d)} />
           )}
-          {!virtual && (
+          {!apt && !virtual && (
             // The device's lives, across the Cubes: every role reads them.
             <MenuItem cls="life-history-open" label={t("life.historyOpen")} aria={t("life.historyOpenLabel", { device: name })} current={historic}
               greyed={noHistory.box ? noHistory.greyed : undefined}
@@ -440,11 +444,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
         </>
       )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
-      {!virtual && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
-      {!virtual && <RepairBox scope={scope} />}
-      {!virtual && <LifeBox scope={restoreScope} />}
-      {!virtual && <LifeBox scope={replaceScope} />}
-      {!virtual && <LifeBox scope={historyScope} />}
+      {!virtual && !apt && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
+      {!virtual && !apt && <RepairBox scope={scope} />}
+      {!virtual && !apt && <LifeBox scope={restoreScope} />}
+      {!virtual && !apt && <LifeBox scope={replaceScope} />}
+      {!virtual && !apt && <LifeBox scope={historyScope} />}
       {virtual && room && <VirtualSettings v={d} room={room} serial={serial} detail={detail} error={error} saved={again} />}
       {children}
     </ListRow>
@@ -461,7 +465,7 @@ export function DeviceList({ room, ui }: { room: PageRoom; ui: RoomUI }) {
     <>
       {room.devices.length === 0 && <p class="muted">{t("room.noDevices")}</p>}
       {room.devices.map((d) => <DeviceRow key={d.rf_address} d={d} ui={ui} room={room} />)}
-      {room.vwt && <DeviceRow key={"vwt:" + room.id} d={room.vwt} ui={ui} room={room} />}
+      {room.vwt && !room.cube && <DeviceRow key={"vwt:" + room.id} d={room.vwt} ui={ui} room={room} />}
     </>
   );
 }

@@ -15,7 +15,13 @@ import type { Cube, Device, DeviceDetail, FoundCube, Me, Room } from "../api";
 
 declare global {
   /** A room as the page keeps it: its virtual wall thermostat taken out of its devices (app.js splitVirtual). */
-  type PageRoom = Room & { vwt: Device | null };
+  type PageRoom = Room & {
+    vwt: Device | null;
+    /** The keyed part of the room's Cube, set on the rooms of an apartment's view alone (GET /api/v1/apartments/{id}/rooms). */
+    cube?: string;
+    /** The uid of the apartment the room was read through, set with cube (app.js stampCube): its requests go through that apartment, not the one chosen now. */
+    apt?: string;
+  };
   /** What the page loaded, as far as a part reads it (app.js state); the fields shared/data.ts adopts are signals underneath, written whole. */
   const state: {
     /** The Cubes the server serves, as the last load of GET /api/v1/cubes gave them. */
@@ -24,16 +30,18 @@ declare global {
     found: FoundCube[];
     /** The Cube chosen in the header. */
     serial: string | null;
-    /** The chosen Cube's rooms, as the last load gave them and the state events since changed them. */
+    /** The apartment chosen in the header instead of a Cube, null while a Cube is: its uid, and its name as the picker's list gave it ("" until it has). state.serial stays the last Cube. */
+    apt: { uid: string; name: string } | null;
+    /** The chosen Cube's rooms, or the chosen apartment's, as the last load gave them and the state events since changed them. */
     rooms: PageRoom[];
     /** The chosen Cube's devices in no room. */
     unlisted: Device[];
-    /** The Cube whose rooms and devices rooms and unlisted hold, once loaded. */
+    /** The Cube whose rooms and devices rooms and unlisted hold, once loaded; "apt:<uid>" for an apartment's. */
     roomsOf: string | null;
     /** A device's detail by its radio address, fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
-    /** What each room's tile keeps, by the room's id (rooms.js roomUI). */
-    ui: Record<number, RoomUI>;
+    /** What each room's tile keeps, by the room's key: its id in a Cube's view, its uid in an apartment's (rooms/route.ts roomKey; rooms.js roomUI). */
+    ui: Record<string | number, RoomUI>;
     /** The last poll got no answer from the server. */
     serverDown: boolean;
     cannotSign: string;
@@ -41,8 +49,10 @@ declare global {
     newVersion: boolean;
     /** When the server last answered a request of the page (Date.now()), 0 before. */
     repliedAt: number;
-    /** The event stream is open: the server reports the chosen Cube's changes as they come. */
+    /** The Cube's event stream is open: the server reports the Cube chosen last's changes as they come (also while an apartment is shown). */
     eventsOpen: boolean;
+    /** The apartment's event stream is open, beside the Cube's: the server reports the changes of the apartment's rooms. */
+    aptEventsOpen: boolean;
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */
@@ -102,6 +112,10 @@ declare global {
   function poll(rooms?: boolean): Promise<void>;
   /** Chooses the Cube the page shows, by its serial, and loads it. */
   function selectCube(serial: string): void;
+  /** Chooses the apartment the page shows, by its uid (name as the picker's list gave it), and loads its rooms. */
+  function selectApartment(uid: string, name: string): void;
+  /** Gives the apartment chosen the name the apartments' list has now, kept for a reload (app.js setApartmentName). */
+  function setApartmentName(name: string): void;
   /** Whether an entry of GET /api/v1/cubes is a Cube the server serves. */
   function isConfigured(c: Cube | FoundCube): boolean;
   /** The server's clock less the browser's, in ms (header.js noteServerClock). */

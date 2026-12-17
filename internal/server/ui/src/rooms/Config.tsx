@@ -54,6 +54,7 @@ import {
   shownTab,
   sourceName,
   stored,
+  tabHidden,
   tabOff,
   TEMP_FIELDS,
   useConfigForm,
@@ -286,7 +287,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  */
 function Body({ room }: { room: PageRoom }) {
   useLook();
-  const cs = configOf(room.id);
+  const cs = configOf(room);
   const tab = shownTab(room, cs.tab);
   const why = unsetReason(room);
   const res = cs.result;
@@ -302,7 +303,7 @@ function Body({ room }: { room: PageRoom }) {
     <>
       {tab ? (
         <Tabs cls="config-tabs" listCls="config-tablist" label={t("cfg.sections")} current={tab} why={why}
-          tabs={TABS.map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key), off: tabOff(room, tb.key) }))} onPick={(key) => {
+          tabs={TABS.filter((tb) => !tabHidden(room, tb.key)).map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key), off: tabOff(room, tb.key) }))} onPick={(key) => {
             cs.tab = key;
             cs.result = null;
           }}>

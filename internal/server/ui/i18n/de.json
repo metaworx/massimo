@@ -33,6 +33,8 @@
   "header.versionTitle": "{version} (Server-Version)",
   "header.cube": "Cube",
   "header.cubeChoice": "Cube {name}, {state}",
+  "header.apartments": "Wohnungen",
+  "header.apartmentChoice": "Wohnung {name}",
   "device.sn": "S/N {serial}",
   "device.rf": "RF {rf}",
   "header.refreshTitle": "Jetzt aktualisieren",

@@ -125,6 +125,9 @@ export async function loadApartments(): Promise<void> {
   data.details = Object.fromEntries(Object.entries(data.details).filter(([uid]) => now.has(uid)));
   data.list = list;
   data.loaded = true;
+  // the apartment the page shows, renamed here or elsewhere, is named as the list has it (the header's choice, the House tile)
+  const chosen = state.apt && list.find((a) => a.uid === state.apt?.uid);
+  if (chosen) setApartmentName(chosen.name || chosen.key);
   for (const a of list) if (panelUI.of(a.uid).open) await loadDetails(a.uid);
 }
 

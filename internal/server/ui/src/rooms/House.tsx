@@ -28,13 +28,14 @@ import { ResultLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
 import { DateTime, FormFooter, Stepper } from "../shared/field";
 import { hid } from "../shared/cls";
-import { Icon } from "../shared/icon";
+import { APARTMENT_ICON, Icon } from "../shared/icon";
 import { useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 import { Tip } from "../shared/tip";
 import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
+import { roomKey, roomRoute } from "./route";
 import { house } from "./store";
 import { apiUntil } from "../model/room";
 
@@ -136,8 +137,8 @@ export function closeHouse(): void {
 }
 
 /** ticked says whether a room is ticked: every room is, until it is unticked. */
-function ticked(id: number): boolean {
-  return house.ticks[id] !== false;
+function ticked(key: string | number): boolean {
+  return house.ticks[key] !== false;
 }
 
 /**
@@ -152,7 +153,7 @@ async function houseRequests(): Promise<void> {
   const until = durationOf(mode) === "until" && mode !== "auto" ? apiUntil(house.until) : "";
   if (mode === "vacation" && !until) return; // a holiday has an end: the field asks for it (required)
   const typedTemp = clampTemp(parseFloat(house.temp) || DEFAULT_TEMP);
-  const rooms = state.rooms.filter((r) => roomThermostat(r) && ticked(r.id));
+  const rooms = state.rooms.filter((r) => roomThermostat(r) && ticked(roomKey(r)));
   if (!rooms.length) {
     house.result = { text: t("house.noRoom"), ok: true, state: true };
     return;
@@ -173,7 +174,7 @@ async function houseRequests(): Promise<void> {
       }
       let body: Record<string, unknown> = { mode: "auto" };
       if (mode !== "auto") body = until ? { mode: "vacation", temp, until } : { mode: "manual", temp };
-      const res = await api<{ discarded?: boolean } | null>("PUT", base() + "/rooms/" + room.id + "/setpoint", body);
+      const res = await api<{ discarded?: boolean } | null>("PUT", roomRoute(room) + "/setpoint", body);
       if (!stillSession(n)) return;
       awaitMembers(room, body, res); // the room's tile waits for its thermostats, as after its own write
       const what = mode === "auto" ? t("house.auto") : until ? t("house.tempUntil", { temp: fmtSetpoint(temp), until }) : fmtSetpoint(temp);
@@ -264,7 +265,7 @@ export function House() {
   // the rooms by the list, which it follows; their devices' states draw nothing here, as before
   const list = state.rooms;
   const rooms = untracked(() => list.filter((r) => roomThermostat(r)));
-  const any = rooms.some((r) => ticked(r.id));
+  const any = rooms.some((r) => ticked(roomKey(r)));
   const res = house.result;
   const mode = house.mode;
   const dated = mode !== "auto" && durationOf(mode) === "until";
@@ -284,14 +285,14 @@ export function House() {
     return () => document.removeEventListener("click", outside);
   }, []);
   // the Cube whose rooms are shown, its name as the Cubes' list last gave it
-  const cube = state.cubes.find((c) => c.serial === (state.roomsOf || state.serial));
-  const name = cube ? cube.name || cube.serial : t("house.title");
-  const whole = cube ? t("house.roomsOf", { cube: name }) : name;
+  const cube = state.apt ? undefined : state.cubes.find((c) => c.serial === (state.roomsOf || state.serial));
+  const name = cube ? cube.name || cube.serial : state.apt?.name || t("house.title");
+  const whole = cube || state.apt?.name ? t("house.roomsOf", { cube: name }) : name;
   return (
     <>
       <header class="tile-head">
         <h2 class="house-title" title={whole} aria-label={whole}>
-          <CubeIcon />
+          {state.apt ? <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" /> : <CubeIcon />}
           <span class="house-name">{name}</span>
         </h2>
       </header>
@@ -340,9 +341,9 @@ export function House() {
         <div class="panel-row rooms-row">
           <span class="muted">{t("house.rooms")}</span>
           <Choices look="check" id="house-rooms" label={t("house.rooms")} all={{ all: t("house.allRooms") }}
-            options={rooms.map((r) => [String(r.id), r.name])} chosen={rooms.filter((r) => ticked(r.id)).map((r) => String(r.id))}
+            options={rooms.map((r) => [String(roomKey(r)), r.name])} chosen={rooms.filter((r) => ticked(roomKey(r))).map((r) => String(roomKey(r)))}
             set={(chosen) => {
-              house.ticks = Object.fromEntries(rooms.map((r) => [r.id, chosen.includes(String(r.id))]));
+              house.ticks = Object.fromEntries(rooms.map((r) => [roomKey(r), chosen.includes(String(roomKey(r)))]));
             }} />
         </div>
         <FormFooter cancel={closeHouse} submit={t("action.send")} busy={sending.busy} off={!any} />

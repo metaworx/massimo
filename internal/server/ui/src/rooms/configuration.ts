@@ -29,6 +29,7 @@ import { byteLength, NAME_BYTES } from "../shared/name";
 import type { Labels } from "../shared/names";
 import { session, stillSession } from "../shared/session";
 import { removeFromCube } from "./send";
+import { roomKey, roomRoute, roomScope, roomView, inApartment } from "./route";
 import { cfgFormKey, openRoom, roomOf } from "./store";
 import { can } from "../shared/me";
 
@@ -101,9 +102,17 @@ const configs = liveMap<ConfigState>(() => ({
   seq: 0,
 }));
 
-/** configOf is what the room's configuration keeps, by its Cube and its id. */
-export function configOf(id: number): ConfigState {
-  return configs.of((state.roomsOf || "") + ":" + id);
+/** configOf is what the room's configuration keeps, by its Cube (roomScope) and its key (roomKey). */
+export function configOf(room: PageRoom): ConfigState {
+  return configs.of(roomScope(room) + ":" + roomKey(room));
+}
+
+/** The tabs an apartment's view leaves out: the apartment has routes for the configuration's temperatures and the week programme alone (docs/api-v1.md, "The apartment's view"). */
+const APARTMENT_OFF = ["room", "devices", "copy"];
+
+/** tabHidden says whether a room's configuration has no such tab at all: the room of an apartment's view has the Temperatures and the Week programme. */
+export function tabHidden(room: PageRoom, tab: string): boolean {
+  return inApartment(room) && APARTMENT_OFF.includes(tab);
 }
 
 /** The configuration's tabs in their order, each with the names of its settings forms (cfgFormKey), those under one included; Copy, a command, has none. */
@@ -118,7 +127,7 @@ const TAB_FORMS: Record<string, string[]> = { room: ["room"], temps: ["temps"], 
  */
 export function tabOff(room: PageRoom, tab: string): boolean {
   if (tab === "room" || roomThermostat(room) || (tab === "devices" && room.devices.length > 0)) return false;
-  const serial = state.roomsOf || "";
+  const serial = roomScope(room);
   return !TAB_FORMS[tab].some((form) => hasChanges(cfgFormKey(serial, room.id, form)));
 }
 
@@ -129,7 +138,7 @@ export function tabOff(room: PageRoom, tab: string): boolean {
  * rename). The Room tab is a rename, which the role may not do.
  */
 export function shownTab(room: PageRoom, tab: string): string {
-  const open = (k: string) => k in TAB_FORMS && (k !== "room" || can("rename")) && !tabOff(room, k);
+  const open = (k: string) => k in TAB_FORMS && !tabHidden(room, k) && (k !== "room" || can("rename")) && !tabOff(room, k);
   return open(tab) ? tab : Object.keys(TAB_FORMS).find(open) || "";
 }
 
@@ -144,7 +153,7 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   closeMenu(el);
   const ui = roomUI(room);
   ui.open = false;
-  const cs = configOf(room.id);
+  const cs = configOf(room);
   cs.tab = tab || shownTab(room, cs.tab);
   cs.loading = true;
   cs.error = "";
@@ -157,8 +166,8 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   try {
     let programError = "";
     const [cfg, prog] = await Promise.all([
-      api<RoomConfig>("GET", base() + "/rooms/" + room.id + "/config"),
-      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch((e: Error & { code?: string }) => {
+      api<RoomConfig>("GET", roomRoute(room) + "/config"),
+      api<ProgramWithTag>("GET", roomRoute(room) + "/program").catch((e: Error & { code?: string }) => {
         // a room with no thermostat has no programme: every day 17 °C as before; any other failure, a 404 of an unplaced thermostat too, is no programme at all
         if (e.code !== "room_no_thermostat") programError = e.message;
         return null;
@@ -188,23 +197,25 @@ export function closeConfig(room: PageRoom): void {
  * on it where it is open, and the focus put into the form of key
  * (focusForm) once it is drawn.
  */
-export function openForm(serial: string, id: number, tab: string, key: string): void {
-  openRoom(serial, id, (room) => {
-    if (roomUI(room).config) configOf(room.id).tab = tab;
+export function openForm(view: string, key: string | number, tab: string, form: string): void {
+  openRoom(view, key, (room) => {
+    if (roomUI(room).config) configOf(room).tab = tab;
     else void openConfig(room, null, tab);
-    focusForm(key);
+    focusForm(form);
   });
 }
 
 /**
  * useConfigForm is a form of the room's configuration (useForm) by its
  * key, cfgFormKey of form, on tab, named name in a problem list's item,
- * whose click opens it from anywhere (openForm).
+ * whose click opens it from anywhere (openForm), in the view the room was
+ * drawn in, taken when it is drawn: the Cube, or the apartment, is chosen
+ * again where another is shown by then.
  */
 export function useConfigForm(room: PageRoom, form: string, tab: string, name: FormName): Form {
-  const serial = state.roomsOf || "";
-  const key = cfgFormKey(serial, room.id, form);
-  return useForm({ key, name, open: () => openForm(serial, room.id, tab, key) });
+  const view = roomView(room);
+  const key = cfgFormKey(roomScope(room), room.id, form);
+  return useForm({ key, name, open: () => openForm(view, roomKey(room), tab, key) });
 }
 
 /** cancelOf is a form's Cancel: its changes reset, the configuration closed. */
@@ -378,7 +389,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
   const n = session();
   let ok = false;
   try {
-    const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/config", body);
+    const res = await api<Answer | null>("PUT", roomRoute(room) + "/config", body);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !!(res && res.ok);
     say(cs, deviceResults(label, res), ok);
@@ -462,7 +473,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   if (Object.keys(meta).length) {
     await loadRooms();
     if (!stillSession(n)) return false;
-    const again = roomOf(room.id);
+    const again = roomOf(roomKey(room));
     if (again && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
@@ -551,7 +562,7 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
   await loadRooms();
   if (!stillSession(n)) return false;
   say(cs, t("life.started", { device: label }), true);
-  const again = roomOf(room.id);
+  const again = roomOf(roomKey(room));
   if (again && roomUI(again).config) cs.tab = "devices";
   return true;
 }
@@ -567,9 +578,9 @@ export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): 
   const n = session();
   const res = await removeFromCube(d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
-  const again = roomOf(room.id);
+  const again = roomOf(roomKey(room));
   if (!again || !roomUI(again).config) {
-    showTileResult(room.id, res.text, res.ok);
+    showTileResult(roomKey(room), res.text, res.ok);
     return res.ok;
   }
   cs.tab = "devices";
@@ -614,7 +625,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
   let ok = false;
   try {
     const tag = edited.etag;
-    const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
+    const res = await api<Answer | null>("PUT", roomRoute(room) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !(res && res.discarded);
     if (ok) for (const d of Object.keys(body)) p.orig[d] = W.copyPoints(body[d]);
@@ -645,7 +656,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
 export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   try {
-    const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
+    const prog = await api<ProgramWithTag>("GET", roomRoute(room) + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
     cs.program = programmeOf(prog, true);
     cs.programError = "";

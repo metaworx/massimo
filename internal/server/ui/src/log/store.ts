@@ -601,11 +601,14 @@ export function logPollSet(): void {
  * logLoadCubeRooms loads under All Cubes the rooms and the unlisted list
  * of each Cube the page has none of yet, once (D8-A), and names the lines
  * again once they are there; a Cube that does not answer stays without,
- * its lines named by what they kept.
+ * its lines named by what they kept. Where an apartment is shown, whose
+ * rooms are the page's, the header's Cube (the one the log follows) is
+ * loaded in the same way, which logRoomsOf then gives.
  */
-async function logLoadCubeRooms(): Promise<void> {
-  if (logState.cubes !== "all") return;
-  const todo = state.cubes.filter((c) => !logState.cubeRooms.has(c.serial));
+export async function logLoadCubeRooms(): Promise<void> {
+  const own = logState.cubes !== "all" && !!state.serial && !!state.apt ? state.cubes.filter((c) => c.serial === state.serial) : [];
+  if (logState.cubes !== "all" && !own.length) return;
+  const todo = (logState.cubes === "all" ? state.cubes : own).filter((c) => !logState.cubeRooms.has(c.serial));
   if (!todo.length) return;
   const n = session();
   await Promise.all(

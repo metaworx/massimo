@@ -1497,9 +1497,12 @@ def test_revoke_ends_after_the_limit(page, case, watch):
       ["GET", "api/v1/update?refresh=1"], ["POST", "api/v1/update"], ["GET", "api/v1/integrations/found?refresh=1"],
       ["POST", "api/v1/login/oidc/finish"], ["GET", "api/v1/cubes"], ["GET", "api/v1/cubes/KEQ0000100/rooms?devices=all"],
       ["DELETE", "api/v1/users/operator/tokens/3"],
+      ["PUT", "api/v1/apartments/a1/rooms/r1/setpoint"], ["PUT", "api/v1/apartments/a1/rooms/r1/config"],
+      ["PUT", "api/v1/apartments/a1/rooms/r1/program"], ["PUT", "api/v1/apartments/a1/devices/d1/lock"],
+      ["POST", "api/v1/apartments/a1/events/ticket"], ["GET", "api/v1/apartments/a1/rooms?devices=all"],
     ].map(([m, p]) => waitOf(m, p))""")
     assert limits == [330000, 330000, 330000, 330000, 330000, 330000, 630000, 630000, 20000, 90000, 75000, 75000, 45000, 45000,
-                      20000, 20000, 20000], f"the limits: {limits}"
+                      20000, 20000, 20000, 330000, 330000, 330000, 330000, 20000, 20000], f"the limits: {limits}"
     prefix = f"ui-test-limit-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "key"})

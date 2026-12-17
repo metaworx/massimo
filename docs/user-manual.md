@@ -601,3 +601,34 @@ For now stays are shown **greyed**: they take effect only once the server
 limits what a guest may see, which comes in a later update, and until then
 the page sends none.
 The rules are in [api-v1.md](api-v1.md), "Apartments".
+
+### Looking at an apartment's rooms
+
+A user with the capability `apartments` (and `read`) sees the apartments
+in the Cube choice in the header, in a group **Apartments** after the Cubes.
+Choose one, and the page shows its rooms in place of a Cube's,
+the rooms of every Cube it holds side by side as tiles,
+with the House tile above them for the apartment.
+They work as a Cube's do: set a temperature, choose AUTO or MANU,
+Eco, Comfort, Holiday, Boost, lock and unlock the thermostats and,
+where your role may configure, open a tile's cog
+for its **Temperatures** and **Week programme**.
+The page remembers your choice, an apartment or a Cube,
+and shows it again when you reload.
+If the apartment is removed, or you are no longer allowed to see it,
+the page goes back to the Cube you chose before.
+
+Some things stay in the Cube's own view, which you reach by choosing the Cube:
+deleting a room, **Wake up**, **Repair…**, renaming a room,
+a device's New batteries, its replacement, its settings restore and its history,
+the **Devices**, **Room** and **Copy** tabs of a tile's cog,
+and the devices that are in no room.
+The header's Cube information (its clock, its radio budget and its problems)
+still shows the Cube you chose last, and the log follows it too:
+its live lines, a pairing you start on it and its notifications
+reach you while an apartment is shown, as they do in its own view,
+and the log's device choice lists that Cube's devices.
+A Cube whose link dropped keeps what the server last had of it,
+and its rooms are listed;
+only a Cube that is not served, or that the server has not read since it started,
+shows none.

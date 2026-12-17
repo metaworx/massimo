@@ -27,7 +27,7 @@ import type { LogEvent, LogLine } from "./lines";
 import { Log } from "./Log";
 import { logState } from "./state";
 import {
-  appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
+  appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
 } from "./store";
 
@@ -96,6 +96,8 @@ const log = register("log", {
   poll: pollLog,
   prune: pruneLogRange,
   cubesPolled: logCubesPolled,
+  /** cubeRooms reads the rooms of the Cube the log follows where the page's own are an apartment's (app.js readRooms), once. */
+  cubeRooms: logLoadCubeRooms,
   cubeChanged: logCubeChanged,
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,

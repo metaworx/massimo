@@ -27,12 +27,13 @@ import { closeHouse, House } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
+import { roomKey, route } from "./route";
 import { cfgFormKey, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
 
-/** Rooms is a tile per room, kept by its Cube and its id for as long as the room is there. */
+/** Rooms is a tile per room, kept by its Cube and its key (roomKey: its id, in an apartment's view its uid, since the Cubes' numbers repeat) for as long as the room is there. */
 function Rooms() {
   useLook();
-  return <>{state.rooms.map((r) => <Tile key={(state.roomsOf || "") + ":" + r.id} room={r} />)}</>;
+  return <>{state.rooms.map((r) => <Tile key={(state.roomsOf || "") + ":" + roomKey(r)} room={r} />)}</>;
 }
 
 const mounts = [mounter("house-slot", () => <House />), mounter("rooms", () => <Rooms />), mounter("unlisted-devices", () => <Unlisted />)];
@@ -62,6 +63,7 @@ const loaded = new Map<string, Map<number, Loaded>>();
  */
 function forgetGone(): void {
   const serial = state.roomsOf;
+  // an apartment's rooms forget nothing: its Cubes come and go with their rooms, and a draft is not forgotten at a disconnect
   if (!serial || !state.cubes.find((c) => c.serial === serial)?.connected) return;
   const now = new Map(state.rooms.map((r): [number, Loaded] => [r.id, { vwt: !!r.vwt, devices: new Set(r.devices.map((d) => d.rf_address)) }]));
   for (const [id, was] of loaded.get(serial) || []) {
@@ -98,7 +100,7 @@ const rooms = register("rooms", {
    * line has no × and no time; false where the room has no tile, which
    * the page's message line then says.
    */
-  result(id: number, text: string, ok?: boolean, state?: boolean): boolean {
+  result(id: string | number, text: string, ok?: boolean, state?: boolean): boolean {
     const room = roomOf(id);
     if (!room || !document.querySelector('.room[data-id="' + id + '"]')) return false;
     roomUI(room).result = text ? { text, ok: !!ok, state } : null;
@@ -106,6 +108,8 @@ const rooms = register("rooms", {
   },
   /** ui makes what a room's tile keeps, live (roomUI). */
   ui: newUI,
+  /** route is where a room's and a device's requests go, a Cube's paths or the apartment's (route.ts), and the key a room is kept by. */
+  route,
   /**
    * openMove opens the move form of the device rf in room of the Cube
    * serial: the room's configuration on its Devices tab, the focus in the

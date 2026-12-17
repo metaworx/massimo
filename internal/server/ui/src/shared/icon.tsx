@@ -18,6 +18,12 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { useIcons } from "./look";
 
 /**
+ * APARTMENT_ICON is the symbol an apartment is shown by (the Cube choice, its entry and the House tile): the window, which reads as a flat;
+ * not the house, which the Rooms button has beside the choice.
+ */
+export const APARTMENT_ICON = "icon-window";
+
+/**
  * Icon is a small inline icon of a symbol of the page (iconEl); with mark,
  * the symbol is a mark (use.mark), which blinks where the page's style
  * makes it, as a sign's state that calls for a look; useId is its use

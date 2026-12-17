@@ -25,7 +25,8 @@ function otherNetworkEls(c, address) {
 // the server last had. The rooms the server still has stay under it.
 function renderHomeNotice() {
   const cube = state.cubes.find((c) => c.serial === state.serial);
-  $("home-notice").classList.toggle("hidden", !!(cube && cube.connected));
+  // an apartment's rooms carry their own greyed rule: the Cube chosen last, which the notice would name, is not what is shown
+  $("home-notice").classList.toggle("hidden", !!state.apt || !!(cube && cube.connected));
   MassimoParts.header.render();
 }
 

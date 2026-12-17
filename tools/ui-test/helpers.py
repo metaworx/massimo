@@ -2723,6 +2723,62 @@ def remove_user(name):
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
+# --- the apartments a test makes ----------------------------------------------
+
+def key_of(case, tail=""):
+    """An apartment key of this case's own: the cases of a file share one server."""
+    return f"t{case.width}{case.lang}{tail}"
+
+
+def make_apartment(case, after_pages, tail="", name="Casa"):
+    """An apartment made by the API, removed once the test's pages are closed
+    (a read the page has under way meets no 404); its key and uid."""
+    from conftest import api_call  # conftest imports this file
+    key = key_of(case, tail)
+    undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key))
+    made = api_call("POST", "api/v1/apartments", {"key": key, "name": name})
+    after_pages(lambda: undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key)))
+    return key, made["uid"]
+
+
+def apartment_with_rooms(case, after_pages, tail="", name="Casa"):
+    """make_apartment holding every room of the set's Cube (the rooms the
+    server has a uid of): its key, its uid and those rooms as the Cube's
+    view gives them."""
+    from conftest import CUBE, api_call  # conftest imports this file
+    key, uid = make_apartment(case, after_pages, tail, name)
+    rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
+    assert rooms, "the set's Cube has rooms the server knows"
+    for r in rooms:
+        api_call("PUT", f"api/v1/apartments/{key}/rooms/{r['room_uid']}")
+    return key, uid, rooms
+
+
+def apartment_item(page, uid):
+    """The Cube choice's entry of an apartment, by its uid; in the page
+    whether the choice is open or not (cube_item)."""
+    return cube_item(page, "apt:" + uid)
+
+
+def choose_apartment(page, uid, seconds=10):
+    """An apartment chosen in the Cube choice, as a user does, once the
+    choice lists it (the page reads the apartments as the choice opens and
+    where it restores one: the test has it read at once), and the page
+    showing its rooms: state.apt is it and the rooms are its own
+    (state.roomsOf)."""
+    page.evaluate("MassimoParts.header.loadApartments()")
+    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(CUBE_ITEM % ("apt:" + uid)), seconds), "the choice lists the apartment"
+    choose_cube(page, "apt:" + uid)
+    assert wait_until(page, "state.apt && state.apt.uid === %s && state.roomsOf === 'apt:' + state.apt.uid && state.rooms.length > 0" % json.dumps(uid), seconds), \
+        "the apartment's rooms are shown"
+
+
+def apartment_tile(page, room_uid):
+    """A room's tile in an apartment's view, by the room's uid (its data-id
+    there; a Cube's view has the room's number): a locator."""
+    return page.locator(f"{_ROOM_TILE}[data-id='{room_uid}']")
+
+
 def remove_role(key):
     """A role the test made, gone again once no user has it; none is fine (a 404)."""
     from conftest import api_call  # conftest imports this file

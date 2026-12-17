@@ -53,6 +53,7 @@ import {
   type DeviceChanges,
 } from "./configuration";
 import { unsetReason } from "./facts";
+import { roomKey, roomScope } from "./route";
 import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
@@ -70,7 +71,7 @@ export function NumberRows({ room, rows, drafts }: { room: PageRoom; rows: Numbe
         const d = drafts[r.f];
         if (!d) return null;
         return (
-          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + room.id + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
+          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomKey(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
             unit={r.unit ? (r.unit.startsWith("unit.") ? t(r.unit) : r.unit) : "°C"} draft={d} />
         );
       })}
@@ -102,7 +103,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const s = sending(cs, "valves");
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
-  const id = (f: string) => "cfg-" + room.id + "-" + f;
+  const id = (f: string) => "cfg-" + roomKey(room) + "-" + f;
   const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -266,7 +267,7 @@ export function ConfigDevices({ room, cs }: { room: PageRoom; cs: ConfigState })
   useLook();
   return (
     <div>
-      {(room.devices.some(isThermostat) || hasChanges(cfgFormKey(state.roomsOf || "", room.id, "valves"))) && <Valves room={room} cs={cs} />}
+      {(room.devices.some(isThermostat) || hasChanges(cfgFormKey(roomScope(room), room.id, "valves"))) && <Valves room={room} cs={cs} />}
       <h4>{t("cfg.devices")}</h4>
       {room.devices.length === 0 && <p class="muted">{t("room.noDevices")}</p>}
       {room.devices.map((d) => <DeviceForm key={d.rf_address} room={room} cs={cs} d={d} />)}

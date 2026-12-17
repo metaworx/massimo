@@ -455,6 +455,7 @@ async function forgetSession(synced) {
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   store(HELD_KEY, null); // and what a page left with the card open kept of them
+  store("massimo.aptName", null); // the apartment's name goes with the user; its choice (the uid) stays, as the Cube's does
   heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
@@ -837,6 +838,7 @@ function afterLogin(read = true) {
     .then(loadPreferences)
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
+      settleApartment(); // app.js: the apartment chosen last, for a holder of apartments and read, as the page's start settles it
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
@@ -895,6 +897,7 @@ async function logout() {
     if (await back().then(() => true, () => false)) return;
   }
   await loadMeAndPreferences();
+  settleApartment(); // app.js
   startPolling();
   refresh().then((fresh) => fresh && connectEvents());
 }

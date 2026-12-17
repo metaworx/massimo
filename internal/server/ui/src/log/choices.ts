@@ -31,7 +31,7 @@ export function cubesKey(): string {
 function devGroups(): { group: string; devs: Device[] }[] {
   return logState.cubes === "all"
     ? state.cubes.map((c) => ({ group: c.name || c.serial, devs: logDevicesOf(logRoomsOf(c.serial)) }))
-    : [{ group: t("log.devicesGroup"), devs: logDevicesOf({ rooms: state.rooms, unlisted: state.unlisted }) }];
+    : [{ group: t("log.devicesGroup"), devs: logDevicesOf(logRoomsOf(state.serial)) }]; // the header's Cube's, not an apartment's rooms the page shows
 }
 
 /**

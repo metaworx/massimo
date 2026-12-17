@@ -28,7 +28,7 @@ import { HomeNotice } from "./HomeNotice";
 import { Pile } from "./Pile";
 import { ExpertTimes } from "./Times";
 import { TlsNotice } from "./Tls";
-import { cert, pinned } from "./store";
+import { apartments, cert, forgetApartments, loadApartments, pinned } from "./store";
 
 /** The header's places, each the element of the page with the id, and what is drawn there. */
 const mounts = [
@@ -39,6 +39,9 @@ const mounts = [
   mounter("home-notice", () => <HomeNotice />),
 ];
 
+/** signedOut forgets the apartments the choice listed (MassimoParts.signedOut, index.ts). */
+export const signedOut = forgetApartments;
+
 /** The functions the plain code calls, MassimoParts.header. */
 const header = register("header", {
   /** render takes a load of the page's state (every plain render… of the header): the parts follow the data themselves, the reads' times count from now. */
@@ -48,6 +51,15 @@ const header = register("header", {
     nowAgain();
     // the row folded anew where the pile's icons or the Cube's name change its widths
     watchFold();
+  },
+  /** loadApartments reads the apartments the Cube choice lists, for a holder of apartments each time the choice opens and where the page restores an apartment (app.js init); a failed read leaves the list. */
+  loadApartments(): Promise<void> {
+    return loadApartments();
+  },
+  /** apartmentName is the name the choice's list has for an apartment (its key without one), "" where the list lacks it (app.js selectApartment). */
+  apartmentName(uid: string): string {
+    const a = apartments.value.find((x) => x.uid === uid);
+    return a ? a.name || a.key : "";
   },
   /** tls takes GET /healthz's tls, null without TLS, and whether the app pinned its fingerprint (renderTLS). */
   tls(tls: CertStatus | null, inApp = false): void {
