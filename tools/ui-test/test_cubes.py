@@ -201,8 +201,9 @@ def test_cube_choice_menu(page, case):
     green = page.evaluate("getComputedStyle(document.querySelector('#cube-choice .cube-icon')).color")
     assert green == page.evaluate("(() => { const p = document.createElement('i'); p.style.color = 'var(--ok)'; document.body.appendChild(p);"
                                   " const c = getComputedStyle(p).color; p.remove(); return c; })()"), f"in the link's colour: {green}"
-    title = summary.get_attribute("title") or ""
+    title = summary.get_attribute("data-tip") or ""
     assert "KEQ0000100" in title and "127.0.0.1" in title, f"the tooltip has the serial and the address ({title!r})"
+    assert summary.get_attribute("title") is None, "the page's tooltip, no title of the browser's"
     summary.click()
     item = cube_item(page, "KEQ0000100")
     assert item.get_attribute("aria-current") == "true", "the chosen Cube marked"

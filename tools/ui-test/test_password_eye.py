@@ -43,8 +43,8 @@ def state(page, field):
 
 
 def hidden(s, case, what):
-    assert s["type"] == "password" and s["pressed"] == "false" and s["label"] == SHOW[case.lang] and s["title"] == SHOW[case.lang] \
-        and s["icon"] == "#icon-eye-off", f"{what}: hidden, a closed eye, Show password: {s}"
+    assert s["type"] == "password" and s["pressed"] == "false" and s["label"] == SHOW[case.lang] and s["tip"] == SHOW[case.lang] \
+        and s["title"] is None and s["icon"] == "#icon-eye-off", f"{what}: hidden, a closed eye, Show password: {s}"
 
 
 def shown(s, case, what):

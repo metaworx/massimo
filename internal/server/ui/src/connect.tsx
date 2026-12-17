@@ -44,6 +44,7 @@ import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
 import { toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
+import { mountTooltip } from "./shared/tooltip";
 import { TypedConfirm } from "./shared/typedconfirm";
 
 /** What MassimoParts.confirm asks. */
@@ -264,4 +265,5 @@ register("watch", watchPopups);
 register("toast", toastParts);
 (window as unknown as { MassimoParts: typeof parts }).MassimoParts = parts;
 mountToasts();
+mountTooltip();
 toastsReady(); // the calls made before the parts ran (components.js)

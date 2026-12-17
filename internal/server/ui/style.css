@@ -269,8 +269,8 @@ body:not(.loading) #boot { display: none; }
    in the window above its control, where the script places it, or at the
    window's bottom centre above the safe area without one (.foot); as wide
    as its text, 8 px inside the window's edges at most; over the messages
-   at the foot. */
-.bubble {
+   at the foot. The tooltip's box (below) is drawn alike. */
+.bubble, .tooltip {
   position: fixed;
   z-index: 60;
   width: max-content;
@@ -289,6 +289,20 @@ body:not(.loading) #boot { display: none; }
   left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+}
+/* The tooltip of an icon-only button (ui/src/shared/tooltip.tsx): the
+   bubble's look, placed by popup.ts's across, 16 px inside the window's
+   edges at most, above the button or under it; its host, which moves into a
+   modal dialog for a button in one, is no box of the page's layout */
+.tooltip { max-width: calc(100% - 32px); }
+.tooltip-host { display: contents; }
+/* A button or summary with a tip: a long press on it shows the tip, so the
+   browser starts no callout and no selection from it, as it already does not
+   from a menu's summary; text outside such buttons stays selectable */
+button[data-tip], summary[data-tip] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .copy-pair { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .copy-pair > .mono { overflow-wrap: anywhere; }

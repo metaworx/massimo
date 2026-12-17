@@ -33,7 +33,7 @@ from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast)
 
 CONNECT = URL + "ui/connect.html"
@@ -2441,7 +2441,7 @@ def test_connect_sections(new_context, case, watch, guard):
     head = panel.locator(".server-panel-head")
     assert head.locator(".server-panel-title").inner_text() == "Home", "the server's name in the head"
     close = head.locator(".server-close")
-    assert close.get_attribute("aria-label") == page_text(page, "action.close") and close.get_attribute("title") == page_text(page, "action.close"), "✕ labelled"
+    assert close.get_attribute("aria-label") == page_text(page, "action.close") and close.get_attribute("data-tip") == page_text(page, "action.close"), "✕ labelled"
     tablist = panel.locator(".server-tabs")
     assert tablist.get_attribute("role") == "tablist" and tablist.get_attribute("aria-label") == page_text(page, "connect.sections")
     tabs = panel.locator(".server-tab")
@@ -2543,6 +2543,34 @@ def test_connect_sections(new_context, case, watch, guard):
     assert dot.is_visible()
     page.evaluate("() => { window.__fakeBridgeConfig.sessions = { s1: 'anna' }; window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }")
     assert wait_until(page, "document.querySelector(\".server-row[data-id='s1'] .server-tab-left\").classList.contains('hidden')", 5), "no dot once none is left"
+
+
+def test_every_icon_only_button_of_the_connect_page_has_the_pages_tooltip(new_context, case, watch, guard):
+    """On the connect page, in the list, a row's ⋯ and its ✕ of the
+    settings, the probe's ↻, the Add and the App pages, a button that
+    shows no word has the page's tooltip (data-tip) and no title of the
+    browser's, and a name (AP UiCleanup, Block 9; tools/ui-test/test_tooltip.py
+    checks the main page)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "carl"}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    seen, wrong = [], []
+
+    def look(where):
+        got, bad = lacking_tooltip(page, where)
+        seen.extend(got)
+        wrong.extend(bad)
+    look("the list")
+    settings_of(page, "Home")
+    look("a server's settings")
+    row(page, "Home").locator(".server-close").click()
+    for view in ("add", "app"):
+        page_link(page, view).click()
+        look(view)
+    assert not wrong, "every icon-only button of the connect page has the page's tooltip:\n" + "\n".join(wrong)
+    assert any("#probe-btn" in at for at in seen) and any(at.startswith("button.icon-btn.card-close") for at in seen) and any("server-menu-btn" in at for at in seen), \
+        f"the page's ↻, ✕ and ⋯ were looked at: {seen}"
 
 
 def test_connect_appearance_waits_for_the_app(new_context, case, watch, guard):

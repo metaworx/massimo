@@ -33,7 +33,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
-import { Icon } from "../shared/icon";
+import { IconButton } from "../shared/icon";
 import { usePopup } from "../shared/popup";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import type { Greyed } from "../shared/tip";
@@ -198,7 +198,7 @@ export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; 
         {head}
         <span class="set-last">
           {last}
-          <button ref={btn} type="button" class="set-open needs-setpoint" aria-label={t("room.setChoose")} title={t("room.setChoose")}
+          <IconButton symbol="icon-chevron-down" iconCls="ni set-caret" buttonRef={btn} cls="set-open needs-setpoint" label={t("room.setChoose")}
             {...(greyed || {
               "aria-haspopup": "dialog" as const,
               "aria-expanded": open ? ("true" as const) : ("false" as const),
@@ -207,7 +207,7 @@ export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; 
               onClick: () => {
                 if (open || !off) toggle();
               },
-            })}><Icon symbol="icon-chevron-down" cls="ni set-caret" /></button>
+            })} />
         </span>
       </span>
       {preset && <PresetMark preset={preset} cls="ti" />}

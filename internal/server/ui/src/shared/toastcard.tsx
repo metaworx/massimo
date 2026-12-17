@@ -23,6 +23,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { CopyPair } from "./copy";
 import { useHold } from "./countdown";
+import { IconButton } from "./icon";
 import { useLang } from "./lang";
 import { Link } from "./link";
 import { focusOn } from "./result";
@@ -117,7 +118,7 @@ export function ToastCard({ entry, message, at }: { entry: ToastEntry; message: 
             {message.links.map((l) => <Link key={l.label} url={l.href} text={l.label} cls="toast-link" />)}
           </div>
         ) : null}
-        <button type="button" class="icon-btn toast-close" aria-label={t("action.close")} title={t("action.close")} onClick={() => gone("closed")}>×</button>
+        <IconButton glyph="×" cls="icon-btn toast-close" label={t("action.close")} onClick={() => gone("closed")} />
       </div>
     </div>
   );
