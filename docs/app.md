@@ -145,9 +145,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
   a certificate not trusted, a failure as an error;
-  they stack, an error staying until closed
+  they show as a few previews over a pile that counts them by kind,
+  an error staying until closed
   and the others going once read, at the default reading speed, medium,
-  since the app's page has no settings of its own;
+  since the app's page has no settings of its own,
+  and over a box that is open, such as the fingerprint sheet,
+  where the column stands in the box (docs/ui.md, "Toasts");
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.

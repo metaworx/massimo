@@ -34,7 +34,7 @@ from axe_playwright_python.sync_playwright import Axe
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast)
+                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, animations_done)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -232,6 +232,7 @@ def test_connect_list_and_open(new_context, case, watch, guard):
     assert len(bridge_calls(page, "probe")) > before, "and probed again first"
     assert len(bridge_calls(page, "open")) == 1, "it is not opened"
     named_buttons(page, "the toast")
+    assert animations_done(page, "#toasts"), "the card has come in: its colours are its own, not blended with the page's"
     assert_axe(page, "the toast")
 
     page.evaluate(f"window.__fakeBridgeConfig.answers[{CABIN_LAN!r}] = {{node: {NODE2!r}}}")
@@ -3837,16 +3838,17 @@ def start_store_login(page, case, opened=None):
 def test_connect_password_dialog_leaves_the_page_inert(new_context, case, watch, guard):
     """The connect page's password dialog is modal without the browser's
     top layer too (AP Dropdowns, Block 20): the page's content, one element
-    (#page-root), the toast in it, is inert while the dialog shows, the
-    dialog and its backdrop outside it, the body and the root never;
-    Cancel gives the page back."""
+    (#page-root), is inert while the dialog shows, the dialog and its
+    backdrop outside it, the body and the root never; the column of messages
+    stands outside the root (AP UiCleanup, Block 10), so that a message
+    raised meanwhile can be read and closed; Cancel gives the page back."""
     page = open_connect(new_context, guard, watch, store_config("operator"))
     start_store_login(page, case)
     got = page.evaluate("""() => {
       const root = document.getElementById('page-root');
       const d = document.querySelector('dialog.password-ask');
       const back = document.querySelector('.page-backdrop');
-      return {modal: d.matches(':modal'), inert: root.inert, toast: document.getElementById('toasts').closest('[inert]') === root,
+      return {modal: d.matches(':modal'), inert: root.inert, toast: document.getElementById('toasts').closest('[inert]') === null && !root.contains(document.getElementById('toasts')),
               outside: !root.contains(d) && !!back && !root.contains(back), body: document.body.inert, html: document.documentElement.inert};
     }""")
     assert got == {"modal": False, "inert": True, "toast": True, "outside": True, "body": False, "html": False}, f"the page behind the dialog: {got}"

@@ -3481,8 +3481,9 @@ def open_house(page):
     page.locator("#house-panel").wait_for(state="visible")
 
 
-# A message's card at the page's foot (shared/toasts.tsx), the newest first.
-TOAST = "#toasts .toast-card"
+# A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
+# for the length of its move), in the order of the page, the oldest first; the rest is by its cell's data-state.
+TOAST = "#toasts .toast-card:not(.leaving)"
 
 
 def toast_gone(page):
@@ -3493,7 +3494,7 @@ def toast_gone(page):
 def toast_says(page, key, seconds=10):
     """Waits until a message at the page's foot has the text of key in the
     page's language."""
-    return wait_until(page, "[...document.querySelectorAll('#toasts .toast-text')]"
+    return wait_until(page, "[...document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-text')]"
                       f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
 
 
@@ -3502,21 +3503,95 @@ def wait_toast(page, text="", bad=False, kind=None, seconds=5):
     its text, an error where bad and none where not, and of kind where
     given, and returns its title and text, read at the same look: a message
     read goes by itself."""
-    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card')].find((e) =>"
+    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
           f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
           f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
           " return card ? card.querySelector('.toast-message').textContent : null; })()")
     ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
-    cards = "[...document.querySelectorAll('#toasts .toast-card')].map((e) => [e.dataset.kind, e.textContent])"
+    cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
     assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
     return got
 
 
+def show_toast(page, text, **opts):
+    """A message raised as a caller raises it (showToast), with the options given: kind, title, timeout, key, buttons, links."""
+    page.evaluate("([text, opts]) => { showToast(text, opts); }", [text, opts])
+
+
+def toast_cards(page, text):
+    """The messages at the foot that have text in them, as a locator; the cards that are leaving are not among them."""
+    return page.locator(TOAST).filter(has_text=text)
+
+
+def toast_look(page):
+    """What the column of messages holds (MassimoParts.toast.inspect()): each
+    card's id, text, kind, state (waiting, preview, pileHidden, pileVisible),
+    its time and what of it has run (seen as a preview, left as the front card),
+    whether it runs, is guarded or shielded, and the store's own facts: the front
+    card, the cards held, the oldest held preview, whether something moves and
+    whether time counts, the column's height, "hide previews" (its place and
+    whether it is off) and whether the bar shows."""
+    return page.evaluate("MassimoParts.toast.inspect()")
+
+
+def toast_card(page, text):
+    """The look (toast_look) of the card whose text starts with text, None where there is none."""
+    return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
+
+
+def toast_calm(page, seconds=3):
+    """Runs the paused clock on, 100 ms at a time, until nothing of the column
+    moves and no card is guarded or shielded, nor "hide previews" off (a card's
+    buttons do nothing for 1 s after it moved or came, 0.5 s for a shield), for seconds of the page's
+    time at most; returns whether it was calm. Time runs on meanwhile: a test
+    that wants the time a card counted reads it from toast_look, not from the
+    clock."""
+    for _ in range(int(seconds * 10)):
+        look = toast_look(page)
+        if not look["moving"] and not look["hide"]["off"] and not any(c["guarded"] or c["shielded"] for c in look["cards"]):
+            return True
+        page.clock.run_for(100)
+    return False
+
+
+def toast_counted(page, text, limit_ms=20000, step=100):
+    """Runs the paused clock on, step ms at a time, until the card whose text
+    starts with text is gone, or limit_ms has run, and returns the time it had
+    counted at the last look before it went, in ms (None where it had not gone
+    by the limit), and the time it had (its `time`): the time the card counts
+    is the store's own, so that what moves and what is guarded meanwhile, which
+    count nothing, take nothing from a test's reading."""
+    first = toast_card(page, text)
+    assert first is not None, f"a card of {text!r}"
+    last = first
+    for _ in range(limit_ms // step):
+        page.clock.run_for(step)
+        now = toast_card(page, text)
+        if now is None:
+            return last["elapsed"], first["time"]
+        last = now
+    return None, first["time"]
+
+
 def close_toasts(page):
     """Closes every message at the page's foot by its ×, which at 390 px
-    covers what is under it; one that went by itself meanwhile is gone."""
-    page.evaluate("document.querySelectorAll('#toasts .toast-close').forEach((b) => b.click())")
-    assert toast_gone(page), "the messages closed"
+    covers what is under it, those that lie hidden in the pile too; one that
+    went by itself meanwhile is gone. A card that has just come, or moved, ignores
+    the press for a second (the guard of the column), so the press is made
+    again until none is left."""
+    ok, left = settled(page, lambda: page.evaluate(
+        "() => { document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-close').forEach((b) => b.click());"
+        " return document.querySelectorAll('#toasts .toast-card:not(.leaving)').length; }"), lambda n: n == 0)
+    assert ok and toast_gone(page), f"the messages closed: {left} left"
+
+
+def toast_unguarded(page, seconds=5):
+    """Waits until no message at the foot is guarded or shielded: a card that
+    has just come or moved by itself has its buttons off for a second, a card
+    that came into the place of one the user closed for half a second; on a
+    page whose clock runs (toast_calm is for a paused one). Returns whether it
+    came."""
+    return wait_until(page, "!MassimoParts.toast.inspect().cards.some((c) => c.guarded || c.shielded)", seconds)
 
 
 # The characters a second each reading speed reads (src/shared/toastconst.ts).

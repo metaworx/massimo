@@ -954,9 +954,33 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   and returns what it says, read at the same look,
   since a message read goes by itself.
 - `close_toasts`:
-  closes every message by its ×, which at 390 px covers what is under it.
+  closes every message by its ×, which at 390 px covers what is under it,
+  those that lie hidden in the pile too, pressing again for a card
+  that has just come or moved and ignores a press for a second.
+- `toast_unguarded`:
+  waits until no message is guarded or shielded, on a page whose clock runs:
+  a card that has just come or moved has its buttons off for a second.
 - `reading_ms`:
   how long reading a text takes at a speed, as `autoMs` of the page has it.
+- `show_toast`:
+  raises a message as a caller does (`showToast`), with the options given.
+- `toast_cards`:
+  the messages at the foot with a text in them, as a locator;
+  those that are leaving are not among them.
+- `toast_look`:
+  what the column of messages holds, as the store tells it
+  (`MassimoParts.toast.inspect()`): each card's state
+  (waiting, preview, in the pile hidden or in front), the time it has counted,
+  whether it is guarded or shielded, and whether something moves.
+- `toast_card`:
+  the look of the card whose text starts with a text, none where it is gone.
+- `toast_calm`:
+  runs the paused clock on until nothing of the column moves
+  and no card is guarded or shielded.
+- `toast_counted`:
+  runs the paused clock on until a card is gone and returns the time it counted,
+  which is the store's own: what moves and what is guarded counts nothing,
+  so a test reads the time from here and not from the clock it ran.
 - `clipboard_holds`:
   waits until the clipboard holds a value, what a copy just pressed put there.
 

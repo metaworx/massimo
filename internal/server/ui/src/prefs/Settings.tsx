@@ -79,6 +79,11 @@ export function Settings() {
           options={[["fast", t("settings.readingSpeed.fast")], ["medium", t("settings.readingSpeed.medium")], ["slow", t("settings.readingSpeed.slow")]]}
           onChange={(v) => setSetting("readingSpeed", validSetting("readingSpeed", v) || "medium")} />
       </DevRow>
+      <DevRow setting="toastShown">
+        <Select label={t("settings.toastShown")} id="toast-shown-select" wide help="toastShown" value={String(s.toastShown)}
+          options={[25, 40, 60].map((pct): [string, string] => [String(pct), t("settings.toastShownPct", { pct })])}
+          onChange={(v) => setSetting("toastShown", validSetting("toastShown", v) || 40)} />
+      </DevRow>
     </>
   );
 }
