@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from conftest import CUBE, WINDOW_LIMITS, api_call
-from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width,
+from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, reading_ms, released, safe_route, scroll_width,
                      sent_requests, settled, show_view, stub_me, undo, unhold, wait_held, wait_until, change_room, head_shows, row_top, saved_line,
                      settings_change, request_taken, setting)
 
@@ -758,7 +758,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         gap = page.evaluate("""(s) => { const p = document.querySelector(s + '-msg');
           return p.getBoundingClientRect().top + parseFloat(getComputedStyle(p).paddingTop) - document.querySelector(s + '-text').getBoundingClientRect().bottom; }""", WARN)
         assert gap >= 4, f"the line set apart from the hint above it: {gap} px"
-        stays = 10000 + 1000 * (len(said) // 12)
+        stays = reading_ms(said)
         page.clock.run_for(stays - 100)
         assert line.inner_text() == said, f"still there just under {stays} ms on"
         page.clock.run_for(200)

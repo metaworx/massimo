@@ -147,14 +147,10 @@
   </section>
 </main>
 
-<!-- The page's toast (components.js showToast), the markup of
-     partials/toast.html, which only the page at / is assembled from:
-     what an action on the list or the add form came to (connect.js
-     say). -->
-<div id="toast" class="toast hidden" role="status" aria-live="polite">
-  <p class="toast-text"><strong id="toast-title" class="toast-title"></strong> <span id="toast-body"></span></p>
-  <button type="button" id="toast-close" class="icon-btn toast-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button>
-</div>
+<!-- The messages at the page's foot (components.js showToast), the markup
+     of partials/toast.html, which only the page at / is assembled from:
+     what an action on the list or the add form came to (connect.js say). -->
+<div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 </div>
 
 <!-- The fingerprint sheet: a self-signed certificate seen for the first

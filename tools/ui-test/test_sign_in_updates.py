@@ -67,6 +67,7 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
         page.locator("#setup-again").fill("own-secret-1")
         page.locator("#setup-keep-row .slider").click()
         submit = page.locator("#setup-form button[type=submit]")
+        page.evaluate("MassimoParts.toast.hold()")  # the success is read once the card has closed, however long that takes
         submit.click()
         assert wait_until(page, "typeof window.__letKeepGo === 'function'", 5), "the app is asked to keep the login"
         assert len(posts) == 1, f"the owner is created once: {posts}"
@@ -77,9 +78,8 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
                                 "!document.querySelector('#setup-form button[type=submit]').classList.contains('busy')", 5), \
             "the card closes, and Create the owner stops turning"
         assert len(posts) == 1, f"a second submit while the app keeps the login creates nothing: {posts}"
-        assert page.evaluate("document.getElementById('toast-body').textContent === t('setup.done', {name: %s})"
-                             % json.dumps(f"owner-{case.width}-{case.lang}")), \
-            page.evaluate("document.getElementById('toast-body').textContent")
+        said = page.evaluate("[...document.querySelectorAll('#toasts .toast-text')].map((e) => e.textContent)")
+        assert said == [page.evaluate("t('setup.done', {name: %s})" % json.dumps(f"owner-{case.width}-{case.lang}"))], f"the success: {said}"
     finally:
         page.unroute("**/api/v1/me")
         page.unroute("**/api/v1/users")

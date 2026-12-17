@@ -895,7 +895,7 @@ def clear_preferences():
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
 # (storedSettings() of app.js), the preference ui as the page sends it.
 SETTINGS_DEFAULTS = {"poll": 10, "expert": False, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "massimo",
-                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys"}
+                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys", "toastStay": False, "readingSpeed": "medium"}
 
 
 def server_holds_settings(holds, token=None, schemes=(), **values):

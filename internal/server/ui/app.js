@@ -24,7 +24,7 @@ const state = {
   me: null, // GET /api/v1/me: the mode, the user, the role, the capabilities, setup (login.js)
   events: null,
   eventsOpen: false,
-  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys" },
+  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium" },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
   details: {}, // device detail by rf address, fetched on demand
@@ -228,7 +228,7 @@ function clockOffSent(resp, data, sent) {
 // the capability preferences also keeps on the server, so that it follows
 // the user to every browser (login.js, loadPreferences); a setting can be
 // kept for this device only instead, in massimo.device, which then wins.
-const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor"];
+const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed"];
 
 // SETTING_LABELS name each setting's row, for its "only on this device"
 // switch.
@@ -243,6 +243,8 @@ const SETTING_LABELS = {
   iconWindow: "appearance.iconWindow",
   iconRadio: "appearance.iconRadio",
   iconFactor: "appearance.iconFactor",
+  toastStay: "settings.toastStay",
+  readingSpeed: "settings.readingSpeed",
 };
 
 // SETTING_STORE writes a value as massimo.<key> has always held it; the
@@ -258,6 +260,8 @@ const SETTING_STORE = {
   iconWindow: (v) => (v === "sash" ? null : v),
   iconRadio: (v) => (v === "wifi" ? null : v),
   iconFactor: (v) => (v === "keys" ? null : v),
+  toastStay: (v) => (v ? "1" : null),
+  readingSpeed: (v) => (v === "medium" ? null : v),
 };
 
 // validSetting is a value of a setting when it is one, else undefined.
@@ -285,6 +289,10 @@ function validSetting(key, v) {
       return Object.keys(ICON_CHOICES.radio).includes(v) ? v : undefined;
     case "iconFactor":
       return Object.keys(ICON_CHOICES.factor).includes(v) ? v : undefined;
+    case "toastStay":
+      return typeof v === "boolean" ? v : undefined;
+    case "readingSpeed":
+      return v === "fast" || v === "medium" || v === "slow" ? v : undefined;
   }
   return undefined;
 }
@@ -292,11 +300,12 @@ function validSetting(key, v) {
 // storedSettings are the user's values as the browser keeps them, the
 // defaults where it keeps none.
 function storedSettings() {
-  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys" };
+  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium" };
   const poll = validSetting("poll", readStored("massimo.poll"));
   if (poll !== undefined) s.poll = poll;
   s.expert = readStored("massimo.expert") === "1";
-  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor"]) {
+  s.toastStay = readStored("massimo.toastStay") === "1";
+  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "readingSpeed"]) {
     const v = validSetting(k, readStored("massimo." + k));
     if (v !== undefined) s[k] = v;
   }
@@ -1115,6 +1124,7 @@ async function loadCubes() {
   if (!MassimoParts.stillSession(n)) return false; // the user before's
   state.cubes = all.filter(isConfigured);
   state.found = all.filter((c) => !isConfigured(c));
+  cubesBack(state.cubes); // notify.js: a "Cube offline" goes once its Cube is back, or is no longer served
   MassimoParts.cubes.polled(); // the panels follow the list, a Cube gone forgets its forms
   state.lastPoll = new Date();
   if (!state.serial || !state.cubes.some((c) => c.serial === state.serial)) {
@@ -1421,7 +1431,10 @@ async function connectEvents() {
     }
     if (gen !== eventsGen) return; // another connect or close came first
   } while (state.serial !== serial);
-  const resume = eventsLast && eventsLast.serial === serial ? eventsLast.id : "";
+  // Another Cube's last id is forgotten: every stream of a user carries each notification, so a return to a Cube left
+  // for one with no device, whose stream sends no id, would have the first Cube replay what the other's carried.
+  if (eventsLast && eventsLast.serial !== serial) eventsLast = null;
+  const resume = eventsLast ? eventsLast.id : "";
   const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&ticket=" + encodeURIComponent(ticket) +
     (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
@@ -1534,8 +1547,8 @@ async function connectEvents() {
   // that sent it (ui/src/backups/).
   on("restore_step", logged((data) => MassimoParts.backups.restoreEvent(data)));
   on("restore_done", logged((data) => MassimoParts.backups.restoreEvent(data)));
-  // A notification for the signed-in user, which only that user's
-  // streams get: a toast, not a line of the log (notify.js).
+  // A notification for the signed-in user, about any Cube, which only that
+  // user's streams get: a toast, not a line of the log (notify.js).
   on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
   // The log's other kinds (ui/src/log/kinds.ts): the server's own lines, a
   // Cube's address and its leaving the LAN, the changes, for the log, and

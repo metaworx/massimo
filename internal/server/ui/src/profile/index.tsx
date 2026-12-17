@@ -48,7 +48,7 @@ readCardAddress("profile", (q) => {
 export const signedOut = forgetProfile;
 
 // the personal page shown: the message line empty, the user read again with its sessions, keys and identities, and in
-// the app its status; a key marked that the last sign-in revoked marked no more, the toast naming it
+// the app its status; a key marked that the last sign-in revoked marked no more, a message naming it
 onView("me", () => {
   profileMsg("");
   if (appLogin()) readApp();
@@ -58,7 +58,7 @@ onView("me", () => {
   signInRevoked().then((ids) => {
     if (profile.marked !== marked || !ids.includes(marked)) return;
     markKey(null);
-    showToast(t("profile.keyRevokedAtSignIn", { id: marked }));
+    showToast(t("profile.keyRevokedAtSignIn", { id: marked }), { kind: "info" });
   });
 });
 // a page shown once the keys were drawn with the mark, My profile again among them, marks none

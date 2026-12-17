@@ -4033,7 +4033,8 @@ which the page or the app renders in the user's language.
 Each one is written to the server's log as `notification`,
 with the user, the kind, the Cube, the device, its S/N and its room,
 pushed to the user's subscriptions by Web Push (see Delivery below),
-and sent on the user's own event streams as a `notification` event.
+and sent on the user's own event streams as a `notification` event,
+on every Cube's, whichever Cube it is about.
 A regular user is told only while she holds `notifications`,
 wherever it goes (AP IntegrationLeftovers, D7-C, D9-A):
 one whose role lacks it, or who is disabled, past her end date
@@ -4183,6 +4184,11 @@ The user's own event streams get the same notification at once,
 as a `notification` event (see GET /api/v1/cubes/{sn}/events),
 so that an open page shows it without a push;
 another user's streams never do.
+Every Cube's stream of the user carries it, of another Cube and of none too,
+so that a client hears of a Cube whose stream it does not follow;
+`cube` says which Cube it is about.
+A client that follows several Cubes' streams gets it once on each,
+and takes those of one `kind`, `cube`, `device` and `time` as one.
 An app that embeds the server can take every notification itself as well
 (`internal/serve`, `Config.Deliverers`).
 
@@ -7388,7 +7394,10 @@ a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
 `notification` (with `notification`, what the stream's user is told, on that
-user's streams alone, while she holds `notifications`; see Notifications).
+user's streams alone, while she holds `notifications`;
+on every Cube's stream, whichever Cube it is about:
+its `cube` says which, which need not be the stream's,
+and is absent for one of no Cube; see Notifications).
 The server's own lines, source `system`, each with its `summary` and,
 where a request asked for it, `by`: `server_started` (`version`,
 and `before` when it changed), `server_stopping` (`why`: `restart`, `reboot`,

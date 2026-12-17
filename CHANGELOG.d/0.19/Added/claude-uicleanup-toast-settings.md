@@ -1,0 +1,1 @@
+- My settings: Messages stay until closed, and Reading speed.

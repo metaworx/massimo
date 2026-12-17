@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -369,6 +370,56 @@ func TestNotificationDelivered(t *testing.T) {
 	// notification, sent to the streams at once, would have come before.
 	mark(s.cubes["keq0000100"], 1)
 	theirs.Never(t, 0, "a notification on another user's stream", testkit.Kind("notification"), theirs.Seen(0, testkit.Kind("test")))
+}
+
+// Every Cube's stream of a user carries each of the user's notifications,
+// of that Cube, of another and of none, once (AP UiCleanup, Block 4), so
+// that an open page hears of a Cube it is not showing; no stream of
+// another user does, nor one through an integration whose chain lacks
+// notifications.
+func TestNotificationOnEveryCubesStream(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), alsoCube(secondCube))
+	ts, s := r.ts, r.s
+	st := s.opts.Store
+	i, key := registerHA(t, st, []string{"read", "preferences"})
+	anna := linkedToAnna(t, s, key, i)
+	_, annaKey, err := st.AddToken(t.Context(), anna.ID, store.TokenAPI, "anna's phone", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vera := userToken(t, st, "vera", store.RoleViewer)
+	cubes := []string{"KEQ0000100", secondCube.Serial}
+	var mine, others []eventStream
+	for _, sn := range cubes {
+		mine = append(mine, openCubeStream(t, ts, sn, "", annaKey, nil))
+		others = append(others, openCubeStream(t, ts, sn, "", vera, nil), openCubeStream(t, ts, sn, "", key, as(haAnna, LevelView)))
+	}
+	for _, n := range []notify.Notification{
+		{Kind: notify.KindWindowOpen, Cube: cubes[0], Device: "0a0101", Time: time.Now(), URL: "/"},
+		{Kind: notify.KindWindowOpen, Cube: cubes[1], Device: "0a0102", Time: time.Now(), URL: "/"},
+		{Kind: notify.KindUpdate, Values: map[string]any{"version": "v2"}, Time: time.Now(), URL: "/"},
+	} {
+		s.deliverNotification(anna.ID, n)
+	}
+	// A test event on each Cube's stream ends the check: the notifications,
+	// sent to the streams at once, would have come before.
+	for _, sn := range cubes {
+		mark(runtimeOf(t, s, sn), 1)
+	}
+	for j, w := range mine {
+		w.Await(t, 0, "the end on anna's stream of "+cubes[j], testkit.Kind("test"))
+		var got []string
+		for _, ev := range w.Since(0, testkit.Kind("notification")) {
+			got = append(got, notificationOf(ev).Cube) // none for the update
+		}
+		if want := []string{cubes[0], cubes[1], ""}; !slices.Equal(got, want) {
+			t.Errorf("anna's stream of %s: the notifications of %q, want %q", cubes[j], got, want)
+		}
+	}
+	for _, w := range others {
+		w.Never(t, 0, "a notification on a stream that gets none", testkit.Kind("notification"), w.Seen(0, testkit.Kind("test")))
+	}
 }
 
 // A subscription its push service knows no more is removed at the

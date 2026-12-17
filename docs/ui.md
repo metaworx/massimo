@@ -533,21 +533,23 @@ where a read of who is in opens it on a running page,
 the poll and the stream go on behind it.
 **Create the owner** turns until the owner is created,
 signed in and the card closed, Skip for now and Cancel off meanwhile,
-then a toast says so,
-and in the app that the login by fingerprint was not kept where it was not.
+then a message says so,
+and in the app, as a warning, that the login by fingerprint was not kept
+where it was not.
 Where the server's answer lists what was set up before the owner and still works,
 as a rule while the server was open (`open_setup`: an integration with its key,
 or one whose key may still be collected, a sign-in provider,
 a role added or changed, a capability turned off, a server-backup key or target),
-the toast says that too,
-"Still in effect from before you: …", by name, in the warn tone, for 30 seconds,
-its **Show** under the text at phone width and beside it from 760 px,
+the message says that too,
+"Still in effect from before you: …", by name,
+and is a question then, which stays until it is closed,
+its **Show** under the text, left of its ×,
 never taller than the window;
 Show opens System settings → Integrations with the card in view and its heading
 in focus where an integration is listed, else the log with its title in focus,
 whose line of it stays a warning until it is marked seen (AP AccessEnds, D11,
 D13).
-A sign-out takes the toast away, as any toast of the user who left.
+A sign-out takes the message away, as every message.
 Where the server has users after all,
 another device having made the owner meanwhile,
 the card becomes the sign-in's, the password's way chosen,
@@ -797,6 +799,72 @@ The word is said once and first, and is not drawn;
 a normal question has none, and its name is its text.
 What a question shows under its text is not touched by it.
 
+## Toasts
+
+A message at the page's foot says what became of something the user did,
+or what the server tells
+(`showToast` of `components.js`, over `shared/toast.ts`; AP UiCleanup, D85-A).
+It has a kind, which colours its left edge:
+
+| Kind | Edge | What it is for |
+|---|---|---|
+| error | red | something failed |
+| question | the accent | it offers a button |
+| warning | amber | something needs a look |
+| success | green | something was done |
+| info | grey | something to know |
+
+An error and a question stay until they are closed,
+and a screen reader is told of them at once;
+the others go once they are read, and it is told politely.
+The reading time is that of the title, the text and the links' labels,
+at 8, 12 or 18 characters a second as **Reading speed** under My settings says
+(12 on the apps' connect page, which has no settings),
+at least 2 s and at most 15 s (`autoMs`, `shared/time.ts`);
+the line that says how an action went takes the same
+("Signs, texts and buttons").
+With **Messages stay until closed** no message has a time.
+A caller may give one: `timeout` 0 stays, -1 is the reading time,
+even for an error or a question, any other number the milliseconds.
+A message's time runs only while its card can be seen,
+and stands while the pointer is on it or the focus in it,
+at most 30 s since either last moved.
+
+Messages stack, the oldest at the foot and newer ones above,
+each with its own time;
+where they are taller than the window the list scrolls.
+A card has when it came, its title where it has one, the text,
+a copy icon for the whole and one for each code,
+and its **×** at the bottom right, beside the text;
+a card with buttons or links has them in a row of their own below the text,
+left of the **×**, wrapping where they do not fit.
+**×** closes it;
+the focus it held goes back to where it was,
+or from the keyboard to the card beside it.
+A button does its own thing and takes the message away;
+a link opens in a tab of its own and leaves it.
+A caller gives at most two buttons (a convention, not checked),
+and a message with a button is a question whatever kind it names.
+A message put under a key already shown takes that one's place,
+its time whole again.
+
+A translated text may carry four tags, `<b>`, `<i>`, `<code>` and `<br>`,
+without attributes.
+`tTags(key, params)` of `i18n.js` reads them before the names are filled in,
+so that a name that looks like a tag shows as written;
+a plain string is never read for tags, and anything else shows as written.
+Tags count nothing in the reading time and are not copied,
+and a `<br>` copies as a new line.
+
+`showToast` returns the message's handle: its `id` and `key`, `state`,
+`startTime` and `elapsed`, `cancel()`, which takes it away,
+`done`, which resolves with why it went
+(closed, timed out, answered, cancelled or cleared),
+and `replace()`, declared and not built: it throws.
+`hideToast()`, before a question that would reach the window's foot,
+takes away the messages that have a time;
+`clearToasts()`, at a sign-out, every one.
+
 ## Header
 
 The header's row has Massimo's logo at the left,
@@ -873,11 +941,12 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   asks the server to look for Cubes on the LAN (about two seconds;
   the server also looks every 30 minutes by itself),
   and reads **Searching…** meanwhile.
-  What it found shows in a toast at the page's foot for eight seconds,
-  as a notification does: the number of Cubes found and not set up,
+  What it found shows in a message at the page's foot ("Toasts"):
+  the number of Cubes found and not set up,
   with **Show**, for a role that may add Cubes,
-  which opens them in System settings; or that none was found;
-  a failed search in red, with the server's reason, for 15 seconds.
+  which opens them in System settings and stays until closed;
+  or that none was found;
+  a failed search as an error, with the server's reason.
   Cubes it finds but does not serve are listed in the choice under "Found,
   not configured",
   as long as they answer: one that a search or the server's own look no
@@ -2190,10 +2259,11 @@ An ⓘ opens what a group's buttons do, as the settings' ⓘ do:
 the one of **Sessions and keys** at the right end of its title,
 its text under the title, the others behind the group's last button.
 What a change of the card's comes to is said on the line at the card's foot;
-a failure also in the page's toast, in red (AP MobileApp, D104-A, F45),
+a failure also as an error at the page's foot (AP MobileApp, D104-A, F45),
 since that line may be out of view on a long card,
 as after a Revoke the server did not answer;
-the line keeps it once the toast has gone:
+the two close as one, by the message's × or the line's,
+and a change taken after it takes the message away with the line's failure:
 
 - **Display name**, the name the personal page and the users list show,
   with **Reset** and **Save**, off while it is the one stored.
@@ -2224,7 +2294,7 @@ the line keeps it once the toast has gone:
   the date in the page's language with its year, the date and time as its tooltip;
   there is none for a password set before the server kept the date,
   nor for a user with keys only (AP UiCleanup, D67-A).
-  A change the server takes is said by the page's toast,
+  A change the server takes is said by a message at the page's foot,
   "Password set." or "Password changed.":
   the fold closes with its fields empty and the focus on its title,
   and no line is left.
@@ -2415,7 +2485,7 @@ the line keeps it once the toast has gone:
   the app opens a server's page there, as `<server address>#profile?key=<id>`,
   for a key of the phone's it could not revoke,
   the page asking for a sign-in first where it has no session;
-  a key that sign-in revoked is not marked, and a toast says so.
+  a key that sign-in revoked is not marked, and a message says so.
   The address then reads `#profile`, so that a reload marks nothing,
   and the mark goes once a page is shown again, My profile among them;
   an id that is no number, or no API key of the user's, marks nothing.
@@ -2460,7 +2530,8 @@ a scheme deleted in one browser goes from the others when they next load the pag
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
-**Language**, **Mode**, **Colour scheme**, **Blinking signs**,
+**Language**, **Messages stay until closed**, **Reading speed**, **Mode**,
+**Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
 a switch keeps that setting's value in this browser instead (its tooltip names
@@ -2492,6 +2563,13 @@ without the switches.
   French, Italian, Dutch and Polish are machine-translated and not yet reviewed
   by a native speaker; a note under the choice says so,
   in the language and in English.
+- **Messages stay until closed**:
+  no message at the page's foot goes by itself ("Toasts"),
+  off at first;
+  a line in a card that says something went well still does.
+- **Reading speed**:
+  how fast you read, fast, medium (at first) or slow,
+  which sets how long a message, and such a line, stays.
 - **Appearance**:
   **Mode** is light, dark, or as the system,
   which follows the device's setting and changes with it.
@@ -2618,10 +2696,25 @@ so the outcome of turning on stays after the lists are read again,
 and the page opened again starts with the line empty.
 
 While the page is open,
-a notification shows at its foot for ten seconds instead,
-in the toast the Cube search's outcome uses (`showToast`),
-in the page's language, with × to close it;
-the same one from the stream and from the push shows once.
+a notification shows as a message at its foot instead ("Toasts"),
+in the page's language, of the kind of what it reports:
+an error for a device's error and a failed backup of the server;
+a warning for an open window, frost, batteries, a device that sends no news,
+a Cube out of reach and a second factor switched off;
+a success for a Cube back, a device paired and a second factor set or renewed;
+information for a new Cube, a new version and a one-time code.
+It goes by its kind's time, but a "Cube offline",
+which stays until its Cube is back:
+the page takes it away at the Cube's "Cube back",
+or at its next read of the Cubes that lists the Cube connected,
+or no longer lists it, as a removed one.
+The stream brings the notifications of every Cube, whichever the page shows,
+and the same one from the stream and from the push shows once.
+Where the user has several Cubes, one about a Cube the page does not show,
+whose text names only the device and its room
+(an open window, frost, batteries, a device's error or silence),
+has the Cube's name after its title, "Window open · Annex";
+a push's title is as it was.
 The page shows what the server sends it and asks no capability itself:
 the server sends nothing to a user without `notifications`.
 A device's error names its flag, here as in the push:
@@ -3953,7 +4046,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   so that the focus stays on it,
   and showing what is stored once it has answered.
   The line under each then says "Saved:" with the choice as its list names it,
-  "Saved: 1 hr.", "Saved: On.", in green, and goes by itself, after about eleven seconds;
+  "Saved: 1 hr.", "Saved: On.", in green, and goes by itself once read ("Toasts");
   a change that failed says why, in red, and stays until the next choice,
   which starts with the line empty, so that a screen reader is told of each.
   The line keeps its place while it is empty,
@@ -4538,11 +4631,12 @@ and serves the result at `/`: the header, My settings' notes,
 System settings' section cards (in two markers,
 before and in the cards that flow in two columns), Maintenance's cards,
 the server's own and Limits first, then Server backups and Cube backups,
-System info's card, the Cube page, the devices without a room and the toast.
+System info's card, the Cube page, the devices without a room
+and the messages' region.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
 The page's own content is in one element, `div#page-root`:
-the header, the sections, the sign-in's card and the toast,
+the header, the sections, the sign-in's card and the messages,
 all but the loading state (`#boot`)
 and the places the dialogs are drawn into
 (`#leaving`, `#password-ask`, `#unlock-ask`),
@@ -4639,7 +4733,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds eleven entries (docs/app.md,
+That page's `window.MassimoParts` holds twelve entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -4667,7 +4761,8 @@ and a listener of the stack, which the page's Back reads; and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
-docs/app.md, "A server's settings").
+docs/app.md, "A server's settings"); and `toast`, the messages at the page's
+foot (`shared/toast.ts`, "Toasts").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
 `tabs.tsx`, `badge.tsx` and their imports, calls no plain script's global
@@ -4799,7 +4894,9 @@ in the order the page loads them:
 - `components.js`, the builders the connect page, `login.js`,
   `config.js`' kit and `app.js`' help build with,
   and what the parts call of the page's: the menus' arrow keys,
-  a copy, a bubble, a toast, a sign's blinking and a plain result line;
+  a copy, a bubble, the messages at the foot (`showToast`, `hideToast` and
+  `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
+  parts have run), a sign's blinking and a plain result line;
   every menu is a part's (`Dropdown`), a floating box of `shared/popup.ts`,
   the connect page's ☰ too (AP AppPages v1.1, Block 6);
 - `app.js`, the core: the state, the storage and the settings with their scopes,
@@ -4849,7 +4946,7 @@ in the order the page loads them:
 - `theme.js`, the mode and the colour schemes, applied as the script loads,
   the appearance applied (`applyAppearance`) and the system's changes it follows;
 - `notifytext.js`, a notification's text; `notify.js`,
-  the service worker's language and the toast of a notification,
+  the service worker's language and the message of a notification,
   from the stream or the service worker;
 - `parts.js`, the bundle.
 
@@ -4885,7 +4982,7 @@ the device's level alone), the log and `MassimoParts.serverEvent`; `hello`,
 `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`);
 the pairing's kinds to `MassimoParts.cubes`,
 a restore's to `MassimoParts.backups`, `cube_found` to `addFound`,
-`notification` to `notifyToast`,
+`notification`, of any Cube, to `notifyToast`,
 and every other kind the log knows (`MassimoParts.log.kinds`) to the log and to
 `MassimoParts.serverEvent`.
 A `change` of a window limit or a stale threshold has the maintenance region
@@ -4931,7 +5028,7 @@ a line down from its icon.
 A line that says how an action went is one component (`Result`,
 `shared/result.tsx`; AP UiCleanup v1.0, D68-E):
 a success line, green, has a **×** and goes by itself,
-after 10 s and 1 s for every 12 characters of its text, at most 30 s,
+after the time it takes to read its text ("Toasts"),
 counted while the line can be seen;
 an error, red, has a **×** and stays;
 a state or a field's hint ("waiting", a write under way, a read that failed,
@@ -5143,8 +5240,16 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the automatic time, 10 s and 1 s for every 12 characters of the text, at most 30 s, else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()` |
+| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)` |
 | `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
+| `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
+| `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
+| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
+| `messages`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `plainText`, `stayHost` | `toaststore.ts` | the messages as a signal, the oldest first, and their times, apart from the handle and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` registers where "Messages stay until closed" is read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
+| `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS` | `toastconst.ts` | the reading speeds and the bounds of the reading time | – |
+| `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
+| `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes | `entry`, `message`, `at` |
+| `mountToasts` | `toasts.tsx` | the list of the cards, drawn into `#toasts` once, on both pages | – |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
@@ -5157,7 +5262,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; disabled until the setting is read (`useSetRow`'s `unread`); the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes, kind }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
-| `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
+| `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications, a message's) | `iso` |
 | `fmtShortTime` | `time.ts` | an instant (ms) as day, month and time in the page's language, the hour of 24 (a badge's "since", a time in a notice); the plain scripts call `MassimoParts.fmtShortTime` | `ms` |
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |

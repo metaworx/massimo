@@ -725,24 +725,16 @@ func (s *Server) toldKinds(ctx context.Context, userID int64) map[string]bool {
 }
 
 // streamNotification sends a notification on the user's own event
-// streams: the Cube's it concerns, or every Cube's for one of no Cube
-// the server serves (cube_found, update). Nothing else gets it, and the
-// log keeps its line, not the event. deliverNotification hands it on
-// only for a user who holds what it needs (notifiable); it reaches a
-// stream through an integration only where its chain holds that too,
+// streams, every Cube's, whichever Cube it is about, so that an open
+// page hears of one it is not showing: the notification's cube says
+// which, and is empty for one of no Cube (update). Nothing else gets it,
+// and the log keeps its line, not the event. deliverNotification hands
+// it on only for a user who holds what it needs (notifiable); it reaches
+// a stream through an integration only where its chain holds that too,
 // notifications and a kind's own (subscriber.bound; AP
 // IntegrationLeftovers, D4-A, D9-A).
 func (s *Server) streamNotification(userID int64, n notify.Notification) {
 	ev := event{Kind: "notification", Source: "system", Level: "info", Notification: &n, Time: n.Time, needs: notifyCaps(n.Kind)}
-	if n.Cube != "" {
-		s.mu.RLock()
-		rt := s.cubes[strings.ToLower(n.Cube)]
-		s.mu.RUnlock()
-		if rt != nil {
-			rt.sendUser(userID, ev)
-			return
-		}
-	}
 	for _, rt := range s.runtimes() {
 		rt.sendUser(userID, ev)
 	}
