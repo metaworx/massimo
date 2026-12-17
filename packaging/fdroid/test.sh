@@ -905,6 +905,8 @@ edit_asset "$work/local-index.tar.gz" "$work/odd-path.tar.gz" "sed -i '1s#^[^\\t
 site_refused "an index that lists an APK outside the repository" "no APK of the repository" --fdroid-index "$work/odd-path.tar.gz"
 edit_asset "$work/local-index.tar.gz" "$work/empty-list.tar.gz" 'echo >fdroid/apks.tsv'
 site_refused "an index whose list names no APK" "lists no APK" --fdroid-index "$work/empty-list.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/odd-sum.tar.gz" "sed -i '1s#\\t[0-9a-f]\\{64\\}\\t#\\tnot-a-sum\\t#' fdroid/apks.tsv"
+site_refused "an index whose list has a sum that is none" "has no SHA-256 for" --fdroid-index "$work/odd-sum.tar.gz"
 edit_asset "$work/local-index.tar.gz" "$work/with-link.tar.gz" 'ln -s /dev/null fdroid/repo/evil.png'
 site_refused "an index that holds a link" "is no file" --fdroid-index "$work/with-link.tar.gz"
 edit_asset "$work/local-index.tar.gz" "$work/link-list.tar.gz" 'rm fdroid/apks.tsv; ln -s /dev/null fdroid/apks.tsv'
