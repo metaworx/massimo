@@ -23,19 +23,22 @@ import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined 
 import { msg } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
-import { cubeUI, devices, folds, loadDevices, panelLoads, place } from "./store";
+import { ServerProxySwitch } from "./ProxySwitch";
+import { cubeUI, devices, folds, forgetProxy, loadDevices, loadProxySetting, panelLoads, place } from "./store";
 import { isShown, onView } from "../shared/pages";
 import { useLook } from "../shared/look";
 import { effect } from "@preact/signals";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { lang } from "../shared/lang";
+import { type ServerEvent, settingsChanged } from "../model/event";
 
-/** List is System settings → Cubes: a panel per served Cube, then the fold of those found; empty while Cube settings holds the panel. */
+/** List is System settings → Cubes: the server's proxy switch, a panel per served Cube, then the fold of those found; empty while Cube settings holds the panel. */
 function List() {
   useLook();
   if (place.value !== "list") return null;
   return (
     <>
+      <ServerProxySwitch />
       {!state.cubes.length && <p class="muted small">{t("cubes.none")}</p>}
       {state.cubes.map((c) => <Panel key={c.serial} c={c} page={false} />)}
       {state.found.length > 0 && <Found found={state.found} />}
@@ -119,6 +122,7 @@ const cubes = register("cubes", {
  */
 export function signedOut(): void {
   forgetPairing();
+  forgetProxy();
   devices.value = {}; // the devices a panel read, the user's who was
 }
 
@@ -147,6 +151,16 @@ effect(() => {
   cardBadges("sys-cubes", badges);
 });
 
+/**
+ * serverEvent reads the server's proxy switch again while System settings
+ * is shown, where a change event says proxy.enabled was set, here or
+ * elsewhere, and at a resync of the stream (MassimoParts.serverEvent).
+ */
+export function serverEvent(ev: ServerEvent): void {
+  if (!isShown("system")) return;
+  if (ev.kind === "resync" || settingsChanged(ev).includes("proxy.enabled")) loadProxySetting();
+}
+
 /** MassimoParts.cubes, as index.ts declares it. */
 export type CubesPart = typeof cubes;
 
@@ -165,6 +179,7 @@ onView("cube", () => {
 onView("system", () => {
   msg("");
   cubes.render();
+  loadProxySetting();
   for (const c of state.cubes) {
     if (!cubeUI.of(c.serial).open) continue;
     loadDevices(c.serial);

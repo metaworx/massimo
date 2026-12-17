@@ -896,7 +896,9 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-top-line:empty { display: none; }
 .cube-panel:not([open]) > .cube-top-line { display: none; }
 .cube-panel[open] > summary > .panel-badges { display: none; } /* the source is on the top line then */
-.cube-cols > .cube-form { grid-area: settings; display: grid; gap: 4px; align-content: start; min-width: 0; }
+/* the settings' cell: the Cube's proxy switch, saved at once, then the form with Save, which Enter on the switch must not submit */
+.cube-cols > .cube-settings { grid-area: settings; min-width: 0; }
+.cube-form { display: grid; gap: 4px; align-content: start; min-width: 0; }
 /* Cube settings (cubes.js renderCubePage): under the page's row the
    chosen Cube's panel, open, its head its first row, without the fold's
    chevron */
@@ -1096,6 +1098,9 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 /* A Cube proxy that does not listen (noticeEl): under the proxy address,
    and in System Info's line of the listener. */
 .cube-proxy-state .notice { margin: -6px 0 12px; overflow-wrap: anywhere; }
+/* the proxy's switches (ui/src/cubes/ProxySwitch.tsx): the switch, its line, its notice and its result in one block */
+.proxy-switch { margin: 0 0 12px; }
+.proxy-switch .notice { margin: 6px 0; overflow-wrap: anywhere; }
 /* Why a Cube is not connected, where the server knows (ui/src/cubes/Panel.tsx
    LinkState): above its facts. */
 .cube-link-state .notice { margin: 4px 0 12px; overflow-wrap: anywhere; }

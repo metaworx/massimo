@@ -11,10 +11,12 @@
  * or under Cube settings' panel.
  */
 
-import type { ClockResult } from "../api";
+import type { ClockResult, Setting } from "../api";
 import { actionRunner, type OkText } from "../shared/action";
 import { cubePath } from "../shared/path";
 import { isShown } from "../shared/pages";
+import { session, stillSession } from "../shared/session";
+import { proxySetting } from "./store";
 
 /** The Cubes' runner: its message under the list, or under Cube settings' panel while that page is shown. */
 const runner = actionRunner({
@@ -76,4 +78,34 @@ export function setClocks(serial: string): Promise<boolean> {
 /** removeCube stops serving a Cube (DELETE). */
 export function removeCube(serial: string): Promise<boolean> {
   return run(serial, () => api("DELETE", cubePath(serial)), t("cubes.removed", { serial }));
+}
+
+/**
+ * setServerProxy turns the setting proxy.enabled on or off, saved at once
+ * (PUT /api/v1/settings; the proxy switch's row says how it went): the
+ * answer's setting is what the switch shows, and the Cubes are read
+ * again, which say which of them it stops. It throws the error of a
+ * refusal, unless the user has signed out meanwhile.
+ */
+export async function setServerProxy(on: boolean): Promise<void> {
+  const n = session();
+  try {
+    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { "proxy.enabled": on })) || {};
+    if (!stillSession(n)) return;
+    proxySetting.value = all["proxy.enabled"] || proxySetting.value;
+    await loadCubes().catch(() => undefined); // taken: a failed read is the next poll's
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
+}
+
+/** setCubeProxy turns a Cube's own proxy switch on or off, saved at once (PUT proxy_enabled); the Cubes are read again, which show what stopped. It throws the error of a refusal, unless the user has signed out meanwhile. */
+export async function setCubeProxy(serial: string, on: boolean): Promise<void> {
+  const n = session();
+  try {
+    await api("PUT", cubePath(serial), { proxy_enabled: on });
+    if (stillSession(n)) await loadCubes().catch(() => undefined); // taken: a failed read is the next poll's
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
 }

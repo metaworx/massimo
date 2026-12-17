@@ -22,7 +22,7 @@ import { signedOut as backupsSignedOut } from "./backups";
 import type { BackupsPart } from "./backups";
 import "./chrome";
 import type { ChromePart } from "./chrome";
-import { signedOut as cubesSignedOut } from "./cubes";
+import { serverEvent as cubesEvent, signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
 import { signedOut as headerSignedOut } from "./header";
 import type { HeaderPart } from "./header";
@@ -223,6 +223,7 @@ register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
   maintenanceEvent(ev);
+  cubesEvent(ev);
   serverBackupsEvent(ev);
   sysinfoEvent(ev);
 });

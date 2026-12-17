@@ -632,3 +632,33 @@ A Cube whose link dropped keeps what the server last had of it,
 and its rooms are listed;
 only a Cube that is not served, or that the server has not read since it started,
 shows none.
+
+### The proxy on a shared LAN
+
+The server's proxy ([proxy.md](proxy.md)) answers the LAN as a Cube does,
+so that Home Assistant's `maxcube` and the original software can use it.
+It has **no sign-in**: any client on the LAN that reaches it can read
+and set every room of its Cube through it,
+whatever an apartment's stays allow a guest to see on the page.
+Where guests share the LAN, switch it off,
+for the whole server or for one Cube.
+
+- **System settings → Cubes**, at the top of the card,
+  has **Proxy of all Cubes** (the setting `proxy.enabled`; you need `settings`).
+- A Cube's panel there, or **Cube settings**, has **Proxy for this Cube**
+  above its fields (you need `cubes`).
+
+Turning either off asks first: the clients connected through the proxy,
+Home Assistant's `maxcube` and the original software among them,
+are cut off.
+Turning it on again asks nothing and starts the proxy where it was,
+on the same address.
+A Cube's proxy runs only where both switches are on,
+and the Cube's panel says which one stopped it.
+With the proxy off, the massimo commands (`massimo status`, `backup` and
+the rest) try the proxy first and then the Cube itself,
+which the running server holds, so they wait or fail until it is on.
+Where `massimo serve` is started with `-proxy`, the command line decides:
+the switches are disabled, and their line names the flag.
+
+<!-- The server's alert for a proxy on a shared LAN comes here, with the next part of the block. -->

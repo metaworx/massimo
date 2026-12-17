@@ -2985,6 +2985,24 @@ settings forms and have none of it.
   (red "not connected" for a cross, amber "connection held" or "rebooting"
   for a triangle), the proxies that do not listen,
   the Cubes found at another address and those found and not served.
+  At the top of the card, for a holder of `settings` and of `cubes` or `pair`,
+  which the card itself needs (hidden otherwise),
+  the proxy's switch for the server, **Proxy of all Cubes**,
+  the setting `proxy.enabled` saved at once,
+  with a line under it that says the proxy has no sign-in;
+  turning it off asks first, under the switch, that the clients
+  connected through the proxy, such as Home Assistant's `maxcube`
+  and the original software, are cut off and that it can be turned on again;
+  turning it on asks nothing,
+  and choosing it on again while the question is open takes the question back
+  and sends nothing;
+  a refused change says why in the switch's line,
+  and the switch is back as stored.
+  Where `-proxy` fixes the proxy (`fixed_by`) the switch is disabled
+  and its line says that the flag wins over the switch and whether a proxy runs
+  (`in_effect`).
+  It is read, with its `fixed_by`, each time System settings is shown
+  and again where a change event sets `proxy.enabled` or the stream resyncs.
   Each is in a panel whose head shows the cube, the Cube's name,
   the serial and the address without the port, the duty cycle,
   the free slots and the radiograms pending,
@@ -3051,6 +3069,18 @@ settings forms and have none of it.
   the server tries it again until it listens, at most 30 s apart,
   so an address the host takes on later needs no restart (docs/proxy.md);
   the panel's head and the card's badge count such listeners.
+  Above the form, in the same cell and outside the form's element,
+  for a holder of `cubes`, the Cube's own proxy switch,
+  **Proxy for this Cube** (`proxy_enabled`), saved at once,
+  so that Enter on it does not submit **Save** of the form's changes;
+  turning it off asks first, under the switch, naming the Cube,
+  that the clients connected through its proxy, such as Home Assistant's
+  `maxcube` and the original software, are cut off,
+  and that it can be turned on again; turning it on asks nothing.
+  A notice under it says when the listener is stopped,
+  by this Cube's switch or by the server's (`proxy_stopped`).
+  Where `-proxy` fixes the proxy (`proxy_fixed_by`) the switch is disabled
+  and its line says that the flag wins and whether a listener runs.
   **Hidden devices** lists the devices hidden besides those of room 255,
   each with its name, serial number and radio address and **Show again**;
   **Hide** takes a radio address,
@@ -5202,7 +5232,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `fmtShortTime` | `time.ts` | an instant (ms) as day, month and time in the page's language, the hour of 24 (a badge's "since", a time in a notice); the plain scripts call `MassimoParts.fmtShortTime` | `ms` |
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
-| `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), children after the switch |
+| `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), `inputRef` (the checkbox's, which a question's `useSetRow` gives the focus back to), children after the switch |
 | `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
 | `ChoiceGroup` | `choices.tsx` | the frame of a choice of several drawn as switches, which `Choices` is drawn with and a region uses where each switch is a part of its own (Capabilities for every role, each switch saved at once) | `id`, `cls`, `label` (the group's name for a screen reader), `legend` (a fieldset under it), `head`, the switches as children |
 | `Tabs` | `tabs.tsx` | a row of tabs: a tab list of buttons, each with its key in `data-tab`, the one shown active and selected, a `mark` drawn inside it after its label (the connect page's "changed here" disk and Login's dot), its `id` and the `aria-controls` of the panel it controls, and what follows the list (a close button); a tab marked `off` is unavailable, greyed with `aria-disabled`, and a click, a tap, Enter or Space on it picks nothing and shows `why` in a tip under it (`useTipOn`; a room's configuration without an RT or WT) | `cls` (the row's class), `listCls`, `label` (the list's name), `tabs` (`{ key, label, cls, off, id, controls, mark }`), `current`, `onPick(key)`, `why`, `tabCls` (the button's class, `tab` where not given; the connect page's `page-link server-tab`), `currentCls` (the shown one's, `active`; `current` there), `labelCls` (wraps each label in a span of that class: `page-link-label`), children after the list |
@@ -5464,6 +5494,10 @@ which `repairOpen(scope)` of `shared/repair.tsx` says is open;
 `Form.tsx` a Cube's settings as a `useForm` of the key `cubeFormKey(serial)`
 (`model/cube.tsx`, which lists its `unsavedItems` in `cubeEntry`,
 so in the panel head's pill and in the header's entry of the Cube),
+`ProxySwitch.tsx` the proxy's two switches,
+a Cube's among its form's fields and the server's on the Cubes card,
+each a `useSetRow` of `proxyRows` (`store.ts`, by serial)
+with its question on turning off,
 and `index.tsx` forgets a Cube's form when the list no longer gives the Cube.
 The header (`ui/src/header/`) is the second:
 `index.tsx` draws the pile in `#header-pile` (`Pile.tsx`: every Cube's problems,

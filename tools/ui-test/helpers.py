@@ -3750,6 +3750,59 @@ def settings_change(**want):
     return lambda d: (d.get("summary") or {}).get("action") == "settings.update" and (d.get("summary") or {}).get("set") == want
 
 
+def switch_off_asks(page, switch, puts, asked, off_body, on_body, off_name, on_name):
+    """A switch saved at once that asks before it turns off (useSetRow's
+    ask: the proxy's two switches, AP Apartments v1.4, Block 8), from on
+    to off and back, with the PUTs of the test's own route in puts, which
+    changes what the page reads as the server would: the mouse's click
+    asks, the question names what it is asked about (asked, its text) and
+    nothing is sent, the switch showing the choice and the box within the
+    page's width; Cancel sends nothing, puts the switch back on and gives
+    it the focus back; the keyboard's Space asks again, the focus staying on the switch,
+    and Tab to Yes and Enter send off_body, the line saying "Saved: off_name.";
+    the click that turns it on asks nothing and sends on_body, the line
+    naming on_name. switch is the checkbox's id selector, its line's
+    that and -msg."""
+    box = page.locator(".confirm-box.confirm-warning")
+    label = page.locator(f"label.switch:has(> {switch})")
+    assert page.locator(switch).is_checked() and page.locator(switch).is_enabled(), "on, and open"
+    sent = len(puts)
+    label.click()
+    assert wait_until(page, "!!document.querySelector('.confirm-box.confirm-warning')", 5), "turning it off asks"
+    assert box.locator(".confirm-text").inner_text() == asked, "the question names what is asked"
+    assert len(puts) == sent and not page.locator(switch).is_checked(), "nothing sent while it asks, the switch showing the choice"
+    where, width = box.bounding_box(), page.viewport_size["width"]
+    assert where["x"] >= 0 and where["x"] + where["width"] <= width + 1, f"the question inside the page's width: {where!r}, {width}"
+    box.locator(".confirm-no").click()
+    assert wait_until(page, "!document.querySelector('.confirm-box')", 5), "Cancel takes the question back"
+    assert has_focus(page, switch, 3), "the focus on the switch again"
+    answered(page)
+    assert len(puts) == sent and page.locator(switch).is_checked(), "Cancel sends nothing and leaves it on"
+    page.keyboard.press("Space")
+    assert wait_until(page, "!!document.querySelector('.confirm-box.confirm-warning')", 5), "the keyboard's Space asks as well"
+    assert has_focus(page, switch), "the focus stays on the switch while it asks (useSetRow)"
+    for _ in range(4):  # Tab goes on into the question: Cancel, then Yes
+        if has_focus(page, ".confirm-box .confirm-yes"):
+            break
+        page.keyboard.press("Tab")
+    assert has_focus(page, ".confirm-box .confirm-yes", 3), "Tab reaches Yes"
+    page.keyboard.press("Enter")
+    assert wait_held(page, puts, n=sent + 1), "Yes sends the change"
+    assert puts[sent] == off_body, f"the body of the change: {puts[sent]!r}"
+    assert wait_until(page, "!document.querySelector('.confirm-box')", 5), "the question is gone"
+    line = switch + "-msg"
+    said = saved_line(page, off_name)
+    assert wait_until(page, "document.querySelector(%s).textContent === %s" % (json.dumps(line), json.dumps(said)), 5), f"the line says {said!r}"
+    assert wait_until(page, "!document.querySelector(%s).checked" % json.dumps(switch), 5), "off now"
+    label.click()
+    assert wait_held(page, puts, n=sent + 2), "turning it on sends the change"
+    assert puts[sent + 1] == on_body, f"the body of turning on: {puts[sent + 1]!r}"
+    assert box.count() == 0, "turning on asked nothing"
+    said = saved_line(page, on_name)
+    assert wait_until(page, "document.querySelector(%s).textContent === %s" % (json.dumps(line), json.dumps(said)), 5), f"the line says {said!r}"
+    assert wait_until(page, "document.querySelector(%s).checked" % json.dumps(switch), 5), "on again"
+
+
 # --- the log's open alerts' route ------------------------------------------------
 
 def alerts_route(page, alerts):

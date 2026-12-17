@@ -11,9 +11,11 @@
  */
 
 import { signal } from "@preact/signals";
-import type { Device } from "../api";
+import type { Device, Setting } from "../api";
+import type { Outcome } from "../shared/action";
 import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
+import { can } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { loadCubeRooms, loadPairing } from "./flow";
@@ -85,4 +87,36 @@ export function panelLoads(serial: string): void {
   if (!devices.value[serial]) devicesReader.take(serial);
   loadPairing(serial);
   loadCubeRooms(serial);
+}
+
+/**
+ * What a proxy switch keeps beyond its part (ProxySwitch), by its key, a
+ * Cube's serial or SERVER_PROXY: whether its question about turning the
+ * proxy off is asked and the choice it names (useSetRow's held), and
+ * how its last change went.
+ */
+export const proxyRows = liveMap(() => ({ asking: false, choice: true, said: null as Outcome | null }));
+
+/** The key of the server-wide proxy switch in proxyRows; no serial is empty. */
+export const SERVER_PROXY = "";
+
+/** The setting proxy.enabled as GET /api/v1/settings gave it last, for a holder of settings; null until read. */
+export const proxySetting = signal<Setting | null>(null);
+
+/** loadProxySetting reads the setting proxy.enabled, with its fixed_by, for a holder of settings; a read that fails leaves the switch disabled as it was. */
+export async function loadProxySetting(): Promise<void> {
+  if (!can("settings") || !(can("cubes") || can("pair"))) return; // the Cubes card is the holder of cubes or pair's
+  const n = session();
+  try {
+    const all = (await api<Record<string, Setting>>("GET", "api/v1/settings")) || {};
+    if (stillSession(n)) proxySetting.value = all["proxy.enabled"] || null;
+  } catch {
+    // the switch stays as it was
+  }
+}
+
+/** forgetProxy forgets what the switches kept of the user who was signed in. */
+export function forgetProxy(): void {
+  proxySetting.value = null;
+  proxyRows.clear();
 }

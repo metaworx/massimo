@@ -9,7 +9,10 @@
  * fields, each a draft against the value stored (D59-A), kept by the
  * Cube's serial beyond the panel (shared/forms.ts), the proxy's state
  * under its address, the hidden devices with Hide and Show again, and
- * Reset and Save, which says whether the changes are saved.
+ * Reset and Save, which says whether the changes are saved. The Cube's
+ * proxy switch stands above the form, in the same cell, outside the
+ * <form>: it is saved at once, and Enter on it must not submit Save
+ * (ProxySwitch).
  */
 
 import { useRef, useState } from "preact/hooks";
@@ -20,6 +23,7 @@ import { DeviceIds } from "../shared/device";
 import { FormFooter, Switch, TextField, useDraft } from "../shared/field";
 import { focusForm, useForm } from "../shared/forms";
 import { busyProps, useBusy } from "../shared/question";
+import { CubeProxySwitch } from "./ProxySwitch";
 import { msg, saveCube } from "./send";
 import { cubeUI, deviceOf, devices } from "./store";
 import { valueText } from "./util";
@@ -182,7 +186,9 @@ export function Form({ c }: { c: Cube }) {
   return (
     <>
       {(c.file_differs || []).map((d) => <Differs key={d.field} c={c} d={d} />)}
-      <form {...form.props} class="cube-form needs-cubes" onSubmit={submit}>
+      <div class="cube-settings needs-cubes">
+      <CubeProxySwitch c={c} />
+      <form {...form.props} class="cube-form" onSubmit={submit}>
         <div class="cube-fields">
           <TextField label={t("cubes.name")} id={id("name")} name="name" draft={name} show={valueText} />
           <TextField label={t("cubes.address")} id={id("address")} name="address" draft={address} show={valueText} placeholder={placeholder} />
@@ -196,6 +202,7 @@ export function Form({ c }: { c: Cube }) {
         <Hidden c={c} list={hidden.value} set={hidden.set} />
         <FormFooter submit={t("cubes.save")} look={form.look} reset={form.reset} off={!changed} />
       </form>
+      </div>
     </>
   );
 }

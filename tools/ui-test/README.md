@@ -816,6 +816,22 @@ hence `failed_checks_forgotten`.
   the header's Cube choice, closed, opens at ArrowDown, Alt+ArrowDown,
   Alt+ArrowUp and F4, the page not scrolling,
   the focus on the chosen Cube and not on a Cube listed before it.
+- `test_proxy_switch.py`, the proxy's two switches (AP Apartments v1.4,
+  Block 8), stubbed,
+  since the suite's server runs `-proxy off` and every proxy is fixed there:
+  a Cube's own, above its form, and the server's, on the Cubes card,
+  each saved at once;
+  turning it off asks (the question names the clients cut off),
+  Cancel sends nothing, the keyboard answers it,
+  the PUT body is the one field, turning it on asks nothing,
+  and turning it back on while it asks takes the question back;
+  Enter on the Cube's switch does not save a changed name;
+  a refused save (403, 500) says so and the switch is back;
+  disabled with the flag's name and what runs under `proxy_fixed_by`
+  and `fixed_by`; the stopped state's texts,
+  the Cube's panel following the server's switch;
+  the server's switch following a change event;
+  the Cube's switch hidden without `cubes`, the server's without `settings`.
 - `test_menu_keys.py`, the menus' arrow keys (`menuArrows`) on a menu the test builds:
   they pass over an item hidden by visibility and one without a box,
   a list and a field in the menu keep their own,

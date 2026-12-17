@@ -118,6 +118,17 @@ and checks:
     which the Cube answers (status 2) and restarts on, ending the old session,
     and the holder connects again.
 
+Then, the Cube back at its first address, it brings the box up again,
+its proxy not fixed by `-proxy`, and checks:
+
+14. the setting `proxy.enabled` put off on the box's own API:
+    the box's address leaves the Cube's `proxies` in a search
+    and the client's `massimo discover`, which lists no answer of
+    `KEQ0000100` from the box,
+    and the Cube says `proxy_stopped` `server`;
+    put on again, the proxy is back on the same address,
+    in a search and in the client's discover.
+
 Check 12 stages the Cube's side with the fake's silence:
 after a real outage the abandoned connection's FIN still reaches the Cube when
 the link comes back within the kernel's limit (the hold,

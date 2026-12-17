@@ -434,9 +434,10 @@ export function DateTime({ value, set, id, cls, step, max, required, disabled, i
  * label is empty, which draws no text (a switch in a column headed for
  * it: My settings' "only on this device"), data are the checkbox's data-
  * attributes; badge is drawn inside the switch after its label (a
- * capability's state), children follow the switch.
+ * capability's state), inputRef is the checkbox's (the focus a question
+ * gives back), children follow the switch.
  */
-export function Switch({ name, label, checked, onChange, draft, show, words, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, children }: {
+export function Switch({ name, label, checked, onChange, draft, show, words, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, inputRef, children }: {
   name?: string;
   label: string;
   checked?: boolean;
@@ -455,6 +456,7 @@ export function Switch({ name, label, checked, onChange, draft, show, words, row
   aria?: string;
   data?: Record<string, string>;
   badge?: ComponentChildren;
+  inputRef?: Ref<HTMLInputElement>;
   children?: ComponentChildren;
 }) {
   const h = useHelp(help || "", label);
@@ -462,7 +464,7 @@ export function Switch({ name, label, checked, onChange, draft, show, words, row
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   const sw = (
     <label class={cls ? "switch " + cls : "switch"} title={title}>
-      <input id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} aria-describedby={describedBy} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
+      <input ref={inputRef} id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} aria-describedby={describedBy} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
         const on = ev.currentTarget.checked;
         if (draft) draft.set(on);
         if (onChange) onChange(on);

@@ -538,6 +538,10 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
     });
   };
   const change = (v: T) => {
+    if (asking.asking && v === stored) {
+      asking.done(false); // chosen back to what is stored while the question is open: nothing to save
+      return;
+    }
     if (ask && ask.when(v)) {
       ask.held.choice = v;
       asking.ask();

@@ -595,6 +595,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `settings_change`:
   a match of `Stream.wait` for the change event of a PUT of the settings.
   ("The helpers the test files shared")
+- `switch_off_asks`:
+  a switch saved at once that asks before it turns off, from on to off and back:
+  the question and its text, Cancel, the keyboard (Space, Tab to Yes, Enter),
+  the PUT bodies and the lines of a save (the proxy's two switches,
+  `test_proxy_switch.py`).
+  ("The helpers the test files shared")
 
 **helpers.py, the log's open alerts' route**
 
