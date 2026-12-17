@@ -138,6 +138,16 @@ object Routes {
     }
 }
 
+/**
+ * tellRefusal says whether the user is told of a certificate refused on the way [refusedOn], at home or just after it,
+ * once the way [chosen] was chosen anew: where none holds, and where the same one comes back, the certificate having
+ * been refused at it, whatever was refused: a request of the page's, a link's, or the page itself. Not where the word
+ * came [late], from a way left a moment ago, and the way taken since is the one that comes back, nor where another
+ * holds.
+ */
+internal fun tellRefusal(refusedOn: Route?, late: Boolean, chosen: Route?): Boolean =
+    chosen == null || chosen == refusedOn && !late
+
 /** Net is the network a route is taken on, so that its tunnels end with it: a stale one reaches nothing. */
 interface Net {
     /** key tells one network from another. */
@@ -243,6 +253,14 @@ class RouteSwitch(
     private class On(val id: String, val publicUrl: String, val route: Route, val net: Any, val proxy: RouteProxy?)
 
     @Volatile private var on: On? = null
+
+    // the way at home last left for one that is none: its server and its proxy, until that is retired
+    @Volatile private var left: Pair<String, RouteProxy>? = null
+
+    // whether the WebView has taken a proxy of the app's, none to be taken from it since; barred grows where what it was
+    // told before counts no more
+    @Volatile private var pointed = false
+    private var barred = 0
     private var overridden = false
     private var changing = 0 // changes of the override not yet told as done
     private val waiting = mutableListOf<() -> Unit>() // what waits for them
@@ -263,16 +281,24 @@ class RouteSwitch(
     fun route(id: String): Route? = on?.takeIf { it.id == id }?.route
 
     /**
+     * atHome reports whether the server [id]'s page is at a way at home, or
+     * was until just now: the tunnels of the way left are open a moment
+     * longer, and what the WebView says of them comes late.
+     */
+    fun atHome(id: String): Boolean = on?.takeIf { it.id == id }?.route?.home == true || left?.first == id
+
+    /**
      * answers is the user name and the password for a request of HTTP
      * authentication of [host] and [asked], the proxy's alone: its realm is
-     * random, the password goes to no other host than 127.0.0.1, and to
-     * none while no proxy is in use. The request does not say whether a
-     * proxy or a server asks, so while one is, the WebView reaches that
-     * host through the proxy too, which refuses it (ProxyOverride.set), and
-     * no server there can ask.
+     * random, the password goes to no other host than 127.0.0.1, and only
+     * from the moment the WebView has taken the proxy until it is told to
+     * drop it. The request does not say whether a proxy or a server asks,
+     * so while the WebView has one it reaches that host through the proxy
+     * too, which refuses it (ProxyOverride.set), and no server there can
+     * ask.
      */
     fun answers(host: String, asked: String?): Pair<String, String>? =
-        if (on?.proxy != null && host == RouteProxy.LOOPBACK && asked == realm) RouteProxy.USER to password else null
+        if (pointed && host == RouteProxy.LOOPBACK && asked == realm) RouteProxy.USER to password else null
 
     /** changedNetwork reports whether the way taken was taken on another network than the default one now. */
     fun changedNetwork(): Boolean {
@@ -293,6 +319,7 @@ class RouteSwitch(
         val listener = if (proxy && override.supported) listen(publicUrl, route, net) else null
         on = On(id, publicUrl, route, net.key, listener)
         dialer.take(publicUrl, route.via)
+        bar() // a proxy the WebView had before is closed
         point(listener, publicUrl, then)
     }
 
@@ -327,9 +354,10 @@ class RouteSwitch(
             return then(Move.NONE)
         }
         val listener = listen(o.publicUrl, route, net)
+        if (o.route.home) o.proxy?.let { left = id to it }
         on = On(id, o.publicUrl, route, net.key, listener)
         point(listener, o.publicUrl) {
-            o.proxy?.retire(retireMs)
+            o.proxy?.let { old -> old.retire(retireMs) { if (left?.second === old) left = null } }
             then(if (o.proxy == null) Move.RELOAD else Move.SILENT)
         }
     }
@@ -342,9 +370,22 @@ class RouteSwitch(
         point(null, "", then)
     }
 
-    /** forget is leave where the way taken is the server [id]'s: it is removed, or its addresses changed. */
+    /**
+     * forget ends the way taken where it is the server [id]'s, which is
+     * removed or whose addresses changed, and leaves the other servers'
+     * ways of the app's requests.
+     */
     fun forget(id: String) {
-        if (on?.id == id) leave()
+        val o = on?.takeIf { it.id == id } ?: return
+        o.proxy?.close()
+        on = null
+        dialer.forget(o.publicUrl)
+        point(null, "") {}
+    }
+
+    private fun bar() {
+        pointed = false
+        barred++
     }
 
     // point points the WebView at [listener], or back where null, and calls [then] once every change of the override asked
@@ -355,9 +396,14 @@ class RouteSwitch(
             listener != null && host != null -> {
                 overridden = true
                 changing++
-                override.set(listener.port, host) { done(then) }
+                val since = barred
+                override.set(listener.port, host) {
+                    if (since == barred) pointed = true
+                    done(then)
+                }
             }
             overridden -> {
+                bar()
                 overridden = false
                 changing++
                 override.clear { done(then) }

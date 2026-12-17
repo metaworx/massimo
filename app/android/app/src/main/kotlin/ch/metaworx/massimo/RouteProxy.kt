@@ -88,11 +88,14 @@ class RouteProxy(
      * retire stops taking connections at once, and closes the tunnels open
      * after [afterMs]: a request in flight on them may still finish, and
      * one of the page's writes, sent again as its connection closes, runs
-     * once by its Idempotency-Key.
+     * once by its Idempotency-Key. [then] is told once they are closed.
      */
-    fun retire(afterMs: Long) {
+    fun retire(afterMs: Long, then: () -> Unit = {}) {
         closeQuietly(server)
-        if (afterMs <= 0) return close()
+        if (afterMs <= 0) {
+            close()
+            return then()
+        }
         thread(isDaemon = true, name = "massimo-retire") {
             try {
                 Thread.sleep(afterMs)
@@ -100,6 +103,7 @@ class RouteProxy(
                 // close now
             }
             close()
+            then()
         }
     }
 

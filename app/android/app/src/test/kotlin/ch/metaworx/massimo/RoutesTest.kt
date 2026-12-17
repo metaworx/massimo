@@ -302,6 +302,81 @@ class RoutesTest {
         assertNull(dialer.via(public))
     }
 
+    // Before the WebView has taken the override it reaches 127.0.0.1 directly, and after it is cleared again: no
+    // password then.
+    @Test
+    fun theProxysPasswordIsGivenWhileTheWebViewIsPointedAtItAlone() {
+        val o = Recorded().apply { later = true }
+        val s = RouteSwitch(o, OnNet("wifi")::net, realm = "realm", password = "secret")
+        fun given() = s.answers("127.0.0.1", "realm") != null
+        fun told() = o.pending.removeFirst()()
+        s.enter("s", public, Route(true, lan), proxy = true) {}
+        assertFalse("not before the WebView is told", given())
+        told()
+        assertTrue(given())
+        s.move("s", public, Route(false, public)) {}
+        assertTrue("the override before holds meanwhile", given())
+        told()
+        assertTrue(given())
+        s.leave()
+        assertFalse("not once the override is to be cleared", given())
+        told()
+        // a way left before the WebView was told of it
+        s.enter("s", public, Route(true, lan), proxy = true) {}
+        s.leave()
+        told()
+        assertFalse(given())
+        told()
+        assertFalse(given())
+    }
+
+    // A word of the WebView's about the way left can come after the next is taken.
+    @Test
+    fun aWayLeftCountsAsAtHomeUntilItsProxyIsRetired() {
+        val s = RouteSwitch(Recorded(), OnNet("wifi")::net, retireMs = 300)
+        s.enter("s", public, Route(false, public), proxy = true) {}
+        assertFalse(s.atHome("s"))
+        s.move("s", public, Route(true, lan)) {}
+        assertTrue(s.atHome("s"))
+        s.move("s", public, Route(false, public)) {}
+        assertTrue("its tunnels are still open", s.atHome("s"))
+        assertFalse(s.atHome("other"))
+        assertTrue("retired", (1..300).any { !s.atHome("s").also { home -> if (home) Thread.sleep(10) } })
+    }
+
+    // A refused request of the page's, not the page, with the same way chosen again where its probe passes: told. Told
+    // not where the word came late from the way left.
+    @Test
+    fun aRefusalIsToldWhereNoOtherWayHolds() {
+        val home = Route(true, lan)
+        val other = Route(false, public)
+        assertTrue("none holds", tellRefusal(home, late = false, chosen = null))
+        assertTrue("the same way, a request of the page's", tellRefusal(home, late = false, chosen = home))
+        assertTrue("the same way, the page itself", tellRefusal(home, late = false, chosen = home))
+        assertFalse("another way holds", tellRefusal(home, late = false, chosen = other))
+        assertFalse("a word from the way left, the new one chosen again", tellRefusal(other, late = true, chosen = other))
+        assertTrue("a word from the way left, none holds", tellRefusal(other, late = true, chosen = null))
+    }
+
+    @Test
+    fun aServerForgottenLeavesTheOthersTheirWays() {
+        val other = "https://other.example.invalid/"
+        val dialer = Dialer(OnNet("wifi")::net)
+        val s = RouteSwitch(Recorded(), OnNet("wifi")::net, dialer)
+        s.enter("s", public, Route(true, public, front), proxy = true) {}
+        dialer.open(java.net.URL(public + "healthz"))
+        dialer.take(other, front)
+        dialer.open(java.net.URL(other + "healthz"))
+        val (first, second) = dialer.ports.also { assertEquals(2, it.size) }
+        s.forget("s")
+        dialer.forget(public)
+        assertNull(dialer.via(public))
+        assertEquals("the other server's way", front, dialer.via(other))
+        assertEquals("its listener alone", 1, dialer.ports.size)
+        assertTrue(listens(dialer.ports.single()))
+        assertTrue(stopped(first) || stopped(second))
+    }
+
     @Test
     fun theAppsListenersEndWithTheWayTheyServed() {
         val dialer = Dialer(OnNet("wifi")::net)

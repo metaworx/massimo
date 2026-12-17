@@ -1348,7 +1348,8 @@ address.
   Few connections without it wait at once, each a short time, and they take no
   tunnel's place.
   The WebView asks the app for it by host alone, with no port, so it is given
-  only while a way is used, and the WebView then reaches `127.0.0.1`, the one
+  only from the moment the WebView has taken the proxy until it is told to
+  drop it, and the WebView then reaches `127.0.0.1`, the one
   host it is given for, through the proxy too, which refuses it: another app's
   server there cannot ask for it in the proxy's name.
   Of a name's addresses, one that does not answer is waited for a moment alone
@@ -1361,6 +1362,11 @@ address.
   app does not take,
   the app chooses again and moves the page to the way that holds, without
   loading it again.
+  A certificate refused at a way at home, or in the moment after it was left,
+  is told to the user where no other way holds, and where the same way comes
+  back, whatever was refused there, though not where the word came late from a
+  way just left; where another holds, the page is moved to it, and loaded again
+  if it was the page that was refused.
   Where no way holds, the page stays and says that the server cannot be reached.
   A way at home that the app first learns of while the page is shown is taken at
   the next such change or opening, and loads the page once more.

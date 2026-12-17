@@ -5,9 +5,11 @@ package ch.metaworx.massimo
 
 import android.net.ConnectivityManager
 import android.webkit.WebView
+import androidx.test.uiautomator.By
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.Closeable
 import java.io.File
@@ -146,6 +148,52 @@ class RouteTest : EmulatorTest() {
                 route.base(id) == away.url
             }
             stays(away, "on the public way")
+        }
+    }
+
+    // As above where no other way answers, the server's public address gone: the user is told of the certificate, not
+    // only that the server is not reached.
+    @Test
+    fun aBoxsWayWithAnotherCertificateAndNoOtherWaySaysSo() {
+        val dead = Target("https://10.0.2.2:$DEAD_PORT/", Rig.a.fp)
+        Relay(URI(Rig.a.url).port).use { home ->
+            val id = keep(Rig.a.url, home.url)
+            val servers = (Rig.app.applicationContext as MassimoApp).servers
+            servers.save(servers.get(id)!!.toJson().put("remote", dead.url))
+            reloadList()
+            tap(id)
+            card(dead)
+            signIn(dead, A, keep = false)
+            assertEquals(home.url, route.base(id))
+            home.lead(URI(Rig.b.url).port)
+            val title = Rig.app.getString(R.string.cert_changed_title)
+            Wait.until("the dialog \"$title\"", MOVE_MS) {
+                Rig.device.hasObject(By.text(title)) || run {
+                    page.eval("fetch('healthz', { cache: 'no-store' }).catch(() => {}); 1", "a request of the page's")
+                    false
+                }
+            }
+            Rig.device.findObject(By.res("android", "button1"))?.click() ?: fail("no OK on the dialog")
+            list()
+        }
+    }
+
+    // The page itself loaded anew meets the other certificate: the way is chosen again, and the page is shown by it.
+    @Test
+    fun aPageLoadedAnewOnAWayThatShowsAnotherCertificateIsShownByTheNext() {
+        val away = Target("https://10.0.2.2:${URI(Rig.a.url).port}/", Rig.a.fp)
+        Relay(URI(Rig.a.url).port).use { home ->
+            val id = keep(away.url, home.url)
+            tap(id)
+            card(away)
+            signIn(away, A, keep = false)
+            assertEquals(home.url, route.base(id))
+            page.eval("window.__massimoRouteMark = true; 1", "a mark on the page")
+            home.lead(URI(Rig.b.url).port)
+            page.eval("location.reload(); 1", "the page loaded anew")
+            Wait.until("the public way", MOVE_MS) { route.base(id) == away.url }
+            page.waitFor("location.href.startsWith(${q(away.url)}) && !window.__massimoRouteMark && !!document.querySelector('.pile')", "the page shown by the public way", MOVE_MS)
+            signedIn(away)
         }
     }
 

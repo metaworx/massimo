@@ -56,6 +56,14 @@ class Dialer(
     /** ports are where the listeners of the app's own requests listen. */
     internal val ports: List<Int> get() = synchronized(proxies) { proxies.values.map { it.port } }
 
+    /** forget ends what was taken to the server at [publicUrl], and the listeners of its name; other servers keep theirs. */
+    fun forget(publicUrl: String) {
+        val origin = Origins.of(publicUrl) ?: return
+        taken.remove(origin)
+        val authority = RouteSwitch.authority(URI(publicUrl))
+        end { (name, _) -> name == authority }
+    }
+
     /** clear has every request go directly, and ends every listener. */
     fun clear() {
         taken.clear()
