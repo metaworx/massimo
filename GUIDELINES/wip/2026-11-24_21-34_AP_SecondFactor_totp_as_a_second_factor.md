@@ -1,4 +1,4 @@
-# AP SecondFactor v1.21: TOTP as a second factor
+# AP SecondFactor v1.22: TOTP as a second factor
 
 ## TL;DR
 
@@ -33,7 +33,11 @@ the place of a password that a new user or a reset does not have.
   reset and prepare their second factor (Block 31); only `audit` settles a
   reset's finding, never who made it unless an owner, and My profile keeps a
   line of the last reset (Block 32)
-- open: D129 (does the line about the last reset stay until an auditor settles it?)
+- the sign-in log says when a sign-in waits for its second step and how the
+  factor passed (Block 33, D130-A: a new kind `login_pending`,
+  and `second` on `login`)
+- open: D129 (does the line about the last reset stay until an auditor settles
+  it?), D130 (the form of the new log lines)
 
 ### Blocks
 
@@ -92,8 +96,80 @@ the place of a password that a new user or a reset does not have.
 32. ResetSettle (after 31): only `audit` settles a reset's finding, not who
     made it unless an owner (a setting), the user's notice only hides, and My
     profile says when the last reset was (Dropdowns.D59-A, D122, D123)
+33. SignInLog (after 32): a sign-in that waits for its second step is a line of
+    the log,
+    and the line of the sign-in that ends says how the factor passed (D130-A)
 
 ## Discussion
+
+### Asked at v1.22
+
+The owner, 2026-12-17, after the merge of #766 (Blocks 30 to 32), answered the
+open points of the evaluation that followed it, and asked for a log fix.
+
+- **Answered, nothing to build:**
+  - the French, Italian, Dutch and Polish texts stay as the machines wrote them;
+    "machine translations accepted" is no open point any more (the language note
+    of each file stays, as `i18n.machineNote` says);
+  - the TOTP was tried by the owner against a live machine; no run of the
+    sign-in against a test machine is asked for;
+  - a user who only ever signs in with a one-time code is fine by design: a
+    code lasts 7 days and is spent once, a new one is made at each sign-in, so
+    a user who signs in at least weekly keeps the chain going, and a lapse
+    needs a manager's new code (D102-A).
+- **D130.
+  A sign-in that stops at a second step writes nothing,
+  and the one that ends does not say how the factor passed.**
+  The owner's words: "a login waiting for 2FA should say so and its 2FA success
+  should be logged as well."
+  What the code does (read on `origin/main` of 2026-12-17,
+  "merge(UiCleanup/ Block-9):
+  Every icon-only button shows its name in a tooltip (#778)"):
+  `logSignIn` (`systemlog.go`) writes the audit-only line `login`,
+  with `{user, remote}`,
+  only in `openSessionFrom` (`login_api.go`) where a session is made,
+  and that includes the end of a second step,
+  since `loginSecond` ends in `openSessionFrom`.
+  A password that is right but gets a pending step instead of a session
+  (`askSecond`, `askSetup`, `askOneTimeCode`,
+  all through `holdSecond`) writes no line of the log;
+  the request's own audit row (`endAudit`, action `login`,
+  result ok) is the only trace, and it reads like a finished sign-in.
+  `givePasswordProof` writes no sign-in line either, which is right: a proof
+  is not a sign-in.
+  A wrong code is already a `login_failed` with its `step` (`logWrongCode`).
+  - **A (recommended, for the owner to confirm).**
+    A new kind `login_pending`, at `info`, audit-only: `{user, remote, step}`,
+    `step` being what is asked: `code`,
+    `setup_code` (the one-time code after a reset),
+    `setup` or `password` (a new password after a code in place of the old one);
+    and the `login` line gains `second`, how the factor passed: `code`,
+    `recovery`, `setup` or `skip`.
+    A kind of its own can be found and filtered by itself in the log's kind
+    choice,
+    and a sign-in that never finishes is then a `login_pending` with no `login`
+    after it for the same user, which the owner can read off the log.
+  - B, not chosen: one kind `login` with `step` and `second` fields only.
+    It adds no kind, but a sign-in that waits and one that ends are one kind in
+    the filter,
+    and the log page has to open every `login` line to tell them apart.
+  - Common to both: no code, secret or password is in any line;
+    a `login_pending` is no alert and counts nothing in the lockout;
+    the owner's own reading is the log page's text,
+    which says "signed in from {remote}, with the app's code" (Block 33).
+- **Later, not part of Block 33:**
+  the owner's idea to ask for a one-time code from the sign-in card (D114's
+  note, v1.17) is still "later, not built",
+  and where it goes on the roadmap is not decided.
+  The alert list reads only the newest thousand warnings and errors and the
+  newest thousand lines of each settling kind (`alertScan`, `settleScan` in
+  `logalerts.go`), so that a flood of warnings can push an older open alert,
+  such as a reset of a second factor, out of the list; that is taken up by the
+  plan "AP AlertsStored" (the open or settled state kept on the log's row), not
+  by this one.
+- **D124 to D129 stay as v1.20 and v1.21 wrote them:**
+  built as recommended, for the owner to confirm;
+  none of them is marked confirmed here.
 
 ### Asked at v1.21
 
@@ -1316,8 +1392,10 @@ Blocks 13 to 24 are stacked on #660, built in this order:
 | 2 | 17 to 19 | pull request 1 | built now |
 | 3 | 20 | pull request 2 | built once AP Dropdowns, Block 3, is on main |
 | 4 | 30 to 32 | main, after #660 | built at v1.20 |
+| 5 | 33 | main, after #766 | built after the owner's EXEC |
 
 Blocks 30 to 32 are pull request 4, built in that order.
+Block 33 is pull request 5, alone: it needs Block 32 on main, which #766 merged.
 
 The three are merged together:
 after pull request 1 the server asks for a setup code that the page can
@@ -3046,9 +3124,116 @@ the number is not given again, and the list of blocks needs the row.
 - **Commit:**
   `feat(api): Only audit settles a second factor's reset, not the one who made it`
 
+### Block 33: SignInLog
+
+- [ ] **Goal:** a sign-in that waits for its second step is a line of the log,
+  and the line of the sign-in that ends says how the factor passed (D130-A).
+- **Server:**
+  - `systemlog.go`:
+    `logSignIn` takes the step or the second as a field of the summary where it
+    has one: `login_pending` with `{user, remote, step}` at `info`,
+    audit-only as `login` is;
+    `login` with `{user, remote, second}` where a second step was answered.
+    `step` is what the pending step asks (`pendingSecond.asks`):
+    `code` for `asksFactor`, `setup_code` for `asksOneTimeCode`,
+    `setup` for `asksSetup`, `password` for `asksPassword`,
+    the words `logWrongCode` already uses for the first two.
+    `second` is `code`, `recovery`, `setup` or `skip`.
+    No line carries a code, a recovery code, a one-time code,
+    a secret or a password; the summary is built from these fields alone,
+    not from the request.
+  - `second_api.go`:
+    `holdSecond`, the one place every pending step is made (`askSecond`,
+    `askSetup`, `askOneTimeCode`,
+    the step of a sign-in by a code in `setupcode_password.go`,
+    and a provider's through `askAtProvider`),
+    writes the `login_pending` line once the step is held,
+    and none where the sign-in is a proof of the password
+    (`p.login.purpose == purposeProof`: `givePasswordProof` is no sign-in).
+    A move from one step to the next of the same sign-in (the factor's code,
+    then the new password of a sign-in by a code) writes no second line.
+    `passSecond` tells how the factor passed (`code`, `recovery`, `setup`,
+    `skip`) in `secondPassed`, `loginSecond` hands it to `signIn`, and
+    `openSessionFrom` gives it to `logSignIn`; a sign-in with no second step
+    has no `second`.
+    The counting of failures,
+    the lockout and the pending step's time are not touched: a line is written,
+    nothing is counted by it.
+  - `log.go`:
+    `login_pending` is added to `eventKinds` in its place after `login`;
+    `logalerts.go` gets no rule for it, so it is no alert (its level is `info`,
+    below the alerts' `warn`), and `settleRules` stays as it is.
+- **UI:**
+  - `src/log/kinds.ts`:
+    `login_pending` in `LOG_KINDS`, with source `server` in the kinds' map,
+    at the place `log.go` has it (`TestLogKinds` holds the three lists
+    together).
+  - `src/log/text.ts`:
+    the line of `login_pending` ("{user} signed in from {remote},
+    waiting for {step}") with the step in words,
+    and the line of `login` with the way the factor passed ("{user} signed in
+    from {remote}, with {second}"); a line without them reads as before,
+    so that the lines already in the log keep their text.
+- **Translations** (six languages, FR, IT, NL and PL machine-translated as the
+  owner accepted them, the language note unchanged): `log.kind.login_pending`,
+  `log.sum.loginPending`, the words of each step, and the words of each way the
+  factor passed; the files `internal/server/ui/i18n/en.json`, `de.json`,
+  `fr.json`, `it.json`, `nl.json` and `pl.json`.
+  `internal/server/eventline.go` needs no case: a kind without a message of
+  its own reads as its words ("login pending"), and `eventline_test.go` gets
+  that one case.
+- **Tests:**
+  - `internal/server` (`second_api_test.go`, `login_api_test.go`,
+    `systemlog_test.go`, one test for each path; each is seen failing first):
+    a password then a right code writes `login_pending` (`step` `code`) and then
+    `login` (`second` `code`); a recovery code gives `second` `recovery`;
+    a first sign-in that sets a factor up gives `step` `setup`,
+    then `second` `setup`; a skip gives `second` `skip`;
+    a user whose factor was reset gives `step` `setup_code`;
+    a sign-in with a one-time code in place of a password gives `step`
+    `password` or `code`; a password proof, with and without a second step,
+    writes no sign-in line;
+    a wrong code is still a `login_failed` with its `step`, nothing more;
+    no password,
+    code or secret is in any line (a test reads every line the sign-in wrote for
+    the text of what was sent); `login_pending` is audit-only, at `info`,
+    not among `GET /api/v1/log/alerts` whatever the reader holds,
+    and the lockout's count is the same with the line as without it;
+    `TestWrittenKindsAreListed`,
+    `TestLogKinds` and `TestSettleRulesKnowTheirKinds` pass with the new kind.
+  - `tools/ui-test/test_log.py`:
+    the kind choice lists the new kind,
+    a `login_pending` line and a `login` line with `second` read right,
+    in six languages at 390 px and 1100 px; the four cases,
+    as the log's other tests.
+- **Documents:**
+  `docs/api-v1.md` (the list of the server's sign-in lines under "The log":
+  `login` with `second`, `login_pending` with `step`),
+  `docs/api-v1-openapi.yaml` (the sentence that lists the audit's kinds,
+  and the kind where it is an enumeration;
+  `TestOpenAPICoversRoutes` is not affected), `docs/ui.md` (the log's kinds),
+  `docs/ui-testing.md` where it lists the log's kinds.
+- **CHANGELOG:**
+  `CHANGELOG.d/0.19/Added/claude-second-factor-signin-log.md`,
+  one bullet of at most 3 lines wrapped at 73:
+  "The log shows a sign-in that waits for its second step,
+  and says how a sign-in's second factor passed."
+- **Verification:**
+  `make ui`; the new Go tests and `TestLogKinds`, `TestWrittenKindsAreListed`,
+  `TestSettleRulesKnowTheirKinds`, `TestUI*`,
+  `TestParallelOrListed` at `nice -n 10`; `make ui-check`;
+  the log's UI tests in four cases; `GUIDELINES/shared/tools/check`.
+  The whole Go suite is CI's.
+- **Commit:**
+  `feat(api): The log says when a sign-in waits for its second step, and how it passed`
+
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.20`
+The plan: `chore(aps): +SecondFactor v1.22`
+
+Block 33:
+
+`feat(api): The log says when a sign-in waits for its second step, and how it passed`
 
 Block 13:
 
@@ -3169,3 +3354,12 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.21 (2026-12-15): D129 asked after a review of Blocks 30 to 32, built as
   A; the rule of who settles a reset narrowed (never the user it names, nor
   one the maker outranks), with smaller fixes.
+- v1.22 (2026-12-17): by `PLAN+`, after the merge of #766 (Blocks 30 to 32):
+  D130 asked, the log lines of a sign-in that waits for its second step and of
+  how the factor passed, nothing built, with A recommended; Block 33 added.
+  The owner's answers recorded: the machine translations stand, the TOTP was
+  tried on a live machine, and a user on one-time codes alone is fine by design.
+  D124 to D129 are not confirmed and stay as v1.20 and v1.21 wrote them;
+  the idea of asking for a one-time code from the sign-in card stays later,
+  its place on the roadmap undecided;
+  the alert list's scan limit goes to AP AlertsStored.
