@@ -5427,7 +5427,10 @@ and a name that names no place (`CET`, `EST5EDT`)
 name no place, so the server cannot know the place's rules, summer time among them:
 the log gets a line `time_zone` at warn,
 `{"zone": "UTC", "occasion": "created"}` (or `"changed"`),
-once at the creation or at a change to such a value, never at a start.
+once at the creation or at a change to such a value,
+not at each start; a line the log lost while the zone is still not named
+(its prune, or a crash before the log wrote it) is told again
+at a start and by the minute check.
 It is a log alert (`GET /api/v1/log/alerts`)
 that a change to a named zone (an `Area/Location` name outside `Etc/`)
 settles itself, by a line `time_zone_ok`,
@@ -7986,7 +7989,8 @@ which moves the stays' dates),
 and when a switch starts a listener, a Cube is added with one,
 or a Cube's proxy address changes.
 It is read again once a minute, since a stay's end passes with no write;
-a line the log lost (its prune took it) is raised again at the next read.
+a line the log lost (its prune took it, or a crash before the log wrote it)
+is raised again at the next read.
 When either part ends, the last stay ended or past, the user or
 the apartment removed, every listener stopped, the server settles the alert
 with a `settled` line of its own (no user) that names it, and clears the record.

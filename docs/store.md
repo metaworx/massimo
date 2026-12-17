@@ -1172,18 +1172,29 @@ Notes on the tables:
   without a bump of the row's `version`, `updated_at` or `origin`;
   the server checks an apartment's zone against them (docs/api-v1.md, "The zone").
   A restore brings both columns back with their tables (scopes `cubes` and `apartments`).
-  The setting `server.time_zone_told` is the box's own record of the value the server's
-  warning about an unnamed zone was last told, which no restore replaces
-  (as `keys.warning`):
+  The setting `server.time_zone_told` is the box's own record of the server's
+  warning about an unnamed zone, which no restore replaces
+  (as `keys.warning`): a JSON object `{"zone", "state", "occasion"}`.
+  `zone` is the value the warning was last told:
   the next start compares it with `server.time_zone` and tells a change the running server
   did not see, a `massimo store restore` or an edit while it was stopped.
+  `state` is `open` from the line's raise, `settled` once a holder of `settings`
+  settled it by hand, and absent otherwise;
+  `occasion` is the line's, for a line told again.
+  The record is written before the line,
+  so that one that cannot be written raises nothing,
+  and a line the log lost (its prune, or a crash before the log wrote it)
+  while the zone is still not named
+  is raised again.
+  A record of the form before, the zone's name alone as a string, reads as `open`.
   The setting `server.proxy_apartments_told` is the box's own record, a string,
   of the shared-LAN alert (log kind `proxy_apartments`):
   `open` from its raise, `settled` once a holder of `settings` settled it by hand,
   and removed once the server settles the alert because the condition ended.
   It is written before the line.
   A start with it `settled` raises nothing, and with it `open` raises nothing
-  while a line is open, but raises again where the log's prune took the line away.
+  while a line is open,
+  but raises again where the log lost the line (its prune, or a crash).
   No restore replaces or clears it, as for `server.time_zone_told`.
   There is no unique (apartment, user): a user may stay again.
   That two stays of one user in one apartment do not overlap is checked in the writing

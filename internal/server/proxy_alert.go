@@ -34,7 +34,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -69,7 +68,7 @@ func (s *Server) proxyListenerCount() int {
 }
 
 // proxyAlertLoop reads the condition again every proxyAlertEvery until ctx
-// ends.
+// ends, and the time zone's warning beside it (zoneAlert).
 func (s *Server) proxyAlertLoop(ctx context.Context) {
 	t := time.NewTicker(cmp.Or(s.opts.proxyAlertEvery, proxyAlertEvery))
 	defer t.Stop()
@@ -79,19 +78,13 @@ func (s *Server) proxyAlertLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			s.proxyAlert(ctx, proxyAlertClock)
+			s.zoneAlert(ctx)
 		}
 	}
 }
 
-// The values of the box's record of the alert (store.ProxyApartmentsToldKey);
-// no value is "not told".
-const (
-	proxyToldOpen    = "open"    // told, and not settled by a person
-	proxyToldSettled = "settled" // told, and settled by a person: quiet while the condition holds
-)
-
-// proxyTold reads the box's record of the alert: "", proxyToldOpen or
-// proxyToldSettled.
+// proxyTold reads the box's record of the alert: "", toldOpen or
+// toldSettled.
 func (s *Server) proxyTold(ctx context.Context) (string, error) {
 	st := s.opts.Store
 	raw, ok, err := st.Setting(ctx, store.ProxyApartmentsToldKey)
@@ -100,7 +93,7 @@ func (s *Server) proxyTold(ctx context.Context) (string, error) {
 	}
 	var v string
 	if json.Unmarshal(raw, &v) != nil {
-		return proxyToldOpen, nil // anything else but a settled record is an open one
+		return toldOpen, nil // anything else but a settled record is an open one
 	}
 	return v, nil
 }
@@ -137,20 +130,19 @@ func (s *Server) proxyAlert(ctx context.Context, occasion string) {
 	}
 	switch {
 	case listeners > 0 && apartments > 0:
-		if told == proxyToldSettled {
+		if told == toldSettled {
 			return
 		}
-		if told == proxyToldOpen {
-			open, err := s.openProxyLines(ctx)
+		if told == toldOpen {
+			lost, err := s.alertLost(ctx, kindProxyApartments, told)
 			if err != nil {
 				s.log.Warn("log: the shared-LAN alert's lines not read", "error", err)
 				return
 			}
-			if len(open) > 0 {
+			if !lost {
 				return
 			}
-			// told, and no line open: the log lost it
-		} else if err := st.SetSetting(ctx, store.ProxyApartmentsToldKey, proxyToldOpen); err != nil {
+		} else if err := st.SetSetting(ctx, store.ProxyApartmentsToldKey, toldOpen); err != nil {
 			s.log.Warn("log: the shared-LAN alert's record not written", "error", err)
 			return
 		}
@@ -158,7 +150,7 @@ func (s *Server) proxyAlert(ctx context.Context, occasion string) {
 		ev.Level = "warn"
 		s.logServer(ev)
 	case told != "":
-		open, err := s.openProxyLines(ctx)
+		open, err := s.openAlertLines(ctx, kindProxyApartments)
 		if err == nil {
 			for _, a := range open {
 				s.logServer(systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind}))
@@ -170,17 +162,4 @@ func (s *Server) proxyAlert(ctx context.Context, occasion string) {
 			s.log.Warn("log: the shared-LAN alert not settled", "error", err)
 		}
 	}
-}
-
-// openProxyLines are the alert's lines that nobody has settled, oldest
-// first. The caller holds s.settleMu.
-func (s *Server) openProxyLines(ctx context.Context) ([]logAlert, error) {
-	st := s.opts.Store
-	lines, err := s.storedLog(ctx, st, nil, logQuery{kind: kindProxyApartments, minLevel: store.LevelWarn, limit: alertScan})
-	if err != nil {
-		return nil, err
-	}
-	open, err := s.openAmong(ctx, st, lines)
-	slices.Reverse(open) // openAmong gives the newest first
-	return open, err
 }

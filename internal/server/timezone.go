@@ -23,12 +23,15 @@ package server
 // occasion, the creation or a change to such a value, not at each start. It is settled by a change to a named
 // zone (a time_zone_ok line, as a settle rule) or by a holder of settings
 // (POST /api/v1/log/alerts/{id}/settle); a settle by hand stands until the
-// setting changes to a value that is not named again.
+// setting changes to a value that is not named again. The box's record of
+// the warning (store.TimeZoneToldKey, alert_told.go) is stored before the
+// line, and a line the log lost is told again.
 //
 // The Cube's last time-zone rules are kept beside, for the apartments'
 // check (noteCubeZone, store.NoteCubeZone).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -160,23 +163,67 @@ func (s *Server) zoneRestored(ctx context.Context, was string, by int64) {
 // initTimeZone writes the setting at the first start that finds none, and
 // tells it, a warning where the zone is not named.
 func (s *Server) initTimeZone(ctx context.Context) {
-	was, _ := s.zoneTold(ctx)
-	s.initTimeZoneFrom(ctx, was, 0)
+	rec, _, err := s.zoneTold(ctx)
+	if err != nil {
+		s.log.Warn("store: the server's time zone's record not read", "error", err)
+		return
+	}
+	s.initTimeZoneFrom(ctx, rec.Zone, 0)
 }
 
-// zoneTold is the value of the setting the warning was last told, the box's
-// own record (store.TimeZoneToldKey), and whether there is one.
-func (s *Server) zoneTold(ctx context.Context) (string, bool) {
+// zoneToldRecord is the box's own record of the warning (store.TimeZoneToldKey):
+// the value of the setting it was last told, and the alert's state (the
+// record of alert_told.go); an object. A record of the form before, the
+// value alone as a string, reads as that value with the state "open".
+type zoneToldRecord struct {
+	Zone  string `json:"zone"`
+	State string `json:"state,omitempty"`
+	// Occasion is the occasion of the line told, for a line told again.
+	Occasion string `json:"occasion,omitempty"`
+}
+
+// zoneTold reads the record, and whether there is one.
+func (s *Server) zoneTold(ctx context.Context) (zoneToldRecord, bool, error) {
 	st := s.opts.Store
 	if st == nil {
-		return "", false
+		return zoneToldRecord{}, false, nil
 	}
-	raw, ok, _ := st.Setting(ctx, store.TimeZoneToldKey)
-	var v string
-	if !ok || json.Unmarshal(raw, &v) != nil {
-		return "", false
+	raw, ok, err := st.Setting(ctx, store.TimeZoneToldKey)
+	if err != nil || !ok {
+		return zoneToldRecord{}, false, err
 	}
-	return v, true
+	var zone string
+	if json.Unmarshal(raw, &zone) == nil {
+		return zoneToldRecord{Zone: zone, State: toldOpen}, true, nil
+	}
+	var rec zoneToldRecord
+	if json.Unmarshal(raw, &rec) != nil {
+		return zoneToldRecord{}, false, nil
+	}
+	return rec, true, nil
+}
+
+// zoneSetTold stores the record.
+func (s *Server) zoneSetTold(ctx context.Context, rec zoneToldRecord) error {
+	st := s.opts.Store
+	if st == nil || st.ReadOnly() {
+		return nil
+	}
+	return st.SetSetting(ctx, store.TimeZoneToldKey, rec)
+}
+
+// zoneSettledByHand records that a holder of settings settled the warning,
+// before its settled line is written (settleLogAlert), under s.settleMu.
+func (s *Server) zoneSettledByHand(ctx context.Context) error {
+	rec, _, err := s.zoneTold(ctx)
+	if err != nil {
+		return err
+	}
+	if rec.Zone == "" {
+		rec.Zone = s.zoneSetting(ctx)
+	}
+	rec.State = toldSettled
+	return s.zoneSetTold(ctx, rec)
 }
 
 // initTimeZoneFrom is initTimeZone where the setting had the value was
@@ -199,12 +246,20 @@ func (s *Server) initTimeZoneFrom(ctx context.Context, was string, by int64) {
 		if json.Unmarshal(raw, &cur) != nil {
 			return
 		}
-		told, known := s.zoneTold(ctx)
+		told, known, err := s.zoneTold(ctx)
+		if err != nil {
+			s.log.Warn("store: the server's time zone's record not read", "error", err)
+			return
+		}
 		switch {
 		case !known:
-			s.zoneRecord(ctx, cur)
-		case told != cur:
-			s.zoneChanged(told, cur, 0, "changed")
+			if err := s.zoneSetTold(ctx, zoneToldRecord{Zone: cur}); err != nil {
+				s.log.Warn("store: the server's time zone's record not written", "error", err)
+			}
+		case told.Zone != cur:
+			s.zoneChanged(told.Zone, cur, 0, "changed")
+		default:
+			s.zoneAlert(ctx) // a line the log lost is told again
 		}
 		return
 	}
@@ -220,31 +275,102 @@ func (s *Server) initTimeZoneFrom(ctx context.Context, was string, by int64) {
 // zoneChanged tells a new value of the setting: the open warning of the
 // value before is settled by a time_zone_ok line, and a value that is not
 // named raises a new one; occasion is "created" or "changed". The same
-// value says nothing.
+// value says nothing. The record (alert_told.go) is stored first: where it
+// cannot be, nothing is told, and the next start tells it.
 func (s *Server) zoneChanged(from, to string, by int64, occasion string) {
-	defer s.zoneRecord(context.Background(), to)
-	if from == to && occasion != "created" {
+	ctx := context.Background()
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
+	rec, known, err := s.zoneTold(ctx)
+	if err != nil {
+		s.log.Warn("store: the server's time zone's record not read", "error", err)
 		return
 	}
-	if from != "" && !store.ZoneNamed(from) {
-		s.logServer(systemEvent("time_zone_ok", by, map[string]any{"zone": to}))
+	if from == to && occasion != "created" {
+		if !known || rec.Zone == to {
+			// no change: the record keeps its state
+			rec.Zone = to
+			if err := s.zoneSetTold(ctx, rec); err != nil {
+				s.log.Warn("store: the server's time zone's record not written", "error", err)
+			}
+			return
+		}
+		// the record is of another value: an earlier change was not told
+		// (its record could not be written), and this one tells it
+		from, occasion = rec.Zone, "changed"
+	}
+	next := zoneToldRecord{Zone: to}
+	unnamedFrom := from != "" && !store.ZoneNamed(from)
+	if !store.ZoneNamed(to) {
+		next.State, next.Occasion = toldOpen, occasion
+	} else if unnamedFrom {
+		next.State = toldOpen // zoneAlertLocked settles the warning, a line lost with a crash too
+	}
+	if err := s.zoneSetTold(ctx, next); err != nil {
+		s.log.Warn("store: the server's time zone's record not written", "error", err)
+		return
 	}
 	if !store.ZoneNamed(to) {
-		ev := systemEvent("time_zone", by, map[string]any{"zone": to, "occasion": occasion})
-		ev.Level = "warn"
-		s.logServer(ev)
+		if unnamedFrom {
+			s.logServer(systemEvent("time_zone_ok", by, map[string]any{"zone": to}))
+		}
+		s.zoneRaise(to, by, occasion)
+		return
 	}
+	s.zoneAlertLocked(ctx, by)
 }
 
-// zoneRecord keeps to as the value the warning was told last, the box's own
-// record, which no restore replaces.
-func (s *Server) zoneRecord(ctx context.Context, to string) {
+// zoneRaise writes the warning's line.
+func (s *Server) zoneRaise(zone string, by int64, occasion string) {
+	ev := systemEvent("time_zone", by, map[string]any{"zone": zone, "occasion": occasion})
+	ev.Level = "warn"
+	s.logServer(ev)
+}
+
+// zoneAlert reads the warning against the setting, as it was told: a line the
+// log lost while the zone is still not named is told again, with its
+// occasion; a warning whose zone became named, with no line to say it, is
+// settled and its state cleared. A setting changed behind the server's back
+// is initTimeZoneFrom's.
+func (s *Server) zoneAlert(ctx context.Context) {
 	st := s.opts.Store
 	if st == nil || st.ReadOnly() {
 		return
 	}
-	if err := st.SetSetting(ctx, store.TimeZoneToldKey, to); err != nil {
-		s.log.Warn("store: the server's time zone's record not written", "error", err)
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
+	s.zoneAlertLocked(context.WithoutCancel(ctx), 0)
+}
+
+// zoneAlertLocked is zoneAlert with s.settleMu held; by is who the
+// counterpart line names.
+func (s *Server) zoneAlertLocked(ctx context.Context, by int64) {
+	cur := s.zoneSetting(ctx)
+	rec, known, err := s.zoneTold(ctx)
+	if err != nil || cur == "" || !known || rec.Zone != cur || rec.State == "" {
+		return
+	}
+	if !store.ZoneNamed(cur) {
+		lost, err := s.alertLost(ctx, kindTimeZone, rec.State)
+		if err != nil {
+			s.log.Warn("log: the time zone alert's lines not read", "error", err)
+			return
+		}
+		if lost {
+			s.zoneRaise(cur, by, cmp.Or(rec.Occasion, "changed"))
+		}
+		return
+	}
+	open, err := s.openAlertLines(ctx, kindTimeZone)
+	if err == nil && len(open) > 0 {
+		s.logServer(systemEvent("time_zone_ok", by, map[string]any{"zone": cur}))
+	}
+	if err == nil {
+		rec.State, rec.Occasion = "", ""
+		err = s.zoneSetTold(ctx, rec)
+	}
+	if err != nil {
+		s.log.Warn("log: the time zone alert not settled", "error", err)
 	}
 }
 

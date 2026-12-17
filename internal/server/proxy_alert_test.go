@@ -256,7 +256,7 @@ func TestProxyAlertOneLinePerCondition(t *testing.T) {
 			t.Errorf("the line names %q: %s", name, got[0].Data)
 		}
 	}
-	if r.told() != proxyToldOpen {
+	if r.told() != toldOpen {
 		t.Errorf("the record after the line: %q", r.told())
 	}
 	r.stay("carol", 1, hoursOf(30))
@@ -474,7 +474,7 @@ func TestProxyAlertQuietAfterAnOwnersSettle(t *testing.T) {
 	r.stay("carol", 1, hoursOf(30))
 	r.read(proxyAlertStay)
 	r.read(proxyAlertClock)
-	if got := r.raised(); len(got) != 1 || len(r.open()) != 0 || r.told() != proxyToldSettled {
+	if got := r.raised(); len(got) != 1 || len(r.open()) != 0 || r.told() != toldSettled {
 		t.Fatalf("not quiet while it holds: %d lines, %d open, told %q", len(got), len(r.open()), r.told())
 	}
 	// a restart on the same store says nothing
@@ -528,7 +528,7 @@ func TestProxyAlertAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// settled by a person: no line at the start, though the condition holds
-	if err := st.SetSetting(ctx, store.ProxyApartmentsToldKey, proxyToldSettled); err != nil {
+	if err := st.SetSetting(ctx, store.ProxyApartmentsToldKey, toldSettled); err != nil {
 		t.Fatal(err)
 	}
 	told := startAlert(t, clock, o)
@@ -675,7 +675,7 @@ func TestProxyAlertRaisedAgainWhereTheLogLostIt(t *testing.T) {
 	}
 	r.read(proxyAlertClock)
 	got := r.raised()
-	if len(got) != 1 || len(r.open()) != 1 || r.told() != proxyToldOpen {
+	if len(got) != 1 || len(r.open()) != 1 || r.told() != toldOpen {
 		t.Fatalf("after the prune: %d lines, %d open, told %q", len(got), len(r.open()), r.told())
 	}
 	r.read(proxyAlertClock)
@@ -686,7 +686,7 @@ func TestProxyAlertRaisedAgainWhereTheLogLostIt(t *testing.T) {
 	if code, text := settleAlert(t, r.ts, "secret", got[0].ID); code != 200 {
 		t.Fatalf("settle: %d %s", code, text)
 	}
-	if r.told() != proxyToldSettled {
+	if r.told() != toldSettled {
 		t.Fatalf("the record after a settle: %q", r.told())
 	}
 	prune()
@@ -815,4 +815,26 @@ func TestProxyAlertAtTheCubeRoutes(t *testing.T) {
 		t.Fatalf("remove the Cube: %d %s", code, text)
 	}
 	r.wantSettledByTheServer("the Cube removed", second[1].ID)
+}
+
+// A settle whose record cannot be stored is 500 and settles nothing.
+func TestProxyAlertSettleNeedsItsRecord(t *testing.T) {
+	t.Parallel()
+	clock := newAlertClock()
+	dir := t.TempDir()
+	r := startAlert(t, clock, alertOptions(t, dir, clock, nil))
+	r.stay("bob", -1, nil)
+	r.read(proxyAlertStay)
+	got := r.raised()
+	lift := triggersOn(t, dir, store.ProxyApartmentsToldKey)
+	if code, text := settleAlert(t, r.ts, "secret", got[0].ID); code != 500 {
+		t.Fatalf("settle: %d %s", code, text)
+	}
+	if len(r.open()) != 1 || r.told() != toldOpen {
+		t.Error("the refused settle closed it")
+	}
+	lift()
+	if code, text := settleAlert(t, r.ts, "secret", got[0].ID); code != 200 {
+		t.Fatalf("settle: %d %s", code, text)
+	}
 }

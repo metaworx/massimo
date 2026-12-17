@@ -843,8 +843,13 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	}
 	if a.Kind == kindProxyApartments {
 		// the record first: where it cannot be written the alert stays open
-		if err := st.SetSetting(r.Context(), store.ProxyApartmentsToldKey, proxyToldSettled); err != nil {
+		if err := st.SetSetting(r.Context(), store.ProxyApartmentsToldKey, toldSettled); err != nil {
 			return fail(http.StatusInternalServerError, "the shared-LAN alert's record not written: %v", err)
+		}
+	}
+	if a.Kind == kindTimeZone {
+		if err := s.zoneSettledByHand(r.Context()); err != nil {
+			return fail(http.StatusInternalServerError, "the time zone alert's record not written: %v", err)
 		}
 	}
 	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})

@@ -32,10 +32,13 @@ const TimeZoneKey = "server.time_zone"
 
 // TimeZoneToldKey is the box's own record of the value of TimeZoneKey that
 // the server's warning about an unnamed zone was last told (timezone.go
-// in the server). No restore replaces it, as none replaces keys.warning, so
-// that a change the running server did not see, a restore by the command
-// line or an edit while it was stopped, is found at the next start by
-// comparing the two.
+// in the server), with the warning's state: a JSON object {"zone", "state",
+// "occasion"}, the state "open" from the line's raise, "settled" once a
+// person settled it, none otherwise (the form before was the zone's name
+// alone, which reads as the state "open"). No restore replaces it, as none
+// replaces keys.warning, so that a change the running server did not see, a
+// restore by the command line or an edit while it was stopped, is found at
+// the next start by comparing the two.
 const TimeZoneToldKey = "server.time_zone_told"
 
 // ProxyApartmentsToldKey is the box's own record of the shared-LAN alert
