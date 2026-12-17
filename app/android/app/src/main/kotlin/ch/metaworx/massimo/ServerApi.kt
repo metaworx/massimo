@@ -571,7 +571,7 @@ class ServerApi(
         made: (PinningTrustManager) -> Unit,
     ): Answer {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
-        val proof = if (bearer != null) proofs.header(base) else null
+        val proof = if (bearer != null) proofs.header(pin.id, base) else null
         val dialled = dialer.open(URL(target))
         val conn = dialled.connection as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS

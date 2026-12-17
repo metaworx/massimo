@@ -158,12 +158,48 @@ class RouteProxyTest {
     }
 
     @Test
-    fun aConnectionOverTheBoundIsDropped() {
+    fun aTunnelOverTheBoundIsRefused() {
         val p = proxy(box("box"), max = 1)
         val first = client(p)
         assertTrue(connect(first).startsWith("HTTP/1.1 200 "))
         val second = client(p)
+        assertTrue(connect(second).startsWith("HTTP/1.1 503 "))
         assertTrue(closed(second))
+    }
+
+    // Another program that opens connections and says nothing, or nothing with the password, takes no tunnel's place.
+    @Test
+    fun connectionsWithoutThePasswordDoNotFillTheProxy() {
+        val p = proxy(box("box"), max = 2)
+        val idle = (1..40).map { client(p) }
+        val asked = client(p)
+        assertTrue(connect(asked, auth = "").startsWith("HTTP/1.1 407 "))
+        for (i in 1..2) assertTrue("tunnel $i", connect(client(p)).startsWith("HTTP/1.1 200 "))
+        // the oldest went for the newer ones: a handful wait at most
+        idle.take(30).forEach { c -> assertTrue(closed(c)) }
+    }
+
+    @Test
+    fun aConnectionThatSaysNothingIsDroppedSoon() {
+        val c = client(RouteProxy("massimo.example.invalid:443", { Socket() }, "realm", "secret").also { closeables.add(it) })
+        c.soTimeout = 3500
+        assertTrue(closed(c))
+    }
+
+    @Test
+    fun aConnectionTakenAsTheProxyClosesOpensNoTunnel() {
+        val dialled = CountDownLatch(1)
+        var p: RouteProxy? = null
+        val made = RouteProxy(
+            "massimo.example.invalid:443", { dialled.countDown(); Socket() }, "realm", "secret",
+            accepted = { p!!.close() },
+        )
+        p = made
+        closeables.add(made)
+        val c = client(made)
+        runCatching { send(c, "CONNECT massimo.example.invalid:443 HTTP/1.1\r\n${basic("secret")}\r\n") }
+        assertTrue(closed(c))
+        assertTrue("nothing was dialled", !dialled.await(300, TimeUnit.MILLISECONDS))
     }
 
     @Test

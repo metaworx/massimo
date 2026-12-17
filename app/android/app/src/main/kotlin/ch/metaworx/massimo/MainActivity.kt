@@ -229,7 +229,7 @@ class MainActivity : AppCompatActivity() {
         sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get, post = codes::post)
         bridge = Bridge(
             host = object : Bridge.Host {
-                override fun open(url: String) = process.route.leave { openServer(url) }
+                override fun open(url: String) = process.route.leave { openUnlessEnded(url) }
 
                 override fun base(o: Bridge.Opened): String = process.route.base(o.id) ?: o.url
 
@@ -239,7 +239,10 @@ class MainActivity : AppCompatActivity() {
 
                 override fun load(s: Server, publicUrl: String, route: Route, url: String) = loadBy(s, publicUrl, route, url)
 
-                override fun unroute(id: String) = process.route.forget(id)
+                override fun unroute(id: String) {
+                    process.route.forget(id)
+                    process.dialer.clear()
+                }
 
                 override fun connectPage(fragment: String) = web.loadUrl(Origins.CONNECT_URL + fragment)
 
@@ -403,7 +406,7 @@ class MainActivity : AppCompatActivity() {
                 val open = { withheld: Boolean ->
                     if (!isFinishing && !isDestroyed) {
                         bridge.opened = Bridge.Opened(s.id, origin, url, withheld)
-                        if (way != null) loadBy(s, url, way, url) else (application as MassimoApp).route.leave { openServer(url) }
+                        if (way != null) loadBy(s, url, way, url) else (application as MassimoApp).route.leave { openUnlessEnded(url) }
                         bridge.postCodes(s.id, api ?: url)
                     }
                 }
@@ -659,6 +662,11 @@ class MainActivity : AppCompatActivity() {
         if (move == RouteSwitch.Move.RELOAD) web.reload()
     }
 
+    // openUnlessEnded is openServer after a way left, which the activity may not outlive.
+    private fun openUnlessEnded(url: String) {
+        if (!isFinishing && !isDestroyed) openServer(url)
+    }
+
     private fun openServer(url: String) {
         serverScriptFor(Origins.of(url))
         // what the WebView was told to take of a certificate before is asked again: the server's pin may have changed
@@ -836,23 +844,24 @@ class MainActivity : AppCompatActivity() {
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val now = bridge.opened
             val app = application as MassimoApp
-            // at the reverse proxy's address at home only the public certificate counts: nothing the app pinned opens it
-            if (now != null && app.route.route(now.id)?.via != null) {
-                handler.cancel()
-                app.route.failed()
-                return
-            }
+            val way = now?.let { app.route.route(it.id) }
             val server = now?.let { bridge.server(it.id) }
             val ours = now != null && Origins.of(error.url) == now.origin
             val der = der(error.certificate)
             // on a way at home, a signed answer's certificate is the one proven at the box's address
             val at = now?.let { app.route.base(it.id) }?.let(Origins::of) ?: now?.origin
-            if (ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, app.proven.pass(server.pin, at!!), Date())) {
+            // at the reverse proxy's address at home only the public certificate counts: nothing the app pinned opens it
+            val pinned = way?.via == null
+            if (pinned && ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, app.proven.pass(server.pin, at!!), Date())) {
                 handler.proceed()
                 return
             }
             handler.cancel()
             if (!ours) return
+            // a way that outlived its network, or whose address is another host's now, is chosen again; at home that is
+            // no word about the server's certificate, and no dialog says one
+            if (way != null) app.route.failed()
+            if (way?.home == true) return
             val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
             if (outdated == null) {
                 certificateRefused(getString(R.string.cert_changed_title), getString(R.string.cert_changed_text, server?.name ?: error.url))

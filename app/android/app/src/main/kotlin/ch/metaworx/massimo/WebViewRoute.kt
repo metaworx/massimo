@@ -27,10 +27,15 @@ class WebViewOverride(private val context: Context) : ProxyOverride {
 
     @SuppressLint("RequiresFeature") // asked by supported, before a proxy is made
     override fun set(port: Int, host: String, done: () -> Unit) {
-        val config = ProxyConfig.Builder().addProxyRule("${RouteProxy.LOOPBACK}:$port", ProxyConfig.MATCH_HTTPS)
+        // every scheme: a WebSocket of a page's to 127.0.0.1 is one the app sees no request of
+        val config = ProxyConfig.Builder().addProxyRule("${RouteProxy.LOOPBACK}:$port")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
+            // what goes through the proxy: the server's host, and 127.0.0.1, which the WebView reaches directly unasked
             config.setReverseBypassEnabled(true)
             config.addBypassRule(host)
+            config.addBypassRule(RouteProxy.LOOPBACK)
+        } else {
+            config.removeImplicitRules() // all goes through the proxy, 127.0.0.1 among it
         }
         ProxyController.getInstance().setProxyOverride(config.build(), ContextCompat.getMainExecutor(context)) { done() }
     }

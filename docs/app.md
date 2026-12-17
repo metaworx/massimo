@@ -1345,12 +1345,20 @@ address.
   on the reverse proxy's way nothing the app pinned opens a page.
   The proxy asks a password that is made anew for each process, so that another
   app on the phone cannot use it.
+  Few connections without it wait at once, each a short time, and they take no
+  tunnel's place.
+  The WebView asks the app for it by host alone, with no port, so it is given
+  only while a way is used, and the WebView then reaches `127.0.0.1`, the one
+  host it is given for, through the proxy too, which refuses it: another app's
+  server there cannot ask for it in the proxy's name.
+  Of a name's addresses, one that does not answer is waited for a moment alone
+  before the next is tried beside it.
   The app's own requests go to the box's address directly, and to the reverse
   proxy's through a proxy of the same kind of their own, under the public name.
 - **A change of network.**
   When the phone's default network changes, when the app comes to the front on
-  another network, and when the way reaches nothing or, at the reverse proxy's
-  address, shows another certificate,
+  another network, and when the way reaches nothing or shows a certificate the
+  app does not take,
   the app chooses again and moves the page to the way that holds, without
   loading it again.
   Where no way holds, the page stays and says that the server cannot be reached.
@@ -1365,6 +1373,8 @@ address.
   with the server: at a probe of the list, when the page asks for its token,
   and when it signs in, so that it has them before the public address is lost.
   The list's probe asks a told address only where the saved ones do not answer.
+  A told address that another saved server has is left out, so that no
+  server's word takes what the app sends to another.
   A box that listens on loopback alone names none, and one in a container may
   name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
   ([server.md](server.md), "One name at home and away").

@@ -10,7 +10,9 @@ import java.net.Socket
 import java.net.URI
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * A way the page of a server with a public address is reached (AP
@@ -159,31 +161,63 @@ interface Net {
     }
 }
 
-/** dial connects to the host and port of [to] on [net]. */
+/**
+ * dial connects to the host and port of [to] on [net]. An address that has
+ * not answered within STAGGER_MS is not waited for alone: the next one is
+ * tried beside it, and the first that connects is taken, so that one that
+ * never answers, a broken IPv6 one, costs a moment and not its time-out.
+ */
 internal fun dial(net: Net, to: URI): Socket {
     val host = to.host.removePrefix("[").removeSuffix("]")
+    val port = if (to.port < 0) 443 else to.port
+    val addresses = net.addresses(host)
+    val done = LinkedBlockingQueue<Pair<Socket, IOException?>>()
+    val tried = mutableListOf<Socket>()
+    var won: Socket? = null
     var last: IOException? = null
-    for (a in net.addresses(host)) {
-        val s = net.socket()
-        try {
-            s.connect(InetSocketAddress(a, if (to.port < 0) 443 else to.port), DIAL_MS)
-            return s
-        } catch (e: IOException) {
-            s.close()
-            last = e
+    var next = 0
+    var waiting = 0
+    try {
+        while (won == null && (next < addresses.size || waiting > 0)) {
+            if (next < addresses.size) {
+                val s = net.socket()
+                val at = InetSocketAddress(addresses[next++], port)
+                tried.add(s)
+                waiting++
+                thread(isDaemon = true, name = "massimo-dial") {
+                    val failed = try {
+                        s.connect(at, DIAL_MS)
+                        null
+                    } catch (e: Exception) {
+                        e as? IOException ?: IOException(e)
+                    }
+                    done.add(s to failed)
+                }
+            }
+            val (s, failed) = (if (next < addresses.size) done.poll(STAGGER_MS, TimeUnit.MILLISECONDS) else done.take()) ?: continue
+            waiting--
+            if (failed == null) won = s else last = failed
         }
+    } finally {
+        // the others end, those still connecting too
+        tried.filter { it !== won }.forEach { runCatching { it.close() } }
     }
-    throw last ?: IOException("no address of $host")
+    return won ?: throw last ?: IOException("no address of $host")
 }
 
 private const val DIAL_MS = 5000
+private const val STAGGER_MS = 250L
 
 /** ProxyOverride is the WebView's way to a proxy of the app's, for the one host of the page (MassimoApp). */
 interface ProxyOverride {
     /** supported reports whether the WebView can be told to use a proxy. */
     val supported: Boolean
 
-    /** set has the WebView reach [host] through 127.0.0.1:[port], and calls [done] once it does. */
+    /**
+     * set has the WebView reach [host] through 127.0.0.1:[port], and what a
+     * page loads from 127.0.0.1 itself too, of any scheme, and calls [done]
+     * once it does.
+     */
     fun set(port: Int, host: String, done: () -> Unit)
 
     /** clear ends it, and calls [done] once it has. */
@@ -231,10 +265,14 @@ class RouteSwitch(
     /**
      * answers is the user name and the password for a request of HTTP
      * authentication of [host] and [asked], the proxy's alone: its realm is
-     * random, and the password goes to no other host than the loopback's.
+     * random, the password goes to no other host than 127.0.0.1, and to
+     * none while no proxy is in use. The request does not say whether a
+     * proxy or a server asks, so while one is, the WebView reaches that
+     * host through the proxy too, which refuses it (ProxyOverride.set), and
+     * no server there can ask.
      */
     fun answers(host: String, asked: String?): Pair<String, String>? =
-        if (host == RouteProxy.LOOPBACK && asked == realm) RouteProxy.USER to password else null
+        if (on?.proxy != null && host == RouteProxy.LOOPBACK && asked == realm) RouteProxy.USER to password else null
 
     /** changedNetwork reports whether the way taken was taken on another network than the default one now. */
     fun changedNetwork(): Boolean {

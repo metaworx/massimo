@@ -229,7 +229,7 @@ class ServerApiTest {
     fun aStepCarriesTheServersClockLessThePhonesAsTheAppNotedIt() {
         // AP AppPages, Block 13 (D25-A): the step's `skew` is the offset the app noted for the server (Proofs.offsetMs), 0 where none is known
         val noted = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = object : Proofs {
-            override fun header(base: String): String? = null
+            override fun header(server: String, base: String): String? = null
 
             override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
 
