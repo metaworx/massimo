@@ -57,10 +57,11 @@ each by the release asset's own URL; a release published since publish.sh ran fa
 is made again); every APK of apks.tsv against its release's SHA256SUMS, fetched here and verified with
 the release key, the package, the one signer, and its versionCode and versionName, which the index must
 carry; the index of fdroid update named by entry.json, with the sum it names, listing those APKs and
-no other package, address or request, with timestamps of the day, the newest stable release as the
-suggested version (and no other as one) and no file but the APKs; and no link among the index files,
-the list and the APKs. Signed: entry.jar and index-v1.jar, read back with apksigner and jarsigner
-against --cert.
+no other package, address or request, with timestamps at most 7 days in the past and 1 hour in the
+future (the job waits for an approval between the two jobs; after more than 7 days it refuses, and the
+whole workflow is run again), the newest stable release as the suggested version (and no other as one)
+and no file but the APKs; and no link among the index files, the list and the APKs. Signed: entry.jar
+and index-v1.jar, read back with apksigner and jarsigner against --cert.
 
 Needs gh, openssl, python3, keytool, jarsigner, tar and gzip, and the SDK's apksigner and aapt2
 (BUILD_TOOLS, or ANDROID_HOME's build-tools/36.0.0).

@@ -29,10 +29,13 @@ client could be made to do with it:
     none: the versions above it are marked Beta, in index-v2.json, and no
     other is, and index-v1.json names it as the suggested one (while none is
     suggested, it names the newest version and the index marks none);
-  - the timestamps of entry.json and of both indexes lie within a day of
-    now, in milliseconds as fdroid update writes them: F-Droid's client
-    takes an index as new where entry.json's timestamp is above the one it
-    holds, and would take no later index for new after one dated in the future;
+  - the timestamps of entry.json and of both indexes lie at most 7 days in
+    the past and at most 1 hour in the future, in milliseconds as fdroid
+    update writes them: F-Droid's client takes an index as new where
+    entry.json's timestamp is above the one it holds, so one dated far in the
+    future would leave every later index unread, while one dated in the past
+    can only be stale, and the job that signs waits for the owner's approval
+    between the making of the index and this check;
   - no index file is a link.
 
 What is not held: the texts, the icons and the other metadata of the app,
@@ -58,8 +61,12 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
 SUM_RE = re.compile(r"^[0-9a-f]{64}$")
 
 # A timestamp of an index is milliseconds since the epoch (fdroidserver's
-# index.py writes them so), and is held to a day either way of now.
-WINDOW_MS = 24 * 3600 * 1000
+# index.py writes them so). It may lie at most 7 days in the past, since the
+# job that signs waits for the owner's approval of its environment after the
+# first job made the index, and at most 1 hour in the future, since a client
+# that has seen such an index takes no index as new that is not above it.
+PAST_MS = 7 * 24 * 3600 * 1000
+FUTURE_MS = 3600 * 1000
 
 # The fields of a version in index-v2.json that fdroidserver 2.4.6 writes
 # for an APK alone (index.py, convert_version), without "src", "obbMainFile"
@@ -155,8 +162,10 @@ def same_int(a, b):
 
 
 def fresh(what, value, now, errors):
-    if type(value) is not int or abs(value - now) > WINDOW_MS:
-        errors.append("%s is %r, not within a day of now (%d, in milliseconds since the epoch)" % (what, value, now))
+    if type(value) is not int or value < now - PAST_MS or value > now + FUTURE_MS:
+        errors.append(
+            "%s is %r, not within 7 days before and 1 hour after now (%d, in milliseconds since the epoch)" % (what, value, now)
+        )
 
 
 def check(repo, apks, versions_file, suggested, signer, address, package, now):
