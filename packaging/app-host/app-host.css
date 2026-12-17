@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* The app's host: the page that adds a server (add.html) and the privacy note. */
+:root { color-scheme: light dark; --text: #1f2328; --muted: #59636e; --back: #ffffff; --code: #f0f2f4; --link: #0b62c4; --line: #d1d9e0; --accent: #0b62c4; --on-accent: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #e6edf3; --muted: #9198a1; --back: #0d1117; --code: #1c2128; --link: #58a6ff; --line: #3d444d; --accent: #1f6feb; --on-accent: #ffffff; }
+}
+[hidden] { display: none !important; }
+/* Both languages show where the script has not chosen one. */
+html.js:not(.de) body [lang="de"] { display: none; }
+html.js.de body [lang="en"] { display: none; }
+body { max-width: 40rem; margin: 0 auto; padding: 0 1rem 1rem; font: 1rem/1.5 system-ui, sans-serif; color: var(--text); background: var(--back); }
+a { color: var(--link); }
+code, textarea { font-family: ui-monospace, Menlo, Consolas, monospace; }
+code { overflow-wrap: anywhere; }
+h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+section + section { margin-top: 2rem; }
+ul { padding-left: 1.25rem; }
+li { overflow-wrap: anywhere; }
+textarea { box-sizing: border-box; width: 100%; padding: .5rem; font-size: .875rem; color: var(--text); background: var(--code); border: 1px solid var(--line); border-radius: 6px; }
+.button { display: inline-block; padding: .6rem 1.2rem; font-weight: 600; color: var(--on-accent); background: var(--accent); border-radius: 6px; text-decoration: none; }
+footer { margin-top: 2rem; color: var(--muted); font-size: .875rem; }
