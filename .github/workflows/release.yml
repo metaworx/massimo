@@ -922,9 +922,12 @@ jobs:
   # It starts beside sign under the one approval, and waits inside for Index
   # the F-Droid repository (packaging/wait-for-job.sh), which comes after
   # the app is published, and which fails no release: where it did not
-  # succeed this job warns and signs nothing, and the site takes the newest
-  # index there is. A refusal of sign.sh, on the other hand, fails it: an
-  # index that is not the releases' is what the owner must see.
+  # succeed, or its artifact is not to be had, this job warns and signs
+  # nothing, and the site takes the newest index there is. A refusal of
+  # sign.sh, on the other hand, fails it: an index that is not the releases'
+  # is what the owner must see. The output built, which the site reads to ask
+  # for the artifact fdroid, is the last step's, after the index is attached
+  # and the repository uploaded.
   # actions: the wait reads this run's jobs.
   fdroid-sign:
     name: Sign the F-Droid repository
@@ -935,7 +938,7 @@ jobs:
       contents: write
       actions: read
     outputs:
-      built: ${{ steps.sign.outputs.built }}
+      built: ${{ steps.handed.outputs.built }}
     env:
       HAS_FDROID_KEY: ${{ secrets.MASSIMO_FDROID_KEYSTORE != '' && secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD != '' }}
       TAG: ${{ inputs.tag }}
@@ -965,20 +968,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: packaging/wait-for-job.sh "Index the F-Droid repository" 3600
 
-      - name: No index
-        if: steps.wait.outcome == 'failure'
-        run: |
-          echo "::warning::Index the F-Droid repository did not succeed: the F-Droid repository is not signed, and the site keeps the one of the newest index."
-
+      # The wait ends in success where the job of the first part succeeded,
+      # and its artifact can still be missing (the job ended without it, or it
+      # is gone): the download fails the same way the wait does, with the same
+      # warning and nothing signed, and the job does not fail for it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
         if: steps.wait.outcome == 'success'
+        continue-on-error: true
         with:
           name: fdroid-index
           path: fdroid-index
 
+      - name: No index
+        if: steps.wait.outcome == 'failure' || steps.download.outcome == 'failure'
+        run: |
+          echo "::warning::The repository of Index the F-Droid repository is not there (the job did not succeed, or its artifact was not had): the F-Droid repository is not signed, and the site keeps the one of the newest index."
+
       - name: Check the repository again and sign it
         id: sign
-        if: steps.wait.outcome == 'success'
+        if: steps.download.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           FDROID_KEYSTORE: ${{ secrets.MASSIMO_FDROID_KEYSTORE }}
@@ -993,21 +1002,29 @@ jobs:
           packaging/fdroid/sign.sh --in fdroid-index --out fdroid-signed --keystore "${keys}/fdroid.p12" \
             --cert app/android/signing/fdroid-cert.pem --repo "$GITHUB_REPOSITORY" \
             --index-asset "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
-          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Attach the signed index to the release
-        if: steps.sign.outputs.built == 'true'
+        if: steps.sign.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" --clobber "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.sign.outputs.built == 'true'
+        if: steps.sign.outcome == 'success'
         with:
           name: fdroid
           path: fdroid-signed/fdroid/repo
           if-no-files-found: error
           retention-days: 1
+
+      # The output the site reads is set last: a run that fails in the
+      # attaching or the uploading leaves it empty, and the site then takes
+      # the newest index there is, and does not ask for an artifact that was
+      # never uploaded.
+      - name: Hand the repository to the site
+        id: handed
+        if: steps.sign.outcome == 'success'
+        run: echo "built=true" >> "$GITHUB_OUTPUT"
 
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
@@ -1021,8 +1038,12 @@ jobs:
   # the caller says so: a nightly build at a release commit leaves the
   # deploy to the tag's run, since Pages keeps the first deploy of a commit.
   # It waits for both F-Droid jobs and runs whatever they answer: where
-  # either fails, the site takes the newest index there is (site.yml), so
-  # that a failure there stops no deploy of the apt repository or the docs.
+  # either one FAILS as a job, the site takes the newest index there is
+  # (site.yml), and the apt repository and the docs are deployed all the
+  # same. A fault that build.sh finds in the repository once a release
+  # carries an index (one that cannot be had, or does not check out) is
+  # another matter: the site's build ends in exit 1 and nothing is deployed,
+  # as is meant, since the repository must not go offline unseen.
   site:
     name: Site
     needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling ]

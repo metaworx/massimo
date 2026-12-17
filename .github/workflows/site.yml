@@ -82,6 +82,10 @@ jobs:
       # carries an index (a repository that was never online), and an index
       # that is carried and cannot be had or checked is exit 1, which fails
       # this job and deploys nothing.
+      # The F-Droid repository's two jars are verified with jarsigner, which the
+      # runner's JDK 17 has (the F-Droid jobs of release.yml put it on the PATH
+      # the same way); build.sh fails, saying so, where a repository is held and
+      # jarsigner is not there.
       - name: Build the site
         id: site
         env:
@@ -89,6 +93,8 @@ jobs:
           APT_ARTIFACT: ${{ inputs.apt-artifact }}
           FDROID_ARTIFACT: ${{ inputs.fdroid-artifact }}
         run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          export PATH="${JAVA_HOME:+${JAVA_HOME}/bin:}${PATH}"
           if [ -n "$APT_ARTIFACT" ]; then
             apt=(--apt apt-built)
           else
