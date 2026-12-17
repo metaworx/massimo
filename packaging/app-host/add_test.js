@@ -89,6 +89,7 @@ function page({ hash = '#' + good, ua = 'Mozilla/5.0 (Linux; Android 15) Chrome/
   const sandbox = {
     window: win,
     TextEncoder,
+    URL,
     fetch: trap('fetch'),
     XMLHttpRequest: trap('XMLHttpRequest'),
     WebSocket: trap('WebSocket'),
@@ -216,10 +217,70 @@ test('read: a name that hides or reorders text is cleaned, and cut at 80 charact
   assert.equal(name('a+b'), 'a+b');
 });
 
-test('intentLink: the data stays as it is, and nothing else gets in', () => {
-  const link = add.intentLink(good);
+test('intentLink: the data shown, and nothing else gets in', () => {
+  const link = add.intentLink(add.read(good));
   assert.equal(link, `intent://add?${good}#Intent;scheme=massimo;package=ch.metaworx.massimo;end`);
   assert.equal(add.PACKAGE, 'ch.metaworx.massimo');
-  const odd = add.intentLink('v=1&n=a;b#c d"eä\u{1F3E0}');
-  assert.equal(odd, 'intent://add?v=1&n=a%3Bb%23c%20d%22e%C3%A4%F0%9F%8F%A0#Intent;scheme=massimo;package=ch.metaworx.massimo;end');
+  const name = 'a;b#c d"eä\u{1F3E0}&x=1';
+  const odd = add.intentLink(add.read(`v=1&n=${NODE}&a=https://h.example.invalid/&name=${encodeURIComponent(name)}`));
+  assert.equal(
+    odd,
+    `intent://add?v=1&n=${NODE}&a=https://h.example.invalid/&name=a%3Bb%23c%20d%22e%C3%A4%F0%9F%8F%A0%26x%3D1#Intent;scheme=massimo;package=ch.metaworx.massimo;end`,
+  );
+});
+
+test('a key the page does not know, an otp among them, never reaches the intent', () => {
+  const hash = `#${good}&otp=123456&x=1&otp=654321&a%5B%5D=https://evil.example.invalid/&massimo=1`;
+  const href = page({ hash }).elements.open.attributes.href;
+  assert.equal(href, `intent://add?${good}#Intent;scheme=massimo;package=ch.metaworx.massimo;end`);
+  for (const word of ['otp', 'x=1', 'evil', '123456', 'massimo=1']) {
+    assert.ok(!href.includes(word), word);
+  }
+  // a second n, ca or name is no part of it either, and the addresses are the shown ones
+  const two = page({ hash: `#v=1&n=${NODE}&n=other&ca=${CA}&ca=${CA}&name=a&name=b&a=http://h.example.invalid/&a=https://h.example.invalid/` });
+  assert.equal(
+    two.elements.open.attributes.href,
+    `intent://add?v=1&n=${NODE}&ca=${CA}&a=https://h.example.invalid/&name=a#Intent;scheme=massimo;package=ch.metaworx.massimo;end`,
+  );
+});
+
+test('read: the phone\'s own addresses are dropped, as the app drops them', () => {
+  const only = (a) => add.read(`v=1&n=${NODE}&a=${encodeURIComponent(a)}&a=https://ok.example.invalid/`).addresses;
+  const ok = ['https://ok.example.invalid/'];
+  for (const own of [
+    'https://localhost/',
+    'https://LOCALHOST:8443/',
+    'https://localhost./',
+    'https://x.localhost/',
+    'https://ip6-localhost/',
+    'https://127.0.0.1/',
+    'https://127.1.2.3:62910/',
+    'https://0.0.0.0/',
+    'https://0.1.2.3/',
+    'https://[::1]/',
+    'https://[::]:8080/',
+    'https://[0:0:0:0:0:0:0:1]/',
+    'https://[::ffff:127.0.0.1]/',
+    'https://[::ffff:7f00:1]/',
+    'https://2130706433/',
+    'https://0x7f.1/',
+    'https://127.0.0.1.:1/',
+    'https://1.2.3/',
+    'https://h.example.invalid:0/',
+    'https://h.example.invalid:70000/',
+  ]) {
+    assert.deepEqual(only(own), ok, own);
+  }
+  assert.equal(add.read(`v=1&n=${NODE}&a=https://localhost/`).state, 'bad');
+  for (const fine of ['https://192.0.2.7:62910/', 'https://[2001:db8::7]/', 'https://localhost.example.invalid/', 'https://127.example.invalid/', 'https://h.example.invalid:8443/']) {
+    assert.deepEqual(only(fine), [fine, ...ok], fine);
+  }
+});
+
+test('read: a name keeps two combining marks on a character at most, and its spaces single', () => {
+  const name = (s) => add.read('v=1&n=' + NODE + '&a=https://h.example.invalid/&name=' + encodeURIComponent(s)).name;
+  assert.equal(name('é̂̃̄x'), 'é̂x');
+  assert.equal(name('á̂̃ b́̂̃'), 'á̂ b́̂');
+  assert.equal(name('a   b\t c'), 'a b c');
+  assert.equal(name('x￾y'), 'xy');
 });

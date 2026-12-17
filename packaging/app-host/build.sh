@@ -123,8 +123,21 @@ if [ -z "${without[play]-}" ]; then
 	[ -n "${fingerprint[play]-}" ] ||
 		fail "no fingerprint of Google Play's app signing key: put it in fingerprints.txt or give --fingerprint play=<sha256> (or --without play to publish without Play's installs)"
 	release+=("$(normalize play "${fingerprint[play]}")")
+	play_fp=${release[${#release[@]} - 1]}
 fi
 if [ -n "${fingerprint[fdroid]-}" ]; then release+=("$(normalize fdroid "${fingerprint[fdroid]}")"); fi
+# The upload key signs the bundle Play takes and no phone sees it; the
+# Console shows its fingerprint beside the app signing key's, so that one a
+# slip puts in. It is compared where its certificate is at hand.
+if [ -f "$signing/upload-cert.pem" ]; then
+	upload=$(certfp "$signing/upload-cert.pem")
+	if [ "${play_fp-}" = "$upload" ]; then
+		fail "the fingerprint of play is the upload key's, which no phone sees: take the app signing key's from the Play Console"
+	fi
+	if [ -n "${fingerprint[fdroid]-}" ] && [ "${release[${#release[@]} - 1]}" = "$upload" ]; then
+		fail "the fingerprint of fdroid is the upload key's, which no phone sees"
+	fi
+fi
 [ ${#release[@]} -gt 0 ] || [ ${#nightly[@]} -gt 0 ] || fail "no certificate left to name"
 
 # statement prints one statement of the file, for a package and its fingerprints.

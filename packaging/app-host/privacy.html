@@ -27,7 +27,7 @@
 <p>The page of such a link reads the link's data in your browser and sends it nowhere. This host sets no cookies, runs no analytics and loads nothing from any other host.</p>
 
 <h3>What the page does</h3>
-<p>A link that adds a server to the app, <code>https://app.massimo.metaworx.ch/add#…</code>, carries the server's name and addresses after the <code>#</code>. A browser does not send that part to the host: it stays on your phone or computer. The page's script, which is its own and the only one, reads it there, shows it to you as text, and builds the button that hands it to the Massimo app on your phone. It makes no request, stores nothing and sets nothing. The app asks you before it adds anything.</p>
+<p>A link that adds a server to the app, <code>https://app.massimo.metaworx.ch/add#…</code>, carries the server's node id, the fingerprint of its CA's key, its name and its addresses after the <code>#</code>. A browser does not send that part to the host: it stays on your phone or computer. The page's script, which is its own and the only one, reads it there, shows you the name, the addresses and the whole link as text, and builds the button that hands it to the Massimo app on your phone. It makes no request, stores nothing and sets nothing. The app asks you before it adds anything.</p>
 <p>On Android, a tap on such a link can open the app without the page: the system checks the file <code>/.well-known/assetlinks.json</code> of this host, which names the app and its signing certificates and holds nothing of yours.</p>
 
 <h3>The host</h3>
@@ -48,7 +48,7 @@
 <p>Die Seite eines solchen Links liest dessen Daten in Ihrem Browser und sendet sie nirgendwohin. Dieser Host setzt keine Cookies, verwendet keine Analyse und lädt nichts von einem anderen Host.</p>
 
 <h3>Was die Seite tut</h3>
-<p>Ein Link, der der App einen Server hinzufügt, <code>https://app.massimo.metaworx.ch/add#…</code>, trägt den Namen und die Adressen des Servers hinter dem <code>#</code>. Ein Browser sendet diesen Teil nicht an den Host: Er bleibt auf Ihrem Telefon oder Computer. Das Skript der Seite, das ihr eigenes und das einzige ist, liest ihn dort, zeigt ihn Ihnen als Text und baut die Schaltfläche, die ihn der Massimo-App auf Ihrem Telefon übergibt. Es stellt keine Anfrage, speichert nichts und setzt nichts. Die App fragt Sie, bevor sie etwas hinzufügt.</p>
+<p>Ein Link, der der App einen Server hinzufügt, <code>https://app.massimo.metaworx.ch/add#…</code>, trägt die Knoten-ID des Servers, den Fingerabdruck des Schlüssels seiner CA, seinen Namen und seine Adressen hinter dem <code>#</code>. Ein Browser sendet diesen Teil nicht an den Host: Er bleibt auf Ihrem Telefon oder Computer. Das Skript der Seite, das ihr eigenes und das einzige ist, liest ihn dort, zeigt Ihnen den Namen, die Adressen und den ganzen Link als Text und baut die Schaltfläche, die ihn der Massimo-App auf Ihrem Telefon übergibt. Es stellt keine Anfrage, speichert nichts und setzt nichts. Die App fragt Sie, bevor sie etwas hinzufügt.</p>
 <p>Unter Android kann ein Tippen auf einen solchen Link die App auch ohne die Seite öffnen: Das System prüft die Datei <code>/.well-known/assetlinks.json</code> dieses Hosts, die die App und ihre Signaturzertifikate nennt und nichts von Ihnen enthält.</p>
 
 <h3>Der Host</h3>

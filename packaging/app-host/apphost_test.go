@@ -93,10 +93,16 @@ func bash(t *testing.T) string {
 func build(t *testing.T, dir string, args ...string) (out, output string, code int) {
 	t.Helper()
 	out = filepath.Join(dir, "out")
-	cmd := exec.Command(bash(t), append([]string{"build.sh", "--out", out}, args...)...)
+	script, err := filepath.Abs("build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// run in dir, so that a file a value made build.sh write is found there
+	cmd := exec.Command(bash(t), append([]string{script, "--out", out}, args...)...)
+	cmd.Dir = dir
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
-	err := cmd.Run()
+	err = cmd.Run()
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -364,6 +370,42 @@ func TestMissingCertificate(t *testing.T) {
 	}
 }
 
+// TestUploadKeyIsNoPhonesKey: a fingerprint of Play or F-Droid that is the
+// upload key's, a likely slip in the Play Console, is refused, where the
+// upload certificate is at hand.
+func TestUploadKeyIsNoPhonesKey(t *testing.T) {
+	dir, _, _ := signing(t)
+	upload := certFP(t, dir, "upload-cert.pem")
+	for _, name := range []string{"play", "fdroid"} {
+		args := []string{"--signing", dir, "--fingerprints", filepath.Join(dir, "none"), "--fingerprint", name + "=" + strings.ToLower(upload)}
+		if name == "fdroid" {
+			args = append(args, "--fingerprint", "play="+playFP)
+		}
+		out, output, code := build(t, dir, args...)
+		if code != 1 || !strings.Contains(output, "upload") {
+			t.Errorf("%s as the upload key: exit %d, %q", name, code, output)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Errorf("%s as the upload key: a refused build left its folder", name)
+		}
+	}
+	// the same value in the entries file is refused alike, and without the
+	// upload certificate there is nothing to compare with
+	file := filepath.Join(dir, "fingerprints.txt")
+	if err := os.WriteFile(file, []byte("play "+upload+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, output, code := build(t, dir, "--signing", dir, "--fingerprints", file); code != 1 || !strings.Contains(output, "upload") {
+		t.Errorf("the entries file: exit %d, %q", code, output)
+	}
+	if err := os.Remove(filepath.Join(dir, "upload-cert.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if _, output, code := build(t, dir, "--signing", dir, "--fingerprints", file); code != 0 {
+		t.Errorf("without the upload certificate: exit %d, %q", code, output)
+	}
+}
+
 func TestUsage(t *testing.T) {
 	dir, _, _ := signing(t)
 	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
@@ -386,7 +428,10 @@ func TestUsage(t *testing.T) {
 // owner's and may still be missing; then the build refuses, which is the
 // other half of the same promise, and the rest is built without it.
 func TestCommittedEntries(t *testing.T) {
-	signingDir := filepath.Join("..", "..", "app", "android", "signing")
+	signingDir, err := filepath.Abs(filepath.Join("..", "..", "app", "android", "signing"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	app, rolling := certFP(t, signingDir, "app-cert.pem"), certFP(t, signingDir, "rolling-cert.pem")
 	hasPlay := regexp.MustCompile(`(?m)^play\s`).MatchString(read(t, "fingerprints.txt"))
 
@@ -647,6 +692,8 @@ func TestPublishTemplate(t *testing.T) {
 		"packaging/app-host/build.sh --out site",
 		"permissions:\n  contents: read\n",
 		"environment:\n      name: github-pages",
+		"cat site/.well-known/assetlinks.json",
+		"\"$GITHUB_STEP_SUMMARY\"",
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("the template lacks %q", want)

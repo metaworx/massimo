@@ -879,9 +879,14 @@ it shows the server's name and addresses as text, never as markup,
 a link of a newer form or with no data as a message,
 and a button on Android that opens the app by an `intent:` link naming the
 release's package, `ch.metaworx.massimo`, and the scheme `massimo:`,
-with the fragment's data as its query, so that no other app takes it.
-A character outside the data's own alphabet is escaped there,
+with the data shown as its query, so that no other app takes it.
+Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`),
+never an unknown one or a later `otp`,
+and a character outside the data's own alphabet is escaped there,
 so that nothing of a link can add a setting to the intent.
+The page drops the addresses and marks the app drops too:
+the phone's own addresses, a port that is none, and more than two combining
+marks on a character.
 The link's text is shown beside the button, to paste into the app's Add form
 where the button does nothing.
 The nightly app has another package: it is in `assetlinks.json`,
@@ -904,7 +909,9 @@ and takes the others as a fingerprint typed in, never made up:
 it fails, and writes nothing,
 where a certificate is missing, the Play fingerprint is not given,
 or a value is no SHA-256 (an empty one, a word, a marker such as `<sha256>`,
-a run of one byte or of a short pattern).
+a run of one byte or of a short pattern),
+or the Play or F-Droid value is the upload key's
+where `upload-cert.pem` is there.
 `--without play` publishes without Play's key, as a choice made out loud.
 Play's fingerprint is public (Android reads it from the file),
 and the owner takes it from the Play Console, "App signing".
@@ -912,7 +919,8 @@ and the owner takes it from the Play Console, "App signing".
 **Publishing** is the host repository's own workflow, run by hand
 (`workflow_dispatch`): it checks out this repository's public `main`,
 runs `packaging/app-host/build.sh --out site`,
-uploads the folder with `include-hidden-files` and deploys it to Pages.
+uploads the folder with `include-hidden-files` and deploys it to Pages,
+writing the finished `assetlinks.json` into the run's summary.
 No secret is anywhere, what is published is tied to a commit of `main`
 (its run summary names it), and a push publishes nothing by itself.
 The workflow lives in the other repository, so that anything that can run a
@@ -933,6 +941,15 @@ and on a host, a package or a scheme that is not the app's.
 (the Go test skips where there is no `node`):
 a link's fields are shown as text, markup in them is not run,
 and every way to a request, a storage or a navigation is a trap.
+The intent link's form was tried by hand on an emulator (Android 14, x86_64,
+`am start -c android.intent.category.BROWSABLE 'intent://add?…#Intent;scheme=massimo;package=…;end'`)
+with a debug build of the release package and of the nightly one:
+the release package's activity opened with the link's data, cold and running,
+and asked "Add this server?" with the name and addresses, a name holding
+`#Intent;package=…;end` shown as that text; with only the nightly installed,
+the same link of the release package found no activity.
+That was a hand-made link, not the page's own output, in no browser,
+and `include-hidden-files` was not tried (it runs on GitHub's side).
 The page's button on a phone, the statement list tester and `pm get-app-links`
 are not tested by any of it: they are the owner's checks, below.
 

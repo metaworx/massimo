@@ -18,7 +18,7 @@
 #      gh workflow run publish.yml [-f play_fingerprint=<sha256>]
 #    No push, schedule or secret starts or feeds it: what is published is the
 #    state of metaworx/massimo's main at that run, its commit named in the
-#    run's summary.
+#    run's summary, with the finished assetlinks.json.
 # 4. Check it: curl -sI https://app.massimo.metaworx.ch/add and
 #    curl -sI https://app.massimo.metaworx.ch/.well-known/assetlinks.json both
 #    answer 200 and the file's own type, with no redirect; Google's
@@ -62,7 +62,14 @@ jobs:
             args+=(--fingerprint "play=${PLAY_FINGERPRINT}")
           fi
           packaging/app-host/build.sh --out site ${args[@]+"${args[@]}"}
-          echo "Published from the commit $(git rev-parse HEAD) of metaworx/massimo." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Published from the commit $(git rev-parse HEAD) of metaworx/massimo."
+            echo
+            echo "assetlinks.json:"
+            echo '```json'
+            cat site/.well-known/assetlinks.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The folder .well-known and the file .nojekyll start with a dot.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
