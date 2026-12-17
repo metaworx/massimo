@@ -861,12 +861,23 @@ Its pages and their tests are in this repository, `packaging/app-host/`
 
 | File | Is |
 |---|---|
+| `index.html` | the home, `/`: what the app is and where to get it (below) |
 | `add.html`, `add.js`, `app-host.css` | the page `/add` (below) |
 | `privacy.html` | the host's own privacy note, English and German, with no script |
 | `CNAME` | the custom domain, as the app's manifest declares it |
 | `.nojekyll` | empty, so that no Jekyll build skips the folder `.well-known` |
 | `build.sh` | makes the pages, and `/.well-known/assetlinks.json`, into a folder |
 | `fingerprints.txt` | the fingerprints `build.sh` cannot read from a certificate |
+
+**The home `/`** says what the Android app is, a thin native shell that keeps
+several servers, signs in with biometrics and brings push notifications,
+and where to get it, in English and German.
+It runs no script, loads nothing from another host and sends no referrer.
+Google Play, F-Droid and the project's own F-Droid repository are listed as
+planned, each without a link, so that no address of a listing that does not exist is
+written down; the APK on the project's releases page is the way until then.
+A source's link comes in the change that goes with its release,
+and `/add` points to the home for the install.
 
 **The page `/add`** is static: one script of its own, `add.js`,
 no resource from another host, no referrer sent, and kept out of search
@@ -891,7 +902,7 @@ where the button does nothing.
 The nightly app has another package: it is in `assetlinks.json`,
 so that a link can be tried before a release,
 and the button, which names the release's package, does not reach it.
-The page says how to install the app, in English and German.
+The page points to the home for how to install the app.
 
 **`assetlinks.json`** names each package with the certificates it is signed with:
 

@@ -157,7 +157,7 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 site=$work/site
 mkdir -p "$site/.well-known"
-for f in add.html add.js app-host.css privacy.html CNAME .nojekyll; do
+for f in index.html add.html add.js app-host.css privacy.html CNAME .nojekyll; do
 	cp "$here/$f" "$site/$f"
 done
 {
