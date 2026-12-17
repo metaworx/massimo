@@ -4,6 +4,7 @@
 package ch.metaworx.massimo
 
 import android.net.ConnectivityManager
+import android.webkit.WebView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -127,11 +128,65 @@ class RouteTest : EmulatorTest() {
         }
     }
 
-    // A host at the proxy's address that shows a certificate the system does not trust, as server b's is to the phone, is
-    // no way: the server is opened at its public address.
+    // The box's address at home is another host's now, as where the phone's network changed without a word: the page's
+    // next request is shown a certificate the app does not take there, and the way is chosen again, without a dialog.
+    @Test
+    fun aBoxsWayThatShowsAnotherCertificateIsChosenAgain() {
+        val away = Target("https://10.0.2.2:${URI(Rig.a.url).port}/", Rig.a.fp)
+        Relay(URI(Rig.a.url).port).use { home ->
+            val id = keep(away.url, home.url)
+            tap(id)
+            card(away)
+            signIn(away, A, keep = false)
+            assertEquals(home.url, route.base(id))
+            page.eval("window.__massimoRouteMark = true; 1", "a mark on the page")
+            home.lead(URI(Rig.b.url).port)
+            Wait.until("the public way", MOVE_MS) {
+                page.eval("fetch('healthz', { cache: 'no-store' }).catch(() => {}); 1", "a request of the page's")
+                route.base(id) == away.url
+            }
+            stays(away, "on the public way")
+        }
+    }
+
+    // Another program on the phone answers on the loopback in the proxy's name, its realm read from a 407 of the proxy's:
+    // a page that loads from it while a way is used, one without the server's content policy, is not made to give it the
+    // password.
+    @Test
+    fun aProgramOnTheLoopbackGetsNoPasswordOfTheProxys() {
+        val away = Target("https://10.0.2.2:${URI(Rig.a.url).port}/", Rig.a.fp)
+        Relay(URI(Rig.a.url).port).use { home ->
+            val id = keep(away.url, home.url)
+            tap(id)
+            card(away)
+            assertEquals(home.url, route.base(id))
+            Impostor(proxysRealm()).use { other ->
+                val at = "127.0.0.1:${other.port}"
+                val html = """
+                    <script>
+                    window.__done = [];
+                    const done = (what) => () => window.__done.push(what);
+                    const el = (tag, what, src) => { const e = document.createElement(tag); e.onload = e.onerror = done(what); e.src = src; document.documentElement.appendChild(e); };
+                    el('img', 'img', 'http://$at/img');
+                    el('img', 'name', 'http://localhost:${other.port}/name');
+                    el('iframe', 'frame', 'http://$at/frame');
+                    fetch('http://$at/fetch', { mode: 'no-cors', credentials: 'include' }).then(done('fetch'), done('fetch'));
+                    try { const w = new WebSocket('ws://$at/socket'); w.onclose = done('socket'); } catch (e) { done('socket')(); }
+                    </script>
+                """.trimIndent()
+                sc.onActivity { it.findViewById<WebView>(R.id.web).loadDataWithBaseURL(away.url, html, "text/html", "utf-8", null) }
+                page.waitFor("!!window.__done && window.__done.length === 5", "every load ended")
+                assertEquals("a password was given, for", emptyList<String>(), other.passworded())
+            }
+        }
+    }
+
+    // A host at the proxy's address that shows a certificate the app's pinned CA signed, but the system does not trust, as
+    // server a itself does where its CA is not among the phone's authorities, is no way: only the system's check counts
+    // there, and the server is opened at its public address.
     @Test
     fun aHostAtTheProxysAddressThatFailsTheSystemsCheckIsNoWay() {
-        Relay(URI(Rig.b.url).port).use { hostile ->
+        Relay(URI(Rig.a.url).port).use { hostile ->
             val id = keep(Rig.a.url, "")
             announce(id, Rig.a.url, hostile.url)
             tapPublic(id)
@@ -140,6 +195,58 @@ class RouteTest : EmulatorTest() {
             assertNull(route.route(id)?.via)
             signIn(Rig.a, A, keep = false)
         }
+    }
+
+    // proxysRealm is the realm the app's proxy asks with, as any program on the phone reads it from the port.
+    private fun proxysRealm(): String = Socket("127.0.0.1", route.port!!).use { c ->
+        c.soTimeout = 5000
+        c.getOutputStream().write("CONNECT 10.0.2.2:443 HTTP/1.1\r\n\r\n".toByteArray())
+        val lines = c.getInputStream().bufferedReader().let { r -> generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList() }
+        lines.first { it.startsWith("Proxy-Authenticate:") }.substringAfter("realm=\"").substringBefore('"')
+    }
+
+    // Impostor asks each request on the emulator's loopback for a password in [realm], and notes which came with one.
+    private class Impostor(private val realm: String) : Closeable {
+        private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private val got = Collections.synchronizedList(mutableListOf<String>())
+        val port = server.localPort
+
+        init {
+            thread(isDaemon = true) {
+                while (!server.isClosed) {
+                    val client = try {
+                        server.accept()
+                    } catch (e: IOException) {
+                        break
+                    }
+                    thread(isDaemon = true) { serve(client) }
+                }
+            }
+        }
+
+        private fun serve(client: Socket) {
+            try {
+                client.use {
+                    val head = it.getInputStream().bufferedReader()
+                    val first = head.readLine() ?: return
+                    while (true) {
+                        val line = head.readLine() ?: return
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Authorization:", ignoreCase = true)) got.add(first.split(' ')[1])
+                    }
+                    it.getOutputStream().write(
+                        ("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"$realm\"\r\nContent-Length: 0\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(),
+                    )
+                }
+            } catch (e: IOException) {
+                // the other side went
+            }
+        }
+
+        fun passworded(): List<String> = got.toList()
+
+        override fun close() = server.close()
     }
 
     // tapPublic taps the server [id] once the list found it at its public address, as it does by the reverse proxy's too.
@@ -222,7 +329,7 @@ class RouteTest : EmulatorTest() {
     }
 
     // Relay passes each connection to its port on the emulator's loopback on to the host's [to].
-    private class Relay(private val to: Int) : Closeable {
+    private class Relay(@Volatile private var to: Int) : Closeable {
         private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
         private val taken = AtomicInteger()
         private var server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -276,8 +383,18 @@ class RouteTest : EmulatorTest() {
             }
         }
 
+        // lead has the connections from now on go to the host's [port], and ends those open.
+        fun lead(port: Int) {
+            to = port
+            drop()
+        }
+
         override fun close() {
             server.close()
+            drop()
+        }
+
+        private fun drop() {
             synchronized(sockets) { sockets.toList() }.forEach { it.close() }
             sockets.clear()
         }

@@ -96,7 +96,7 @@ def test_link_carries_token_on_the_click_alone(page, case, watch):
     requests = []
     page.on("request", lambda r: requests.append(r.url))
     try:
-        page.evaluate("serverReached(false); serverReached(true); loadHomeAddress().then(keepHandover)")
+        page.evaluate("serverReached(false); serverReached(true)")  # the address read anew, as once back
         assert wait_until(page, TOKEN_KEPT + " !== null", 5), "a token at once"
         token = page.evaluate(TOKEN_KEPT + ".token")
         session = page.evaluate("state.token")
@@ -252,7 +252,7 @@ def test_an_older_answer_replaces_nothing(page, case, watch):
     safe_route(page, "**/api/v1/users/someone", lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
     answer.update(token="aa", expires_at=(datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat())
     try:
-        page.evaluate("serverReached(false); serverReached(true); loadHomeAddress().then(keepHandover)")
+        page.evaluate("serverReached(false); serverReached(true)")
         assert wait_until(page, TOKEN_KEPT + " !== null", 5), "a token"
         assert keep("bb", 3) == "aa", "an earlier end is stored over nothing"
         assert keep("cc", 5) == "cc", "a later end replaces"

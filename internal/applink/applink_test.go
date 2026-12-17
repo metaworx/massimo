@@ -251,6 +251,8 @@ func TestParseHosts(t *testing.T) {
 		"http://192.0.2.9", "https://192.0.2.9/massimo", "https://user@192.0.2.9", "127.0.0.1", "::1", "0.0.0.0",
 		"fe80::1", "localhost", "box.localhost", "192.0.2", "192.0.2.9:0", "192.0.2.9:65536", "box name", "[box]", ":443",
 		"192.0.2.0/24",
+		// names the Android app's URL parser gives no host for, which it would drop without a word
+		"box_1", "a_b.example.invalid", "box-.example.invalid", "box.example.1a",
 	} {
 		if got, err := ParseHosts(in); err == nil {
 			t.Errorf("%q: %v, want an error", in, got)

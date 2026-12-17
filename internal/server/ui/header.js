@@ -140,7 +140,7 @@ async function checkVersion() {
   }
   serverReached(true);
   updateDue();
-  loadHomeAddress().then(keepHandover);
+  keepHandover();
   const v = h && h.version ? h.version : "";
   renderTLS(h && h.tls);
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
@@ -172,28 +172,28 @@ function renderServerSign() {
 // answer, and redraws the sign where that changed.
 function serverReached(ok, cannotSign = "") {
   if (state.serverDown === !ok && state.cannotSign === cannotSign) return;
-  if (ok) state.homeRead = false; // back again: the box's address at home may have changed
+  const back = ok && state.serverDown;
   state.serverDown = !ok;
   state.cannotSign = cannotSign; // the app could not sign the request: its notice, not a server that is gone
   renderServerSign();
+  if (back) loadHomeAddress().then(keepHandover); // a server that was gone may name another address at home
 }
 
 // loadHomeAddress reads where the box is at home (GET /api/v1/app-link's
 // lan), in a browser alone, the app taking that way itself: the first
-// https:// address of another origin than the page's, none where the page is
-// at one of them already, for the pile's "Open at home address" while the
-// server cannot be reached (ui/src/header/ServerSign.tsx; AP ServerTrust,
-// Block 13, D45-A). Read once for each sign-in and again after the server
-// was gone, and kept while it is gone.
+// https:// address of another origin than the page's, for the pile's "Open
+// at home address" while the server cannot be reached
+// (ui/src/header/ServerSign.tsx; AP ServerTrust, Block 13, D45-A). Read at
+// the page's start (app.js init), at a sign-in (login.js afterLogin) and
+// where the server is back after it was gone, never by the poll, and kept
+// while it is gone.
 async function loadHomeAddress() {
-  if (state.homeRead || appBridge() || !state.me || !hasCap("read")) return;
-  state.homeRead = true;
+  if (appBridge() || !state.me || !hasCap("read")) return;
   let link;
   try {
     link = await apiRequest("GET", "api/v1/app-link");
   } catch (e) {
-    state.homeRead = false; // asked again at the next poll
-    return;
+    return; // the address read before, if any, is kept
   }
   let origins;
   try {
@@ -201,8 +201,8 @@ async function loadHomeAddress() {
   } catch (e) {
     return;
   }
-  const home = origins.find((u) => u.protocol === "https:");
-  state.homeAddress = home && !origins.some((u) => u.origin === location.origin) ? home.href : "";
+  const home = origins.find((u) => u.protocol === "https:" && u.origin !== location.origin);
+  state.homeAddress = home ? home.href : "";
 }
 
 // The handover token of the page's session, with which "Open at home
@@ -240,8 +240,8 @@ function handoverSession() {
 
 // keepHandover asks for the session's handover token where the page knows
 // an address at home to take it to, has none, or has one a link has carried
-// or ten minutes old: at the page's start, at a sign-in and at each poll the
-// server answers.
+// or ten minutes old: at the page's start, at a sign-in, once the server is
+// back and at each poll it answers.
 async function keepHandover() {
   const session = handoverSession();
   if (handoverAsking || !state.homeAddress || appBridge() || !session || session === handoverRefusedFor || !hasCap("read")) return;

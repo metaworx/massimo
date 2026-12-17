@@ -35,7 +35,6 @@ const state = {
   serverDown: false, // the last poll got no answer (renderServerSign)
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
   homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
-  homeRead: false, // whether homeAddress has been read for this sign-in and since the server was last gone
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
   lastPoll: null, // time of the last successful poll (browser time)
@@ -1653,7 +1652,6 @@ async function init() {
   await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
-  loadHomeAddress().then(keepHandover); // header.js: the address at home and the session's handover token, had before the server is lost
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
@@ -1662,6 +1660,7 @@ async function init() {
   const hadSerial = !!state.serial;
   MassimoParts.pages.showAddress(); // the page the address names, the log with its choices
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card
+  loadHomeAddress().then(keepHandover); // header.js: the address at home and the session's handover token, had before the server is lost
   refresh().then((fresh) => {
     if (!fresh) return; // another user signed in meanwhile: their sign-in started the data (login.js afterLogin)
     store("massimo.serial", state.serial);

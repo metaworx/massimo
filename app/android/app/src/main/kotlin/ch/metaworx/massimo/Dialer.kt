@@ -41,15 +41,37 @@ class Dialer(
 
     /**
      * take has the requests to the origin of [publicUrl] go to [via] from
-     * now on, on the network there is now, or directly where null.
+     * now on, on the network there is now, or directly where null. The
+     * listeners of the name for another address end: they take no new
+     * connection, and their tunnels close a little later.
      */
     fun take(publicUrl: String, via: String?) {
         val origin = Origins.of(publicUrl) ?: return
         if (via == null) taken.remove(origin) else taken[origin] = Taken(via, net().key)
+        val to = via?.let { RouteSwitch.authority(URI(it)) }
+        val authority = RouteSwitch.authority(URI(publicUrl))
+        end { (name, at) -> name == authority && at != to }
     }
 
-    /** clear has every request go directly. */
-    fun clear() = taken.clear()
+    /** ports are where the listeners of the app's own requests listen. */
+    internal val ports: List<Int> get() = synchronized(proxies) { proxies.values.map { it.port } }
+
+    /** clear has every request go directly, and ends every listener. */
+    fun clear() {
+        taken.clear()
+        end { true }
+    }
+
+    // end retires the listeners whose name and address [which] says.
+    private fun end(which: (Pair<String, String>) -> Boolean) {
+        val gone = synchronized(proxies) {
+            proxies.keys.filter(which).mapNotNull { proxies.remove(it) }
+        }
+        for (p in gone) {
+            Passwords.of.remove(p.port)
+            p.retire(RouteSwitch.RETIRE_MS)
+        }
+    }
 
     /** via is the address the requests to [url] go to, null for directly: none on another network than it was taken on. */
     fun via(url: String): String? = Origins.of(url)?.let(taken::get)?.takeIf { it.net == net().key }?.via

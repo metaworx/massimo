@@ -165,14 +165,53 @@ class RoutesTest {
         assertNull(s.base("another"))
     }
 
+    // An address that does not answer, a broken IPv6 one as a phone can have, costs a tunnel a moment, not its time-out.
+    @Test
+    fun theNextAddressIsTriedWhileOneDoesNotAnswer() {
+        val box = java.net.ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val silent = InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 1))
+        val closedSilent = java.util.concurrent.CountDownLatch(1)
+        val net = object : Net {
+            override val key: Any = "two"
+            override fun addresses(host: String) = arrayOf(silent, InetAddress.getByName("127.0.0.1"))
+            override fun socket(): Socket = object : Socket() {
+                private val gone = java.util.concurrent.CountDownLatch(1)
+                private var to: InetAddress? = null
+
+                override fun connect(endpoint: java.net.SocketAddress, timeout: Int) {
+                    to = (endpoint as java.net.InetSocketAddress).address
+                    if (to != silent) return super.connect(endpoint, timeout)
+                    gone.await(timeout.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    throw java.net.SocketTimeoutException("silent")
+                }
+
+                override fun close() {
+                    if (to == silent) closedSilent.countDown()
+                    gone.countDown()
+                    super.close()
+                }
+            }
+        }
+        box.use {
+            val from = System.nanoTime()
+            dial(net, java.net.URI("https://box.example.invalid:${box.localPort}/")).use { assertTrue(it.isConnected) }
+            assertTrue("waited for the silent one", (System.nanoTime() - from) / 1_000_000 < 2000)
+            assertTrue("the silent one was left open", closedSilent.await(1, java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
+
     @Test
     fun theProxysPasswordGoesToTheLoopbackAndItsRealmAlone() {
         val s = RouteSwitch(Recorded(), OnNet("wifi")::net, realm = "realm", password = "secret")
+        assertNull("no proxy in use, nothing to answer", s.answers("127.0.0.1", "realm"))
+        s.enter("s", public, Route(true, lan), proxy = true) {}
         assertEquals(RouteProxy.USER to "secret", s.answers("127.0.0.1", "realm"))
         assertNull(s.answers("massimo.example.invalid", "realm"))
         assertNull(s.answers("127.0.0.1", "other"))
         assertNull(s.answers("127.0.0.1", null))
-        assertTrue(RouteSwitch(Recorded(), OnNet("wifi")::net).answers("127.0.0.1", "massimo") == null) // the realm is random
+        assertNull("the realm is random", s.answers("127.0.0.1", "massimo"))
+        s.leave()
+        assertNull(s.answers("127.0.0.1", "realm"))
     }
 
     @Test
@@ -261,6 +300,25 @@ class RoutesTest {
         assertEquals(front, dialer.via(public))
         s.leave()
         assertNull(dialer.via(public))
+    }
+
+    @Test
+    fun theAppsListenersEndWithTheWayTheyServed() {
+        val dialer = Dialer(OnNet("wifi")::net)
+        val url = java.net.URL(public + "healthz")
+        dialer.open(url, front)
+        val first = dialer.ports.single()
+        assertTrue(listens(first))
+        dialer.take(public, front)
+        assertEquals("a way taken keeps it", listOf(first), dialer.ports)
+        dialer.take(public, null)
+        assertEquals(emptyList<Int>(), dialer.ports)
+        assertTrue(stopped(first))
+        dialer.open(url, front)
+        val second = dialer.ports.single()
+        dialer.clear()
+        assertEquals(emptyList<Int>(), dialer.ports)
+        assertTrue(stopped(second))
     }
 
     @Test

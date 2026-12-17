@@ -12,8 +12,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -24,8 +22,10 @@ import kotlin.concurrent.thread
  * ends no TLS. A request with another name or port, or that is no CONNECT,
  * is refused, as is one without the password: the phone's other apps can
  * reach the loopback. The head of a request has a size cap and a short
- * time, and the connections are bounded. [failed] is told where [dial]
- * reaches nothing.
+ * time. The tunnels are bounded, and so are, apart from them and few, the
+ * connections that have not given the password, the oldest closed for a
+ * newer one, so that a program without it takes no tunnel's place.
+ * [failed] is told where [dial] reaches nothing.
  */
 class RouteProxy(
     private val authority: String,
@@ -34,11 +34,18 @@ class RouteProxy(
     password: String,
     private val failed: () -> Unit = {},
     private val headMs: Int = HEAD_MS,
-    private val maxConnections: Int = MAX_CONNECTIONS,
+    private val maxTunnels: Int = MAX_TUNNELS,
+    private val accepted: () -> Unit = {}, // between accept and serve, for the tests
 ) : Closeable {
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK))
-    private val open = Collections.synchronizedSet(mutableSetOf<Socket>())
-    private val count = AtomicInteger()
+
+    // Guarded by open: every socket not yet closed, those of them accepted that have not given the password, oldest
+    // first, the number of tunnels, and whether the proxy is closed.
+    private val open = mutableSetOf<Socket>()
+    private val unproven = LinkedHashSet<Socket>()
+    private var tunnels = 0
+    private var closed = false
+
     private val expected = ("Basic " + Base64.getEncoder().encodeToString("$USER:$password".toByteArray())).toByteArray()
 
     /** port is where the proxy listens, the system's choice, new for each route. */
@@ -52,12 +59,18 @@ class RouteProxy(
                 } catch (e: IOException) {
                     break // closed
                 }
-                if (count.incrementAndGet() > maxConnections) {
-                    count.decrementAndGet()
-                    close(client)
-                    continue
+                accepted()
+                val out = synchronized(open) {
+                    if (closed) {
+                        client
+                    } else {
+                        open.add(client)
+                        unproven.add(client)
+                        unproven.firstOrNull()?.takeIf { unproven.size > MAX_UNPROVEN }
+                    }
                 }
-                open.add(client)
+                out?.let(::end)
+                if (out === client) continue
                 thread(isDaemon = true, name = "massimo-tunnel") {
                     try {
                         serve(client)
@@ -65,7 +78,6 @@ class RouteProxy(
                         // the other side went
                     } finally {
                         end(client)
-                        count.decrementAndGet()
                     }
                 }
             }
@@ -91,14 +103,21 @@ class RouteProxy(
         }
     }
 
-    /** close stops taking connections and closes every tunnel. */
+    /** close stops taking connections and closes every tunnel; none opens after it. */
     override fun close() {
         closeQuietly(server)
-        synchronized(open) { open.toList() }.forEach(::end)
+        val all = synchronized(open) {
+            closed = true
+            open.toList()
+        }
+        all.forEach(::end)
     }
 
     private fun end(s: Socket) {
-        open.remove(s)
+        synchronized(open) {
+            open.remove(s)
+            unproven.remove(s)
+        }
         close(s)
     }
 
@@ -123,7 +142,16 @@ class RouteProxy(
                 return@repeat
             }
             if (!line[1].equals(authority, ignoreCase = true)) return answer(output, "403 Forbidden")
-            tunnel(client, input, output)
+            // one of the tunnels now, and none that a newer connection closes; null where it was closed meanwhile
+            val admitted = synchronized(open) {
+                if (closed || !unproven.remove(client)) null else (tunnels < maxTunnels).also { if (it) tunnels++ }
+            } ?: return
+            if (!admitted) return answer(output, "503 Service Unavailable")
+            try {
+                tunnel(client, input, output)
+            } finally {
+                synchronized(open) { tunnels-- }
+            }
             return
         }
     }
@@ -151,10 +179,9 @@ class RouteProxy(
             failed()
             return
         }
-        open.add(upstream)
         try {
-            // closed meanwhile (retire, close): the set no longer holds the client, and no tunnel opens
-            if (client !in open) return
+            // closed meanwhile (retire, close): no tunnel opens
+            if (!synchronized(open) { !closed && client in open && open.add(upstream) }) return
             output.write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray())
             output.flush()
             client.soTimeout = 0
@@ -217,9 +244,10 @@ class RouteProxy(
         /** USER is the user name of the proxy's password. */
         const val USER = "massimo"
         private const val BACKLOG = 50
-        private const val MAX_CONNECTIONS = 64
+        private const val MAX_TUNNELS = 64
+        private const val MAX_UNPROVEN = 8
         private const val MAX_HEAD = 8192
-        private const val HEAD_MS = 5000
+        private const val HEAD_MS = 2000
         private const val ATTEMPTS = 3
         private const val BUFFER = 16 * 1024
     }

@@ -490,7 +490,6 @@ async function forgetSession(synced) {
   heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
-  state.homeRead = false;
   dropHandover(); // header.js: the handover token of the session that ended
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -873,8 +872,8 @@ function afterLogin(read = true) {
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
       MassimoParts.notify.renew(); // ui/src/notify/
-      loadHomeAddress().then(keepHandover); // header.js, as at the page's start
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
+      loadHomeAddress().then(keepHandover); // header.js
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
         store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short

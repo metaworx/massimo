@@ -1064,8 +1064,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   Cube read says how long ago the last update came,
   and the page tries again at every poll.
   In a browser the list's second item is then **Open at home address**,
-  the box's address at home (`lan` of `GET /api/v1/app-link`,
-  read while the server answered, its host under the label),
+  the box's address at home (the first `https://` one of `lan` of
+  `GET /api/v1/app-link` that is not the page's own,
+  read at the page's start, at a sign-in and once the server is back,
+  its host under the label),
   in a new tab without a hold on this one, which stays;
   none where the server names no address of another origin than the page's.
   Where the page signed in with a password, a code or a provider,
@@ -2179,7 +2181,8 @@ While the page is signed in by a sign-in of its own,
 not with an API key or the server's token,
 and knows an address at home,
 it holds a handover token for its session
-(`POST /api/v1/me/handover`): asked for at the start and at a sign-in,
+(`POST /api/v1/me/handover`): asked for at the start, at a sign-in
+and once the server is back,
 renewed at a poll once it is ten minutes old or a link has carried it,
 and kept in the browser's storage, `massimo.handover`, for every tab alike,
 with its end:

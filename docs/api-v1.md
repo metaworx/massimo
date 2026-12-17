@@ -7830,7 +7830,7 @@ else, unless the server listens on a loopback address alone,
 the addresses and the announced name of "The link" below.
 `MASSIMO_PUBLIC_URL` is none of them.
 The app keeps them beside the server's saved addresses,
-and the web page offers the first one
+and the web page offers the first `https://` one that is not its own
 while the server cannot be reached ("Open at home address"),
 with its session's handover token
 ("A session taken to the home address").

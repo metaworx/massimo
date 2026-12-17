@@ -295,7 +295,14 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     @Synchronized
     fun atStart(): Server? = servers.firstOrNull { it.start }?.let(::withMoves)
 
-    private fun withMoves(s: Server): Server = moves[s.id]?.let { s.copy(moved = it) } ?: s
+    // withMoves is [s] as the app uses it: with the addresses redirects led to, and without an address told as at home
+    // whose origin another server has, saved or led to, so that no server's word takes what the app sends to another.
+    private fun withMoves(s: Server): Server {
+        val moved = moves[s.id]?.let { s.copy(moved = it) } ?: s
+        if (moved.home.isEmpty()) return moved
+        val others = servers.filter { it.id != s.id }.flatMap { listOf(it.lan, it.remote) + moves[it.id].orEmpty() }.mapNotNullTo(mutableSetOf(), Origins::of)
+        return moved.copy(home = moved.home.filter { Origins.of(it) !in others })
+    }
 
     /**
      * secureOf is the `https://` address of the server that has the address [url] ([Server.has]), null where it has none,

@@ -435,4 +435,20 @@ class ServerStoreTest {
         st.save(input("id" to a.id, "name" to "House", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
         assertEquals(listOf("https://192.0.2.10:62910/"), st.get(a.id)!!.home)
     }
+
+    // What one server tells as its address at home never stands for an address another server has: the app would take
+    // that one's requests for the first's.
+    @Test
+    fun anAnnouncedAddressTakesNoOtherServersPlace() {
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "A", "node" to "node-a", "remote" to "https://a.example.invalid/"))
+        st.save(input("name" to "B", "node" to "node-b", "lan" to "https://192.0.2.20:62910/", "remote" to "https://b.example.invalid/"))
+        st.home(a.id, "node-a", listOf("https://192.0.2.20:62910/", "https://b.example.invalid/", "https://192.0.2.10:62910/"))
+        assertEquals(listOf("https://192.0.2.10:62910/"), st.get(a.id)!!.home)
+        assertFalse(st.get(a.id)!!.has("https://192.0.2.20:62910/"))
+        assertEquals(listOf("https://192.0.2.10:62910/"), st.list().first { it.id == a.id }.home)
+        // nor one that a server saved later has
+        st.save(input("name" to "C", "node" to "node-c", "lan" to "https://192.0.2.10:62910/"))
+        assertEquals(emptyList<String>(), st.get(a.id)!!.home)
+    }
 }

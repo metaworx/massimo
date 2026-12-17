@@ -153,8 +153,14 @@ func (h Host) URL(defaultPort string) string {
 	return "https://" + net.JoinHostPort(h.Name, port) + "/"
 }
 
-// hostName matches a host name a setting may hold.
-var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62})(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}))*\.?$`)
+// hostName matches a host name a setting may hold, one a URL of the Android
+// app can name: letters, digits and inner hyphens in each label, and the
+// last of several labels beginning with a letter. The app drops an address
+// with any other host, so a setting with one is refused at the start.
+var hostName = regexp.MustCompile(`^(?:(?:` + hostLabel + `\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?|` + hostLabel + `)\.?$`)
+
+// hostLabel is one label of hostName.
+const hostLabel = `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
 
 // HostError is an entry of a setting of ParseHosts that is no address of
 // the home network.

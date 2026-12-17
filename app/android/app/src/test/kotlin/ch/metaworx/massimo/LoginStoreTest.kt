@@ -187,18 +187,59 @@ class LoginStoreTest {
         val proofs = LoginProofs(servers, logins, KeyProof(keys) { 1_797_000_030_000L }, keys)
         val jk = JvmKeys()
         // none kept, none bound
-        assertNull(proofs.header("http://192.0.2.10:8099/"))
+        assertNull(proofs.header(s.id, "http://192.0.2.10:8099/"))
         logins.put(s.id, LoginStore.seal(jk.encrypter(alias), secret, s.id, "node-a", fp, "anna", byApp = true))
-        assertNull("kept before binding: no header", proofs.header("http://192.0.2.10:8099/"))
+        assertNull("kept before binding: no header", proofs.header(s.id, "http://192.0.2.10:8099/"))
         logins.put(s.id, LoginStore.seal(jk.encrypter(alias), secret, s.id, "node-a", fp, "anna", byApp = true, bound = true))
         try {
-            proofs.header("http://192.0.2.10:8099/")
+            proofs.header(s.id, "http://192.0.2.10:8099/")
             fail("the signing key is not given yet")
         } catch (e: BindGone) {
             // D153-C
         }
         keys.make(BindKey.alias(s.id))
-        assertTrue(proofs.header("http://192.0.2.10:8099/")!!.startsWith("t=1797000030, d=0, w=59900000, s="))
-        assertNull("another address is no server's", proofs.header("http://192.0.2.99:8099/"))
+        assertTrue(proofs.header(s.id, "http://192.0.2.10:8099/")!!.startsWith("t=1797000030, d=0, w=59900000, s="))
+        assertNull("another address is no server's", proofs.header("", "http://192.0.2.99:8099/"))
+    }
+
+    // Two servers can have one address, two sites' home networks among them: a request carries the proof of the server
+    // it is for.
+    @Test
+    fun aRequestIsSignedForTheServerItIsFor() {
+        val site = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        site.createContext("/") { e ->
+            val body = """{"user": {"name": "anna"}}""".toByteArray()
+            e.sendResponseHeaders(200, body.size.toLong())
+            e.responseBody.use { it.write(body) }
+        }
+        site.start()
+        try {
+            val base = "http://127.0.0.1:${site.address.port}/"
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val logins = LoginStore(File(tmp.root, "logins.json"))
+            val inner = JvmBindKeys()
+            val signed = mutableListOf<String>()
+            val keys = object : BindSource by inner {
+                override fun sign(alias: String, data: ByteArray): ByteArray {
+                    signed.add(alias)
+                    return inner.sign(alias, data)
+                }
+            }
+            val jk = JvmKeys()
+            val (first, second) = listOf("a", "b").map { name ->
+                val s = servers.save(org.json.JSONObject().put("name", name).put("node", "node-$name").put("lan", base))
+                logins.put(s.id, LoginStore.seal(jk.encrypter(LoginKey.alias(s.id)), secret, s.id, "node-$name", fp, "anna", byApp = true, bound = true))
+                inner.make(BindKey.alias(s.id))
+                servers.get(s.id)!!
+            }
+            val proofs = LoginProofs(servers, logins, KeyProof(keys) { 1_797_000_030_000L }, keys)
+            val api = ServerApi("Massimo/test", proofs = proofs, keyOver = { true })
+            api.me(base, second.pin, "token")
+            assertEquals(listOf(BindKey.alias(second.id)), signed)
+            api.me(base, first.pin, "token")
+            assertEquals(BindKey.alias(first.id), signed.last())
+        } finally {
+            site.stop(0)
+        }
     }
 }
