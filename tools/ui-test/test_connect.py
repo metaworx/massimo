@@ -1623,6 +1623,18 @@ def test_connect_link_of_an_intent(new_context, case, watch, guard):
     assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
 
 
+def test_connect_link_of_an_intent_before_the_last_answer(new_context, case, watch, guard):
+    """A link that arrives while the app's answer that none waits is still on
+    its way is asked about too: its event finds the asking under way."""
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}, "holdNoLink": True}
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, "!!window.__fakeBridge.answerNoLink", 5), "the link of an intent asked for"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Late'))})")
+    page.evaluate("window.__fakeBridge.answerNoLink()")
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "Late"
+
+
 def test_connect_link_of_an_intent_waits_for_the_list(new_context, case, watch, guard):
     """A link's event that arrives while the list of servers is still read is
     asked about once the list is there, so that a link of a saved node asks
