@@ -21,7 +21,7 @@
 <main>
 <section id="en">
 <h2>The F-Droid repository</h2>
-<p>The Massimo app for Android installs and updates through F-Droid's app from this project's own repository. It holds the numbered releases of the app, signed with the app's key.</p>
+<p>The Massimo app for Android installs and updates through F-Droid's app from this project's own repository. It holds the newest version of every minor line (0.17, 0.18 and so on) of the current major version, and the newest version of every other major version, so that a phone with an older Android still finds the last version it can run. The current major version is the newest stable release's, or the highest one while no release is stable. A pre-release (alpha, beta or release candidate) older than the newest stable release is left out. Every version is signed with the app's key.</p>
 
 <h3>Add it</h3>
 <p>In F-Droid's app, add a repository and type <code>massimo.metaworx.ch</code>. The repository's address is:</p>
@@ -49,7 +49,7 @@
 
 <section id="de" lang="de">
 <h2>Das F-Droid-Repository</h2>
-<p>Die Massimo-App für Android wird über die F-Droid-App aus dem eigenen Repository dieses Projekts installiert und aktualisiert. Es enthält die nummerierten Versionen der App, mit dem Schlüssel der App signiert.</p>
+<p>Die Massimo-App für Android wird über die F-Droid-App aus dem eigenen Repository dieses Projekts installiert und aktualisiert. Es enthält die neueste Version jeder Nebenlinie (0.17, 0.18 und so weiter) der aktuellen Hauptversion und die neueste Version jeder anderen Hauptversion, damit ein Telefon mit einem älteren Android noch die letzte Version findet, die es ausführen kann. Die aktuelle Hauptversion ist die der neuesten stabilen Version, und solange noch keine Version stabil ist, die höchste. Eine Vorabversion (Alpha-, Beta- oder Release-Candidate-Version), die älter ist als die neueste stabile Version, fehlt. Jede Version ist mit dem Schlüssel der App signiert.</p>
 
 <h3>Hinzufügen</h3>
 <p>Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie <code>massimo.metaworx.ch</code> ein. Die Adresse des Repositorys lautet:</p>
@@ -62,7 +62,7 @@
 <p><img src="/fdroid/fdroid-qr.svg" alt="QR-Code des Links oben" width="256"></p>
 
 <h3>Beta-Versionen</h3>
-<p>Bis die erste stabile Version erscheint, nennt das Repository keine Version als vorgeschlagene, sodass alle die neueste Alpha-Version erhalten. Ab der ersten stabilen Version bietet die F-Droid-App die neueste stabile Version an und bietet eine Alpha-, eine Beta- oder eine Release-Candidate-Version darüber nur an, wer in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo oder für alle Apps. Schalten Sie das einmal ein, um den Vorabversionen zu folgen. Die drei lassen sich nicht trennen: eingeschaltet, bietet sie jede Vorabversion über der stabilen an, auch die Alpha-Versionen der nächsten Linie.</p>
+<p>Bis die erste stabile Version erscheint, nennt das Repository keine Version als vorgeschlagene, sodass alle die neueste Alpha-Version erhalten. Ab der ersten stabilen Version bietet die F-Droid-App die neueste stabile Version an; eine Alpha-, eine Beta- oder eine Release-Candidate-Version darüber bietet sie nur jemandem an, der in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo oder für alle Apps. Schalten Sie das einmal ein, um den Vorabversionen zu folgen. Die drei lassen sich nicht trennen: eingeschaltet, bietet sie jede Vorabversion über der stabilen an, auch die Alpha-Versionen der nächsten Linie.</p>
 
 <h3>Den Signierer der App prüfen</h3>
 <p>Jede Version der App ist mit dem Schlüssel der App signiert, ob sie aus diesem Repository oder aus dem GitHub-Release kommt. Eine APK prüfen Sie mit <code>apksigner</code> aus den Android Build-Tools:</p>

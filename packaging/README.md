@@ -752,9 +752,12 @@ The app, `ch.metaworx.massimo`, as the APKs of the numbered releases
 (`v<x>.<y>.<z>` and its alphas, betas and release candidates; a release without
 `massimo-android.apk` is passed over, and so are the rolling releases).
 Which of them (D176-E, `choose-versions.sh`, a function of the tags alone):
-the newest version of every minor of the highest major and of every earlier
-major, since Android installs no older version over a newer one and a phone
-with an old Android finds the newest version it can run;
+the newest version of every minor of the current major and the newest version
+of every other major, since Android installs no older version over a newer one
+and a phone with an old Android finds the newest version it can run;
+the current major is the newest stable release's, or the highest while no
+release is stable, so that the first alpha of a new major does not make it the
+current one and the stable line keeps its minors;
 a pre-release older than the newest stable release is left out,
 since F-Droid marks as unstable only what is above the suggested version
 and would offer such a one as stable; and the newest stable release stays
@@ -784,17 +787,38 @@ beside a Python package:
   under it are installed into a virtual environment from
   `requirements.txt`, pinned by version and hash;
   the app's name and texts in English and German are kept once in
-  `app/android/fastlane/metadata/android/`, the layout F-Droid's own build reads.
+  `fastlane/metadata/android/` at the root of the repository,
+  the layout F-Droid's own build reads.
   It writes `repo/`, unsigned, and `apks.tsv`.
-- `sign.sh`, with the key and without fdroidserver:
-  refuses a keystore whose certificate is not the committed one before it makes
-  anything, fetches and verifies every release's `SHA256SUMS` again, holds the
-  index to the APK list with `check-index.py` (the index names the one package
-  and exactly those APKs, each with its sum and the app's signer, and no mirror,
-  no other address and no request to install or uninstall), and signs
-  `entry.jar` with `apksigner` (the JAR signature alone, for Android 6 and 7)
-  and `index-v1.jar` with `jarsigner` (SHA1withRSA with SHA1 digests, which the
-  old clients of that index read), both read back against the certificate.
+- `sign.sh`, with the key and without fdroidserver, which takes nothing on
+  trust that the first job made:
+  it refuses a keystore whose certificate is not the committed one before it
+  makes anything;
+  it lists the releases itself, chooses among them by the rule above, and
+  requires `apks.tsv` to name exactly the chosen ones, each by the one address
+  a release's app has
+  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`),
+  so that the first job cannot leave the newest out or keep one the rule drops;
+  it fetches every chosen release's `SHA256SUMS` and verifies it with the
+  release key, and holds each APK to the sum there, to the package, to the
+  app's one signer and to its v3 signature;
+  it reads each APK's versionCode and versionName, which the index must carry;
+  and it holds the index to all of that with `check-index.py`:
+  the one package and exactly those APKs, each with its sum and the app's
+  signer, only the fields of a version that an APK alone gives, the newest
+  stable release as the suggested version, no mirror, no other address, no
+  request to install or uninstall, no link among the files, and timestamps at
+  most 7 days in the past and 1 hour in the future.
+  It passes on the three index files, the APKs of the list, and the icons and
+  graphics (PNG or JPEG), and nothing else the first job left in its directory.
+  It signs `entry.jar` with `apksigner` (the JAR signature alone, for Android 6
+  and 7) and `index-v1.jar` with `jarsigner` (SHA1withRSA with SHA1 digests,
+  which the old clients of that index read), and reads both back: each jar
+  holds its JSON file as it was checked and nothing else, and has one signer,
+  the committed certificate.
+  The keystore's password is kept out of the environment and reaches only the
+  three programs that sign or read the key: `keytool`, `apksigner sign` and
+  `jarsigner`.
   A bad package in the first job can spoil a text and cannot slip an app in.
 - `choose-versions.sh`, the rule above.
 
