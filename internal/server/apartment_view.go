@@ -16,6 +16,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -58,11 +59,26 @@ func (a *aptResolved) bind(r *http.Request) {
 	}
 }
 
-// apartmentScoped says whether the principal may see the apartment. Until
-// AP Apartments Block 9 a holder of apartments, which every route asks for
-// beside its own capability, sees every apartment; Block 9 fills in the
-// scope's test here.
-func apartmentScoped(p *principal, a store.Apartment) bool { return true }
+// apartmentScoped says whether the principal may see the apartment: an
+// unscoped one, which the register wrapper has asked for apartments, sees
+// every apartment; a scoped one (Block 9, part 9c) only an apartment of its
+// scope that holds one of its rooms. Where the apartment is outside the
+// scope the caller answers as for an apartment that does not exist.
+func apartmentScoped(p *principal, a store.Apartment) bool {
+	if !p.scoped() {
+		return true
+	}
+	return slices.ContainsFunc(p.scope.Apartments, func(sa store.ScopeApartment) bool { return sa.UUID == a.UUID }) &&
+		slices.ContainsFunc(a.Rooms, func(ar store.ApartmentRoom) bool { return !ar.Lost && p.scope.Reaches(ar.RoomUUID) })
+}
+
+// roomScoped says whether the principal may reach the room by its uuid: an
+// unscoped one every room, a scoped one the rooms of its scope. The rooms
+// decide, not the apartments: a copy of a maker's scope may hold rooms no
+// live apartment holds.
+func roomScoped(p *principal, roomUUID string) bool {
+	return !p.scoped() || p.scope.Reaches(roomUUID)
+}
 
 // refuseApartments answers a request that lacks the capability apartments
 // beside the route's own, as authorize answers a missing capability.
@@ -110,7 +126,7 @@ func (s *Server) resolveRoom(r *http.Request, p *principal) (*aptResolved, error
 	}
 	absent := refuse(http.StatusNotFound, codeApartmentRoomAbsent, r.PathValue("room_uid"))
 	for _, ar := range a.Rooms {
-		if ar.RoomUUID != uid || ar.Lost {
+		if ar.RoomUUID != uid || ar.Lost || !roomScoped(p, ar.RoomUUID) {
 			continue
 		}
 		rt := s.runtimeOfSerial(ar.Cube)
@@ -157,7 +173,7 @@ func (s *Server) resolveDevice(r *http.Request, p *principal) (*aptResolved, err
 		return nil, unknown
 	}
 	for _, ar := range a.Rooms {
-		if ar.RoomUUID != room.UUID || ar.Lost {
+		if ar.RoomUUID != room.UUID || ar.Lost || !roomScoped(p, ar.RoomUUID) {
 			continue
 		}
 		rt := s.runtimeOfSerial(ar.Cube)
@@ -217,8 +233,9 @@ func (s *Server) getApartmentRooms(w http.ResponseWriter, r *http.Request) error
 	var rt *runtime
 	var rooms []view.Room
 	var key, cur string
+	p := principalOf(r)
 	for _, ar := range a.Rooms {
-		if ar.Lost {
+		if ar.Lost || !roomScoped(p, ar.RoomUUID) {
 			continue
 		}
 		if ar.Cube != cur {
@@ -233,6 +250,9 @@ func (s *Server) getApartmentRooms(w http.ResponseWriter, r *http.Request) error
 		}
 		for _, room := range rooms {
 			if room.UID == ar.RoomUUID {
+				if p.scoped() {
+					room = scopedRoom(room)
+				}
 				out = append(out, apartmentViewRoom{Room: room, Cube: key})
 				break
 			}

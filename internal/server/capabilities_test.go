@@ -290,6 +290,15 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			// An apartment's route of the Cube route's capability needs apartments
 			// beside it (apartment_view.go): the first of the two the role lacks is named.
 			missing := r.capability
+			// A guest is scoped, whatever its stays (the guest flag), and lacks
+			// apartments: an apartment's route of a capability it holds
+			// answers by its scope, as for an apartment that is not there.
+			if role == store.RoleGuest && has[r.capability] && strings.HasPrefix(r.path, "/api/v1/apartments/") && r.capability != "apartments" {
+				if code != 404 || answerCode(text) != "apartment_unknown" {
+					t.Errorf("guest: %s %s answered %d %s, want 404 apartment_unknown", r.method, r.path, code, text)
+				}
+				continue
+			}
 			if strings.HasPrefix(r.path, "/api/v1/apartments/") && r.capability != "apartments" {
 				if want && !has["apartments"] && role != store.RoleOwner {
 					want = false

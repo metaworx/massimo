@@ -1777,7 +1777,9 @@ func (s *Server) routes() {
 			var res *aptResolved
 			var resErr error
 			if apt != nil && ok {
-				if !s.allowed(p, "apartments", r) {
+				// a scoped principal lacks apartments (D4-A): the resolver
+				// decides, by its scope (apartmentScoped); any other needs it
+				if !p.scoped() && !s.allowed(p, "apartments", r) {
 					s.refuseApartments(w, p)
 					ok = false
 				} else if res, resErr = apt(r, p); res != nil {

@@ -2748,7 +2748,11 @@ paths:
       summary: The apartment's rooms with their devices and states
       x-capability: read
       description: |
-        Needs apartments beside read (AP Apartments v1.4, Block 7). The
+        Needs apartments beside read (AP Apartments v1.4, Block 7); a scoped
+        user needs read alone and is answered the rooms of its scope in an
+        apartment of its scope, without device serials and stored names
+        (Block 9, part 9c); any other apartment is 404 apartment_unknown,
+        as one that does not exist. The
         rooms the apartment holds, as GET /cubes/{sn}/rooms shows them, in
         the apartment's order (Cube, then room number), each with the
         keyed part of its Cube (cube) and each device with its uid. A room
@@ -2774,7 +2778,10 @@ paths:
       summary: Server-sent events of the apartment's rooms, of every Cube
       x-capability: read
       description: |
-        Needs apartments beside read (AP Apartments v1.4, Block 7b). One
+        Needs apartments beside read (AP Apartments v1.4, Block 7b); a
+        scoped user needs read alone and gets its scope's rooms, no replay
+        (every Cube a resync) and no serial, by, effective_user or real_user
+        (Block 9, part 9c). One
         stream of the events of the rooms the apartment holds and of
         their devices, of every Cube: state, change, config, battery,
         unconfirmed, disagree, drift, clock, wall_reset, error_reset,

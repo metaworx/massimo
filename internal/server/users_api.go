@@ -1492,6 +1492,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 	if err := st.DeleteUser(r.Context(), u.Name, by); err != nil {
 		return userFail(err)
 	}
+	// The users it made may hold a copy of its scope now (Q1), and its own streams
+	// end: every stream asks again at once, as for an apartment written.
+	s.streamNudge.nudge()
 	s.log.Info("user removed", "user", s.logUserName(r.Context(), u), "remote", s.clientIP(r))
 	s.proxyAlert(r.Context(), proxyAlertStay) // the user's stays count for nobody now
 	if wasUsers && u.IntegrationID == 0 && s.authMode(r.Context()) == modeOpen {

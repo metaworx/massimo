@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -105,6 +106,9 @@ func aptBurst(t *testing.T, w aptStream, from testkit.Cursor, parts ...string) (
 	e, after := w.Await(t, from, "the burst's last event, whose id names every Cube", func(e testkit.Event) bool {
 		if e.ID == "" {
 			return false
+		}
+		if e.ID == strconv.Itoa(len(parts)) {
+			return true // a scoped stream's ids count the events written with one
 		}
 		for _, p := range parts {
 			if !strings.Contains(e.ID, p+":") {

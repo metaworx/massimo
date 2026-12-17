@@ -501,6 +501,8 @@ where its caller's scope is not the one it opened with.
 The routes a scoped principal reaches are those of its kept capabilities
 and the routes open to any user;
 Block 10's route scope modes narrow them.
+Of the apartments, a scoped user reaches its own alone, as "The apartment's
+view" and "The apartment's stream" say below.
 
 ### Needing a second factor
 
@@ -3750,9 +3752,36 @@ Each stands for the Cube route it is named after and runs its handler as it is:
 the queue, the radio budget, the confirmations, `Idempotency-Key`, `If-Match`,
 the answers and their codes are the Cube route's own.
 Each needs `apartments` **beside** the capability of that route
-(`read`, `setpoint`, `configure` or `lock`), until a stay's scope bounds the
-view (Block 9); a caller that lacks one of the two is `403 capability_required`
-naming the missing capability, the route's own first, then `apartments`.
+(`read`, `setpoint`, `configure` or `lock`); a caller that lacks one of the two
+is `403 capability_required` naming the missing capability, the route's own
+first, then `apartments`.
+A **scoped** user ("A scoped user") lacks `apartments` and needs only the
+capability of the route, which its scope keeps (AP Apartments v1.4, Block 9,
+part 9c):
+- it reaches an apartment of its scope, one its stays make current
+  (narrowed to its maker's rooms where a maker bounds it), and **only the
+  rooms of its scope** in it;
+  every other apartment is `404 apartment_unknown`,
+  **exactly as an apartment that does not exist**
+  (the same code, text and parameters, naming the ref as sent), never a
+  `403`, which would tell that it exists;
+- a room or a device outside its scope is answered as one the apartment does
+  not hold: `404 apartment_room_absent` or `device_unknown`, as for a missing
+  uid;
+- `GET …/{id}/rooms` lists the rooms of the apartment that are in its scope;
+- the capability of the route is still needed:
+  a scoped user that lacks `setpoint` writes no setpoint;
+- what shows the house is left out of what it reads:
+  no device `serial` (the virtual wall thermostat's own stays),
+  no `stored_name`, the name the Cube holds, and no `mismatches`,
+  which name other rooms and devices, on a room or a device;
+  the Cubes' keyed parts, the labels and the radio addresses of its own
+  devices stay, as the page works from them;
+- every route of `apartments` (`GET /api/v1/apartments`, `GET`, `PUT`
+  and `DELETE …/apartments/{id}`, its rooms, stays and labels)
+  stays `403 capability_required`,
+  since a scoped user lacks `apartments` whatever the ref.
+Block 10 narrows the Cube routes; this part does not.
 `{id}` is the apartment's key or its `uid`, as everywhere above.
 
 | Route | Stands for | Capability beside `apartments` |
@@ -3824,8 +3853,9 @@ AP Apartments v1.4, Block 7b.
 (`?ticket=`, or the token in a header, `?devices=`, `?lang=`,
 `Last-Event-ID` or `?last_event_id=`, as the Cube's stream takes them) opens
 **one stream of the apartment's rooms of every Cube** that holds some.
-Both need `apartments` beside `read`, until a stay's scope bounds the view
-(Block 9), and answer `404 apartment_unknown` for an apartment that is none.
+Both need `apartments` beside `read` (a scoped user needs `read` alone), and
+answer `404 apartment_unknown` for an apartment that is none, or that a scoped
+user's scope does not hold.
 The ticket is bound to the apartment's uid, whichever of key and uid the path
 named, and opens that apartment's stream alone: a Cube's ticket never opens an
 apartment's, nor an apartment's a Cube's, nor one apartment's another's.
@@ -3873,8 +3903,35 @@ A first connection, with no cursor, has no `resync`.
 
 The events replayed are merged by their times, each Cube's own order kept.
 The live events come as they arrive.
+
 **The stream promises no order between the events of two Cubes**, only within
 one; a client that needs one order uses the events' `time`.
+
+**A scoped user's stream** (Block 9, part 9c) carries the events
+of the rooms of its scope alone:
+the rooms of the apartment that its scope holds, the others resolving to none.
+It **resumes nothing**: the ring's replay has no lower bound in time,
+so that a guest could read what a room held before its stay.
+A reconnection with a cursor therefore gets a `resync` for every Cube
+and the state of its rooms' devices, and no replayed event;
+a first connection is as any, with none.
+Its event ids are a count of the stream's own, not the cursor,
+whose gaps would tell how much the other rooms do;
+the client still sends the last one and is told to resync.
+Its events come without `serial`, `cube_serial`, `by`, `effective_user`,
+`real_user` and `error`, which name devices of the house, its Cubes'
+addresses and other people; without `summary`, which names devices and the
+Cube's names, but for a `battery` event's `level`; the `code` and `params` of
+a failure stay.
+The `state` of a device has no `serial` (a virtual wall thermostat's stays),
+`stored_name` or `mismatches`.
+At each keep-alive and at each nudge the stream asks again
+for its caller's scope and ends where it is no longer the one it opened with,
+as for a stay ended or begun by a write, or the clock moving it;
+the client opens a new ticket's stream, resyncs and reads the rooms again.
+An apartment written (a room put in or taken out, the apartment removed)
+and a user removed nudge the stream as they do any.
+The end by the clock alone, at the very moment, is Block 11's.
 
 The stream's room set is read again at each keep-alive and when a Cube's
 `metadata` or `connected` event arrives: a room the Cube deleted drops out of

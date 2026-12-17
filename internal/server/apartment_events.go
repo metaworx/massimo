@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,11 +52,11 @@ type aptMember struct {
 }
 
 // aptMembers lists the Cubes of the apartment's rooms, in the order of
-// their serials.
-func (s *Server) aptMembers(a store.Apartment) []aptMember {
+// their serials; for a scoped principal only the rooms of its scope.
+func (s *Server) aptMembers(p *principal, a store.Apartment) []aptMember {
 	var out []aptMember
 	for _, ar := range a.Rooms {
-		if ar.Lost {
+		if ar.Lost || !roomScoped(p, ar.RoomUUID) {
 			continue
 		}
 		i := slices.IndexFunc(out, func(m aptMember) bool { return m.serial == ar.Cube })
@@ -111,14 +112,14 @@ func (s *Server) streamAdmitted(r *http.Request, p *principal) (*principal, bool
 // resumes with a new ticket, its cursor telling what it has. Block 9's
 // scope test joins it through apartmentScoped.
 func (s *Server) aptStillHeld(r *http.Request, q *principal, uid string, was []aptMember) bool {
-	if !s.allowed(q, "apartments", r) {
+	if !q.scoped() && !s.allowed(q, "apartments", r) {
 		return false
 	}
 	a, ok, err := s.opts.Store.Apartment(r.Context(), uid)
 	if err != nil || !ok || !apartmentScoped(q, a) {
 		return false
 	}
-	return sameMembers(was, s.aptMembers(a))
+	return sameMembers(was, s.aptMembers(q, a))
 }
 
 // cubeKeyPart is the Cube's keyed part, read from the store each time as
@@ -243,7 +244,7 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	if lang := r.URL.Query().Get("lang"); lang != "" {
 		ls = s.newLabels(r.Context(), p.userID(), lang)
 	}
-	members := s.aptMembers(*a)
+	members := s.aptMembers(p, *a)
 	gone, once := make(chan struct{}), new(sync.Once)
 	var cubes []*aptCube
 	for _, m := range members {
@@ -268,6 +269,13 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		last = r.URL.Query().Get("last_event_id")
 	}
 	cursor := parseAptCursor(last)
+	if p.scoped() {
+		// A scoped caller resumes nothing: the ring's replay has no lower
+		// time bound (Block 11's), so that a guest could read what the room
+		// held before its stay. Every Cube is a resync, which says so where
+		// the client had a cursor, and then the state of its rooms.
+		cursor = aptCursor{}
+	}
 	ch := make(chan event, 64*max(1, len(cubes)))
 	nudged := s.streamNudge.wait()
 	// Each Cube's replay and subscription under its own lock, so that no
@@ -299,6 +307,7 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(http.StatusOK)
 	ls.reset()
 	cur := aptCursor{}
+	var scopedIDs uint64
 	write := func(c *aptCube, ev event, withID bool) {
 		if ev.seq != 0 {
 			cur[c.part] = c.rt.streamID(ev.seq)
@@ -306,8 +315,20 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		id := ""
 		if withID {
 			id = cur.format(parts)
+			if p.scoped() {
+				// The Cube's ids count the events of every room: their gaps
+				// would tell a guest how much the others' rooms do. It resumes
+				// nothing, so its id is a count of its own, which only keeps
+				// the client sending a Last-Event-ID to be told to resync.
+				scopedIDs++
+				id = strconv.FormatUint(scopedIDs, 10)
+			}
 		}
-		writeAptEvent(w, ls.labelEvent(c.rt, ev), id)
+		ev = ls.labelEvent(c.rt, ev)
+		if p.scoped() {
+			ev = scopedEvent(ev)
+		}
+		writeAptEvent(w, ev, id)
 	}
 	// A Cube is resumed, or a resync, with the state of its held rooms'
 	// devices, whose last event carries the newest id of the Cube.
@@ -341,9 +362,9 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 		cur[c.part] = c.head
 	}
-	// Hand-offs: the replay has no lower time bound (Block 11's `until`
-	// joins sees), and the events carry serial, by, effective_user and
-	// real_user, which a guest's view must not (Block 9 strips them).
+	// A scoped caller's replay is empty (above), and what it is written
+	// is stripped of serial, by, effective_user and real_user (scopedEvent);
+	// Block 11's `until` bounds the replay below.
 	for _, ev := range mergeByTime(replays) {
 		c := byPart[ev.part]
 		write(c, ev, true)

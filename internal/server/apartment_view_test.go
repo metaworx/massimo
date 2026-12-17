@@ -34,7 +34,11 @@ type viewRig struct {
 	darkDevice store.Device
 }
 
-func startViewRig(t *testing.T) viewRig {
+func startViewRig(t *testing.T) viewRig { return startViewRigAt(t, nil) }
+
+// startViewRigAt is startViewRig with the clock of the store and of the
+// server a clock the test moves (none: the real one).
+func startViewRigAt(t *testing.T, clock *testkit.Clock) viewRig {
 	t.Helper()
 	g2, err := fakecube.RoomsFixtureOf("KEQ0000300", 3)
 	if err != nil {
@@ -47,7 +51,14 @@ func startViewRig(t *testing.T) viewRig {
 	}
 	t.Cleanup(func() { fc2.Close() })
 	ctx := t.Context()
-	opts := storeOptionsAt(t, t.TempDir(), "secret", time.Now)
+	now := time.Now
+	if clock != nil {
+		now = clock.Now
+	}
+	opts := storeOptionsAt(t, t.TempDir(), "secret", now)
+	if clock != nil {
+		opts.clock = kitClock{clock}
+	}
 	st := opts.Store
 	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000300", Configured: true, Address: addr2, Source: store.SourceEnv}); err != nil {
 		t.Fatal(err)
