@@ -1,0 +1,88 @@
+# TEMPLATE of the app host's publishing workflow (AP ServerTrust, D43-C;
+# packaging/README.md, "The app's host"). It is not a workflow of this
+# repository and nothing here runs it: its place is
+# .github/workflows/publish.yml of the repository metaworx/massimo-app-host,
+# which the owner makes, and it is copied there as it is. Instructions:
+#
+# 1. The host's repository: Settings, Pages, Source "GitHub Actions";
+#    Custom domain app.massimo.metaworx.ch with "Enforce HTTPS" on, once the
+#    DNS record app.massimo, a CNAME to metaworx.github.io, is there.
+#    Settings, Environments, github-pages: deployment branches the
+#    default branch alone.
+# 2. The Google Play fingerprint: add the line "play <sha256>" to
+#    packaging/app-host/fingerprints.txt in metaworx/massimo and merge it to
+#    main, or give it below as the run's input. Without it the build fails and
+#    nothing is published: assetlinks.json never carries one that is made up.
+#    Where F-Droid signs with a key of its own, its line is "fdroid <sha256>".
+# 3. Run it by hand, from the host's repository:
+#      gh workflow run publish.yml [-f play_fingerprint=<sha256>]
+#    No push, schedule or secret starts or feeds it: what is published is the
+#    state of metaworx/massimo's main at that run, its commit named in the
+#    run's summary.
+# 4. Check it: curl -sI https://app.massimo.metaworx.ch/add and
+#    curl -sI https://app.massimo.metaworx.ch/.well-known/assetlinks.json both
+#    answer 200 and the file's own type, with no redirect; Google's
+#    "Digital Asset Links" statement list tester names the app for
+#    https://app.massimo.metaworx.ch; and on a phone with the app installed,
+#    adb shell pm get-app-links ch.metaworx.massimo says "verified".
+#
+# The pins are those of this repository's site.yml; the host's repository
+# updates its own.
+name: Publish the app's host
+
+on:
+  workflow_dispatch:
+    inputs:
+      play_fingerprint:
+        description: The SHA-256 fingerprint of Google Play's app signing key, where fingerprints.txt in metaworx/massimo does not hold it yet.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the pages
+    runs-on: ubuntu-latest
+    steps:
+      # The public main of the project, the commit this run publishes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: metaworx/massimo
+          ref: main
+          persist-credentials: false
+
+      - name: Build the pages
+        env:
+          PLAY_FINGERPRINT: ${{ inputs.play_fingerprint }}
+        run: |
+          args=()
+          if [ -n "$PLAY_FINGERPRINT" ]; then
+            args+=(--fingerprint "play=${PLAY_FINGERPRINT}")
+          fi
+          packaging/app-host/build.sh --out site ${args[@]+"${args[@]}"}
+          echo "Published from the commit $(git rev-parse HEAD) of metaworx/massimo." >> "$GITHUB_STEP_SUMMARY"
+
+      # The folder .well-known and the file .nojekyll start with a dot.
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy the pages
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
