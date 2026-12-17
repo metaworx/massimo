@@ -26,7 +26,8 @@
 <p><strong>A binary is only as trustworthy as the place it came from.</strong>
 Massimo runs as a service on your network and controls your heating,
 so take it from the project's <a href="https://github.com/metaworx/massimo/releases">releases</a>,
-its apt repository or its Homebrew tap, and never from a copy elsewhere:
+its apt repository, its F-Droid repository or its Homebrew tap,
+and never from a copy elsewhere:
 a mirror, a forum post or a prepared image may carry a changed binary,
 and no check of the project's can tell.
 <code>SHA256SUMS</code> proves that a download arrived as the release has it,
@@ -37,6 +38,11 @@ Once a binary runs,
 <code>massimo update</code> checks every later release against the release key compiled into it,
 and apt against the repository's key,
 so what is left to trust is the first install.
+The F-Droid repository's first install is the adding of the repository:
+the fingerprint F-Droid's app shows for it must be the SHA-256
+of the certificate <code>app/android/signing/fdroid-cert.pem</code>,
+which the page <code>/fdroid/</code> of the site shows too.
+Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
 <a href="https://github.com/metaworx/massimo#from-source">From source</a>.</p>
 <!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
