@@ -18,7 +18,7 @@ import time
 
 from conftest import TOKEN, URL, api_call
 from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
-                     factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
+                     factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -1189,18 +1189,70 @@ def factor_started(name):
     return session, api_call("POST", path, token=session, password=FACTOR_PASSWORD)["secret"]
 
 
+# The badges of the Second factor's summary, each as its kind, its text and the marks that lead it (a warning is led by one).
+BADGES = """() => [...document.querySelectorAll('#me-factor-title .flag')].map((b) => [
+  [...b.classList].filter((c) => c !== 'flag').join(' '), b.textContent.trim(), b.querySelectorAll('svg.mark-sign').length])"""
+LANGUAGES = ("en", "de", "fr", "it", "nl", "pl")
+
+
+def badge_says(page, kind=None, text=None):
+    """The Second factor's summary comes to carry one badge of kind, saying
+    text, led by a mark where kind is a warning and by none where it is not;
+    or none, for kind None."""
+    want = [] if kind is None else [[kind, text, 1 if kind == "warn" else 0]]
+    ok, got = settled(page, lambda: page.evaluate(BADGES), lambda got: got == want)
+    assert ok, f"the Second factor's badge: {want}, not {got}"
+
+
+def badge_beside_the_title(page, case):
+    """The badge stands inside the summary, right of the chevron and the
+    title, which it neither covers nor pushes out of the window."""
+    box = page.locator("#me-factor-title").bounding_box()
+    badge = page.locator("#me-factor-title .flag").bounding_box()
+    assert box["x"] < badge["x"] and badge["x"] + badge["width"] <= box["x"] + box["width"] + 1, f"inside the summary: {badge} in {box}"
+    assert box["y"] <= badge["y"] and badge["y"] + badge["height"] <= box["y"] + box["height"] + 1, f"inside the summary: {badge} in {box}"
+    title = page.evaluate("""() => { const r = document.createRange(), s = document.getElementById('me-factor-title');
+        r.selectNodeContents(s.firstChild); const b = r.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; }""")
+    assert title["right"] <= badge["x"] or title["bottom"] <= badge["y"], f"the title {title} and the badge {badge} do not overlap"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+
+def badge_in_each_language(page, case, kind, key):
+    """The badge says the language's own text of key (read from the server's
+    file of that language) in each of the six languages, none of them the
+    English text where the language has its own; the case's language is
+    chosen again after."""
+    english = None
+    for lang in LANGUAGES:
+        page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
+        text = page.evaluate("([l, k]) => fetch('ui/i18n/' + l + '.json').then((r) => r.json()).then((d) => d[k])", [lang, key])
+        english = english or text
+        assert lang == "en" or text != english, f"{lang} has a text of its own for {key}: {text!r}"
+        badge_says(page, kind, text)
+    page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
+    badge_says(page, kind, page_text(page, key))
+
+
 def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pages):
     """A user signed in before the role required a factor stays in; My
     profile then says that one is needed and missing, until it is on. Turn
-    on asks the one-time code first, a wrong one said."""
+    on asks the one-time code first, a wrong one said. The summary of Second
+    factor (AP UiCleanup, Block 12) has no badge while none is needed and
+    none is set up; says "required", in a warning led by its mark, beside
+    the notice, once one is needed, the fold closed; says "active" once it
+    is on; and "required" again once it is turned off, none of it by a
+    reload."""
     key, name = role_key(case, "me"), user_name(case, "missing")
     try:
         role_with_user(key, name, False)
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, name, FACTOR_PASSWORD)
         show_view(page, "profile")
-        page.locator("#me-factor-title").wait_for()
+        title = page.locator("#me-factor-title")
+        title.wait_for()
         assert not page.locator("#me-factor-required").count(), "nothing said while not required"
+        assert title.inner_text() == page_text(page, "factor.title"), "the title alone"
+        badge_says(page)
         code = one_time_code_for(name)
         require(key, True)
         watch.expected += [("/second-factor", 403)]
@@ -1208,11 +1260,16 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         show_view(page, "profile")  # My profile reads the user again
         says(page, "#me-factor-required", "factor.required")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
-        page.locator("#me-factor-title").click()
+        badge_says(page, "warn", page_text(page, "factor.badgeRequired"))
+        assert not page.locator("#me-factor").evaluate("(d) => d.open"), "said with the fold closed"
+        badge_beside_the_title(page, case)
+        badge_in_each_language(page, case, "warn", "factor.badgeRequired")
+        title.click()
         page.locator("#me-factor-on").click()
         page.locator("#me-factor-one-time").fill("aaaaa-aaaaa")
         page.locator(SEND).click()
         says(page, REFUSED, "err.2fa_setup_code_wrong")
+        badge_says(page, "warn", page_text(page, "factor.badgeRequired"))
         page.locator("#me-factor-one-time").fill(code)
         page.locator(SEND).click()
         page.locator(".factor-qr").wait_for()
@@ -1220,8 +1277,56 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         page.locator(SEND).click()
         codes_shown(page)
         page.locator("#me-factor-required").wait_for(state="detached")
+        badge_says(page, "ok", page_text(page, "factor.badgeActive"))
+        badge_beside_the_title(page, case)
+        page.locator(".factor-kept").click()
+        page.locator("#me-factor-off").click()
+        page.locator(YES).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+        says(page, "#me-factor-required", "factor.required")
+        badge_says(page, "warn", page_text(page, "factor.badgeRequired"))
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_the_second_factor_header_says_it_is_active(new_context, case, watch, guard, after_pages):
+    """A user with a factor on, who needs none: the summary of Second factor
+    says "active", in the colour of what is well and with no mark, from the
+    first sight of the card with its fold closed; it says so in each of the
+    six languages. Turned off, it has no badge, and on again, "active" again,
+    without a reload and with the recovery codes still shown."""
+    name = user_name(case, "active")
+    try:
+        _, codes = factor_user(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        password_given(page, name)
+        page.locator("#login-code").fill(codes[0])
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+        show_view(page, "profile")
+        page.locator("#me-factor-title").wait_for()
+        badge_says(page, "ok", page_text(page, "factor.badgeActive"))
+        assert not page.locator("#me-factor").evaluate("(d) => d.open"), "said with the fold closed"
+        assert not page.locator("#me-factor-required").count(), "no notice where none is needed"
+        badge_beside_the_title(page, case)
+        badge_in_each_language(page, case, "ok", "factor.badgeActive")
+
+        open_fold(page, "#me-factor")
+        page.locator("#me-factor-off").click()
+        page.locator(YES).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+        badge_says(page)
+        assert page.locator("#me-factor-title").inner_text() == page_text(page, "factor.title"), "the title alone"
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-qr").wait_for()
+        page.locator("#me-factor-code").fill(totp_code(page.locator("#me-factor-secret").inner_text()))
+        page.locator(SEND).click()
+        codes_shown(page)
+        badge_says(page, "ok", page_text(page, "factor.badgeActive"))
+        page.locator(".factor-kept").click()
+        badge_says(page, "ok", page_text(page, "factor.badgeActive"))
+    finally:
+        after_pages(lambda: remove_user(name))
 
 
 # The pill's drawing of a second factor not set up, and the notice and its button.

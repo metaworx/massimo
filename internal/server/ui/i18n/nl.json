@@ -2279,6 +2279,8 @@
   "factor.providerOnYes": "Vragen",
   "factor.providerOffYes": "Niet meer vragen",
   "factor.title": "Tweede factor (2FA)",
+  "factor.badgeActive": "actief",
+  "factor.badgeRequired": "vereist",
   "factor.isOff": "Uit. Als hij aan staat, vraagt aanmelden met je wachtwoord ook een code uit een authenticator-app op je telefoon.",
   "factor.isOn": "Aan.",
   "factor.onSince": "Aan sinds {date}.",

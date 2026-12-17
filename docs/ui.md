@@ -2313,6 +2313,12 @@ and a change taken after it takes the message away with the line's failure:
 - **Second factor (2FA)**, for a user with a password or a second factor, or who
   needs one (AP SecondFactor v1.14, Blocks 7 and 18),
   a fold of the same kind as Change password that says whether it is on.
+  Its summary says where the factor stands, in a badge beside the title
+  as Change password's has one: "active" in green where the user has a factor,
+  "required" in the warning colour, led by its mark, where the user needs one
+  and has none, and no badge else (AP UiCleanup, D73-A, Block 12).
+  The badge follows turning the factor on and off without a reload,
+  and is there with the fold closed.
   Where the user needs one and has none, a notice above the fold says so.
   Opened at `#profile?factor`, the fold is open and **Turn on** starts by itself;
   where the password is asked and the question is cancelled,

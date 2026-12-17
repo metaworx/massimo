@@ -2278,6 +2278,8 @@
   "factor.providerOnYes": "Ask it",
   "factor.providerOffYes": "Stop asking",
   "factor.title": "Second factor (2FA)",
+  "factor.badgeActive": "active",
+  "factor.badgeRequired": "required",
   "factor.isOff": "Off. When it is on, signing in with your password also takes a code from an authenticator app on your phone.",
   "factor.isOn": "On.",
   "factor.onSince": "On since {date}.",
