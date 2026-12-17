@@ -33,9 +33,10 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --no-rolling         no rolling suites
   --no-apt             no apt repository: the pages and docs alone, never to be deployed
   --fdroid <dir>       the signed F-Droid repository as sign.sh made it (its fdroid/repo, the APKs in it),
-                       copied as it is to fdroid/repo/
-  --fdroid-index <f>   the signed index of a release (massimo-fdroid-index.tar.gz), its APKs fetched by
-                       apks.tsv and every one checked by its sum; "newest" takes it from the version tag's
+                       checked, and copied as it is to fdroid/repo/
+  --fdroid-index <f>   the signed index of a release (massimo-fdroid-index.tar.gz), checked, its APKs
+                       fetched by apks.tsv, which must name the APKs of the signed index one for one,
+                       and every one checked by the sum the index names; "newest" takes it from the version tag's
                        release whose index was made last (the index asset's time, not the highest version:
                        F-Droid's app leaves aside an index not newer than the one it has seen). Where no
                        release carries one the site is built without the repository and the exit is 0,
@@ -44,8 +45,8 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --no-fdroid          no F-Droid repository: never to be deployed
   --fdroid-cert <pem>  the repository's certificate (default app/android/signing/fdroid-cert.pem): the jars
                        of the repository must be signed by it, and the page /fdroid/, which a site with the
-                       repository has, shows its SHA-256 fingerprint; where it does not exist the site has
-                       no page and no link to it, with a warning
+                       repository has, shows its SHA-256 fingerprint; a site that holds the repository
+                       fails without it
   --fdroid-qr <svg>    the page's QR code, drawn once (default packaging/site/fdroid-qr.svg); the page needs it
   --ref <ch>=<ref>     the docs of channel <ch> from <ref>, repeatable; default every
                        release/<channel> branch or tag of origin there is, and main=origin/main
@@ -54,6 +55,7 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                        docs/fragments/_documents.md (default main)
   --repo <o/n>         the GitHub repository (default metaworx/massimo)
 
+A site that holds the F-Droid repository needs the JDK's jarsigner on the PATH and openssl, python3, curl.
 Exit 0 built, 1 failed, 2 usage, 3 no release carries an apt index (nothing written).
 EOF
 	exit 2
@@ -178,8 +180,8 @@ cert_sha256() { # <pem>
 
 # jar_signer prints the SHA-256 of the one certificate a jar's signature
 # block holds; it fails where the jar has not exactly one block and one
-# certificate. The jar's content is not checked here: sign.sh read both jars
-# back before the index was kept, and F-Droid's app checks them again.
+# certificate. That the signature is the block's own, and that the jar holds
+# what it should, are jar_verified's and jar_holds'.
 jar_signer() { # <jar>
 	local block=$work/jar-block
 	rm -f "$block" "$block.pem"
@@ -199,12 +201,105 @@ PY
 	cert_sha256 "$block.pem"
 }
 
+# jar_verified says whether jarsigner finds a jar's signature valid: its
+# exit status is 0 and it says "jar verified." The certificate is
+# self-signed, so no chain is asked for (no -strict). index-v1.jar is signed
+# with SHA1 digests and SHA1withRSA, for the clients that read the old index,
+# and jarsigner holds that to be weak and disabled, as it is, and still exits
+# 0, saying the jar "will be treated as unsigned": the one rule that disables
+# it is lifted for this call, so that the line is the verdict. The report is
+# read whole, not piped into grep -q, which ends jarsigner while it writes.
+jar_verified() { # <jar>
+	local report
+	printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
+	report=$(jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1) || return 1
+	grep -qx 'jar verified\.' <<<"$report"
+}
+
+# jar_holds says whether a jar holds the file <name> exactly as <file> is, and
+# no other file but its signature's, META-INF/.
+jar_holds() { # <jar> <file> <name>
+	python3 -I - "$1" "$2" "$3" <<'PY'
+import sys
+import zipfile
+
+jar, path, name = sys.argv[1:4]
+with zipfile.ZipFile(jar) as z:
+    content = [n for n in z.namelist() if not n.startswith("META-INF/")]
+    if content != [name] or z.read(name) != open(path, "rb").read():
+        sys.exit(1)
+PY
+}
+
+# index_apks says whether index-v2.json is the file the repository's
+# entry.json names, by its SHA-256 and its size, and prints the APKs it lists,
+# each a name and its SHA-256 on a line (packages, versions, file). entry.json
+# is what entry.jar signs, so the sums are the signed ones.
+index_apks() { # <repository directory>
+	python3 -I - "$1" <<'PY'
+import hashlib
+import json
+import re
+import sys
+
+repo = sys.argv[1]
+
+
+def fail(message):
+    print("build.sh: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+try:
+    with open(repo + "/entry.json", encoding="utf-8") as f:
+        entry = json.load(f)
+    with open(repo + "/index-v2.json", "rb") as f:
+        raw = f.read()
+    index = json.loads(raw)
+except (OSError, ValueError) as e:
+    fail("entry.json or index-v2.json of the F-Droid repository is not read: %s" % e)
+named = entry.get("index") if isinstance(entry, dict) else None
+if not isinstance(named, dict) or named.get("name") != "/index-v2.json":
+    fail("entry.json does not name /index-v2.json as the index")
+if hashlib.sha256(raw).hexdigest() != named.get("sha256") or len(raw) != named.get("size"):
+    fail("index-v2.json is not the file the signed entry.json names (its SHA-256 or its size differs)")
+packages = index.get("packages") if isinstance(index, dict) else None
+if not isinstance(packages, dict):
+    fail("index-v2.json lists no packages")
+apks = {}
+for package in packages.values():
+    versions = package.get("versions") if isinstance(package, dict) else None
+    if not isinstance(versions, dict):
+        fail("index-v2.json has a package without versions")
+    for version in versions.values():
+        f = version.get("file") if isinstance(version, dict) else None
+        name = f.get("name") if isinstance(f, dict) else None
+        total = f.get("sha256") if isinstance(f, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"/[A-Za-z0-9._-]+\.apk", name) or not isinstance(total, str) or not re.fullmatch(r"[0-9a-f]{64}", total):
+            fail("index-v2.json lists a file that is no APK of the repository, or has no SHA-256")
+        if name[1:] in apks:
+            fail("index-v2.json lists %s twice" % name[1:])
+        apks[name[1:]] = total
+if not apks:
+    fail("index-v2.json lists no APK")
+for name in sorted(apks):
+    print("%s\t%s" % (name, apks[name]))
+PY
+}
+
 # check_fdroid says, and fails, where a directory is not an F-Droid
-# repository the site can serve: the index files and their jars, an APK or
-# more, nothing but files, and, where the repository's certificate exists,
-# both jars signed by it.
-check_fdroid() { # <repository directory>
-	local dir=$1 f want got
+# repository the site can serve: the five index files, nothing but files, the
+# repository's certificate, which must exist, and both jars checked against
+# it: jarsigner verifies each signature, the jar's one signer is the
+# certificate, and the jar holds the JSON file beside it, byte for byte, and
+# nothing else; then index-v2.json is the file entry.json names, by sum and
+# size. With the second argument, "apks", the directory holds the APKs too:
+# one or more, each the sum the index names, and no other. It leaves the
+# APKs the index lists, a name and a SHA-256 on a line, in
+# $work/index-apks.tsv.
+check_fdroid() { # <repository directory> [apks]
+	local dir=$1 with_apks=${2:-} f want got apk name
+	local -A index_sum=() seen=()
 	for f in entry.json entry.jar index-v1.json index-v1.jar index-v2.json; do
 		[ -s "$dir/$f" ] || {
 			echo "build.sh: the F-Droid repository has no $f" >&2
@@ -215,45 +310,133 @@ check_fdroid() { # <repository directory>
 		echo "build.sh: the F-Droid repository holds something that is no file" >&2
 		return 1
 	fi
-	[ -n "$(find "$dir" -maxdepth 1 -name '*.apk' -print -quit)" ] || {
-		echo "build.sh: the F-Droid repository holds no APK" >&2
+	if [ -n "$with_apks" ]; then
+		[ -n "$(find "$dir" -maxdepth 1 -name '*.apk' -print -quit)" ] || {
+			echo "build.sh: the F-Droid repository holds no APK" >&2
+			return 1
+		}
+	fi
+	[ -f "$fdroid_cert" ] || {
+		echo "build.sh: $fdroid_cert does not exist: a site that serves the F-Droid repository needs the certificate its jars are checked against" >&2
 		return 1
 	}
-	[ -f "$fdroid_cert" ] || return 0
 	want=$(cert_sha256 "$fdroid_cert") || {
 		echo "build.sh: $fdroid_cert is no certificate" >&2
 		return 1
 	}
+	command -v jarsigner >/dev/null || {
+		echo "build.sh: jarsigner is not on the PATH, so the jars of the F-Droid repository cannot be verified (it is the JDK's; JDK 17 or later)" >&2
+		return 1
+	}
 	for f in entry index-v1; do
+		jar_verified "$dir/$f.jar" || {
+			echo "build.sh: $f.jar does not verify (jarsigner -verify)" >&2
+			return 1
+		}
 		got=$(jar_signer "$dir/$f.jar") || got=""
 		[ "$got" = "$want" ] || {
 			echo "build.sh: $f.jar is not signed by $fdroid_cert (its signer is ${got:-none}, not $want)" >&2
 			return 1
 		}
+		jar_holds "$dir/$f.jar" "$dir/$f.json" "$f.json" || {
+			echo "build.sh: $f.jar does not hold the $f.json beside it, byte for byte, and nothing else" >&2
+			return 1
+		}
+	done
+	index_apks "$dir" >"$work/index-apks.tsv" || return 1
+	[ -n "$with_apks" ] || return 0
+	while IFS=$'\t' read -r name total; do
+		index_sum[$name]=$total
+	done <"$work/index-apks.tsv"
+	for apk in "$dir"/*.apk; do
+		name=${apk##*/}
+		[ -n "${index_sum[$name]:-}" ] || {
+			echo "build.sh: the F-Droid repository holds $name, which the signed index does not list" >&2
+			return 1
+		}
+		[ "$(sha256sum "$apk" | cut -d' ' -f1)" = "${index_sum[$name]}" ] || {
+			echo "build.sh: $name is not the APK the signed index names" >&2
+			return 1
+		}
+		seen[$name]=1
+	done
+	for name in "${!index_sum[@]}"; do
+		[ -n "${seen[$name]:-}" ] || {
+			echo "build.sh: the signed index lists $name, which the F-Droid repository does not hold" >&2
+			return 1
+		}
 	done
 }
 
+# fdroid_members says whether an index tarball holds nothing but what sign.sh
+# writes into one, and says what it holds otherwise: the directory fdroid/
+# with apks.tsv and repo/, in repo/ the five index files and the icons and
+# graphics (PNG and JPEG under icons*/ and ch.metaworx.massimo/) in the
+# directories sign.sh copies them from; plain files and directories alone, and
+# no APK, which apks.tsv lists. It is run before anything is extracted.
+fdroid_members() { # <index tarball>
+	python3 -I - "$1" <<'PY'
+import re
+import sys
+import tarfile
+
+index = sys.argv[1]
+SUB = r"(icons(-[0-9]+)?|ch\.metaworx\.massimo)"
+DIRS = [re.compile(p) for p in (r"fdroid", r"fdroid/repo", r"fdroid/repo/" + SUB + r"(/[A-Za-z0-9._-]+)*")]
+FILES = [
+    re.compile(p)
+    for p in (
+        r"fdroid/apks\.tsv",
+        r"fdroid/repo/(entry\.json|entry\.jar|index-v1\.json|index-v1\.jar|index-v2\.json)",
+        r"fdroid/repo/" + SUB + r"/[A-Za-z0-9._/-]+\.(png|jpg|jpeg)",
+    )
+]
+
+
+def fail(message):
+    print("build.sh: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+try:
+    with tarfile.open(index, "r:gz") as t:
+        members = t.getmembers()
+except (OSError, tarfile.TarError) as e:
+    fail("%s is no tarball: %s" % (index, e))
+for m in members:
+    if not (m.isfile() or m.isdir()):
+        fail("%s holds something that is no file (%s)" % (index, m.name))
+    if m.name.endswith(".apk"):
+        fail("%s holds APKs, which it only lists (%s)" % (index, m.name))
+    patterns = FILES if m.isfile() else DIRS
+    if ".." in m.name or not any(p.fullmatch(m.name) for p in patterns):
+        fail("%s holds %s, which sign.sh does not write into an index" % (index, m.name))
+PY
+}
+
 # unpack_fdroid puts an index's fdroid/repo under <dir>, its APKs fetched by
-# apks.tsv and every one checked by its sum; it fails, saying why, on
-# anything that does not check out. apks.tsv is beside repo/, not in it, and
-# so stays out of the site.
+# apks.tsv; it fails, saying why, on anything that does not check out. The
+# repository is checked first (check_fdroid: the signatures, the index files
+# against each other), and then apks.tsv is held to the signed index, one APK
+# for one: the same names, each once, the same sums. Each APK is fetched by
+# its address and checked against the sum the index names. apks.tsv is beside
+# repo/, not in it, and so stays out of the site.
 unpack_fdroid() { # <index tarball> <dir>
-	local index=$1 dir=$2 path sum url n=0
+	local index=$1 dir=$2 path sum url n=0 name
+	local -A index_sum=() listed=()
 	mkdir -p "$dir"
-	tar -C "$dir" -xzf "$index" fdroid || return 1
-	if [ -n "$(find "$dir/fdroid" ! -type f ! -type d -print -quit)" ]; then
-		echo "build.sh: $index holds something that is no file" >&2
-		return 1
-	fi
+	fdroid_members "$index" || return 1
+	tar -C "$dir" -xzf "$index" || return 1
 	if [ ! -s "$dir/fdroid/apks.tsv" ] || [ ! -d "$dir/fdroid/repo" ]; then
 		echo "build.sh: $index has no fdroid/apks.tsv and fdroid/repo" >&2
 		return 1
 	fi
-	[ -z "$(find "$dir/fdroid/repo" -name '*.apk' -print -quit)" ] || {
-		echo "build.sh: $index holds APKs, which it only lists" >&2
-		return 1
-	}
-	while IFS=$'\t' read -r path sum url; do
+	check_fdroid "$dir/fdroid/repo" || return 1
+	while IFS=$'\t' read -r name sum; do
+		index_sum[$name]=$sum
+	done <"$work/index-apks.tsv"
+	# || [ -n "$path" ]: a last line without its newline is a line too.
+	while IFS=$'\t' read -r path sum url || [ -n "$path" ]; do
 		[ -n "$path" ] || continue
 		[[ "$path" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || {
 			echo "build.sh: apks.tsv names $path, no APK of the repository" >&2
@@ -263,11 +446,24 @@ unpack_fdroid() { # <index tarball> <dir>
 			echo "build.sh: apks.tsv has no SHA-256 for $path" >&2
 			return 1
 		}
+		[ -z "${listed[$path]:-}" ] || {
+			echo "build.sh: apks.tsv names $path twice" >&2
+			return 1
+		}
+		listed[$path]=1
+		[ -n "${index_sum[$path]:-}" ] || {
+			echo "build.sh: apks.tsv names $path, which the signed index does not list" >&2
+			return 1
+		}
+		[ "$sum" = "${index_sum[$path]}" ] || {
+			echo "build.sh: apks.tsv gives $path the SHA-256 $sum, the signed index ${index_sum[$path]}" >&2
+			return 1
+		}
 		curl -fsSL --retry 3 -o "$dir/fdroid/repo/$path" "$url" || {
 			echo "build.sh: $path not fetched from $url" >&2
 			return 1
 		}
-		[ "$(sha256sum "$dir/fdroid/repo/$path" | cut -d' ' -f1)" = "$sum" ] || {
+		[ "$(sha256sum "$dir/fdroid/repo/$path" | cut -d' ' -f1)" = "${index_sum[$path]}" ] || {
 			echo "build.sh: $path is not the APK the signed index names" >&2
 			return 1
 		}
@@ -277,6 +473,12 @@ unpack_fdroid() { # <index tarball> <dir>
 		echo "build.sh: apks.tsv lists no APK" >&2
 		return 1
 	}
+	for name in "${!index_sum[@]}"; do
+		[ -n "${listed[$name]:-}" ] || {
+			echo "build.sh: the signed index lists $name, which apks.tsv does not" >&2
+			return 1
+		}
+	done
 }
 
 # newest_fdroid_index downloads the index of the numbered release whose index
@@ -357,17 +559,20 @@ fi
 
 # 1b. The F-Droid repository: the signed one a release's run has just made,
 # or the index of the numbered release whose index was made last, with its
-# APKs fetched again. Where no release carries an index, the site is built
+# APKs fetched again. Both are checked (check_fdroid, unpack_fdroid): the
+# jars by jarsigner and by the committed certificate, the JSON files in them
+# against the ones beside them, the index against entry.json, the APKs against
+# the signed index. Where no release carries an index, the site is built
 # without the repository and nothing is taken offline; an index that is
-# carried and cannot be had fails the build, so that nothing is deployed:
-# a deploy replaces the whole site, and one without fdroid/repo/ would take
-# the repository offline (site.yml).
+# carried and cannot be had or does not check out fails the build, so that
+# nothing is deployed: a deploy replaces the whole site, and one without
+# fdroid/repo/ would take the repository offline (site.yml).
 if [ -n "$fdroid_dir" ]; then
 	[ -d "$fdroid_dir" ] || {
 		echo "build.sh: $fdroid_dir is no directory" >&2
 		exit 1
 	}
-	check_fdroid "$fdroid_dir" || exit 1
+	check_fdroid "$fdroid_dir" apks || exit 1
 	mkdir -p "$site/fdroid"
 	cp -R "$fdroid_dir" "$site/fdroid/repo"
 elif [ -n "$fdroid_index" ]; then
@@ -379,7 +584,6 @@ elif [ -n "$fdroid_index" ]; then
 	fi
 	if [ -n "$fdroid_index" ]; then
 		unpack_fdroid "$fdroid_index" "$work/fdroid" || exit 1
-		check_fdroid "$work/fdroid/fdroid/repo" || exit 1
 		mkdir -p "$site/fdroid"
 		mv "$work/fdroid/fdroid/repo" "$site/fdroid/repo"
 	fi
@@ -396,13 +600,13 @@ for f in "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/pack
 done
 
 # The F-Droid repository's page, /fdroid/, and the home's link to it, where
-# the site has the repository and its certificate, whose fingerprint the
-# page shows, is committed (app/android/signing/fdroid-cert.pem, the owner's).
-# Without either the page and the link are left out, saying why.
+# the site has the repository; the certificate, whose fingerprint the page
+# shows, is there then (check_fdroid fails without it), and so must be the QR
+# code, drawn from the certificate's fingerprint and committed beside the
+# certificate (packaging/README.md, "The F-Droid repository"). A site without
+# the repository has neither.
 fdroid_page=0
-if [ -d "$site/fdroid/repo" ] && [ ! -f "$fdroid_cert" ]; then
-	echo "::warning::build.sh: $fdroid_cert does not exist: the site has no page /fdroid/ and no link to it, though it holds the repository"
-elif [ -d "$site/fdroid/repo" ]; then
+if [ -d "$site/fdroid/repo" ]; then
 	fdroid_fp=$(cert_sha256 "$fdroid_cert") || {
 		echo "build.sh: $fdroid_cert is no certificate" >&2
 		exit 1

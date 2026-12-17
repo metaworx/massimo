@@ -17,7 +17,9 @@
 # and index-v1.jar, signed by the certificate, which a signing with another
 # key is refused for), the keystore's password reaching no program but the
 # three that open the keystore, and the signed index asset, from which a site
-# could serve the repository again. No key of the project's is used.
+# could serve the repository again; the site's build (packaging/site/build.sh)
+# from the repository and from the asset, and what it refuses. No key of the
+# project's is used.
 #
 # Needs a JDK 17 or later (keytool, jarsigner, jar; JAVA_HOME's, else the
 # PATH's), the Android SDK's build-tools 36.0.0 (aapt2, apksigner, as
@@ -1026,11 +1028,13 @@ echo "fdroid test: what sign.sh passes on: ok"
 
 # 12. The site (packaging/site/build.sh) from the signed repository and from
 # its index alone, as a run of main builds it: the APKs fetched again by the
-# list from files standing in for GitHub's, each checked by its sum; the
-# page /fdroid/ with the fingerprint of the throwaway certificate, and a
-# stand-in for the QR code, which is drawn once from main's internal/qrcode;
-# and what the build refuses, each for its own reason, or leaves out with a
-# warning. No apt repository and no docs here: --no-apt --no-docs.
+# list from files standing in for GitHub's, each checked by the sum the signed
+# index names; the page /fdroid/ with the fingerprint of the throwaway
+# certificate, and a stand-in for the QR code, which is drawn once from main's
+# internal/qrcode; and what the build refuses, each for its own reason: the
+# jars (their signatures, their signer, what they hold), the index against
+# entry.json, the list against the index, the tarball's files, the APKs. No
+# apt repository and no docs here: --no-apt --no-docs.
 site_sh=$root/packaging/site/build.sh
 site_stub=$work/stub-site
 cp -R "$good" "$site_stub"
@@ -1059,6 +1063,35 @@ local_asset() {
 	edit_asset "$1" "$2" "sed -i 's#https://github.com/metaworx/massimo/releases/download/#file://${3:-$site_stub}/releases/#' fdroid/apks.tsv"
 }
 repo_apks() { find "$1" -maxdepth 1 -name '*.apk' -printf '%f ' | tr ' ' '\n' | sort | tr '\n' ' '; }
+# repo_copy <dir>: a fresh copy of the signed repository, which the tests then spoil.
+repo_copy() {
+	rm -rf "${1:?}"
+	mkdir "$1"
+	cp -R "$signed/fdroid/repo/." "$1/"
+}
+# sign_jar <repository directory> <entry|index-v1> <key>: the jar of the JSON file
+# beside it, made again and signed by $keys/<key>.p12 as sign.sh signs it:
+# entry.jar by apksigner (the JAR signature alone), index-v1.jar by jarsigner
+# (SHA1 digests, SHA1withRSA).
+sign_jar() {
+	local dir=$1 name=$2 key=$3
+	rm -f "${dir:?}/$name.jar"
+	python3 -I - "$dir/$name.jar" "$dir/$name.json" "$name.json" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.write(sys.argv[2], sys.argv[3])
+PY
+	if [ "$name" = entry ]; then
+		"$bt/apksigner" sign --ks "$keys/$key.p12" --ks-key-alias fdroid --ks-pass env:FDROID_KS_PASS --min-sdk-version 23 \
+			--max-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
+			--v4-signing-enabled false "$dir/$name.jar" >/dev/null
+	else
+		jarsigner -keystore "$keys/$key.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 \
+			-sigalg SHA1withRSA "$dir/$name.jar" fdroid >/dev/null
+	fi
+}
 page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
 	local site=$1 page=$1/fdroid/index.html
 	[ -s "$page" ] || fail "$site has no page /fdroid/"
@@ -1119,14 +1152,6 @@ STUB_DIR=$none build_site "$work/site-d" --fdroid-index newest >"$work/site-d.ou
 grep -q 'no release carries massimo-fdroid-index.tar.gz' "$work/site-d.out" || fail "the build does not say that no release carries an index"
 [ ! -e "$work/site-d/fdroid" ] || fail "a site without an index has an fdroid directory"
 ! grep -qF 'massimo.metaworx.ch/fdroid' "$work/site-d/index.html" || fail "a site without the repository links its page"
-# No page and no link where the certificate is not committed, the repository
-# kept, with a warning that says why.
-build_site "$work/site-e" --fdroid "$signed/fdroid/repo" --fdroid-cert "$work/no-cert.pem" >"$work/site-e.out" 2>&1 || fail "a build without the certificate failed"
-grep -q '^::warning::build.sh: .*no-cert.pem does not exist: the site has no page /fdroid/ and no link to it' "$work/site-e.out" ||
-	fail "a build without the certificate does not warn"
-[ ! -e "$work/site-e/fdroid/index.html" ] || fail "a site without the certificate has the page"
-! grep -qF 'massimo.metaworx.ch/fdroid' "$work/site-e/index.html" || fail "a site without the certificate links the page"
-diff -r "$signed/fdroid/repo" "$work/site-e/fdroid/repo" >/dev/null || fail "a site without the certificate lacks the repository"
 # The link of the home page is a block the page's absence leaves out, and
 # the docs' landing pages (site.py docs) do the same.
 python3 -I - "$root/packaging/site/site.py" "$root" <<'PY' || fail "site.py does not keep the home's link to /fdroid/ exactly where the page is (above)"
@@ -1142,7 +1167,7 @@ assert 'href="https://massimo.metaworx.ch/fdroid/"' in with_page["main"], "the h
 assert 'href="https://massimo.metaworx.ch/fdroid/"' not in without["main"] and "BEGIN FDROID" not in without["main"], "the link without the page"
 assert "Windows" in without["main"] and "Homebrew" in without["main"], "the rest of the home"
 PY
-echo "fdroid test: no index yet, no certificate yet: ok"
+echo "fdroid test: no index yet: ok"
 
 # What the build refuses: nothing is written, and the build says why.
 site_refused() { # <what> <message> <build.sh options>
@@ -1199,22 +1224,136 @@ site_refused "an index without index-v1.jar" "has no index-v1.jar" --fdroid-inde
 # entry.jar or whose index-v1.jar another key signed is refused, whatever
 # the other jar says.
 for jar in entry index-v1; do
-	rm -rf "$work/foreign-jar"
-	mkdir "$work/foreign-jar"
-	cp -R "$signed/fdroid/repo/." "$work/foreign-jar/"
-	rm "$work/foreign-jar/$jar.jar"
-	python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.write(sys.argv[2], sys.argv[3])' \
-		"$work/foreign-jar/$jar.jar" "$work/foreign-jar/$jar.json" "$jar.json"
-	if [ "$jar" = entry ]; then
-		"$bt/apksigner" sign --ks "$keys/fdroid2.p12" --ks-key-alias fdroid --ks-pass env:FDROID_KS_PASS --min-sdk-version 23 \
-			--max-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
-			--v4-signing-enabled false "$work/foreign-jar/$jar.jar" >/dev/null
-	else
-		jarsigner -keystore "$keys/fdroid2.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 \
-			-sigalg SHA1withRSA "$work/foreign-jar/$jar.jar" fdroid >/dev/null
-	fi
+	repo_copy "$work/foreign-jar"
+	sign_jar "$work/foreign-jar" "$jar" fdroid2
 	site_refused "a repository whose $jar.jar another key signed" "$jar.jar is not signed by" --fdroid "$work/foreign-jar"
 done
+# No certificate to check the jars against: a site that serves the repository
+# fails, whichever way it has it, and does not leave the check out.
+site_refused "a repository served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \
+	--fdroid "$signed/fdroid/repo" --fdroid-cert "$work/no-cert.pem"
+site_refused "an index served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \
+	--fdroid-index "$work/local-index.tar.gz" --fdroid-cert "$work/no-cert.pem"
+# What the jars hold. A jar that carries the right certificate and whose
+# entry.json was replaced inside, the file beside it replaced the same way, is
+# one only jarsigner refuses: its digest does not fit.
+repo_copy "$work/tampered"
+python3 -I - "$work/tampered" <<'PY'
+import json
+import sys
+import zipfile
+
+repo = sys.argv[1]
+raw = json.dumps(dict(json.load(open(repo + "/entry.json")), timestamp=1)).encode()
+with zipfile.ZipFile(repo + "/entry.jar") as src, zipfile.ZipFile(repo + "/new.jar", "w") as dst:
+    for item in src.infolist():
+        dst.writestr(item, raw if item.filename == "entry.json" else src.read(item.filename))
+open(repo + "/entry.json", "wb").write(raw)
+PY
+mv "$work/tampered/new.jar" "$work/tampered/entry.jar"
+site_refused "an entry.jar whose entry.json was replaced inside" "entry.jar does not verify" --fdroid "$work/tampered"
+# The file beside a jar is the one inside it, byte for byte, and nothing else is in it.
+repo_copy "$work/beside"
+echo ' ' >>"$work/beside/entry.json"
+site_refused "an entry.json that is not the one in entry.jar" "entry.jar does not hold the entry.json beside it" --fdroid "$work/beside"
+repo_copy "$work/beside"
+echo ' ' >>"$work/beside/index-v1.json"
+site_refused "an index-v1.json that is not the one in index-v1.jar" "index-v1.jar does not hold the index-v1.json beside it" --fdroid "$work/beside"
+repo_copy "$work/beside"
+python3 -I - "$work/beside" <<'PY'
+import sys
+import zipfile
+
+repo = sys.argv[1]
+with zipfile.ZipFile(repo + "/entry.jar") as src, zipfile.ZipFile(repo + "/new.jar", "w") as dst:
+    for item in src.infolist():
+        dst.writestr(item, src.read(item.filename))
+    dst.writestr("extra.txt", b"unsigned")
+PY
+mv "$work/beside/new.jar" "$work/beside/entry.jar"
+site_refused "an entry.jar with a file that is not signed" "entry.jar does not hold the entry.json beside it" --fdroid "$work/beside"
+# index-v2.json is what entry.json names, by its sum and by its size. One
+# letter changed after the signing leaves the size as it is; entry.json made
+# again with another size, and signed again, leaves the sum.
+repo_copy "$work/index-v2"
+sed -i '0,/"address"/s//"addresz"/' "$work/index-v2/index-v2.json"
+site_refused "an index-v2.json changed after the signing, of the size it had" "is not the file the signed entry.json names" --fdroid "$work/index-v2"
+repo_copy "$work/index-v2"
+python3 -I - "$work/index-v2" <<'PY'
+import json
+import sys
+
+repo = sys.argv[1]
+entry = json.load(open(repo + "/entry.json"))
+entry["index"]["size"] += 1
+open(repo + "/entry.json", "w").write(json.dumps(entry))
+PY
+sign_jar "$work/index-v2" entry fdroid
+site_refused "an entry.json that names another size for index-v2.json" "is not the file the signed entry.json names" --fdroid "$work/index-v2"
+# The APKs of the directory are the ones the signed index lists, with its sums.
+repo_copy "$work/dir-apks"
+cp "$(app_apk v0.18.0-alpha.2)" "$work/dir-apks/ch.metaworx.massimo_$code.apk"
+site_refused "an APK of the directory that is not the one the index names" "is not the APK the signed index names" --fdroid "$work/dir-apks"
+repo_copy "$work/dir-apks"
+cp "$(app_apk v0.18.0-alpha.2)" "$work/dir-apks/ch.metaworx.massimo_1.apk"
+site_refused "an APK in the directory that the index does not list" "which the signed index does not list" --fdroid "$work/dir-apks"
+repo_copy "$work/dir-apks"
+rm "$work/dir-apks/ch.metaworx.massimo_$code.apk"
+site_refused "an APK the index lists that the directory lacks" "which the F-Droid repository does not hold" --fdroid "$work/dir-apks"
+# What the tarball may hold: what sign.sh writes into one, and no more.
+edit_asset "$work/local-index.tar.gz" "$work/extra-file.tar.gz" 'echo x >fdroid/repo/notes.txt'
+site_refused "an index with a file of the repository that sign.sh does not write" "does not write into an index" --fdroid-index "$work/extra-file.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/extra-script.tar.gz" 'echo x >fdroid/evil.sh'
+site_refused "an index with a file beside apks.tsv" "does not write into an index" --fdroid-index "$work/extra-script.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/extra-icon.tar.gz" 'mkdir -p fdroid/repo/icons; echo x >fdroid/repo/icons/evil.html'
+site_refused "an index with a web page among the icons" "does not write into an index" --fdroid-index "$work/extra-icon.tar.gz"
+# apks.tsv and the signed index name the same APKs, each once, with the same
+# sums: one that lacks an APK, names one the index does not, names one twice,
+# or gives one the sum of another file is refused. The last is an APK of
+# another package, which a release's SHA256SUMS would not carry, with its own sum.
+edit_asset "$work/local-index.tar.gz" "$work/short-list.tar.gz" 'sed -i 1d fdroid/apks.tsv'
+site_refused "an apks.tsv that lacks an APK of the index" "which apks.tsv does not" --fdroid-index "$work/short-list.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/unlisted.tar.gz" "sed -i '1s#^[^\\t]*#ch.metaworx.massimo_1.apk#' fdroid/apks.tsv"
+site_refused "an apks.tsv that names an APK the index does not list" "which the signed index does not list" --fdroid-index "$work/unlisted.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/twice.tar.gz" 'head -n 1 fdroid/apks.tsv >>fdroid/apks.tsv'
+site_refused "an apks.tsv that names an APK twice" "names .* twice" --fdroid-index "$work/twice.tar.gz"
+foreign_apk=$(mkapk ch.example.other "$code" "$name" app)
+foreign_sum=$(sha256sum "$foreign_apk" | cut -d' ' -f1)
+cp -R "$site_stub" "$work/stub-foreign"
+cp "$foreign_apk" "$work/stub-foreign/releases/v0.18.0-alpha.3/massimo-android.apk"
+edit_asset "$asset" "$work/foreign-sum.tar.gz" "sed -i 's#^\\(ch.metaworx.massimo_$code.apk\\t\\)[0-9a-f]\\{64\\}#\\1$foreign_sum#' fdroid/apks.tsv"
+local_asset "$work/foreign-sum.tar.gz" "$work/foreign-index.tar.gz" "$work/stub-foreign"
+site_refused "an apks.tsv row for another package's APK, with its own sum" "apks.tsv gives" --fdroid-index "$work/foreign-index.tar.gz"
+# A last line without its newline is a line: the repository is made.
+edit_asset "$work/local-index.tar.gz" "$work/no-newline.tar.gz" 'truncate -s -1 fdroid/apks.tsv'
+[ "$(tar -xzOf "$work/no-newline.tar.gz" fdroid/apks.tsv | tail -c 1 | wc -l)" = 0 ] || fail "the test's apks.tsv still ends with a newline"
+build_site "$work/site-f" --fdroid-index "$work/no-newline.tar.gz" >"$work/site-f.out" 2>&1 || {
+	cat "$work/site-f.out" >&2
+	fail "an apks.tsv whose last line has no newline was refused"
+}
+diff -r "$signed/fdroid/repo" "$work/site-f/fdroid/repo" >/dev/null || fail "the repository built from an apks.tsv without its last newline is not the signed one"
+# What sign.sh writes besides the index files, the icons and graphics, is let through.
+rm -rf "${work:?}/in-icons"
+cp -R "$pub" "$work/in-icons"
+mkdir -p "$work/in-icons/repo/icons-120" "$work/in-icons/repo/ch.metaworx.massimo/en-US/phoneScreenshots"
+cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/icons-120/ch.metaworx.massimo.png"
+cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png"
+sign "$work/in-icons" "$work/signed-icons" --index-asset "$work/icons-index.tar.gz" >/dev/null
+local_asset "$work/icons-index.tar.gz" "$work/icons-local.tar.gz"
+build_site "$work/site-icons" --fdroid-index "$work/icons-local.tar.gz" >"$work/site-icons.out" 2>&1 || {
+	cat "$work/site-icons.out" >&2
+	fail "an index with the icons sign.sh writes was refused"
+}
+diff -r "$work/signed-icons/fdroid/repo" "$work/site-icons/fdroid/repo" >/dev/null || fail "the repository built from an index with icons is not the signed one"
+# Where jarsigner is not on the PATH the jars cannot be verified, and the build says so.
+mkdir "$work/nojdk"
+for t in bash env basename cat cp cut dirname find grep gzip mkdir mktemp mv openssl python3 rm sed sha256sum sort tar wc; do
+	ln -s "$(command -v "$t")" "$work/nojdk/$t"
+done
+refuses "a site built where jarsigner is not on the PATH" "jarsigner is not on the PATH" \
+	env PATH="$work/nojdk" bash "$site_sh" --out "$work/site-refused" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" \
+	--fdroid-qr "$qr" --fdroid "$signed/fdroid/repo"
+nothing "$work/site-refused"
 # Exactly one way to have, or not have, each repository.
 rc=0
 "$site_sh" --out "$work/site-usage" --no-apt --no-docs >/dev/null 2>&1 || rc=$?
