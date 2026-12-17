@@ -218,14 +218,18 @@ done
 dir_of() { echo "$STUB_DIR/releases/${1//\//_}"; }
 case "$cmd" in
 "api --paginate")
+	# STUB_FAIL: the listing fails, as at an HTTP 502.
+	[ -z "${STUB_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
 	while IFS= read -r t; do
 		d=$(dir_of "$t")
 		draft=false
 		[ ! -e "$d/.draft" ] || draft=true
-		names=$(cd "$d" && ls)
-		# shellcheck disable=SC2086
-		jq -nc --arg tag "$t" --argjson draft "$draft" --arg base "https://github.com/$repo/releases/download/$t" \
-			'{tag_name: $tag, draft: $draft, assets: ($ARGS.positional | map({name: ., browser_download_url: ($base + "/" + .)}))}' --args $names
+		# Each asset with the time of its file, as GitHub gives created_at.
+		assets=$(cd "$d" && for n in *; do
+			printf '%s\t%s\n' "$n" "$(date -u -d "@$(stat -c %Y "$n")" +%Y-%m-%dT%H:%M:%SZ)"
+		done | jq -R --arg base "https://github.com/$repo/releases/download/$t" \
+			'split("\t") | {name: .[0], created_at: .[1], browser_download_url: ($base + "/" + .[0])}' | jq -s '.')
+		jq -nc --arg tag "$t" --argjson draft "$draft" --argjson assets "$assets" '{tag_name: $tag, draft: $draft, assets: $assets}'
 	done <"$STUB_DIR/tags" | jq -s '.' | jq -r "$jq"
 	;;
 "release download")
@@ -794,7 +798,7 @@ for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values():
 STUB_DIR=$three sign_refused "an index-v2 that marks the stable release above an older one as Beta" "has the release channels" "$work/in"
 # Alphas alone: no suggestion, and an index that makes one is refused; the one that does not is signed.
 alphas_stub=$work/stub-alphas
-STUB_DIR=$alphas_stub sign "$work/alphas" "$work/signed-alphas" >/dev/null || fail "sign.sh refused the repository of alphas alone"
+STUB_DIR=$alphas_stub sign "$work/alphas" "$work/signed-alphas-only" >/dev/null || fail "sign.sh refused the repository of alphas alone"
 code_first=$(code_of v0.17.0-alpha.1)
 copy_from "$work/alphas"
 CODE_FIRST=$code_first PATCH='a = v1["apps"][0]; a["suggestedVersionCode"] = os.environ["CODE_FIRST"]' patch_index "$work/in"
@@ -1007,3 +1011,205 @@ extra=$(cd "$work/signed2" && find . -type f | sed 's#^\./##' | sort)
 	fdroid/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png | sort)" ] ||
 	fail "sign.sh passed on $(echo "$extra" | tr '\n' ' ')"
 echo "fdroid test: what sign.sh passes on: ok"
+
+# 12. The site (packaging/site/build.sh) from the signed repository and from
+# its index alone, as a run of main builds it: the APKs fetched again by the
+# list from files standing in for GitHub's, each checked by its sum; the
+# page /fdroid/ with the fingerprint of the throwaway certificate, and a
+# stand-in for the QR code, which is drawn once from main's internal/qrcode;
+# and what the build refuses, each for its own reason, or leaves out with a
+# warning. No apt repository and no docs here: --no-apt --no-docs.
+site_sh=$root/packaging/site/build.sh
+site_stub=$work/stub-site
+cp -R "$good" "$site_stub"
+qr=$work/fdroid-qr.svg
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><title>stand-in</title></svg>\n' >"$qr"
+fp=${fdroid_sum^^}
+build_site() { # <out> [<build.sh options>]
+	local out=$1
+	shift
+	"$site_sh" --out "$out" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" --fdroid-qr "$qr" "$@"
+}
+# edit_asset <index asset> <out> <command run in the unpacked asset>: the asset
+# again, packed as sign.sh packs it, after the command.
+edit_asset() {
+	local t=$work/edit-asset
+	rm -rf "$t"
+	mkdir "$t"
+	tar -C "$t" -xzf "$1"
+	(cd "$t" && eval "$3")
+	tar -C "$t" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - fdroid | gzip -9 -n >"$2"
+}
+# local_asset <index asset> <out> [<stub>]: the asset with each APK's URL
+# pointing at the file of the stub release, which a file:// URL stands in for
+# GitHub's.
+local_asset() {
+	edit_asset "$1" "$2" "sed -i 's#https://github.com/metaworx/massimo/releases/download/#file://${3:-$site_stub}/releases/#' fdroid/apks.tsv"
+}
+repo_apks() { find "$1" -maxdepth 1 -name '*.apk' -printf '%f ' | tr ' ' '\n' | sort | tr '\n' ' '; }
+page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
+	local site=$1 page=$1/fdroid/index.html
+	[ -s "$page" ] || fail "$site has no page /fdroid/"
+	grep -qF "<pre><code>$fp</code></pre>" "$page" || fail "the page does not show the fingerprint $fp"
+	grep -qF "href=\"https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint=$fp\"" "$page" ||
+		fail "the page's link is not fdroid.link's with the fingerprint $fp"
+	grep -qF '<pre><code>https://massimo.metaworx.ch/fdroid/repo</code></pre>' "$page" || fail "the page does not show the address"
+	grep -qF "<pre><code>$(cert_sha "$root/app/android/signing/app-cert.pem")</code></pre>" "$page" ||
+		fail "the page does not show the app's fingerprint"
+	grep -q 'id="en"' "$page" || fail "the page has no English"
+	grep -q 'id="de"' "$page" || fail "the page has no German"
+	! grep -qF '{{' "$page" || fail "the page keeps a placeholder"
+	cmp -s "$qr" "$site/fdroid/fdroid-qr.svg" || fail "the page's QR code is not the committed file"
+	grep -qF 'href="https://massimo.metaworx.ch/fdroid/"' "$site/index.html" || fail "the home does not link the page"
+	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "a link of the site's pages is dead"
+}
+
+# From the signed repository, as a release's run hands it over.
+build_site "$work/site-a" --fdroid "$signed/fdroid/repo" >"$work/site-a.out"
+diff -r "$signed/fdroid/repo" "$work/site-a/fdroid/repo" >/dev/null || fail "the site's repository is not the signed one"
+page_ok "$work/site-a"
+# From the index alone, the APKs fetched by the list and every one checked.
+local_asset "$asset" "$work/local-index.tar.gz"
+build_site "$work/site-b" --fdroid-index "$work/local-index.tar.gz" >"$work/site-b.out"
+diff -r "$signed/fdroid/repo" "$work/site-b/fdroid/repo" >/dev/null || fail "the repository built from the index alone is not the signed one"
+page_ok "$work/site-b"
+echo "fdroid test: the site from the repository and from the index alone: ok"
+
+# The newest index is the one made last, not the one of the highest version:
+# the index of v0.18.0-alpha.3 is the older here, the alphas' of v0.17.1 the
+# newer, and a rolling release and a draft carry newer ones still, which are
+# no numbered release's.
+STUB_DIR=$work/stub-alphas sign "$work/alphas" "$work/signed-alphas" --index-asset "$work/alphas-index.tar.gz" >/dev/null
+local_asset "$asset" "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
+local_asset "$work/alphas-index.tar.gz" "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz"
+cp "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz" "$site_stub/releases/release_devel/"
+cp "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz" "$site_stub/releases/v0.19.0-alpha.1/"
+touch -d '2026-12-01 10:00:00 UTC' "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
+touch -d '2026-12-02 10:00:00 UTC' "$site_stub/releases/v0.17.1/massimo-fdroid-index.tar.gz"
+touch -d '2026-12-03 10:00:00 UTC' "$site_stub/releases/release_devel/massimo-fdroid-index.tar.gz" \
+	"$site_stub/releases/v0.19.0-alpha.1/massimo-fdroid-index.tar.gz"
+STUB_DIR=$site_stub build_site "$work/site-c1" --fdroid-index newest >"$work/site-c1.out" 2>&1
+grep -q 'the F-Droid index of v0.17.1$' "$work/site-c1.out" || fail "the newest index is not the one of v0.17.1"
+diff -r "$work/signed-alphas/fdroid/repo" "$work/site-c1/fdroid/repo" >/dev/null || fail "the newest index's repository is not the alphas'"
+page_ok "$work/site-c1"
+touch -d '2026-12-04 10:00:00 UTC' "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
+STUB_DIR=$site_stub build_site "$work/site-c2" --fdroid-index newest >"$work/site-c2.out" 2>&1
+grep -q 'the F-Droid index of v0.18.0-alpha.3$' "$work/site-c2.out" || fail "the index made last is not the one of v0.18.0-alpha.3"
+diff -r "$signed/fdroid/repo" "$work/site-c2/fdroid/repo" >/dev/null || fail "the newest index's repository is not the signed one"
+[ "$(repo_apks "$work/site-c1/fdroid/repo")" != "$(repo_apks "$work/site-c2/fdroid/repo")" ] || fail "the two indexes hold the same APKs: the test says nothing"
+echo "fdroid test: the newest index is the one made last: ok"
+
+# While no release carries an index, the site has no repository and no page,
+# and the build is not an error: there is nothing online to take offline.
+none=$(new_stub none)
+add_release "$none" v0.18.0-alpha.3 "$(app_apk v0.18.0-alpha.3)"
+STUB_DIR=$none build_site "$work/site-d" --fdroid-index newest >"$work/site-d.out" 2>&1 || fail "a build where no release carries an index failed"
+grep -q 'no release carries massimo-fdroid-index.tar.gz' "$work/site-d.out" || fail "the build does not say that no release carries an index"
+[ ! -e "$work/site-d/fdroid" ] || fail "a site without an index has an fdroid directory"
+! grep -qF 'massimo.metaworx.ch/fdroid' "$work/site-d/index.html" || fail "a site without the repository links its page"
+# No page and no link where the certificate is not committed, the repository
+# kept, with a warning that says why.
+build_site "$work/site-e" --fdroid "$signed/fdroid/repo" --fdroid-cert "$work/no-cert.pem" >"$work/site-e.out" 2>&1 || fail "a build without the certificate failed"
+grep -q '^::warning::build.sh: .*no-cert.pem does not exist: the site has no page /fdroid/ and no link to it' "$work/site-e.out" ||
+	fail "a build without the certificate does not warn"
+[ ! -e "$work/site-e/fdroid/index.html" ] || fail "a site without the certificate has the page"
+! grep -qF 'massimo.metaworx.ch/fdroid' "$work/site-e/index.html" || fail "a site without the certificate links the page"
+diff -r "$signed/fdroid/repo" "$work/site-e/fdroid/repo" >/dev/null || fail "a site without the certificate lacks the repository"
+# The link of the home page is a block the page's absence leaves out, and
+# the docs' landing pages (site.py docs) do the same.
+python3 -I - "$root/packaging/site/site.py" "$root" <<'PY' || fail "site.py does not keep the home's link to /fdroid/ exactly where the page is (above)"
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("site_py", sys.argv[1])
+site = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(site)
+with_page = site.home_of(sys.argv[2], "alpha", "alpha", True)
+without = site.home_of(sys.argv[2], "alpha", "alpha")
+assert 'href="https://massimo.metaworx.ch/fdroid/"' in with_page["main"], "the home's link"
+assert 'href="https://massimo.metaworx.ch/fdroid/"' not in without["main"] and "BEGIN FDROID" not in without["main"], "the link without the page"
+assert "Windows" in without["main"] and "Homebrew" in without["main"], "the rest of the home"
+PY
+echo "fdroid test: no index yet, no certificate yet: ok"
+
+# What the build refuses: nothing is written, and the build says why.
+site_refused() { # <what> <message> <build.sh options>
+	local what=$1 message=$2
+	shift 2
+	refuses "$what" "$message" build_site "$work/site-refused" "$@"
+	nothing "$work/site-refused"
+}
+broken=$work/stub-broken
+cp -R "$site_stub" "$broken"
+rm "$broken/releases/v0.18.0-alpha.3/massimo-android.apk"
+local_asset "$asset" "$work/broken-index.tar.gz" "$broken"
+site_refused "an index whose APK is gone" "not fetched from" --fdroid-index "$work/broken-index.tar.gz"
+cp -R "$site_stub" "$work/stub-swapped"
+cp "$(app_apk v0.18.0-alpha.2)" "$work/stub-swapped/releases/v0.18.0-alpha.3/massimo-android.apk"
+local_asset "$asset" "$work/swapped-index.tar.gz" "$work/stub-swapped"
+site_refused "an APK that is not the one the index names" "is not the APK the signed index names" \
+	--fdroid-index "$work/swapped-index.tar.gz"
+STUB_DIR=$site_stub STUB_FAIL=1 site_refused "a listing of the releases that fails" "not listed" --fdroid-index newest
+site_refused "a repository signed by another certificate" "is not signed by" --fdroid "$signed/fdroid/repo" --fdroid-cert "$keys/fdroid2.pem"
+site_refused "a repository whose certificate is no certificate" "is no certificate" --fdroid "$signed/fdroid/repo" --fdroid-cert "$qr"
+site_refused "a page without its QR code" "needs its QR code" --fdroid "$signed/fdroid/repo" --fdroid-qr "$work/no-qr.svg"
+mkdir "$work/incomplete"
+cp -R "$signed/fdroid/repo/." "$work/incomplete/"
+rm "$work/incomplete/entry.jar"
+site_refused "a repository without entry.jar" "has no entry.jar" --fdroid "$work/incomplete"
+rm -r "$work/incomplete"
+mkdir "$work/incomplete"
+cp -R "$signed/fdroid/repo/." "$work/incomplete/"
+find "$work/incomplete" -name '*.apk' -delete
+site_refused "a repository without an APK" "holds no APK" --fdroid "$work/incomplete"
+rm -r "$work/incomplete"
+mkdir "$work/incomplete"
+cp -R "$signed/fdroid/repo/." "$work/incomplete/"
+ln -s /dev/null "$work/incomplete/evil.png"
+site_refused "a repository that holds a link" "is no file" --fdroid "$work/incomplete"
+edit_asset "$work/local-index.tar.gz" "$work/with-apk.tar.gz" 'echo x >fdroid/repo/ch.metaworx.massimo_1.apk'
+site_refused "an index that holds an APK" "holds APKs" --fdroid-index "$work/with-apk.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/odd-path.tar.gz" "sed -i '1s#^[^\\t]*#../evil.apk#' fdroid/apks.tsv"
+site_refused "an index that lists an APK outside the repository" "no APK of the repository" --fdroid-index "$work/odd-path.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/empty-list.tar.gz" 'echo >fdroid/apks.tsv'
+site_refused "an index whose list names no APK" "lists no APK" --fdroid-index "$work/empty-list.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/odd-sum.tar.gz" "sed -i '1s#\\t[0-9a-f]\\{64\\}\\t#\\tnot-a-sum\\t#' fdroid/apks.tsv"
+site_refused "an index whose list has a sum that is none" "has no SHA-256 for" --fdroid-index "$work/odd-sum.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/with-link.tar.gz" 'ln -s /dev/null fdroid/repo/evil.png'
+site_refused "an index that holds a link" "is no file" --fdroid-index "$work/with-link.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/link-list.tar.gz" 'rm fdroid/apks.tsv; ln -s /dev/null fdroid/apks.tsv'
+site_refused "an index whose list is a link" "is no file" --fdroid-index "$work/link-list.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/no-list.tar.gz" 'rm fdroid/apks.tsv'
+site_refused "an index without its list" "has no fdroid/apks.tsv" --fdroid-index "$work/no-list.tar.gz"
+edit_asset "$work/local-index.tar.gz" "$work/no-jar.tar.gz" 'rm fdroid/repo/index-v1.jar'
+site_refused "an index without index-v1.jar" "has no index-v1.jar" --fdroid-index "$work/no-jar.tar.gz"
+# Each of the two jars is held to the certificate: a repository whose
+# entry.jar or whose index-v1.jar another key signed is refused, whatever
+# the other jar says.
+for jar in entry index-v1; do
+	rm -rf "$work/foreign-jar"
+	mkdir "$work/foreign-jar"
+	cp -R "$signed/fdroid/repo/." "$work/foreign-jar/"
+	rm "$work/foreign-jar/$jar.jar"
+	python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.write(sys.argv[2], sys.argv[3])' \
+		"$work/foreign-jar/$jar.jar" "$work/foreign-jar/$jar.json" "$jar.json"
+	if [ "$jar" = entry ]; then
+		"$bt/apksigner" sign --ks "$keys/fdroid2.p12" --ks-key-alias fdroid --ks-pass env:FDROID_KS_PASS --min-sdk-version 23 \
+			--max-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
+			--v4-signing-enabled false "$work/foreign-jar/$jar.jar" >/dev/null
+	else
+		jarsigner -keystore "$keys/fdroid2.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 \
+			-sigalg SHA1withRSA "$work/foreign-jar/$jar.jar" fdroid >/dev/null
+	fi
+	site_refused "a repository whose $jar.jar another key signed" "$jar.jar is not signed by" --fdroid "$work/foreign-jar"
+done
+# Exactly one way to have, or not have, each repository.
+rc=0
+"$site_sh" --out "$work/site-usage" --no-apt --no-docs >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "build.sh without --fdroid, --fdroid-index or --no-fdroid exits $rc, not 2"
+rc=0
+"$site_sh" --out "$work/site-usage" --no-apt --no-docs --no-fdroid --fdroid "$signed/fdroid/repo" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "build.sh with --no-fdroid and --fdroid exits $rc, not 2"
+"$site_sh" --out "$work/site-none" --no-apt --no-docs --no-fdroid >/dev/null || fail "build.sh --no-fdroid failed"
+[ ! -e "$work/site-none/fdroid" ] || fail "build.sh --no-fdroid made an fdroid directory"
+echo "fdroid test: what the site's build refuses: ok"

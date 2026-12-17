@@ -13,7 +13,7 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
 - [Features](#features)
 - [Documentation](#documentation)
 - [Installing](#installing): [Linux](#linux), [Windows](#windows),
-  [macOS](#macos), [From source](#from-source)
+  [macOS](#macos), [Android](#android), [From source](#from-source)
 - [Server](#server), with [Moving to a new box](#moving-to-a-new-box) and
   [Screenshots](#screenshots)
 - [Command line](#command-line), with the [Cube variables](#cube-variables)
@@ -141,14 +141,15 @@ so take the newest release from the page and put its tag in place of `<tag>` bel
 | `massimo-darwin-arm64` | Mac with Apple silicon |
 | `massimo-darwin-amd64` | Mac with an Intel processor |
 | `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Linux](#linux) |
-| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](app/README.md)); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
+| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](app/README.md), and [Android](#android) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
 | `massimo-android-play.aab` | the same app as Google Play takes it, signed with the upload key; not for a phone |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 **A binary is only as trustworthy as the place it came from.**
 Massimo runs as a service on your network and controls your heating,
 so take it from the project's [releases](https://github.com/metaworx/massimo/releases),
-its apt repository or its Homebrew tap, and never from a copy elsewhere:
+its apt repository, its F-Droid repository or its Homebrew tap,
+and never from a copy elsewhere:
 a mirror, a forum post or a prepared image may carry a changed binary,
 and no check of the project's can tell.
 `SHA256SUMS` proves that a download arrived as the release has it,
@@ -159,6 +160,11 @@ Once a binary runs,
 `massimo update` checks every later release against the release key compiled into it,
 and apt against the repository's key,
 so what is left to trust is the first install.
+The F-Droid repository's first install is the adding of the repository:
+the fingerprint F-Droid's app shows for it must be the SHA-256
+of the certificate `app/android/signing/fdroid-cert.pem`,
+which the page `/fdroid/` of the site shows too.
+Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
 [From source](https://github.com/metaworx/massimo#from-source).
 <!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
@@ -528,6 +534,25 @@ while `massimo update` says when a release is out.
 The rolling channels' formulae are in a tap of their own,
 `brew install metaworx/massimo-rolling/massimo-devel` or `massimo-nightly`.
 Details: [Homebrew](packaging/README.md#homebrew).
+
+### Android
+
+The Android app, a client of a server on your network,
+installs and updates through F-Droid's app from the project's own repository,
+`https://massimo.metaworx.ch/fdroid/repo`.
+In F-Droid's app add a repository and type `massimo.metaworx.ch`,
+then compare the fingerprint it shows with the one on the page
+<https://massimo.metaworx.ch/fdroid/>,
+which also has a link and a QR code that add the repository.
+Every release with an app is in it, signed with the app's key,
+the same as the release's APK:
+someone who installed the APK from the release is updated from the repository.
+Until the first stable release the newest alpha is offered;
+from then on the page says how to turn on beta versions in F-Droid's app,
+which the pre-releases need.
+The address and the repository's key are for good.
+Details: [The F-Droid repository](packaging/README.md#the-f-droid-repository),
+and [app/README.md](app/README.md) for building the app.
 
 ### From source
 

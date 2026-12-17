@@ -35,13 +35,21 @@ name: Release
 # release and its lines to SHA256SUMS, which it signs again with the
 # release key; both start beside `sign` under its approval. `rolling`
 # signs the nightly build's APK itself, before it publishes; `attest`,
-# without a key, attests what these signed. `site`
+# without a key, attests what these signed. The F-Droid repository (AP
+# MobileApp, Block 23): `fdroid-index`, with no key and no environment,
+# makes it from the releases once `app-publish` has added the app
+# (packaging/fdroid/publish.sh, with fdroidserver), and `fdroid-sign`
+# checks it again and signs it with the repository key through the signing
+# environment, without fdroidserver (packaging/fdroid/sign.sh); it starts
+# beside `sign` under its approval and waits for `fdroid-index` inside, and
+# attaches the signed index to the release. Neither holds back a binary,
+# apt or the app: only `site` takes what they make. `site`
 # (site.yml) builds the site around it, with the docs of every channel,
 # and puts it on GitHub Pages, also for a run that releases nothing, from
 # the newest release's signed index, with each rolling release's index
-# beside it. The tag's message is the release's
-# CHANGELOG.md section, which is also the GitHub release's notes; the
-# tag message's channel: line no longer counts.
+# beside it, and the F-Droid repository's the same way. The tag's message
+# is the release's CHANGELOG.md section, which is also the GitHub
+# release's notes; the tag message's channel: line no longer counts.
 on:
   workflow_call:
     inputs:
@@ -826,18 +834,198 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The F-Droid repository (packaging/README.md, "The F-Droid repository";
+  # AP MobileApp, Block 23), made from the releases without a key:
+  # fdroidserver, installed from its hashed requirements into a virtual
+  # environment, writes the index of the APKs of the releases that
+  # D176-E's rule keeps (packaging/fdroid/publish.sh), each checked against
+  # its release's signed SHA256SUMS, and the repository goes to Sign the
+  # F-Droid repository as the artifact fdroid-index. It has no environment
+  # and no secret, so the Python packages run beside none. It comes after
+  # Publish the Android app with needs, and not beside the signing jobs
+  # under their approval: a job without an environment that waited for a
+  # job of one by polling (packaging/wait-for-job.sh) would poll from the
+  # start of the run, before anyone has approved signing. It runs after the
+  # app is on the release and not otherwise (!cancelled(), as attest does,
+  # so that a skipped job above it is not a failure of its own). Nothing
+  # depends on it but Sign the F-Droid repository and the site, which
+  # takes the newest index there is where it fails: a failure here holds
+  # back no binary, no apt and no app, and fails no release
+  # (continue-on-error, as build.yml's Android app). Without the certificate
+  # it makes nothing, as the signing job signs nothing.
+  fdroid-index:
+    name: Index the F-Droid repository
+    needs: app-publish
+    if: ${{ !cancelled() && needs.app-publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the certificate
+        id: cert
+        run: |
+          if [ ! -f app/android/signing/fdroid-cert.pem ]; then
+            echo "::warning::app/android/signing/fdroid-cert.pem is not committed: no F-Droid repository is made, and the site keeps the one of the newest index."
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install fdroidserver from its hashed requirements
+        if: steps.cert.outputs.present == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 \
+            --require-hashes -r packaging/fdroid/requirements.txt
+
+      # The runner's JDK 17 for keytool and jar, and the Android SDK's
+      # build-tools 36.0.0 for aapt2 and apksigner, as the Debian package
+      # job of ci.yml has them.
+      - name: Make the repository from the releases
+        if: steps.cert.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          if [ ! -d "${ANDROID_HOME:?the runner image has no Android SDK}/build-tools/36.0.0" ]; then
+            echo "::error::the runner image's Android SDK lacks build-tools/36.0.0"
+            exit 1
+          fi
+          export FDROID="${RUNNER_TEMP}/fdroid-venv/bin/fdroid"
+          packaging/fdroid/publish.sh --out fdroid-out --cert app/android/signing/fdroid-cert.pem --repo "$GITHUB_REPOSITORY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.cert.outputs.present == 'true'
+        with:
+          name: fdroid-index
+          path: fdroid-out
+          if-no-files-found: error
+          retention-days: 1
+
+  # The F-Droid repository signed (packaging/fdroid/sign.sh): what Index the
+  # F-Droid repository made is checked again here, where the key is, and
+  # signed with the repository key (MASSIMO_FDROID_KEYSTORE, with its
+  # password, in the signing environment; its certificate is committed as
+  # app/android/signing/fdroid-cert.pem, and a keystore of another key signs
+  # nothing). Nothing of the first job is trusted: every APK is compared with
+  # its release's SHA256SUMS, fetched and verified here again, and sign.sh
+  # needs no fdroidserver, so that no Python package and no cache runs beside
+  # the key (as apt-build). The signed index goes onto the release as
+  # massimo-fdroid-index.tar.gz, without the APKs and with the list of where
+  # each came from, so that a site rebuilt from main serves the repository
+  # without the key, which only the tags reach, and the repository goes to
+  # the site as the artifact fdroid. Without the key's two secrets or its
+  # certificate it warns and signs nothing, as Sign the Android app does.
+  # It starts beside sign under the one approval, and waits inside for Index
+  # the F-Droid repository (packaging/wait-for-job.sh), which comes after
+  # the app is published, and which fails no release: where it did not
+  # succeed this job warns and signs nothing, and the site takes the newest
+  # index there is. A refusal of sign.sh, on the other hand, fails it: an
+  # index that is not the releases' is what the owner must see.
+  # actions: the wait reads this run's jobs.
+  fdroid-sign:
+    name: Sign the F-Droid repository
+    if: inputs.kind == 'release'
+    runs-on: ubuntu-latest
+    environment: signing
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      built: ${{ steps.sign.outputs.built }}
+    env:
+      HAS_FDROID_KEY: ${{ secrets.MASSIMO_FDROID_KEYSTORE != '' && secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD != '' }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      # The script, the certificates and the waiting script; nothing from
+      # here is built.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the key and the certificate
+        id: ready
+        run: |
+          if [ "$HAS_FDROID_KEY" != true ]; then
+            echo "::warning::MASSIMO_FDROID_KEYSTORE or its password is not set in signing: the F-Droid repository is not signed, and the site keeps the one of the newest index."
+            exit 0
+          fi
+          if [ ! -f app/android/signing/fdroid-cert.pem ]; then
+            echo "::warning::app/android/signing/fdroid-cert.pem is not committed: the F-Droid repository's signer cannot be checked, and it is not signed."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Index the F-Droid repository
+        id: wait
+        if: steps.ready.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/wait-for-job.sh "Index the F-Droid repository" 3600
+
+      - name: No index
+        if: steps.wait.outcome == 'failure'
+        run: |
+          echo "::warning::Index the F-Droid repository did not succeed: the F-Droid repository is not signed, and the site keeps the one of the newest index."
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.wait.outcome == 'success'
+        with:
+          name: fdroid-index
+          path: fdroid-index
+
+      - name: Check the repository again and sign it
+        id: sign
+        if: steps.wait.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FDROID_KEYSTORE: ${{ secrets.MASSIMO_FDROID_KEYSTORE }}
+          FDROID_KS_PASS: ${{ secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          export PATH="${JAVA_HOME:+${JAVA_HOME}/bin:}${PATH}"
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf "${keys:?}"' EXIT
+          printf '%s' "$FDROID_KEYSTORE" | base64 -d > "${keys}/fdroid.p12"
+          packaging/fdroid/sign.sh --in fdroid-index --out fdroid-signed --keystore "${keys}/fdroid.p12" \
+            --cert app/android/signing/fdroid-cert.pem --repo "$GITHUB_REPOSITORY" \
+            --index-asset "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the signed index to the release
+        if: steps.sign.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" --clobber "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.sign.outputs.built == 'true'
+        with:
+          name: fdroid
+          path: fdroid-signed/fdroid/repo
+          if-no-files-found: error
+          retention-days: 1
+
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
   # published; the apt repository apt-build has just signed, or else the
-  # newest release's signed index. For every run, so that a push to main
+  # newest release's signed index, and the F-Droid repository Sign the
+  # F-Droid repository has just signed, or else the newest signed index of
+  # that too. For every run, so that a push to main
   # brings its docs onto the site (one of the site's documents alone has no
   # build and no release, and ci.yml's Deploy site calls site.yml for it
   # instead); not where apt-build or the rolling build failed, nor where
   # the caller says so: a nightly build at a release commit leaves the
   # deploy to the tag's run, since Pages keeps the first deploy of a commit.
+  # It waits for both F-Droid jobs and runs whatever they answer: where
+  # either fails, the site takes the newest index there is (site.yml), so
+  # that a failure there stops no deploy of the apt repository or the docs.
   site:
     name: Site
-    needs: [ sign, apt-build, rolling ]
+    needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling ]
     if: >-
       ${{ !cancelled() && inputs.site != 'false'
       && contains(fromJSON('["success","skipped"]'), needs.sign.result)
@@ -850,3 +1038,4 @@ jobs:
     uses: ./.github/workflows/site.yml
     with:
       apt-artifact: ${{ needs.apt-build.outputs.built == 'true' && 'apt' || '' }}
+      fdroid-artifact: ${{ needs.fdroid-sign.outputs.built == 'true' && 'fdroid' || '' }}

@@ -10,7 +10,7 @@ tested and put on a phone.
 |---|---|
 | `android/` | the Gradle project of the Android app, the module `app` |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
-| `android/signing/` | the public certificates of the app's signing keys (below, "The signing keys") |
+| `android/signing/` | the public certificates of the app's signing keys and of the F-Droid repository's key (below, "The signing keys") |
 
 ## The Android app
 
@@ -20,7 +20,7 @@ The app is compiled against Android 17's interfaces,
 which the AndroidX libraries ask for,
 and behaves as an app made for Android 16.
 Three flavours: `foss`, the F-Droid build, and `play`, the Google Play build,
-the same app until Block 8 gives `play` Google's push distributor,
+the same app until Block 11 gives `play` Google's push distributor,
 both with the application id `ch.metaworx.massimo`; and `nightly`,
 `foss` as the nightly build publishes it on GitHub,
 `ch.metaworx.massimo.nightly`, "Massimo nightly",
@@ -129,19 +129,24 @@ and the CI job Android app runs it.
 ### The signing keys
 
 The app is signed in the release workflow alone (`GUIDELINES/project/CI.md`,
-"Releases"), with three keys the owner makes and keeps:
+"Releases"), with three keys the owner makes and keeps, and a fourth key signs the
+index of the project's own F-Droid repository, never an app:
 
 | Key | Signs | Secrets, environment | Certificate |
 |---|---|---|---|
 | the app signing key, alias `massimo` | the released APK, which every phone and F-Droid's `AllowedAPKSigningKeys` know it by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
 | Google Play's upload key, alias `upload` | the AAB for Play; Play can reset it | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD`, `signing` | `android/signing/upload-cert.pem` |
 | the rolling key, alias `rolling` | the nightly APK | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
+| the F-Droid repository's key, alias `fdroid` | the index of the repository at `https://massimo.metaworx.ch/fdroid/repo`, never an app (`packaging/README.md`, "The F-Droid repository"); its address and its key are for good | `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD`, `signing` | `android/signing/fdroid-cert.pem` |
 
 Each is a PKCS#12 keystore with an RSA key of 4096 bits,
 in base64 as its secret, with its password beside it.
 `packaging/app-sign.sh` signs with one and checks the signer against its
 certificate before a file is handed on;
 without a key's secrets or its certificate the release warns and carries no app.
+The F-Droid key is used by `packaging/fdroid/sign.sh` the same way: a keystore whose
+certificate is not the committed one signs nothing,
+and without its secrets or its certificate the release warns and the repository is not signed.
 The keys never enter the repository, a log or a chat;
 the certificates are public and committed.
 A lost app signing key cannot be registered again for Android's developer verification,
@@ -167,6 +172,26 @@ gh secret set MASSIMO_APP_KEYSTORE_PASSWORD --env signing
 ```
 
 The last asks for the password without showing it.
+
+The F-Droid repository's key is made the same way, with its alias and its own names,
+and the repository's fingerprint (the SHA-256 of its certificate) is on the page
+`https://massimo.metaworx.ch/fdroid/`:
+
+```bash
+keytool -genkeypair -alias fdroid -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 20000 -dname "CN=Massimo F-Droid repository, O=The Massimo Authors" -storetype PKCS12 -keystore massimo-fdroid.p12
+```
+
+```bash
+keytool -exportcert -rfc -alias fdroid -keystore massimo-fdroid.p12 -file fdroid-cert.pem
+```
+
+```bash
+base64 -w0 massimo-fdroid.p12 | gh secret set MASSIMO_FDROID_KEYSTORE --env signing
+```
+
+```bash
+gh secret set MASSIMO_FDROID_KEYSTORE_PASSWORD --env signing
+```
 
 A downloaded APK is checked against the committed certificate with the
 build-tools' `apksigner`; the digest it prints must be the certificate's:
