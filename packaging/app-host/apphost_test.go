@@ -55,6 +55,7 @@ var published = []string{
 	"add.html",
 	"add.js",
 	"app-host.css",
+	"index.html",
 	"privacy.html",
 }
 
@@ -505,7 +506,7 @@ func TestOnlyTheHostsFilesArePublished(t *testing.T) {
 		t.Errorf(".nojekyll holds %q", b)
 	}
 	// the files are the directory's, byte for byte
-	for _, f := range []string{"add.html", "add.js", "app-host.css", "privacy.html", "CNAME"} {
+	for _, f := range []string{"index.html", "add.html", "add.js", "app-host.css", "privacy.html", "CNAME"} {
 		if read(t, out, f) != read(t, f) {
 			t.Errorf("%s was changed on its way", f)
 		}
@@ -660,7 +661,7 @@ func TestPrivacyNote(t *testing.T) {
 		t.Errorf("the dates differ: %v and %v", en[1:], de[1:])
 	}
 	// the page's own account is true to what it is: the same words as the page's
-	for _, f := range []string{"privacy.html", "add.html"} {
+	for _, f := range []string{"privacy.html", "add.html", "index.html"} {
 		page := read(t, f)
 		for _, m := range tag.FindAllStringSubmatch(page, -1) {
 			if strings.EqualFold(m[1], "img") || strings.EqualFold(m[1], "iframe") {
@@ -670,6 +671,49 @@ func TestPrivacyNote(t *testing.T) {
 		if !strings.Contains(page, `GENERATED PARTIAL docs/fragments/_trademark.md`) {
 			t.Errorf("%s lacks the trademark notice", f)
 		}
+	}
+}
+
+// TestIndexPage keeps the home of the host to what it is: a page that says
+// what the app is and where to get it, in both languages, with no script and
+// nothing loaded; a source that is not published is "planned" and has no
+// link, so that no address of a listing that does not exist is written down.
+func TestIndexPage(t *testing.T) {
+	page := read(t, "index.html")
+	if strings.Contains(page, "<script") {
+		t.Error("the home page runs a script")
+	}
+	csp := regexp.MustCompile(`http-equiv="Content-Security-Policy" content="([^"]*)"`).FindStringSubmatch(page)
+	if csp == nil || strings.Contains(csp[1], "script-src") || !strings.Contains(csp[1], "default-src 'none'") {
+		t.Errorf("the home page's policy is %v, want default-src 'none' and no script-src", csp)
+	}
+	for _, want := range []string{`<section id="en">`, `<section id="de" lang="de">`, `name="referrer" content="no-referrer"`,
+		"several servers", "biometrics", "push notifications", "mehrere Server", "Biometrie", "Push-Benachrichtigungen"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the home page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "noindex") {
+		t.Error("the home page is kept out of search engines")
+	}
+	// each source, once in each language, as planned and without a link
+	for _, src := range []string{"Google Play", "F-Droid", "own F-Droid repository", "eigene F-Droid-Repository"} {
+		if !strings.Contains(page, src) {
+			t.Errorf("the home page does not name %s", src)
+		}
+	}
+	if n := strings.Count(page, ": planned.") + strings.Count(page, ": geplant."); n != 6 {
+		t.Errorf("%d sources are marked planned, want the three in each language", n)
+	}
+	// only these addresses are linked; a listing's address is added with its release
+	allowed := []string{"https://github.com/metaworx/massimo/releases", "https://massimo.metaworx.ch/", "https://github.com/metaworx/massimo", "/privacy.html", "/app-host.css", "#en", "#de"}
+	for _, m := range regexp.MustCompile(`(?i)\b(?:href|src)="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		if !slices.Contains(allowed, m[1]) {
+			t.Errorf("the home page links %s", m[1])
+		}
+	}
+	if !strings.Contains(read(t, "add.html"), `<a href="/">`) {
+		t.Error("/add does not link to the home page for the app")
 	}
 }
 
