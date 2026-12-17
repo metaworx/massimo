@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.99.0)
+# Massimo — CI Conventions (v1.100.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1675,15 +1675,24 @@ but the next job and the site.
 `MASSIMO_FDROID_KEYSTORE` (section 5),
 starts beside `sign` under the one approval and waits inside for "Index the
 F-Droid repository" (`packaging/wait-for-job.sh`, 3600 s, `actions: read`);
-where that job did not succeed it warns and signs nothing.
+where that job did not succeed, or its artifact is not to be downloaded
+(the download is `continue-on-error`, whatever the wait says of a job that is),
+it warns and signs nothing.
 `packaging/fdroid/sign.sh` refuses a keystore whose certificate is
 not `app/android/signing/fdroid-cert.pem`,
 fetches every release's `SHA256SUMS` again and verifies it with the release key,
 holds the index to the APK list, and signs `entry.jar` and `index-v1.jar`;
 a refusal fails the job.
+It also holds the index's timestamps to 7 days into the past and 1 hour into the future:
+the job waits for the owner's approval of `signing`,
+so a run that waits longer than 7 days between the two jobs is refused,
+and the whole release workflow is run again, both jobs,
+not the signing job alone, which would keep the stale artifact.
 The signed index goes onto the release as `massimo-fdroid-index.tar.gz`
 (`gh release upload --clobber`, `contents: write`),
-and the repository to `site` as the artifact `fdroid` (one day).
+and the repository to `site` as the artifact `fdroid`, one day:
+the job's output `built`, which `site` reads, is set by its last step,
+after the index is attached and the repository uploaded.
 Without the key's two secrets or without the certificate it warns and signs nothing,
 as `app-sign` does.
 
@@ -1876,18 +1885,39 @@ takes the index of the numbered release whose index was made last,
 downloads each APK by its `apks.tsv` and checks it by its sum
 (`--fdroid-index newest`).
 `site` waits for both F-Droid jobs and runs whatever they answer,
-so that no failure there stops a deploy of the apt repository or the docs.
+so that an F-Droid job that fails as a job stops no deploy of the apt repository
+or the docs: the site takes the newest index there is.
+A fault that `build.sh` finds in the repository is not such a failure.
 `build.sh` tells the two kinds of "no index" apart by listing the releases'
 assets: while none carries an index,
 the site is built without `fdroid/repo/` and deployed as before,
 since nothing is online to take offline; once one does,
-an index that cannot be had or does not check out (a listing that fails,
-an APK that is gone or has another sum,
-a jar of another signer than `app/android/signing/fdroid-cert.pem`) is exit 1,
-and nothing is deployed.
+an index that cannot be had or does not check out is exit 1,
+and nothing is deployed, the apt repository and the docs with it:
+that is meant, since a deploy replaces the whole site
+and the repository must not go offline unseen.
+What `build.sh` checks (packaging/README.md, "The F-Droid repository"):
+both jars by `jarsigner -verify` and against the certificate
+`app/android/signing/fdroid-cert.pem`, which must exist,
+the JSON file in each jar against the one beside it,
+`index-v2.json` against the sum and the size `entry.json` names,
+the tarball against the files `sign.sh` writes into one,
+`apks.tsv` against the signed index (the same APKs, each once, the same sums,
+each at the one address of its release's app, fetched over https),
+and each APK against the sum the signed index names.
+The jars are read with `jarsigner`, which the JDK has:
+a site that holds the repository fails without it,
+so `site.yml` puts the runner's JDK 17 on the `PATH` as the F-Droid jobs do.
 The page `/fdroid/` and the home's link to it are built only where the site has
-the repository and the certificate;
-without the certificate they are left out with a warning.
+the repository, which needs the certificate.
+The page's QR code, `packaging/site/fdroid-qr.svg`, is committed with the certificate,
+and `packaging/fdroid/test.sh`, which CI's Debian package job runs, fails
+where the certificate is committed without it.
+
+The repository's code is on `maint/0.18` first, and `main`'s site build
+does not know it: a deploy from `main` (the devel build, the nightly build)
+would put a site without `fdroid/repo/` online once a release carries an index.
+The upward merge of `maint/0.18` into `main` therefore comes before the next 0.18 tag.
 
 ## 7. Runner Constraints
 
