@@ -43,15 +43,11 @@ func TestMain(m *testing.M) {
 // getJSON decodes the answer of a GET into v.
 func getJSON(t *testing.T, url string, v any) {
 	t.Helper()
-	resp, err := http.Get(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, url, http.MethodGet, "", "", "", testkit.Raw())
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s: %s", url, resp.Status)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+	if err := json.Unmarshal([]byte(text), v); err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
 }
@@ -467,18 +463,14 @@ func TestRunUnannouncedWarns(t *testing.T) {
 // Cubes' serials.
 func postDiscover(t *testing.T, base string) (int, []string) {
 	t.Helper()
-	resp, err := http.Post(base+"/api/v1/cubes/discover", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, base, http.MethodPost, "/api/v1/cubes/discover", "", "", testkit.Raw())
 	var out struct {
 		Found []struct {
 			Serial string `json:"serial"`
 		} `json:"found"`
 	}
 	if resp.StatusCode == http.StatusOK {
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -634,13 +626,7 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 	waitForCube(t, base)
 	send := func(method, path, body string, want int) {
 		t.Helper()
-		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := testkit.Request(t, base, method, path, "", body, testkit.WithoutToken())
 		if resp.StatusCode != want {
 			t.Fatalf("%s %s: %s", method, path, resp.Status)
 		}
@@ -656,13 +642,11 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 		return ""
 	}
 	if !testkit.Within(5*time.Second, func() bool {
-		resp, err := http.Get(base + "/api/v1/cubes/KEQ0000100/backup")
+		_, text, err := testkit.TryRequest(base, http.MethodGet, "/api/v1/cubes/KEQ0000100/backup", "", "", testkit.Raw())
 		if err != nil {
 			return false
 		}
-		defer resp.Body.Close()
-		data, _ := io.ReadAll(resp.Body)
-		f, err := backup.Unmarshal(data, false)
+		f, err := backup.Unmarshal([]byte(text), false)
 		return err == nil && roomName(f) == "Renamed"
 	}) {
 		t.Fatal("the rename never reached the Cube's configuration")
