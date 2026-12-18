@@ -84,7 +84,7 @@ declare global {
   /** Keeps a value in this browser, null to forget it; where the storage is blocked it lives for this page only. */
   function store(key: string, value: string | null): void;
   /** The Massimo app's bridge on the page it opened (docs/app.md), null in a browser; connect, from version 2, shows the app's servers. */
-  function appBridge(): { connect?: () => Promise<null> } | null;
+  function appBridge(): { connect?: () => Promise<null>; codeTaken?: (code: string) => Promise<null>; codeWasTaken?: (code: string) => Promise<boolean> } | null;
   /** A request to the API, without the page's token where auth is false (/healthz, always open); the answer's JSON, or an error whose message says the refusal in the page's language (refusalText), its status, data, code and params on it. */
   function apiRequest<T = unknown>(method: string, path: string, body?: unknown, opts?: { auth?: boolean; token?: string }): Promise<T>;
   /** Opens the chosen Cube's event stream again. */
