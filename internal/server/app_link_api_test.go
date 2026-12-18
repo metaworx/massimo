@@ -57,8 +57,9 @@ func TestAppLink(t *testing.T) {
 	}
 }
 
-// The address a proxied request names is no part of the link: any signed-in
-// user, a viewer too, can set it through a proxy that passes its headers on.
+// The address a proxied request names is no part of the link, whoever sends
+// it: a viewer's request through a proxy that passes its headers on sets no
+// proxied address either (TestProxiedURLOfSettingsHoldersOnly).
 func TestAppLinkNotOfAProxiedRequest(t *testing.T) {
 	t.Parallel()
 	trusted, err := ParseTrustedProxies("127.0.0.1,::1")
@@ -88,8 +89,8 @@ func TestAppLinkNotOfAProxiedRequest(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&after); err != nil {
 		t.Fatal(err)
 	}
-	// the request was taken for the proxied address, and the link holds none of it
-	if got := r.s.ProxiedURL(); got != "https://foreign.example.invalid" {
+	// the request was not taken for the proxied address, and the link holds none of it
+	if got := r.s.ProxiedURL(); got != "" {
 		t.Fatalf("the proxied address %q", got)
 	}
 	if after.Link != before.Link || strings.Contains(after.Link, "foreign") {
