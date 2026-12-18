@@ -573,13 +573,12 @@ func (f *goFile) isStopwatch(c *ast.CallExpr) bool {
 }
 
 // elapsed reports whether an expression is the time a stopwatch shows:
-// time.Since(x) of a plain variable, or a variable the function (fn) assigns
-// from a stopwatch, as in took := time.Since(start). time.Now().Sub(x)
-// compared with a duration is not read, only a variable assigned from it.
+// time.Since(x) or time.Now().Sub(x) of a plain variable, or a variable the
+// function (fn) assigns from one of them, as in took := time.Since(start).
 func (f *goFile) elapsed(fn *ast.FuncDecl, e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.CallExpr:
-		return f.isSince(e)
+		return f.isStopwatch(e)
 	case *ast.Ident:
 		if fn == nil || fn.Body == nil {
 			return false
@@ -764,11 +763,11 @@ func readModule(t *testing.T) *module {
 // Timeout:), a dial's timeout, a duration through a function's parameter, a
 // field of a struct with one scaled field, min or max of a scale and a
 // literal, a name assigned in another way (through a pointer, from a
-// package variable assigned elsewhere), an elapsed time a function returns
-// or time.Now().Sub(x) compared at once, a method value (sleep :=
-// time.Sleep), a sleep inside a script a test writes, a wait on the wrong
-// moment where nothing sleeps, and a testkit.Within whose answer is dropped,
-// where the lines after it check what it waited for. A benchmark is not read.
+// package variable assigned elsewhere), an elapsed time a function returns,
+// a method value (sleep := time.Sleep), a sleep inside a script a test
+// writes, a wait on the wrong moment where nothing sleeps, and a
+// testkit.Within whose answer is dropped, where the lines after it check what
+// it waited for. A benchmark is not read.
 func TestUnscaledWaits(t *testing.T) {
 	m := readModule(t)
 	for _, u := range m.unscaledProblems() {
@@ -843,7 +842,8 @@ func TestUnscaledWaitsFinds(t *testing.T) {
 		{"an elapsed variable of a time the product set: not a stopwatch", "type row struct{ At time.Time }\n\nfunc TestA(t *testing.T, r row) {\n\tage := time.Since(r.At)\n\tif age > time.Hour {\n\t}\n}", 0},
 		{"an elapsed variable compared with a variable: not seen", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tlimit := 2 * time.Second\n\ttook := time.Since(start)\n\tif took > limit {\n\t}\n}", 0},
 		{"an elapsed variable from a function: not seen", "func elapsed() time.Duration { return 0 }\n\nfunc TestA(t *testing.T) {\n\ttook := elapsed()\n\tif took > time.Second {\n\t}\n}", 0},
-		{"Now().Sub compared at once: not read", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif time.Now().Sub(start) > time.Second {\n\t}\n}", 0},
+		{"Now().Sub compared at once", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif time.Now().Sub(start) > time.Second {\n\t}\n}", 1},
+		{"Now().Sub of a field compared at once: not a stopwatch", "type row struct{ At time.Time }\n\nfunc TestA(t *testing.T, r row) {\n\tif time.Now().Sub(r.At) > time.Hour {\n\t}\n}", 0},
 		{"a method value: not seen", "func TestA(t *testing.T) {\n\tsleep := time.Sleep\n\tsleep(time.Second)\n}", 0},
 	} {
 		if got := problemsOf(t, map[string]string{"p/p_test.go": unscaledHead + c.body}); len(got) != c.want {
