@@ -1,4 +1,4 @@
-# AP AppPages v1.3: App pages on shared parts
+# AP AppPages v1.4: App pages on shared parts
 
 ## TL;DR
 
@@ -18,6 +18,17 @@ Store login learns the second factor's code.
 - a new password's repetition hides while the eye shows it
 - Store login: a clock off the server's → a note; both factors tested
 - a server's row → the shared list row; the Login section stays hand-made
+- Back on a server's page: leaves the server at once → closes what is open first;
+  the first Back that would leave a server asks for a second
+- the app's password dialog: no eye, a wrong password emptied → the server's
+  eye; a wrong password stays, selected
+- a TOTP code used once in its step: untested → tested; where this device
+  took the code a moment ago, its refusal says so
+- a signed-in server's ⋯: the app's items → also the server's pages
+- "Open in the authenticator app": dropped by the app → handed to Android
+- a server's ⋯: framed beside the row's button → inside the row's frame
+- a server the app cannot work with: found at the first failed step → said
+  on its row before it, and by the server's page where the app is the older
 
 ### Blocks
 
@@ -36,12 +47,31 @@ Store login learns the second factor's code.
 13. Store login warns of a clock off the server's, and a user with both
     factors is tested
 14. A server's row in the app is the shared list row, its ⋯ right-most
+15. Back on a server's page closes what is open, and leaving asks twice
+16. The password dialog keeps a wrong password, selected
+17. A TOTP code used once is tested, and one this device took says so
+18. The app's password dialog has its eye, from the server's `/healthz`
+19. The app hands the authenticator link to Android
+20. A signed-in server's ⋯ offers the server's pages
+21. A server's ⋯ sits inside its row's frame
+22. The app and a server's page say what cannot work together, before a step fails
 
-State on 2026-12-13: Blocks 1 (#688), 2 (#690), 3 and 4 (#693), 5 (#704),
+State on 2026-12-17: Blocks 1 (#688), 2 (#690), 3 and 4 (#693), 5 (#704),
 6 (#713), 7 (#701), 8 (#706), 9 (#695), 10 (#694), 11 (#703), 12 (#714,
 with v1.2), 13 (#716) and 14 (#724) are merged into `main`.
-What is left are the owner's phone checks and two open points
+Blocks 15 to 22 are new in v1.4 and none is built.
+Since 2026-12-16 `main` has taken AP ServerTrust's Blocks 8 (#764), 10 (#768,
+and #775, the app's host page), 9 (#772) and 12 (#771), the bridge's contract
+12, AP UiCleanup's Blocks 4 (#774, the toasts stack), 12 (#776, F9) and 9 (#778,
+a tooltip on every icon-only button), AP ClockWakeup's Block 3 (#777) and #773
+(a link that arrives as the app answers that none waits is asked about too);
+v1.4 is read against `main` as of #778.
+The owner answered D30 to D32 on 2026-12-17 (D30-A and F, D31-D, D32-A) and
+asked for `PLAN+ v1.4`: Blocks 17, 20 and 22 are written to those answers.
+What is left of Blocks 1 to 14 are the owner's phone checks and two open points
 (Implementation Plan, "Before the retirement").
+The owner's phone round of 2026-12-13 passed Blocks 3, 4, 8, 11, 12 and 14,
+found F1 to F12 (Discussion), and left Block 5's check and F6's retry open.
 #703 and #706 landed by a fast-forward of `main` onto a fresh branch from
 `main` merged with the pull request's branch, the owner's way of
 2026-12-12.
@@ -71,9 +101,35 @@ opus)", and on D9: "I think reusing server's password dialog would be good.
 the less code duplication the better. why is 33kB an issue on an app that
 is a few MBs?"
 
+The owner's phone round of 2026-12-13 (the checklist and its evaluation, two
+untracked messages of that day, which this plan carries on) passed
+Blocks 3, 4, 8, 11, 12 and 14 and found twelve things:
+
+- F1, F2: Back on a server's page, on the sign-in card and signed in, leaves
+  the server with its ☰ open (Block 15).
+- F3: a Back that leaves a server should not do so by accident (Block 15).
+- F4: the app's password dialog has no eye (Block 18).
+- F5: a wrong password empties the field (Block 16).
+- F6: a TOTP code is refused at Store login, a recovery code taken (Block 17).
+- F7: a signed-in server's ⋯ should offer the server's ☰ items (Block 20).
+- F8: "Open in the authenticator app" does nothing (Block 19).
+- F9: My profile's Second factor heading with a badge: the server page's,
+  built by AP UiCleanup's Block 12 (D73-A, "active" or "required").
+- F10: a backup and a restore of the app's data: a roadmap item, since the
+  app has `android:allowBackup="false"` (`AndroidManifest.xml:16`) and a kept
+  login is a Keystore key that cannot leave the phone.
+- F11: badges that seem to hide the address: as designed (a row leaves its
+  address out where the name is that address, `connect.js:618`); nothing to do.
+- F12: the ⋯ inside the server's frame (Block 21).
+
+On 2026-12-14 the owner took D29-A (F3) and sent F9 on, to AP UiCleanup.
+On 2026-12-16 the owner asked for `PLAN+ v1.4 based on the latest code on
+main`, and for the version check (Block 22) in this plan, not on the roadmap.
+On 2026-12-17 the owner answered D30 to D32 and asked for `PLAN+ v1.4`.
+
 ### Decisions
 
-The owner's, on 2026-12-11 to 2026-12-13; the next is D29.
+The owner's, on 2026-12-11 to 2026-12-17; the next is D33.
 
 - **D1-A.** A plan of its own, run by this session; not a block of AP
   MobileApp.
@@ -185,6 +241,78 @@ The owner's, on 2026-12-11 to 2026-12-13; the next is D29.
   because the ⋯'s items need icons, `busy` and the hand-over.
   Any later row of the app is a TSX part too.
   Not taken: keeping it for a later plain-script row (B).
+- **D29-A.** The first Back that would leave a server for the list shows the
+  toast "Press Back again for the server list"; a second Back within its time
+  leaves (the owner, 2026-12-14).
+  Not taken: a question with Stay and Leave (B), Back as now (C).
+  The toast is Android's own, shown by `MainActivity` (Analysis, "Back on a
+  server's page").
+- **D30-A and D30-F, together** (the owner, 2026-12-17: "I think it would be
+  good to see it in the app list, rather than only after opening. so I vote
+  for A+F"), Block 22.
+  - **A.** The server announces the lowest app contract version its page works
+    with, `app_contract: {min}` in `/healthz`, and the app compares it with
+    its own contract version (`massimo.version`): below `min` the row says
+    "Update the app", before the server is opened.
+    The app names the features it needs of a server (the `features` list that
+    `/healthz` already carries); a missing one says "This server is too old
+    for this app" on the row.
+    No `max`: a server cannot know at its release that a later contract
+    breaks it, since contracts only add calls and the page tests for calls.
+    `min` is true only while the contract number rises with every app release
+    that changes what the app asks of a server, which today it does for bridge
+    changes alone; Block 22 writes that rule down.
+    The list of needs begins empty and grows when the app starts to need a
+    feature.
+  - **F.** Both sides check, each with what it already sees.
+    The server's page runs in the app and sees `massimo.version`, which every
+    app gives; it compares it with the same `min` and says "Update the app"
+    itself.
+    An app cannot skip that, since it is the server's own code, and it works
+    for apps already out, which ignore the field.
+    Alone, F shows "Update the app" only once the server's page opens; with A
+    the row says it before.
+    F answers the owner's question of 2026-12-17: a server that only announces
+    leaves the comparison to an app that may ignore it, and an app cannot know
+    by itself what the server's page needs.
+  - A over D (the features alone): D has no "Update the app", since a server
+    cannot say what the app lacks.
+  - Not taken: `min` alone (B); B and an app-held oldest server release,
+    compared with the `version` the probe reads (C), a constant that needs a
+    decision at each app release; the features alone (D); no check, each step
+    failing with its own message (E).
+- **D31-D** (the owner, 2026-12-17), Block 17.
+  The owner asked whether the app could keep the codes it sent for about 45 s
+  and, on a `2fa_wrong`, compare the code with them, to say that this code was
+  used before; and noted that the app cannot always tell before sending,
+  since the first submit may not have been validated by the server.
+  So the device remembers the codes the server took, not every code sent: a
+  wrong code typed again would read as "used".
+  It keeps them in memory only, never written, for 90 s from the taking: the
+  server takes a code of the steps now-1 to now+1, 30 s each (`totp.go`).
+  A hash adds no secrecy to six digits; the memory and the short time protect
+  them.
+  Where the server refuses with `2fa_wrong` a code this device took a moment
+  ago, the line says so exactly; any other refusal keeps D31-A's line.
+  No server change, and a guesser on another device learns nothing.
+  In a browser the record is the page's memory; in the app it is the
+  bridge's, since the connect page and a server's page are separate pages,
+  and a code taken on one can be refused on the other.
+  Not taken: the reworded line alone (A: it stays as the line of every other
+  refusal); a `2fa_code_used` answer of the server's (B: AP SecondFactor's
+  answer, which would tell whoever has the password that a code was valid a
+  moment ago); the tests alone (C).
+- **D32-A** (the owner, 2026-12-17), Block 20.
+  The ⋯'s server items take what the session may do from the session check the
+  app makes anyway: the check's `GET /api/v1/me` keeps the capabilities beside
+  the user, and each server of `servers()` carries them as a field
+  `capabilities`, as it carries `session` and `opening`.
+  No new request; the list is as old as the last probe, and the server's own
+  page decides on opening what the session may see.
+  A server whose session has not been checked since the app started shows none
+  of the server's items until its probe has answered.
+  Not taken: a call of its own, made as the ⋯ opens (B); items with no check
+  (C).
 - **Taken over from AP MobileApp, decided there on 2026-12-12:**
   - MobileApp.D187-A and MobileApp.D188-A (AP MobileApp's finding F53):
     Back is told over the bridge what is open (Analysis, Block 3), in place
@@ -210,6 +338,19 @@ The owner's, on 2026-12-11 to 2026-12-13; the next is D29.
   (`docs/roadmap.md`, item 22; the owner's).
   This plan moved the parts with a twin on the server's page (D2-A) and
   leaves the rest (D26-A).
+- F9, My profile's Second factor heading with its badge: the server page's,
+  built by AP UiCleanup's Block 12 (#776, D73-A).
+- F10, the backup and restore of the app's data: the roadmap's.
+- F11, the address left out of a row that is named by it: as designed.
+- The server's answer for a code used already (D31-B, not taken): AP
+  SecondFactor's; the owner may ask for it later, by a message.
+- Links that add a server (AP ServerTrust, Block 10) arrive at the app as an
+  intent, and `MainActivity.external()`, which Block 19 widens for `otpauth:`,
+  hands `https` links to Android, and Block 10's host is verified, so such a
+  link can come back into the app as an incoming one: that is safe because
+  Block 10 asks before it adds.
+  Block 10 holds such a link to a tap in `shouldOverrideUrlLoading`, not in
+  `external()` (Collisions).
 
 ## Analysis
 
@@ -514,9 +655,9 @@ Blocks 13 and 14 had none before they merged):
   span with role "img", and axe then wants it named.
   So the app's row passes the label "Server" (`connect.info.server`), and a
   screen reader says "Server" before every row.
-  The fix is the Dropdowns plan's, its PR #727: `RowHead` draws an icon
-  without a label as decorative, and the PR drops the app's label too.
-  The point closes with its merge.
+  The fix was the Dropdowns plan's, its PR #727: `RowHead` draws an icon
+  without a label as decorative, and the PR dropped the app's label too.
+  It is merged, and the point is closed.
 - Block 14, an open point: with the rows' badges drawn by `Badge`,
   `badgeEl` of `components.js` has no caller left; by D11-A it goes in the
   block that removes its last user, and Block 14 left it: a small change of
@@ -526,6 +667,451 @@ Blocks 13 and 14 had none before they merged):
   (`MassimoParts.serverHead`).
   The classes the Android tests read are kept: `server-row`, `server-open`,
   `server-menu-btn` and `server-menu-<item>`.
+
+### The phone round of 2026-12-13, read again on `main` of 2026-12-17
+
+Every code place of the evaluation was taken on 2026-12-13 and 2026-12-14.
+Since then AP Dropdowns' Blocks 20 and 21 (#747, #746), AP UiCleanup's
+Blocks 1 to 4, 9 and 12 (#745, #749, #751, #774, #778, #776), AP ServerTrust's
+Blocks 1, 2 and 4 to 10 and 12 (Block 10 in two parts, #768 and #775) and AP
+ClockWakeup's Block 3 (#777) have merged into `main`, the last of them as of
+#778 on 2026-12-17.
+Each finding was read again in the code.
+No cause changed; some places did.
+What the merged blocks changed in a design of this plan:
+
+- ServerTrust's Block 8 (#764): the row has a "plain" badge
+  (`rowBadge`, `connect.js:616`, "not private") and Server info a "not
+  private" line (`connect.js:1460`) for a server reached over plain HTTP;
+  `ProbeResult` has `unreached` (`Prober.kt:116`); an answer of a server with a
+  CA over plain HTTP counts for nothing.
+  Block 22's badges sit beside the "plain" one, and Block 22's fields follow
+  the same rule: a probe answer that is not believed carries none.
+- ServerTrust's Block 10 (#768): the bridge's contract is `12`
+  (`bridge.js:77`) with `readLink`, `followLink`, `takeLink`, `appLink` and
+  the event `link`; and `Origins.handsOn` (`Origins.kt:66`), the tap rule in
+  `shouldOverrideUrlLoading` (`MainActivity.kt:674`): a link the app itself
+  takes goes on to Android by a tap alone.
+  Block 19 takes `otpauth` into that rule, not a second one.
+- ServerTrust's Block 9 (#772) shows the box's CA on the web page's System
+  info, and Block 12 (#771) is the server's stolen-key path: neither changes a
+  file or a call that Blocks 15 to 22 change.
+- UiCleanup's Block 4 (#774): the connect page's toast is the list `#toasts`,
+  `say(text, {kind})` (`connect.js:124`), and the bundle has the entry `toast`
+  (`connect.tsx:265`).
+  F3's and F8's toasts are Android's own and do not meet it (Analysis, "Back on
+  a server's page").
+- ServerTrust's #775 (Block 10's second part) is the app's host page,
+  `packaging/app-host/`, and ten lines of `docs/app.md`: no file of Blocks 15
+  to 22 but that one.
+- ClockWakeup's #777 changes the Cube view (`cubeView`), not `/healthz`:
+  `server.go:1642` stands.
+- UiCleanup's Block 12 (#776) built F9: `profile/Factor.tsx` and
+  `test_second_factor.py`.
+  Block 17 adds its cases to that test file, as new tests beside those of
+  #776, and changes none of its lines.
+- UiCleanup's Block 9 (#778) put a tooltip on every icon-only button
+  (`shared/tooltip.tsx`, `data-tip`; `Dropdown` takes `icon`, which `Dots`
+  passes): the ⋯'s summary carries it, with no `title` in its place, and
+  `style.css` lets no selection start on a `summary[data-tip]`.
+  The tooltip is no box of the popup stack, closes no menu and does not count
+  for the app's Back (`docs/ui.md`), so Block 15's `closeTop` never sees it.
+  Block 21 moves the ⋯'s frame and keeps the summary and its `data-tip`.
+- The two open points of "The run of 2026-12-12" are settled on `main`: the
+  server row's icon is drawn decorative (`docs/app.md`, "A server's row": no
+  `iconLabel`), and `badgeEl` and the mark builders were removed with no
+  caller left (#734).
+
+- F1, F2: the cause stands.
+  `followBack` (`MainActivity.kt:519`) sets the callback from `web.canGoBack()`
+  on a server's page, and `handleOnBackPressed` (`:285-288`) goes
+  `web.goBack()` (the evaluation said line 470).
+  `popup.ts` has `openPopups`, `closeTopPopup` (305) and `watchPopups` (320)
+  (#778 added `across` and `modalOf` beside them), and only
+  `connect.tsx:262-264` registers them.
+  Dropdowns' Block 20 changed `popup.ts` and `dialog.tsx` for the password
+  box leaving the top layer, not the calls Back uses.
+- F3: nothing leaves a server with a question or a toast; the cause is the
+  plain `web.goBack()`.
+- F4: the cause stands.
+  `reveal` is `shared/password.tsx:61` (Dropdowns' Block 21, the dice, moved
+  its line by one), set on the server's page by `chrome/index.tsx:63` from
+  `header.js:146`, which reads `/healthz`.
+  `connect.tsx` and `connect.js` set it nowhere, and `Prober.interpret`
+  (`Prober.kt:426-441`) takes only `ok`, `node_id`, `version` and
+  `features.key_proof` from the answer.
+  `/healthz` carries the setting `auth.password_reveal` as the top-level field
+  `password_reveal` (`server.go:1642`, `true` without a store).
+  Where an `ok` answer lacks the field the web page shows the eye
+  (`!(h && h.password_reveal === false)`); the app does the same for an answer
+  it has, and shows none where it has no answer (Block 18).
+  `common_passwords`, the other field the page reads there, is not needed
+  here: Store login proves a password that exists and checks no new one.
+- F5: the cause stands, at `passwordask.tsx:238` (`setPassword("")`; the
+  evaluation said 233).
+  Dropdowns' Block 20 changed the file (Store login's box leaves the top
+  layer), not this line.
+  The second step's forms empty a wrong code (`second.tsx:273`, `:336`,
+  `:373`); a code is typed anew and they stay.
+  No other dialog empties a wrong password.
+- F6: the cause stands as traced.
+  `totp.Check` takes a step above the last used one (`totp.go:110`),
+  `UseStep` writes it (`factors.go:297`, `last_step < ?`) and
+  `judgeFactor` (`second_api.go:497-509`) counts a code refused for that as
+  a wrong one: `FactorFailed` is called, so a code used moments ago spends
+  one of the three tries and counts toward the 30 in a row that close the
+  factor to codes.
+  The server's reuse is tested already: `TestSecondStepWindow`
+  (`second_test.go:308`) takes each offset once and asserts `2fa_wrong` the
+  second time, and `TestCheckTakesNoStepTwice` (`totp_test.go:88`) and
+  `TestUseStep` (`factors_test.go:233`) hold it below.
+  What no case does is the pages: the UI helpers take a later step each time
+  (`helpers.py:2860`, `totp_code`, "each step once"; `enrol_factor`, 2879).
+  Block 17 adds that, so the Go side is owed no test.
+  AP SecondFactor answers a wrong and a used code alike (`2fa_wrong`, D63-A,
+  `second_api.go:432`), and the page said "Wrong code. Tries left": D31-D has
+  the device word the case it knows ("A code the device took", below).
+  The owner's retry, with a code of a later step, is still open; the evidence
+  is the same either way, since a code of a later step passes.
+- F7: nothing built yet; what the bridge has is under "The ⋯'s server pages".
+- F8: the cause stands.
+  `external()` (`MainActivity.kt:824-831`) passes `http`, `https` and `mailto`
+  and drops the rest, and `Origins.handsOn` (Block 10) decides before it
+  whether a navigation goes on to it at all; the link is `shared/factor.tsx:38`.
+- F12: the cause stands, in `style.css` lines that moved (2800-2807 for the
+  row and its head, 1327-1328 for the ⋯'s framed summary, 1996 for the
+  button): Block 14's head is a framed button and a framed ⋯ side by side, and
+  `.server-head > .list-row-head` has the 6 px gap between them.
+
+### Back on a server's page (F1 to F3, D29-A)
+
+The list's page tells the app what it has open, over the bridge, and the
+app's callback follows (Block 3).
+A server's page cannot: the bridge's calls of a server's page are a short
+list, and the page is the server's, of any version.
+So the app asks the page when Back is pressed, with a script it runs in the
+main frame of the server shown (`web.evaluateJavascript`, which the app does
+not use anywhere yet):
+
+- the page: `src/index.ts` registers `closeTop` (`register("closeTop",
+  closeTopPopup)`), so that `MassimoParts.closeTop()` exists on the web page as
+  it does on the app's; it closes the box opened last as Escape does, the ☰
+  and the ⋯ among them, a modal dialog that joined (`joinDialog`), and a
+  question, and answers whether there was one, a held box counting as found
+  and staying; a tooltip (UiCleanup's Block 9) is no box of that stack and never
+  makes the answer `true`;
+- the app: the script is the app's constant,
+  `window.MassimoParts && typeof MassimoParts.closeTop === "function" ?
+  MassimoParts.closeTop() : false`;
+  it reads nothing from the page but a boolean, and runs only while a server's
+  page is shown (`shown` is not the list's);
+- an answer `true` ends the Back; any other (`false`, `null` for a page
+  without the function, an error, no answer within `BACK_ASK_MS`, about 400
+  ms) goes on to the step below, so an older server's page, which has no
+  `closeTop`, behaves as asked at once;
+- the step: the Back leaves the server where the history entry before the
+  current one (`web.copyBackForwardList()`) is not of the server's origin
+  (`Origins.of`), that is, the list, or where there is no entry before it; a
+  page of ☰ pushes its own entry (`shared/pages.ts:136`), and Back from it goes
+  to the page before as now (`web.goBack()`);
+- leaving, D29-A: the first Back arms for `BACK_AGAIN_MS` (2000 ms, a short
+  toast's length) and shows the toast; a second within it leaves: it goes back,
+  or, where no list is behind the page, loads the list
+  (`web.loadUrl(Origins.CONNECT_URL)`, as `certificateRefused` does); a Back
+  after the time arms again; any change of the history
+  (`doUpdateVisitedHistory`) and a Back that closed something disarm.
+
+The asynchronous answer needs rules, which `ServerBack` holds:
+
+- one ask at a time: a Back pressed while an ask is out is dropped, and an
+  answer that arrives late (after the timeout, or after the page changed) is
+  dropped by a sequence number;
+- the second Back is timed at its press, not at its answer;
+- a newer toast cancels the older (`Toast.cancel()`);
+- a page that answers `true` every time would trap the user: after three
+  `true` answers in a row within `BACK_AGAIN_MS` of each other, the next Back
+  skips the ask and goes to the step.
+
+The app opens a server with no list behind it where it starts at one
+(`openAtStart`, `MainActivity.kt:361-384`; `docs/app.md`: the first server
+added, unless another is picked).
+There `canGoBack()` is false, so today the callback is off and Back with the
+☰ open sends the app to the background.
+So the callback is on for every server's page (`shown` is a server's origin,
+`followBack`, line 519), and a Back with nothing open and no entry before the
+page is a leaving Back: the toast, then the list.
+Where `shown` is null (a server's first load, nothing shown yet), the callback
+is off, and Back leaves at once without the toast.
+
+This is not a bridge call and takes no number: a script the app owns, run on
+the page the user is looking at, answered with one boolean.
+The decision, as a Kotlin class with the clock passed in (`ServerBack`),
+is tested on the JVM; the page's `closeTop` is tested through the web page's
+UI cases.
+The emulator shows both together, but no suite test reads a native toast yet:
+it asserts `ServerBack`'s state, and the visible toast is the phone check's,
+unless UiAutomator proves steady with it.
+
+The toast is Android's own (`Toast`, as `download_unsupported` is), shown by
+`MainActivity`.
+The page shown is the server's: it has no toast of the app's, and the connect
+page's `showToast` is not loaded there.
+AP UiCleanup's Block 4, which stacks the toasts, changes the pages' toasts
+(the connect page's too), not Android's, so nothing here waits for it;
+Block 19's "no app takes the link" is the same Android toast.
+Its text is in `res/values*/strings.xml`, six languages, as the app's other
+texts are.
+
+### The ⋯'s server pages (F7, D32-A)
+
+What the bridge has: `openServerSettings()` and `openAppSettings()` on a
+server's page (version 5, `docs/app.md`) go to the connect page; `open(id,
+url, opts)` on the connect page loads one of the server's addresses, alone or
+with My profile's key fragment `#profile?key=<id>` (`ServerStore.opening`,
+version 4), and the session check (`session`) makes `GET /api/v1/me`
+(`Sessions.look`, `ServerApi.whoami`) which reads `user`, `token` and
+`second_factor` of the answer and drops `capabilities`.
+The server's ☰ entries are the pages of `chrome/pages.ts` (`MENU_PAGES`,
+`PAGE_VIEWS`), each with a hash and who may open it:
+
+| Entry | Hash | Who sees it |
+|---|---|---|
+| Log (`nav.logTitle`) | `#log` | everyone |
+| Cube settings (`nav.cubeTitle`) | `#cube` | `cubes` or `pair` |
+| System settings (`nav.settingsTitle`) | `#system` | `settingsPageOf` |
+| Maintenance (`nav.maintTitle`) | `#maintenance` | `systemOf` |
+| System info (`nav.infoTitle`) | `#info` | `read` |
+| Personal settings (`nav.userTitle`) | `#me` | every user |
+
+The least that serves F7:
+
+- the connect page decides the items with the functions of `shared/me.ts`
+  (`can`, `settingsPageOf`, `systemOf`, each takes the answer of `me` as
+  an argument) over the capabilities of the server's field (D32-A), and a
+  shared list of the six entries, so that the
+  server's ☰ and the ⋯ cannot differ: the entries and their hashes move to
+  a module both read;
+- the labels are the server page's own keys, which `connect.html` has (all
+  texts are in the same six files): no new key but a rule above them;
+- an item opens the server as a tap does, at that place: `open(id, url +
+  hash)`, where `ServerStore.opening` takes the six hashes of the table
+  besides `profile?key=<id>`; the adapter's list and `pages.ts` are held
+  equal by a test that reads both, as D10-A's does for the sprite;
+- the page behind the hash is the server's: it falls back to the Rooms page
+  for a page the session may not see, and the sign-in card shows where the
+  session was withheld or has ended;
+- the items sit under the ⋯'s own and a rule, for a server whose session is
+  held and which answers at an address it may ask (the rule of the next
+  paragraph); with none, the ⋯ is as today.
+
+The adapter asks nothing it did not ask: D32-A reads what `Sessions.look`
+reads already, over the pinned connection, and at a plain address `look`
+asks nothing and answers what the last check found
+(`Sessions.kt:461`).
+The check's request goes through `ServerApi` with the server's pin and, for a
+server with a CA, never with less than the CA (AP ServerTrust, Block 8, #764).
+
+### A code the device took (F6, D31-D)
+
+The server refuses a code it took already with the answer it gives a wrong one,
+`2fa_wrong` with `tries` (`second_api.go:432`), and the form's line for it is
+`second.wrong` (`second.tsx:335`).
+D31-D has the device say what only it knows: that it sent this code a moment
+ago and the server took it.
+
+What is recorded, and when:
+
+- a code is recorded where the server took it: the answer to a step that is no
+  refusal (the pass, or the next step); never a code sent, never a code
+  refused, since a wrong code typed again would read as "used"; a code whose
+  answer never came (the connection lost, a 5xx after the server took the
+  step) is not recorded, since the device cannot know the server took it: a
+  later refusal of it keeps D31-A's line, which names "one used already", and a
+  retry in the same flow meets `2fa_not_started`, the step being spent;
+- the record is the six digits, per server, with the time of the taking; no
+  user is part of it, since the connect page's relay in Kotlin does not know
+  the name and a code taken for one user refused for another, within 90 s, is
+  one chance in a million; a hash of six digits is undone as fast as the
+  digits are guessed, so it adds no secrecy (and, in the page, would make the
+  call asynchronous); what protects them is that they live in memory only,
+  and for 90 s;
+- it stops counting 90 s after the taking: the server takes a code of the
+  steps now-1 to now+1, 30 s each (`totp.go:108-111`), so 90 s after the
+  taking no step matches the code any more, whichever of the three it was;
+  at most 16 entries are kept, the oldest dropped;
+- only a TOTP code is recorded, six digits once the spaces are left out as
+  `totp.Check` leaves them out; a recovery code works once for good, so "used
+  a moment ago" would say the wrong thing of it, and its refusal keeps D31-A's
+  line;
+- where the server refuses with `2fa_wrong` a code that is on the record, the
+  line is `second.used`, with the tries left: the server counts it as a wrong
+  try, which the line does not hide;
+- a code of an earlier step than the last one taken (`step > last`, which
+  `totp.Check` also refuses) is not on the record unless this device took it,
+  and keeps D31-A's line, which says "or one used already".
+
+Where a TOTP code is sent, and which records:
+
+- the `CodeForm` (`second.tsx:316`) draws the code step of the sign-in card
+  (a server's page, in a browser and in the app), of the password dialog on a
+  server's page (`askCode`, `WithPassword`'s `ask`) and of Store login on the
+  connect page.
+  It sends through `AskHost.send` (`POST api/v1/login/second`; on the connect
+  page the bridge's `proofSecond`, which `askHost` calls for Store login and
+  for the dialog's code step alike), and records, in `post`'s success and in
+  the `2fa_wrong` branch;
+- `login.js`'s `currentPassword` (`askCode` with an empty `pending`) also
+  draws it: `CodeForm` answers the code as typed (`second.tsx:327-330`), and
+  the change sends it as `currentCode`, refused with `2fa_code_wrong`; the
+  record sits in `post`'s success, so this branch records nothing;
+- `WithOneTimeCode`'s factor code (`passwordask.tsx:370`, `POST
+  me/second-factor` with `factor_code`, the bridge's `oneTimeCode` in the
+  app, `2fa_code_wrong`, `second_unlock.go:128`), My profile's
+  `FactorQuestion` (`profile/Factor.tsx:67`, which serves every change of the
+  factor, the provider switch (`putProviderFactor`) too, not only Off),
+  `shared/factor.tsx` and the unlock of a limited session
+  (`signin/Unlock.tsx`) send a TOTP code through their own requests and are
+  refused with `2fa_code_wrong` and `factor.wrongCode`: none records, none
+  was found by the round, and the record's two calls would serve them, which
+  is the owner's to ask for;
+- `SetupForm`'s first code is a new secret's (`LastStep` 0) and is never "used";
+  `SetupCodeForm`'s one-time code is not a TOTP code (`2fa_setup_code_wrong`).
+
+Where the record lives:
+
+- in a browser, a module variable of the web page's host (`index.ts`,
+  `setWebHost`), lost at a reload: never `localStorage` or `sessionStorage`;
+- in the app, the bridge, in memory: the connect page and a server's page are
+  two pages, so a code the server's sign-in took can be refused at Store login
+  (the owner's F6 path) and the page's own memory would not know it.
+  On the connect page the bridge relays `proofSecond` itself, so Kotlin
+  records the code on its success and, on its `2fa_wrong`, checks it: the
+  refusal reaches the page with `used: true` among its params (as `tries`
+  does, `stepFailed` of `connect.js`) where the code is on the record, and the
+  connect page calls nothing new.
+  Only a server's page, whose sign-in the WebView sends itself, needs two
+  calls: `codeTaken(code)` after a request the server took and
+  `codeWasTaken(code)` after a `2fa_wrong`, both for the server the app
+  opened.
+  `Bridge` hands the calls and the relay to one class, `TakenCodes`, that
+  takes a clock and nothing else: no store, no file, never `toJson`, nor a
+  log; it answers only a boolean, and only to a page that holds the code
+  already.
+  The record is per server, 16 entries at most for each, so one server's page
+  cannot push another's out.
+  An app before the calls leaves a server's page to its own memory, as a
+  browser does (the page asks for the call, as `docs/app.md` says of every
+  later one).
+- Who may call: `Origins.allowed` refuses a call missing from its lists
+  (`serverCalls`, `connectCalls`, `Origins.kt:76-85`); the two calls go into
+  `serverCalls` alone.
+  `Origins.caller` gives `SERVER` only to the opened origin's main frame, and
+  the call is keyed to `opened.id`, so a page reaches only its own server's
+  record: codes that server took and the page knows already.
+
+The refusal's line is chosen in the form: the sync refusal of the connect
+page (`used` in the params) at once; on a server's page in the app
+`codeWasTaken` answers asynchronously while the form's refusal callback is
+synchronous, so the form returns `true` at once, empties the field, and sets
+its line when the answer comes, a sequence number keeping a late answer from
+overwriting a newer line.
+
+### The version check (D30)
+
+Three numbers exist today:
+
+- the bridge's contract version, `massimo.version`, which is `12` on `main`
+  (`bridge.js:77`, AP ServerTrust Block 10); the app's connect page is bundled
+  with the adapter, so the two are the same number, and the server's page
+  tests for calls rather than for a number (`docs/app.md`, "A later version
+  adds calls and fields; the page tests for what it uses");
+- the server's release, `version` of `/healthz`, which the probe reads
+  already (`ProbeResult.version`) and shows in Server info;
+- the server's `features`, name and `MAJOR.MINOR` (`server.go:1642`), of which
+  the app reads `key_proof` alone.
+
+The server has no number of its own today for the app versions it works with.
+What the owner described, a server that names a minimum and a maximum, needs
+one: the contract number, which the server's maintainers can raise.
+A `max` cannot be set honestly: a server cannot know at its release that a
+later contract breaks it; contracts only add calls, and the page tests for
+calls, so a `max` that is set is a false alarm.
+So the range is a `min`: the lowest contract version at which the server's page
+works as it is meant to.
+It can name an app that breaks only if the contract number rises with every
+app release that changes what the app asks of a server or what a page of it
+needs; today it rises for bridge changes only.
+Block 22 writes that rule into `docs/app.md`, where the number's history is, and
+into `app/README.md`, and tests in Go that `min` is not above the number of
+`bridge.js`.
+
+The reverse, an app that needs a newer server than it finds, is what the app
+alone can know.
+D30-A holds it as the features the app needs, which the server's `/healthz`
+already lists and whose list grows with the server's API (`features` rises
+with a route; the app names a feature when it starts to need it, and today
+none is required, so the list begins empty); C's release constant was not
+taken.
+
+The owner asked whether the server's announcement, which the app may ignore,
+is enough; D30-F answers it.
+The server's own page runs in the app and sees the bridge's number
+(`massimo.version`: `bridge.js:77` sets it for the connect page and a server's
+page alike), so the page can compare it with `min` and say "Update the app"
+itself.
+It is the server's own code, which an app cannot skip, and it serves an app
+released before Block 22, which ignores the field.
+The page's place for it is the top of `<main>`, where the failed sign-ins'
+notice, the kept changes' and the open server's warning are (`index.html`, one
+slot each, each a part mounted by `mounter`): a new slot `#app-old-slot` and a
+part of the header's that draws the shared `Notice` (`badge.tsx`).
+
+`min` has one source, the Go constant behind the field of `/healthz`.
+The page reads it from the answer `header.js` `checkVersion` fetches already
+(it reads `version`, `password_reveal` and `common_passwords` from the same
+answer), and the app from the probe, so no second copy exists to differ.
+The other way, a constant generated into the page with a Go test that the two
+agree, has a second copy, a generator step and a test, for nothing the field
+does not give.
+
+The fields belong to `/healthz`, which is open (`api-v1.md`, "GET /healthz")
+and is not part of the signed answer: that is its own request,
+`POST /api/v1/server-proof` (AP ServerTrust, Block 6).
+So they are read where the TLS is not proven, a plain address or an address the
+system's authorities vouch for, and anyone on the way can write them.
+The rule: the version check only shows a message; it never allows, loosens or
+hides anything, and no step of the app asks it.
+A forged "Update the app" is a nuisance, a forged answer that fits hides a
+warning that only helps; neither opens or closes a connection.
+The app reads them from the probe's answer, in `Prober.interpret`, beside
+`version`, and the server's page from the `/healthz` answer it fetches.
+AP ServerTrust's #764 (merged) added the row's "plain" badge (`rowBadge`) and
+the "not private" line of Server info, and Block 22's badge and line go beside
+them; its `unreached` result is the kind of answer that carries none.
+The probe clears them wherever it clears the rest of an answer that cannot be
+believed: for any answer that is not `ok`, and where a redirect that was not
+followed is stripped (`Prober.kt:274`).
+
+### The new texts
+
+Every text of Blocks 15 to 22 in English, for the gate; each pull request
+brings the five other languages.
+
+| Key | Where | English |
+|---|---|---|
+| `back_again` | Android string, Block 15 | Press Back again for the server list |
+| `link_unhandled` | Android string, Block 19 | No app on this phone opens this link. Enter the key shown above in your authenticator app instead. |
+| `factor.openApp` | the page, Block 19 (was "Open in the authenticator app") | Add to an authenticator app on this device |
+| `second.wrong` | the page, Block 17 with D31-A, the line of every refusal but a code this device took (was "Wrong code. Tries left: {tries}") | Wrong code, or one used already: each code works once; for the app's code, wait for its next one. Tries left: {tries} |
+| `second.used` | the page, Block 17 with D31-D, a code this device took a moment ago | This code was used a moment ago. Each code works once: wait for your authenticator's next code. Tries left: {tries} |
+| `connect.state.updateApp` | the row's badge, Block 22 | Update the app |
+| `connect.state.serverTooOld` | the row's badge, Block 22 | This server is too old for this app |
+| `connect.info.updateApp` | Server info, Block 22 | This server needs a newer version of this app. Update the app. |
+| `connect.info.serverTooOld` | Server info, Block 22 | This server is too old for this app: it lacks {features}. |
+| `notice.appOld` | the server's page in the app, Block 22 (D30-F) | This app is older than this server needs. Update the app; until then some things may not work. |
+
+Blocks 16, 18, 20 and 21 add no text: Block 20 reuses the server page's own
+`nav.*` labels.
 
 ### Collisions
 
@@ -546,6 +1132,108 @@ Blocks 13 and 14 had none before they merged):
   lines of `test_connect.py`; the panel's Remove section
   (`.server-remove`, D23-A) is read by `ListTest.kt` (95), `SessionsTest.kt`
   (83) and 21 lines of `test_connect.py`.
+- AP Dropdowns' Blocks 20 and 21 are merged (#747, #746): Blocks 15, 16 and 18
+  wait for nothing of theirs.
+- AP UiCleanup (v1.2 on `main`: Blocks 1 to 4 merged as #745, #749, #751 and
+  #774, Block 9 as #778, Block 12 as #776; Blocks 5 to 8, 10, 11 and 13 open):
+  - Block 4 changed what the connect page's toast is: the list `#toasts`,
+    `say(text, {kind})` in place of `say(text, {bad})`, and a twelfth entry of
+    the app's bundle, `toast`.
+    Blocks 15 and 19 show no toast of the page (their toasts are Android's) and
+    do not meet it.
+  - Block 9 (#778) gave every icon-only button a tooltip (`data-tip`):
+    `Dropdown` takes `icon`, which `Dots` passes, so the ⋯'s summary has it.
+    The tooltip is no box of the popup stack and does not count for the app's
+    Back.
+    It changed no line a v1.4 block changes: Block 21 moves the ⋯'s frame and
+    keeps the summary and its `data-tip`, and Block 15's `closeTop` never sees
+    the tooltip.
+  - Block 12 (#776) is F9: `profile/Factor.tsx` and `test_second_factor.py`;
+    Block 17's cases are new tests in the same file.
+  - Block 5 (the lines the plain scripts write) changes `components.js`,
+    `src/index.ts`, `src/connect.tsx` and `connect.js`; Blocks 10 and 11 (the
+    toast column and the open pile) `connect.html`, `connect.js`, `popup.ts`,
+    `float.tsx` and `style.css`; Block 13 `help.tsx` and `style.css`.
+  - Block 6 (errors drawn by hand) changes `shared/passwordask.tsx` and
+    `shared/second.tsx` (their error lines: in `CodeForm` the `<p
+    class="small bad second-error">`, line 349), Block 7 `shared/password.tsx`,
+    Block 8 (header levels) `connect.html`, `connect.js` and `style.css` (the
+    app's server tile an `h3`).
+  - Where a v1.4 block only shares a file with one of these, it does not wait:
+    whichever merges second merges `main`.
+    The pairs: Block 15 and UiCleanup's Block 5 share `src/index.ts` (Block 15
+    adds one registration) and Block 15 only reads `popup.ts`; Block 16 and
+    Block 6 share `passwordask.tsx`, Block 6 changing the error line beside the
+    line Block 16 changes; Block 17 and Block 6 share `second.tsx`, Block 6
+    changing how `CodeForm` shows its error (the line under `setError`) where
+    Block 17 chooses the text, so the pair may touch neighbouring lines and the
+    builder who merges second re-applies his change on what the first left;
+    Blocks 18 and 20 share `connect.js` with Blocks 5, 8 and 10, and
+    `connect.tsx` with Block 5; Block 21 shares `style.css` with Blocks 8, 10,
+    11 and 13; Block 22 shares `connect.js` with Blocks 5, 8 and 10 and
+    `index.html` with Block 10 (other lines: its sprite and the toast column's
+    place).
+    Block 17 shares `passwordask.tsx` with Block 16 and UiCleanup's Block 6
+    (the dialog hands the form its `wait`), `src/index.ts` with Block 15 and
+    UiCleanup's Block 5 (the web host), `connect.js` with Blocks 5, 8 and 10
+    (`askHost`), `Origins.kt` with Blocks 19 and 20 (the call lists), and
+    `Bridge.kt` with Block 20.
+    None of them changes the same lines as a v1.4 block but that pair, to this
+    plan's reading; a builder who finds one waits for it.
+- AP ServerTrust (v1.3 on `main`; the session answered on 2026-12-16):
+  - Blocks 1 to 10 and 12 are merged; #764 (Block 8), #768 (Block 10), #772
+    (Block 9) and #771 (Block 12); Block 10's second part (#775) is the app's
+    host page.
+    Block 11 (the password confirms the server at the first sign-in) is not
+    started and waits for the roadmap's item 22; it builds on Block 16's kept
+    password.
+    Block 13 (`MainActivity`'s WebView set-up, `Prober.kt`, `Addresses.kt`,
+    `Bridge.kt`) comes after a trial.
+    No block of v1.4 waits for ServerTrust any more.
+  - What Block 8 and Block 10 changed in the files v1.4 meets: `Prober.kt`
+    (`unreached`, the plain-HTTP rule), `connect.js` (`probeServer`,
+    `fillRow`'s "plain" badge, `fillServer`'s "not private" line, the Add form
+    that takes a link, Server info's link), `connect.tsx` and `connect.html`,
+    `strings.xml`, `fake_bridge.js` and `docs/app.md`; Block 10 added the
+    bridge calls `readLink`, `followLink`, `takeLink` and `appLink` and the
+    event `link`.
+  - Block 19 and ServerTrust's Block 10 share the tap rule in
+    `shouldOverrideUrlLoading` (`MainActivity.kt:674`):
+    `Origins.handsOn` (`Origins.kt:66`) passes a link to the app's host or
+    `massimo:` to Android only with `hasGesture()` and not `isRedirect`, and
+    leaves `external()` (824) as it is, which drops `massimo:` by its list of
+    schemes.
+    Block 10 landed first, so Block 19 takes `otpauth` into `handsOn` and into
+    `external()`'s list, one rule with one test, not a second case.
+  - ServerTrust's Blocks 4 to 10, 12 and 13 must land in one release.
+    Blocks 8, 9, 10 and 12 are merged, so Blocks 17 to 22 ride in the release
+    that takes them, or the next if that is cut first (their fragments then go
+    to `CHANGELOG.d/0.20`).
+  - The bridge's contract version is 12 on `main` (ServerTrust Block 10), and
+    12 is not released: no `v0.19` tag exists, `CHANGELOG.md` has 0.19 under
+    "Unreleased", and `maint/0.18` carries 7.
+    Block 17 adds two calls (`codeTaken`, `codeWasTaken`), and Blocks 18, 20 and
+    22 each add a field or an accepted value; all four come within 12 with no
+    new number while it stays unreleased, as Blocks 12 and 13 came within 10
+    and Block 10 itself within 11's successor; if 12 is released before one of
+    them merges, that block takes 13.
+    Block 17's two calls (on a server's page alone) share `bridge.js`,
+    `Bridge.kt` and `Origins.kt` with Block 20, whose field `capabilities` is in
+    `Bridge.kt`'s server JSON, and `docs/app.md` and `fake_bridge.js` with
+    Blocks 18, 20 and 22; Blocks 18 and 22 change neither `bridge.js` nor
+    `Bridge.kt`.
+    No order among them: whichever merges second merges `main`.
+  - `/healthz` is not covered by the signed answer (its own request,
+    `POST /api/v1/server-proof`): Blocks 18 and 22 read it where the TLS is not
+    proven, and what they read may only show a message or an eye, never allow
+    or loosen anything; the server's own page reads `min` from the same answer
+    (Block 22).
+    ServerTrust agreed to the eye on 2026-12-16, with two bounds (Block 18).
+  - A request the app sends with a session goes through `ServerApi` with the
+    server's pin and the checks of today: nothing held over plain HTTP, and a
+    server with a CA never with less (Block 20).
+- AP SecondFactor (v1.19, open) owns the server's answers for a code
+  (`2fa_wrong`): Block 17 changes none of them, D31-B not being taken.
 
 ## Implementation Plan
 
@@ -580,6 +1268,30 @@ Blocks 13 and 14 were built and merged before their text, at the owner's
 word; v1.3 records them as merged.
 Thirteen pull requests into `main`: Blocks 3 and 4 in one, a commit each;
 every other block alone.
+
+v1.4 (2026-12-16) adds Blocks 15 to 22; it was written on `main` at the merge
+of #767 and is brought to `main` as of #778 (2026-12-17), with the owner's
+answers of that day.
+Order of Blocks 15 to 22: AP ServerTrust's #764 and Block 10 are merged, so no
+block waits for ServerTrust.
+Blocks 15, 16, 17 and 19 are independent of each other; Block 16 comes before
+ServerTrust's Block 11, which builds on the kept password.
+Block 18 comes before Block 22 (both change `Prober.interpret`); Blocks 20, 21
+and 22 are otherwise independent of each other and of Block 18.
+Block 17 now adds two bridge calls and Kotlin, so it shares `bridge.js`,
+`Bridge.kt` and `Origins.kt` with Block 20 and `docs/app.md` and
+`fake_bridge.js` with Blocks 18, 20 and 22; none of them waits for it, and
+whichever merges second merges `main`.
+A block shares files with AP UiCleanup's open blocks (Collisions) and does not
+wait for them: whichever merges second merges `main`.
+Each starts from `origin/main`, and merges `main` again where a block it shares
+a file with lands first.
+Blocks 17, 18, 20 and 22 each touch the bridge's contract: 12 is current and
+unreleased, so they come within it, and take 13 only if 12 is released first
+(Collisions).
+v1.4 rides in the pull request of the first of Blocks 15 to 22 that starts,
+as v1.1 and v1.2 rode in theirs, and is not pushed alone (a plan's first
+revision only is).
 
 ### Block 1: The certificate's fingerprint copies, on Info and on the trust sheet
 
@@ -1090,6 +1802,477 @@ row.
 A tap opens the server; a long press opens the ⋯.
 With a long name and a session, the ⋯ stays right-most.
 
+### Block 15: Back on a server's page closes what is open, and leaving asks twice
+
+F1, F2, F3 and D29-A, in one block: all three change the one place that
+answers Back on a server's page (`MainActivity`), and the toast is useless
+without the close before it.
+After nothing.
+It changes `src/index.ts` as UiCleanup's Block 5 does, and reads `popup.ts`,
+which UiCleanup's Block 11 changes (whichever merges second merges `main`;
+Block 9, which changed it too, is merged, #778).
+
+- `src/index.ts`: `register("closeTop", closeTopPopup)` and its type in the
+  page's parts, as `connect.tsx:263` has it.
+  `docs/ui.md`: the entry.
+- `MainActivity.kt`: `handleOnBackPressed` for a server's page (line 285)
+  asks the page first, `web.evaluateJavascript` with the script of the
+  Analysis (a constant), and on any answer but `true` goes to the step.
+  `followBack` (519): the callback is on for every server's page (`shown` is
+  a server's origin), not while `canGoBack()`, so that a server opened at the
+  start with no list behind it (`openAtStart`) closes its ☰ on Back too, and a
+  leaving Back there loads the list after the toast.
+  Where `shown` is null the callback is off.
+- `ServerBack.kt` (new): the decision with the clock passed in: closed, go
+  back inside the server, leaving armed (the toast), leaving again within
+  `BACK_AGAIN_MS` = 2000 (go, or load the list), disarmed by any history change
+  and by a close; one ask at a time with a sequence number that drops a late
+  answer; `BACK_ASK_MS` about 400; the second Back timed at its press; a newer
+  toast cancels the older; three `true` answers in a row within `BACK_AGAIN_MS`
+  skip the ask (a page that always answers `true` must not trap the user).
+  Whether Back leaves is read from `web.copyBackForwardList()` (no entry
+  before the current one, or one that is not of `bridge.opened`'s origin).
+- The toast: `Toast.makeText(…, R.string.back_again, Toast.LENGTH_SHORT)`;
+  the text in "The new texts", six `res/values*/strings.xml`.
+- `docs/app.md`, "Back": the paragraph's "On a server's page the callback stays
+  on while the WebView can go back" is replaced by the callback being on for
+  every server's page, the script, the step and the toast.
+- `CHANGELOG.d/<line>/Changed/claude-apppages-server-back.md`, the line being
+  the one the block ships in (0.19, or 0.20 where it misses 0.19).
+
+**Verification:**
+`tools/ui-test/test_server_back.py` (new), under the `guard` fixture, in the
+four cases: on the web page `MassimoParts.closeTop()` answers `false` with
+nothing open; with the ☰ open it closes it and answers `true`, the focus on
+the ☰'s button; with a question open (Forget key) the box closes and the page
+stays; with a modal dialog open it closes it; with a held box it answers `true`
+and the box stays.
+`ServerBackTest` (JVM, no Android) for each state of `ServerBack`, a late
+answer, the third `true` in a row, and the second Back's press time.
+Emulator (CI), a new `ServerBackTest.kt` beside `TapTest`: a server opened with
+the list behind it, the ☰ opened, system Back, the ☰ closed and the page still
+shown; Back with nothing open, `ServerBack` armed and the page shown; a second
+Back, the list; a server opened at the start with no list behind it, the ☰
+opened and Back: the ☰ closes and the app is still in front; a page of ☰
+shown (Log) and Back, the Rooms page, no toast.
+The toast on screen is the phone check's, unless UiAutomator is steady with it.
+Phone check (the owner's), signed in, on the sign-in card, and with the server
+opened at the app's start: the ☰ open, Back closes it; a question open, Back
+closes it; Back with nothing open shows the toast, a second Back within two
+seconds shows the list; a page of ☰ and Back.
+
+### Block 16: The password dialog keeps a wrong password, masked and selected
+
+F5.
+After nothing; ServerTrust's Block 11 builds on it, and UiCleanup's Block 6
+changes the same file.
+
+- `shared/passwordask.tsx` (`WithPassword`, 238): the wrong password stays in
+  the field and the field is selected, `input.current?.select()` after the
+  focus, so that typing replaces it and an arrow key edits it.
+  The error line is as before.
+- The field is masked after the submit: `PasswordInput` hides a shown
+  password at every submit in a capture listener (`password.tsx:785-795`,
+  D24-C), so after a wrong password the field is masked, and the eye still
+  offers to show it.
+  The block keeps that and tests it.
+- The form comes back from the code step with `input.current` null at the
+  catch, where only the focus effect runs: that effect selects the password too
+  (`useEffect` on `code.wait`), so the kept password is selected there as
+  well.
+- The dialog is one for both pages (the web's `askPassword`, the app's Store
+  login), so one change serves both.
+- The second step's forms keep emptying a wrong code (`second.tsx`): a code is
+  typed anew, and it stays so.
+- `docs/ui.md`: the dialog's row.
+- `CHANGELOG.d/<line>/Changed/claude-apppages-wrong-password-stays.md`.
+
+**Verification:** `test_password_ask.py` and
+`test_connect_store_login_asks_the_password` (`test_connect.py:3751`), in
+their four cases: a wrong password answered with the error line, the field
+holding the same password, masked, with the selection spanning it; the eye
+offers to show it and shows it; the next typed key replaces it; and after a
+wrong code step and back, the same.
+Phone check (the owner's): Store login with a wrong password, typed over at
+once, and with the eye used before the submit; and with a password manager
+filling the field (Dropdowns' open D65, the password box in the app's WebView
+with a password manager, rides here).
+
+### Block 17: A TOTP code used once is tested, and one this device took says so
+
+F6, D31-D (the owner, 2026-12-17), with D31-A's line for every other refusal.
+After nothing; independent.
+It adds two bridge calls to a server's page and a relay in Kotlin, so it shares
+`bridge.js`, `Bridge.kt` and `Origins.kt` with Block 20, `docs/app.md` and
+`fake_bridge.js` with Blocks 18, 20 and 22, and `askHost` of `connect.js` with
+UiCleanup's Blocks 5, 8 and 10: none waits for it, and whichever merges second
+merges `main`.
+It shares `second.tsx` with UiCleanup's Block 6, which changes how `CodeForm`
+shows its error, and `passwordask.tsx` with Block 16 and Block 6 (Collisions).
+The bridge's contract: Collisions' rule (within 12 while it is unreleased).
+The owner's retry with a code of a later step is still open and changes
+nothing here: it decides only whether the cause is the replay guard, which the
+trace says it is.
+
+- The record and the line (Analysis, "A code the device took"):
+  `shared/second.tsx`'s `CodeForm` tells the host the code was taken where
+  `send` answers with no refusal, and in the `2fa_wrong` branch chooses the
+  line: `second.used` with the tries where the refusal carries `used: true` or
+  the host says the code was taken, else `second.wrong` as before
+  (`second.tsx:335`; the field is emptied and the focus returns as before, and
+  the third wrong code still ends the step with `second.spent`).
+  The host's answer may be asynchronous: the form returns `true` at once and
+  sets the line when it comes, a sequence number keeping a late answer from
+  overwriting a newer line.
+  Only six digits, spaces left out, are recorded: a recovery code never.
+- `shared/host.ts`: `AskHost` gains `codeTaken(code)` and `codeWasTaken(code)`
+  (boolean, or a promise of one), both optional.
+  The web page's host (`index.ts`, `setWebHost`) answers them: in a browser a
+  `Map` in memory (never `localStorage` or `sessionStorage`), entries stop
+  counting 90 s after the taking, are purged at each call, at most 16; in the
+  app it calls the bridge where `massimo.codeTaken` is there, else it keeps its
+  own.
+  The connect page's host (`askHost`, `connect.js`) answers neither: Kotlin
+  does (below).
+- The bridge: `Bridge.kt` records a code in `proofSecond`'s success and, on its
+  `2fa_wrong`, adds `used: true` to the refusal's params where the code is on
+  the record, in `TakenCodes`, a new class that takes a clock and nothing else
+  (`TAKEN_MS` 90 000, at most 16 entries per server, cleared with the bridge at
+  `close()`).
+  `bridge.js` gives a server's page `codeTaken(code)` and `codeWasTaken(code)`,
+  which `Bridge.kt` keys to `opened.id`; `Origins.serverCalls` gains both, and
+  `connectCalls` neither (`OriginsTest`, as Block 3 did for `backOpen`).
+  `TakenCodes` is never given to `ServerStore`, a file, `toJson` or a log.
+- `second.wrong`'s new text (D31-A, the line of every refusal but the one of a
+  code this device took; it is the line for a wrong recovery code too, the code
+  form taking both, AP SecondFactor D65-A) and `second.used`, in the six
+  language files ("The new texts").
+- `fake_bridge.js`: kind `server` gets both calls, with the same rule on the
+  page's own clock, so that `page.clock` moves it; kind `connect`'s
+  `proofSecond` records on success and adds `used: true` to a `2fa_wrong` for a
+  code on the record, as Kotlin does.
+- `docs/app.md`: "Where the bridge exists" adds the two calls to the server
+  page's list, the relay's `used`, and the rule that a code is held in memory
+  for 90 s and never written; `docs/ui.md`: the form's two lines.
+- Not built: a record for the forms refused with `2fa_code_wrong` (Analysis,
+  "A code the device took"); the owner may ask.
+- `CHANGELOG.d/<line>/Changed/claude-apppages-code-used-once.md`.
+
+**Verification:**
+- `test_second_factor.py`, four new tests, no helper (`totp_code(secret,
+  offset)` is pure: a test keeps the string and sends it twice), in their four
+  cases:
+  - signs in with a code at the card, signs out and signs in again with the
+    same code within its step: the line is `second.used`, one try is spent
+    (`tries` left 2), and the code of the next step passes;
+  - a wrong code sent twice: `second.wrong` both times, never `second.used`;
+  - the used code sent again after a 90 s jump of the page's clock (`own_page(
+    clock=True)` installs it before the page loads; the server still refuses
+    the code, and after the jump `serverSkew` makes the form show
+    `second.skew`, which the test expects): `second.wrong`, the record being
+    over;
+  - a recovery code taken and sent again: `second.wrong`.
+- The app page's half, with the fake bridge of kind `server`: a code taken
+  calls `codeTaken` (`bridge_calls`), a `2fa_wrong` asks `codeWasTaken`
+  and shows `second.used` when it answers `true`, and with a bridge without
+  the calls the page's own memory serves.
+- `test_connect.py`: Store login through the fake bridge (which relays the real
+  server), in their four cases: a code taken, sent again: `second.used`; a wrong
+  code sent twice: `second.wrong`.
+- Kotlin: `TakenCodesTest`: a code counts at 89 999 ms and not at 90 000, per
+  server, the cap per server, cleared by `clear()`; the class takes a clock and
+  nothing else, so it has nothing to write; `proofSecond`'s success records and
+  its `2fa_wrong` carries `used`; `OriginsTest`: the two calls allowed from a
+  server page's main frame and from nowhere else.
+- `TestSecondStepWindow` passes unchanged.
+- Phone check (the owner's, his F6 path): a code the server's own sign-in has
+  just taken, sent at Store login: the line `second.used`; a wrong code twice:
+  the wrong line; the same used code after 90 s: the wrong line; the next
+  code passes.
+
+### Block 18: The app's password dialog has its eye, from the server's `/healthz`
+
+F4.
+After nothing (#764 and Block 10 are merged); before Block 22, which changes
+`interpret` too.
+It shares `connect.js` with UiCleanup's Blocks 5, 8 and 10, and
+`src/connect.tsx` with Block 5, and merges `main` after any that lands first.
+The bridge's contract: Collisions' rule (within 12 while it is unreleased).
+
+- `Prober.interpret` (`Prober.kt:411`) reads `password_reveal` into
+  `ProbeResult.passwordReveal` (a nullable boolean: an `ok` answer without the
+  field is what a server before the setting says, which the web page reads as
+  on; any answer that is not `ok`, and a redirect that was not followed and is
+  stripped at `Prober.kt:274`, carry none) and `toJson` writes
+  `password_reveal`.
+- `connect.js`: the probe keeps the field of the answer of the address the
+  password goes to, and the password dialog's host (`askHost`) hands it to the
+  dialog at every opening: a registered part `MassimoParts.reveal`
+  (`connect.tsx`, `register("reveal", …)`, setting the signal of
+  `shared/password.tsx:61`, which starts `null` in the connect bundle and is
+  one global for all servers), to the probed value, and to off where there is
+  none (no probe answered, or the answer is stale).
+  ServerTrust's two bounds, agreed on 2026-12-16:
+  - the value is never stored with the server: only the current answer
+    counts, and the default is off, no eye;
+  - the value comes from the address the password actually goes to, never from
+    another address of the server probed beside it.
+- Why an unsigned `/healthz` may set the eye: ServerTrust's rule is about what
+  the app sends and what it accepts, and the eye does neither; it shows the
+  user their own typing.
+  The field is not unchecked either: over `https://` the probe reads
+  `/healthz` only after its certificate check, and the server's own page reads
+  the same unsigned `/healthz` in the same WebView to show its eye.
+  A forged `true` only lets the phone's user see what they typed.
+  ServerTrust agreed on 2026-12-16.
+- `fake_bridge.js`: the probe result carries `password_reveal` by server.
+- `docs/app.md`: the probe result's table (a row), Store login's dialog; the
+  rule that the field only shows or hides the eye.
+- The contract: a field of the probe result (Collisions).
+- `CHANGELOG.d/<line>/Fixed/claude-apppages-eye-in-the-app.md`.
+
+**Verification:** `ProberTest` for the field, present as `true`, as `false`,
+missing in an `ok` answer, and cleared on a failed answer and on a stripped
+redirect; `test_connect_store_login_asks_the_password` with a server whose
+setting is off (no eye) and on (the eye shows, and reveals the password), a
+server not probed (no eye), and the address the password goes to answering
+differently from the other (its own value counts), `guard` fixture, in their
+four cases.
+Phone check (the owner's): Store login on a server whose `auth.password_reveal`
+is on shows the eye, and on one with it off shows none; with a password manager
+(Dropdowns' open D65 rides here).
+
+### Block 19: The app hands the authenticator link to Android
+
+F8.
+After nothing; Block 10 landed first.
+Changes `strings.xml`, which Block 15 also changes (merge `main` after it).
+The tap rule is ServerTrust's: `Origins.handsOn` (`Origins.kt:66`), called in
+`shouldOverrideUrlLoading` (`MainActivity.kt:674`) before `external()`.
+`otpauth` joins that rule and `external()`'s list: one rule, one test.
+
+- `MainActivity.external()` (824) and its caller `shouldOverrideUrlLoading`
+  (664): the schemes `external()` passes are `http`, `https`, `mailto` and
+  `otpauth`, decided by a function of `Origins` that a JVM test can call
+  (`Origins.externalScheme`).
+  `otpauth` starts the activity as ACTION_VIEW only for a tap, by
+  `Origins.handsOn`, whose test for "a link the app itself takes" gains
+  `otpauth`: `request.hasGesture()` and not `request.isRedirect`, since
+  `shouldOverrideUrlLoading` also gets scripted navigations and redirects, and
+  an intent must not start without the user.
+  The BROWSABLE category the others have stays (whether the owner's app
+  declares it for `otpauth` is not known); where no app takes the link
+  (`ActivityNotFoundException`) the app's own toast says so (the text in "The
+  new texts").
+  No package-visibility entry is needed: `startActivity` of an implicit intent
+  needs none, only a query does.
+- `shared/factor.tsx:38`: the link's text says what it does and names no
+  product, for any device (`factor.openApp` is the server page's text in every
+  browser), the text in "The new texts".
+  A browser opens it where an app has registered the scheme, as before.
+- The `href` stays `otpauth://totp/…`: `test_second_factor.py:403` reads it.
+- `docs/app.md`: the links the app passes on; `docs/ui.md`: the link's text.
+- `CHANGELOG.d/<line>/Fixed/claude-apppages-otpauth-link.md`.
+
+**Verification:** `OriginsTest` for the schemes (`otpauth://totp/…` passes,
+`javascript:`, `intent:`, `file:` and a missing scheme do not) and, with
+Block 10's cases for `handsOn`, for `otpauth` (a tap passes; no gesture, or a
+redirect, does not start); the web page's `test_second_factor.py` cases that read
+`.factor-link`, in their four cases, for the text; the emulator (CI): a tap on
+the link with no app installed shows the toast, the page stays.
+Phone check (the owner's): the link in My profile's setup opens the
+authenticator the owner uses (KeePass), or the toast where none takes it.
+
+### Block 20: A signed-in server's ⋯ offers the server's pages
+
+F7, D32-A (the owner, 2026-12-17).
+After nothing (#764 and Block 10 are merged).
+It shares `connect.js`, `docs/app.md` and `src/connect.tsx` with Block 18 and
+with UiCleanup's Blocks 5, 8 and 10 (`connect.tsx`: Block 5):
+whichever merges second merges `main`.
+The bridge's contract: Collisions' rule (within 12 while it is unreleased).
+
+- One shared list of the server page's entries and their hashes
+  (`chrome/pages.ts`'s `MENU_PAGES`, `PAGE_VIEWS`, the capability tests of
+  `shared/me.ts`), read by the server's ☰ and by the app's ⋯, so that they
+  cannot differ.
+  The tests of `shared/me.ts` read `mode` with `capabilities` (with no mode
+  `can` answers true for all): the field carries `mode`, or the page builds
+  `{mode: "users", capabilities}`, since a session is held in users mode only.
+- Kotlin: `Checked` keeps the capabilities `GET /api/v1/me` answers
+  (`ServerApi.Me`, `whoami`); `Sessions` hands them on; `Bridge`'s server JSON
+  carries `capabilities` beside `session` and `opening`, an array, read only,
+  never kept, absent where the session has not been checked yet, so that the
+  page draws no server item for it (D32-A).
+  The request is the session check's, which goes through `ServerApi` with the
+  server's pin and the checks of today: nothing is held over plain HTTP, and a
+  server with a CA is never reached with less.
+- `ServerStore.opening` takes the six hashes of the Analysis' table beside
+  `profile?key=<id>`; `OriginsTest` and `ServerStoreTest`.
+- `src/serverhead.tsx`: the ⋯ draws, under its own items and a rule, an item
+  for each page the session may open, with the icons of the server's ☰
+  (`icon-log`, `icon-cube3d`, `icon-cog`, `icon-tool`, `icon-info`,
+  `icon-user`), the labels of `nav.*`; a tap runs `open(id, url + hash)`,
+  as the row's tap would with that place, the opening rule (the fingerprint
+  first where the phone asks) unchanged.
+  `connect.html`'s sprite gains the icons it lacks
+  (`TestConnectSpriteMatchesIndex`).
+- `connect.js`: the row's state hands `capabilities` to the head.
+- `fake_bridge.js`: `capabilities` by server; `open` takes the hashes.
+- `docs/app.md`: the server field, "A server's row", `open`'s fragments and
+  the contract's paragraph; `docs/ui.md`: the shared list.
+- `CHANGELOG.d/<line>/Added/claude-apppages-server-pages-in-the-menu.md`.
+
+**Verification:** `test_connect.py` (a case
+`test_connect_row_menu_offers_the_servers_pages`, in the four cases):
+a viewer sees Log, System info and Personal settings, an operator also
+Maintenance (operators have `backup`), an owner all six,
+a server with no checked session none, each item opens the server at its
+hash through the fake bridge; the tests that count the ⋯'s items follow;
+`ServerStoreTest`, `OriginsTest`, `SessionsTest` for the field; a Go test that
+the adapter's hash list and `pages.ts`'s are equal; the emulator (CI) opens a
+server at `#log`.
+Phone check (the owner's): the ⋯ of a signed-in server at 390 px in each
+language shows the items its session may open, each opens the server at its
+page; a server signed out shows none; an expired session opens the sign-in
+card.
+
+### Block 21: A server's ⋯ sits inside its row's frame
+
+F12.
+Styles only.
+Changes no `connect.js`; the ⋯'s items float, and the summary's height does
+not change, so it need not wait for Block 20.
+It waits for nothing: it shares `style.css` with UiCleanup's Blocks 8 to 11 and
+13 and merges `main` after any that lands first.
+UiCleanup's Block 9 (#778, merged) gave the ⋯'s summary, an icon-only
+`summary` of `Dropdown` (`Dots` passes `icon`), a tooltip: `data-tip` in place
+of a `title`, and no selection or callout on a `summary[data-tip]`.
+Block 21 keeps that attribute and the summary as the element the tooltip is
+set on, only moving its frame; the row's open button has its name as a word
+and keeps its `title`.
+The verification shows the tooltip above the ⋯ at 390 px (a hold of 0.5 s on
+the ⋯ shows it; a long press on the row's open button still opens the ⋯, two
+different elements).
+
+- `style.css`: the frame (border, radius, fill) goes to `.server-head`; the
+  open button (`.server-open`) and the ⋯'s summary
+  (`.server-head > .list-row-head > details.dots > summary`) lose their own
+  frames; the ⋯ is the right end of the head, as tall as the row, set apart by
+  a hairline or by space (settled by the screenshots in the pull request); the
+  hover and the open states of each part show inside the frame.
+- Left as they are: the tap, the long press, `server-row`, `server-open`,
+  `server-menu-btn` and `server-menu-<item>`, the badges, and `list-row-*`,
+  which the shared row's other users keep.
+- `docs/ui.md`: the app's server row.
+- `CHANGELOG.d/<line>/Changed/claude-apppages-row-frame.md`.
+
+**Verification:** `make ui-screenshots` of the list at 390 px and 1100 px, in
+the four cases, with a short and a long name, badges that wrap and a session;
+the existing row cases (`test_connect_row_menu_follows_what_the_app_holds`,
+`test_connect_row_head_is_the_shared_list_row`) stay green, with their axe
+checks.
+Phone check (the owner's): each row shows one frame, the ⋯ at its right end,
+as tall as the row; a tap opens the server and a long press opens the ⋯.
+
+### Block 22: The app and a server's page say what cannot work together, before a step fails
+
+The owner's request of 2026-12-16; D30-A and D30-F (the owner, 2026-12-17).
+After Block 18 (both change `Prober.kt` and `docs/app.md`); #764 and Block 10
+are merged.
+It shares `connect.js` with UiCleanup's Blocks 5, 8 and 10, `index.html` with
+Block 10 (other lines), and `chrome/index.tsx` and `signin/Card.tsx` with
+none: whichever merges second merges `main`.
+The fields are read where the TLS is not proven, so they only show a message
+(Analysis).
+The bridge's contract: Collisions' rule (within 12 while it is unreleased).
+
+- Server: `/healthz` gains `app_contract: {"min": n}` (`server.go`, the handler
+  at `GET /healthz`, line 1642), from one constant of `internal/server`: the
+  one source of `min`.
+  A Go test holds `min` at or below the contract version in
+  `app/android/app/src/main/res/raw/bridge.js`.
+  The first `min` is the lowest contract version at which the server's page
+  works as it is meant to, found by reading the page's uses of `massimo.*`,
+  and named in the pull request.
+  A hidden `serve` option (`-app-contract-min`, and an environment variable
+  beside it, as `-common-passwords` has) overrides it for a test server; none
+  exists today, so this block adds it.
+  `docs/api-v1.md`, "GET /healthz": the field, with the rule that it only shows
+  a message.
+- The rule that makes `min` true is written into `docs/app.md` and
+  `app/README.md`: the contract number rises with every app release that
+  changes what the app asks of a server or what a page of it needs, not for
+  bridge changes alone.
+- The app (A), Kotlin: `Prober.interpret` reads `app_contract.min` into
+  `ProbeResult.appMin` (0 for none) and the `features` map into
+  `ProbeResult.features`, and `toJson` writes them; no step of the app uses
+  them.
+  Any answer that is not `ok`, and a redirect that was not followed and is
+  stripped (`Prober.kt:274`), carry none.
+- The app (A), `connect.js`: `probeState` carries the fields; `fillRow` adds a
+  badge (`rowBadge`, the warn tone) "Update the app" below `min`, so that the
+  list says it before the server is opened, and "This server is too old for this
+  app" where a feature the app needs is missing (the app's list of needs begins
+  empty), beside #764's "plain" badge (`connect.js:616`) and "not private" line
+  (`connect.js:1460`); Server info gains a line with the same words.
+  A tap still opens the server: the message never blocks.
+  The app's number is `massimo.version` (12 on `main`).
+- The server's page (F), in the app only, where `window.massimo.version` is a
+  number: `header.js`'s `checkVersion` hands `app_contract.min` of the
+  `/healthz` answer it fetches already to `MassimoParts.chrome.appMin(n)` (a
+  signal beside `reveal`, in `chrome/index.tsx`), at each look, so that a server
+  restarted with a higher `min` shows it at the next poll; `shared/app.ts` gets
+  `appVersion()`.
+  A part `header/AppOld.tsx`, in a new slot `#app-old-slot` at the top of
+  `<main>` (`index.html`, with the failed sign-ins', the kept changes' and the
+  open server's slots), draws the shared `Notice` (`role="note"`) with
+  `notice.appOld` while `min` is above the app's number: no Hide, it stays, and
+  blocks nothing.
+  `<main>` is hidden while signed out (`style.css:198`, `body.signed-out main`),
+  and an old app without a held session lands on the card, where it most likely
+  fails (`login.keep`, `proof`): so the sign-in card draws the same notice
+  (`signin/Card.tsx`, reading the same signal, as it reads the `selfSigned`
+  line beside it, `#login-tls`).
+  `checkVersion` runs before `loadMeAndPreferences` (`app.js`), so the signal is
+  set before the card shows.
+  In a browser there is no check.
+  Typed with the other bridge fields in `src/plain/app.d.ts`; `docs/ui.md`: the
+  notice.
+- An app before Block 22 ignores `min` at its row; the server's page still
+  tells its user on opening, on the card as signed in.
+- The keys of "The new texts" in the six files.
+- `fake_bridge.js`: the probe result carries `app_min`, `features`, by server.
+  The bridge of kind `server` gives `version: cfg.login ? 2 : 1`
+  (`fake_bridge.js:267`), which a real `min` would turn into the notice on
+  every in-app page test (about 49 `own_page(app=…)` call sites, and
+  `screenshots.py`): the default becomes `cfg.contract || 12` for both kinds
+  (the number current when the block merges), and the notice's test sets a
+  lower one.
+- The contract: fields of the probe result (Collisions).
+- `docs/app.md`: the probe result's table, the row, Server info, the server's
+  page's notice; `docs/ui.md`: the badge and the notice.
+- `CHANGELOG.d/<line>/Added/claude-apppages-version-check.md`.
+
+**Verification:** Go: `/healthz` carries `app_contract`, the override, and the
+constant's test; `ProberTest` for the fields present, absent, and cleared on a
+failed answer and a stripped redirect; `test_connect.py`, in the four cases: a
+server whose `min` is above the app's number shows "Update the app" on its
+row and in Info, one without a feature the app needs shows "This server is too
+old for this app" (with a need added by the test), one with neither shows
+none, a probe that fails shows none; the tap still opens.
+The server's page, a new `test_app_too_old.py` with the fake bridge of kind
+`server` and `/healthz` answered through `safe_route` with a `min` (as
+`test_maint_updates.py` does), in four scenarios: the bridge's `version` below
+`min` shows the notice with its words, at `min` none, no bridge (a browser)
+none, and an answer with no `min` none; the notice has no Hide and a click
+elsewhere leaves it; and the same below `min` on the sign-in card, signed out,
+where `<main>` is hidden and the card's own copy shows.
+Phone check (the owner's): a test server started with the hidden option set
+above the app's number shows the badge in the list and the line in Info, the
+tap still opens it, and its page shows the notice, signed in and on the
+sign-in card.
+
 ### The stop, held
 
 A gate after Block 12, not a block, held on 2026-12-12 and given to the
@@ -1101,23 +2284,33 @@ them); `components.js` 781; `connect.html` 212.
 D26-A left the Login section hand-made.
 D27-D led to Block 14, the shared list row.
 ReviewTwo's H6/H10 is still open, and not this plan's.
+v1.4 (2026-12-16) leaves the record as it is.
+Block 5's phone check and F6's retry are still open, and Blocks 15 to 22 come
+before the retirement.
 
 ### Before the retirement
 
-The plan is built; it does not retire until each of these is settled.
+The plan is built to Block 14 and v1.4 adds Blocks 15 to 22; it does not
+retire until each of these is settled.
 
-- The owner's phone checks still to do, each in its block's "Phone check"
-  line: Blocks 3, 4, 5, 6, 8, 11, 12, 13 and 14.
-  Block 5's check adds: a wrong code, a recovery code, and Back with the
-  dialog open, as its PR said.
-- The icon's label, which Dropdowns' #727 drops: settled when it merges
-  (Analysis, "The run of 2026-12-12").
-- `badgeEl`, left in `components.js` with no caller since Block 14 (D11-A;
-  Analysis).
+- The owner's phone checks still to do: Block 5's, still open (a wrong code, a
+  recovery code, and Back with the dialog open, as its PR said); Blocks 6 and
+  13, checked again after Blocks 15 to 19, since F1 to F6 were found in them;
+  and those of Blocks 15 to 22 once built.
+  Blocks 3, 4, 8, 11, 12 and 14 passed on 2026-12-13.
+- F6's retry: Store login with a code of a later step than the server's last
+  sign-in (the owner's, still open); Block 17's case shows the cause either way.
+- The owner's answers of 2026-12-17 (D30-A and D30-F, D31-D, D32-A) are in;
+  Blocks 22, 17 and 20 are written to them.
+- Settled on `main` since v1.3: the icon's label (Dropdowns' #727 drew the
+  row's icon decorative) and `badgeEl` (removed with no caller left, #734);
+  nothing of them is left to carry.
+- The retirement comes after Blocks 15 to 22; AP ServerTrust's Blocks 8 and 10
+  are merged and no longer a wait.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v1.3, with Blocks 13 and 14`
+- The plan: `chore(aps): +AppPages v1.4, with Blocks 15 to 22`
 - Block 1: `feat(app): A server's fingerprint copies from its Info page and
   its trust sheet`
 - Block 2: `build(ui): The app's bundle refuses a part that needs the
@@ -1143,6 +2336,21 @@ The plan is built; it does not retire until each of these is settled.
   user with both factors is tested`
 - Block 14: `feat(app): A server's row in the app is the shared list row,
   its ⋯ right-most`
+- Block 15: `merge(AppPages/Block-15): Back on a server's page closes what is
+  open, and leaving asks twice`
+- Block 16: `merge(AppPages/Block-16): The password dialog keeps a wrong
+  password, selected`
+- Block 17: `merge(AppPages/Block-17): A TOTP code used once is tested, and one
+  this device took says so`
+- Block 18: `merge(AppPages/Block-18): The app's password dialog has its eye
+  from the server's /healthz`
+- Block 19: `merge(AppPages/Block-19): The app hands the authenticator link to
+  Android`
+- Block 20: `merge(AppPages/Block-20): A signed-in server's ⋯ offers the
+  server's pages`
+- Block 21: `merge(AppPages/Block-21): A server's ⋯ sits inside its row's frame`
+- Block 22: `merge(AppPages/Block-22): The app and a server's page say what cannot
+  work together, before a step fails`
 
 Pull request titles: `merge(AppPages/Block-<n>): <headline>`; Blocks 3
 and 4: `merge(AppPages/Blocks-3-4): Back closes what is open, and Forget
@@ -1174,3 +2382,24 @@ login and Sign out of all ask`.
   item 22 named under "Not this plan's"; the run's findings folded in; the
   phone checks and the open points listed before the retirement; reviewed
   by an Opus sub-agent before its commit, and its findings worked in.
+- v1.4 (2026-12-16): by `PLAN+`, on the code of `main` at the merge of #767 ("merge:
+  maint/0.18 into main, with the discovery sockets' ports in the server's
+  tests"); Blocks 15 to 22 added for the owner's
+  phone round of 2026-12-13 (F1 to F8, F12) and the version check the owner
+  asked for in this plan on 2026-12-16; D29-A of 2026-12-14 recorded, D30 to
+  D32 asked; F9, F10 and F11 recorded as not this plan's; each finding read
+  again in the code (Analysis), the collisions with AP Dropdowns, AP UiCleanup,
+  AP ServerTrust (#764, Block 10) and AP SecondFactor written down with the
+  ServerTrust session's answer of 2026-12-16; "The stop, held" and "Before the
+  retirement" made current.
+  Reviewed on Opus before the gate: three must-fixes (Open at start, the masked
+  wrong password, a hash) and sixteen should-fixes worked in;
+  D30's options ordered with `min` and the features first (A);
+  ServerTrust's answer on the eye and on `external()` written in.
+  Brought to `main` as of #773 on 2026-12-17: ServerTrust's Blocks 8 and 10
+  merged (contract 12), UiCleanup v1.2 (F9 is its Block 12).
+  Brought to `main` as of #778 on 2026-12-17, with the owner's answers of that
+  day: D30-A+F, D31-D, D32-A; options D30-F and D31-D added from the owner's
+  questions.
+  A second Opus review of the owner's answers: two must-fixes (the notice on
+  the sign-in card, the bridge's call lists) and the rest worked in.

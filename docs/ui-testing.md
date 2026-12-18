@@ -440,6 +440,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the password asked again**
 
+- `assert_password_kept`:
+  the dialog's field after a wrong password, or the one whose code's step
+  ended: kept, masked, selected, its eye (where the page has one) offering to
+  show it, the next key replacing it.
 - `proofs_of`:
   the requests a page sends to a path with the password's proof.
 - `answer_ask`:

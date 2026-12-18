@@ -25,7 +25,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
+from helpers import (ASK_OPEN, assert_password_kept, eye_of, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
                      safe_route, scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -61,7 +61,9 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
     """With the suite's key, a key's Keep while unused saved is asked for
     the owner's password in the dialog, which has the focus in its field
     and names the user; a wrong password is said in the dialog, the
-    sign-in's own words, the field emptied; the right one sends the PUT
+    sign-in's own words, the password staying in the field, masked and
+    selected, though the eye showed it as it was sent, the eye offering to
+    show it again (AP AppPages v1.4, Block 16); the right one sends the PUT
     once more, the one PUT that carries the proof, and the key is kept,
     the address's failed checks forgotten. The next change asks again:
     Cancel closes the dialog, the users' line says why the change was
@@ -82,12 +84,15 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
         named_buttons(page, "the password asked")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the dialog"
         page.locator("#password-ask-input").fill("not-the-password")
+        eye_of(page, "password-ask-input").click()
+        assert page.locator("#password-ask-input").get_attribute("type") == "text", "the eye shows the password as it is sent"
         with page.expect_response(lambda r: r.url.endswith("/api/v1/login") and r.status == 401):
             ask.locator("button[type=submit]").click()
         wrong = page.evaluate("t('login.wrong')")
         assert wait_until(page, "document.querySelector('dialog.password-ask .password-ask-error').textContent === %r" % wrong, 5), \
             f"the wrong password said in the dialog: {ask.locator('.password-ask-error').text_content()!r}"
-        assert page.evaluate(ASK_OPEN) and page.locator("#password-ask-input").input_value() == "", "the dialog stays, its field emptied"
+        assert page.evaluate(ASK_OPEN), "the dialog stays"
+        assert_password_kept(page, "not-the-password", "a wrong password")
         assert puts == [({"idle_exempt": True}, False)], f"nothing sent again for a wrong password: {puts}"
         with page.expect_response(lambda r: r.request.method == "PUT" and KEY_TOKENS in r.url and r.status == 200):
             answer_ask(page, "owner", OWNER_PASSWORD)
