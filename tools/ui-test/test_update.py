@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from helpers import (VIEWER, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until, channel_routes,
+from helpers import (VIEWER, assert_error_x, close_result, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until, channel_routes,
                      unroute_channel)
 
 # The update's routes: its state, its check and the request to update.
@@ -502,6 +502,61 @@ def test_update_question_banner(page):
     banner.wait_for(state="hidden")
     assert puts == [{"version": "v0.0.2-test", "answer": "tonight"}], "Tonight answered: %r" % puts
     unroute_ask(page)
+
+
+# A refusal's line in the update question's box: its margin and height, and the box's height, at one look.
+ASK_ROOM = """([line, box]) => { const p = document.querySelector(line), css = getComputedStyle(p);
+  return {margin: css.marginTop + ' ' + css.marginBottom, line: p.getBoundingClientRect().height, box: document.querySelector(box).getBoundingClientRect().height}; }"""
+
+
+def test_update_question_refused_says_why_with_a_x(page, case, watch):
+    """An answer the box refuses is said under the question's buttons, in
+    the card and in the banner under the header, as one result line with a
+    × that closes it in both and gives the focus back to the button that
+    was pressed; the line takes a small margin (the banner's above only, the
+    card's above and below as its other lines have), so that the box grows
+    by the line's height and the margin above and no more, and
+    is as high as before once it is closed; the question stays, its
+    buttons on, and the next refusal is said again."""
+    watch.expected.append(("/api/v1/update/answer", 409))
+    ask_routes(page)
+    refused = "an update is already running"
+
+    def refuse(route):
+        if route.request.method != "PUT":
+            route.fallback()
+            return
+        route.fulfill(status=409, content_type="application/json", body=json.dumps({"error": refused}))
+    safe_route(page, "**/api/v1/update/answer", refuse)
+    show_view(page, "maint")
+    page.locator("#update-check").click()
+    page.locator("#update-card-ask").wait_for(state="visible")
+    assert page.locator("#update-ask").is_visible(), "the banner too"
+    # the card's own rule for its paragraphs (`.settings .update p`) gives its line 4px above and below, the banner's rule 4px above only
+    places = (("#update-card-ask-said", "#update-card-ask", "4px 4px"), ("#update-ask-said", "#update-ask", "4px 0px"))
+    before = {box: page.locator(box).bounding_box()["height"] for _, box, _ in places}
+    page.locator("#update-card-ask-skip").click()
+    want = page.evaluate("(e) => t('update.askFailed', {error: e})", refused)
+    for said, box, margin in places:
+        assert wait_until(page, "document.querySelector(%s)?.textContent === %s" % (json.dumps(said), json.dumps(want)), 5), \
+            "the refusal said in %s: %r" % (said, page.locator(box).text_content())
+        assert page.locator(said).get_attribute("class").split() == ["small", "warn-text", "update-ask-said", "bad", "result-closable"], "a result line with a ×"
+        room = page.evaluate(ASK_ROOM, [said, box])
+        assert room["margin"] == margin, f"a small margin as the place's lines have it, not the paragraph's browser default: {room}"
+        assert abs(room["box"] - before[box] - (room["line"] + 4)) <= 1, \
+            f"the box grows by the line and its margin above and no more (the one below goes out through the card, within the banner's padding there is none): {room}, before {before[box]}"
+    assert_error_x(page, "#update-card-ask-said", ["#update-helper"])  # under the card; nothing under the banner is the line's concern
+    assert_error_x(page, "#update-ask-said")
+    assert page.locator("#update-card-ask-skip").is_enabled() and page.locator("#update-ask-skip").is_enabled(), "the question stays, its buttons on"
+    close_result(page, "#update-card-ask-said", focus="#update-card-ask-skip")
+    for said, box, _ in places:
+        assert wait_until(page, "document.querySelector(%s).classList.contains('hidden')" % json.dumps(said), 5), "the × closes it in %s" % said
+        assert abs(page.locator(box).bounding_box()["height"] - before[box]) <= 1, f"{box} as high as before"
+    page.locator("#update-ask-skip").click()
+    for said, _, _ in places:
+        assert wait_until(page, "document.querySelector(%s)?.classList.contains('hidden') === false" % json.dumps(said), 5), "the next refusal is said again in %s" % said
+    unroute_ask(page)
+    show_view(page, "tiles")
 
 
 def test_update_question_in_software(page):

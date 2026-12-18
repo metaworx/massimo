@@ -22,8 +22,29 @@ export interface Outcome {
   ok: boolean;
   /** A state or a field's hint, not a result: its line has no × and no time. */
   state?: boolean;
-  /** The control that caused it, which its line's × gives the focus back to. */
-  from?: HTMLElement | null;
+  /**
+   * The control that caused it, which its line's × gives the focus back to:
+   * the control, or a function that finds it when the × is pressed, for one
+   * that is drawn after the line or in place of the control that caused it.
+   */
+  from?: HTMLElement | null | (() => HTMLElement | null);
+}
+
+const outcomes = new WeakMap<object, Outcome>();
+
+/**
+ * outcomeOf is the outcome of a line that is drawn from a state object (a
+ * plan, a result, a stored failure), made again at each drawing in made: the
+ * one Outcome for as long as the object stands, its text taken anew, so that
+ * the × and the time kept with an outcome (result.tsx) stay with the line
+ * drawn again and its words follow the page's language; a new object is a new
+ * line, one the × has not closed. One line to an object.
+ */
+export function outcomeOf(of: object, made: Outcome): Outcome {
+  const kept = outcomes.get(of);
+  if (kept) return Object.assign(kept, made);
+  outcomes.set(of, made);
+  return made;
 }
 
 /** Cancelled is an action the person called off while it ran, at a question it asked: nothing was changed, and nothing is said. */

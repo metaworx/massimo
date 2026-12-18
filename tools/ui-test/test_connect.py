@@ -31,7 +31,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, assert_error_x, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
@@ -2694,6 +2694,10 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert len(sets) == 1 and isinstance(sets[0][1], str), f"the session went to the app first: {sets}"
     assert page.locator("#login-form").is_hidden() and page.locator("#login-keep-retry").is_visible()
     named_buttons(page, "the login not kept")
+    assert page.locator("#login-keep-failed-text").get_attribute("class").split() == ["small", "bad", "result-closable"], "the failure is a result line with a ×"
+    assert_error_x(page, "#login-keep-failed-text", ["#login-keep-skip", "#login-keep-retry"], field="#login-keep-retry")
+    assert page.locator("#login-keep-failed").is_visible() and page.locator("#login-keep-failed-text").is_hidden(), \
+        "closed, the card keeps Skip and Try again without the reason, and the empty line has no room"
     page.locator("#login-keep-retry").click()
     wait_rooms(page)
     assert len(bridge_calls(page, "login.keep")) == 2, "Try again asks again"

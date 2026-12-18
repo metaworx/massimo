@@ -25,7 +25,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, assert_password_kept, eye_of, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
+from helpers import (ASK_OPEN, assert_error_x, assert_password_kept, eye_of, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
                      safe_route, scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -93,6 +93,8 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
             f"the wrong password said in the dialog: {ask.locator('.password-ask-error').text_content()!r}"
         assert page.evaluate(ASK_OPEN), "the dialog stays"
         assert_password_kept(page, "not-the-password", "a wrong password")
+        assert_error_x(page, "dialog.password-ask .password-ask-error", ["dialog.password-ask .form-cancel", "dialog.password-ask button[type=submit]"],
+                       field="#password-ask-input")
         assert puts == [({"idle_exempt": True}, False)], f"nothing sent again for a wrong password: {puts}"
         with page.expect_response(lambda r: r.request.method == "PUT" and KEY_TOKENS in r.url and r.status == 200):
             answer_ask(page, "owner", OWNER_PASSWORD)

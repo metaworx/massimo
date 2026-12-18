@@ -22,7 +22,7 @@ so each test starts from nothing and takes away what it made
 import json
 
 from conftest import api_call, backups_cleaned
-from helpers import (ASK_OPEN, OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, scaled_ms, show_view, start_pushed, unhold, wait_held,
+from helpers import (ASK_OPEN, OWNER_PASSWORD, PROOF_HEADER, answer_ask, assert_error_x, close_result, named_buttons, safe_route, scaled_ms, show_view, start_pushed, unhold, wait_held,
                      wait_until, BACKUPS_API, BACKUPS_CARD, BACKUP_KEYS_API, BACKUP_TARGETS_API, data_path, page_text)
 
 DIALOG = "dialog.sb-restore-dialog"
@@ -321,12 +321,98 @@ def test_restore_refused_with_its_list(page, case, watch):
         assert refused.locator("p.bad").inner_text() == said, f"the refusal in the page's language: {refused.inner_text()}"
         rows = refused.locator(".sb-restore-missing li").all_inner_texts()
         assert rows == [page_text(page, "serverbackup.restore.missingRow", name="olga", table="users", by="cube_users")], rows
+        assert_error_x(page, ".sb-restore-refused p.bad", [f"{DIALOG} .sb-restore-choose .form-cancel", "#sb-restore-next"])
         assert posts == [{"key_file": "AGE-SECRET-KEY-1PLACEHOLDER", "scopes": ["cube:KEQ0000100"], "take_identity": False, "env": False, "tls": False}], posts
         assert page.locator("#sb-restore-scope-cube-KEQ0000100").is_checked(), "the choice kept"
         tick(page, "sb-restore-scope-settings")
         assert page.locator(".sb-restore-refused").count() == 0, "another choice: the refusal goes"
         page.keyboard.press("Escape")
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
+    finally:
+        page.unroute(RESTORE)
+        page.unroute(PLAN)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_a_refusal_closes_with_its_rows_and_comes_back_with_the_next(page, case, watch):
+    """The refusal of a choice is a result line whose × closes it with the
+    rows it lists (the dialog stays, the choice kept); a refusal that comes
+    next, the same words from a new answer, is shown again."""
+    watch.expected.append(("/restore", 409))
+    uuid, _ = made_backup(case)
+    sent, posts = [], []
+    stub_plan(page, uuid, sent)
+
+    def restore(route):
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=409, content_type="application/json", body=json.dumps({
+            "error": "store: the restore names rows this server lacks", "code": "server_restore_missing",
+            "report": {"missing": [{"table": "users", "uuid": "u-1", "name": "olga", "by": "cube_users"}]}}))
+    safe_route(page, RESTORE, restore)
+    try:
+        open_dialog(page, uuid)
+        page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
+        page.locator("#sb-restore-open").click()
+        page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
+        tick(page, "sb-restore-scope-cube-KEQ0000100")
+        for n in (1, 2):
+            page.locator("#sb-restore-next").click()
+            page.locator(".sb-restore-confirm").wait_for(timeout=scaled_ms(10))
+            page.locator("#sb-restore-run").click()
+            refused = page.locator(".sb-restore-refused")
+            refused.wait_for(timeout=scaled_ms(10))
+            assert len(posts) == n and refused.locator(".sb-restore-missing li").count() == 1, f"the refusal {n} with its rows: {posts}"
+            close_result(page, ".sb-restore-refused p.bad", focus="#sb-restore-next")
+            refused.wait_for(state="detached", timeout=scaled_ms(10))
+            assert page.locator(".sb-restore-choose").count() == 1 and page.locator("#sb-restore-scope-cube-KEQ0000100").is_checked(), \
+                "closed with its rows, the choice kept in the dialog"
+        page.keyboard.press("Escape")
+        assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
+    finally:
+        page.unroute(RESTORE)
+        page.unroute(PLAN)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_an_error_after_the_store_changed_has_a_x(page, case, watch):
+    """A restore whose store changed before a file failed (500 with the
+    answer) shows its outcome with the error in a result line, which has a
+    × that moves neither the dialog's Close nor the focus from the
+    outcome's heading; the × closes the line and the dialog stays."""
+    watch.expected.append(("/restore", 500))
+    uuid, _ = made_backup(case)
+    sent, posts = [], []
+    stub_plan(page, uuid, sent)
+    failure = "serverbackup: the file /etc/massimo/env could not be put in place"
+
+    def restore(route):
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=500, content_type="application/json", body=json.dumps({
+            "error": failure, "restart": {"started": False, "blocked": "no service manager to start the server again"},
+            "before_backup": "b-1", "restored_at": "2026-11-27T10:00:05Z", "scopes": ["settings"], "report": {}, "files": []}))
+    safe_route(page, RESTORE, restore)
+    try:
+        open_dialog(page, uuid)
+        page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
+        page.locator("#sb-restore-open").click()
+        page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
+        tick(page, "sb-restore-scope-settings")
+        page.locator("#sb-restore-next").click()
+        page.locator(".sb-restore-confirm").wait_for(timeout=scaled_ms(10))
+        page.locator("#sb-restore-run").click()
+        page.locator(".sb-restore-done").wait_for(timeout=scaled_ms(10))
+        assert posts, "the restore sent"
+        said = page_text(page, "serverbackup.restore.error", error=failure)
+        assert page.locator("#sb-restore-error").inner_text() == said, f"the error in the page's language: {page.locator('#sb-restore-error').inner_text()!r}"
+        assert page.locator("#sb-restore-error").get_attribute("class").split() == ["small", "bad", "result-closable"], "its classes"
+        assert_error_x(page, "#sb-restore-error", [".sb-restore-done .actions button"])
+        assert "sb-restore-h" in focused(page), "the outcome's heading keeps the focus"
+        close_result(page, "#sb-restore-error", focus=".sb-restore-done .sb-restore-h")
+        assert page.locator(".sb-restore-done").is_visible() and wait_until(page, f"document.querySelector('{DIALOG}').open", 1), "the outcome stays"
+        page.locator(".sb-restore-done button.primary").click()
+        assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
     finally:
         page.unroute(RESTORE)
         page.unroute(PLAN)

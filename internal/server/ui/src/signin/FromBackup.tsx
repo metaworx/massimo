@@ -54,7 +54,7 @@
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { NewBoxBackup, ServerBackupKind, ServerRestorePlan, ServerRestoreResult } from "../api";
-import type { Outcome } from "../shared/action";
+import { type Outcome, outcomeOf } from "../shared/action";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Field, NumberField, Select, Switch, TextField } from "../shared/field";
@@ -502,7 +502,7 @@ export function FromBackup() {
               {(keys.former_added || 0) > 0 && <p id="new-box-keys-former">{t("newBox.keysFormer", { n: String(keys.former_added) })}</p>}
             </div>
           )}
-          {refused && <p id="new-box-refused" class="notice small" role="alert">{refused}</p>}
+          <ResultLine id="new-box-refused" cls="notice small" role="alert" res={plan && refused ? outcomeOf(plan, { text: refused, ok: false }) : null} />
         </div>
       )}
       <ResultLine id="new-box-msg" cls="small" role="status" res={said} />

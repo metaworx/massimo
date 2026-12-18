@@ -1052,6 +1052,19 @@ hence `failed_checks_forgotten`.
   the browser's close request, the Back of a phone's browser, closes it and
   leaves a held one, an Escape from a body node leaves it, and a click on its
   backdrop closes no box that floats under it.
+- `test_error_lines.py`, the errors that dialogs and forms drew by hand
+  (AP UiCleanup, Block 6):
+  the password dialog's line stands empty in the accessibility tree,
+  with its alert role and no room, until an error is said in it;
+  a wrong password is said with a × that moves neither its buttons
+  nor the focus from the field, axe finds nothing,
+  the × closes it and gives the focus back to the field the wrong password
+  emptied, and the same words said again are a line again;
+  the first password's refusal before it asks is the same.
+  The other errors of dialogs and forms are checked with `assert_error_x`
+  where their tests make them (`test_second_factor.py`,
+  `test_server_restore.py`, `test_new_box.py`, `test_repair.py`,
+  `test_update.py`, `test_connect.py`).
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,

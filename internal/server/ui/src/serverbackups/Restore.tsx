@@ -27,12 +27,14 @@
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ServerRestoreReport } from "../api";
+import { outcomeOf } from "../shared/action";
 import { Notice, ResultLine } from "../shared/badge";
 import { Modal } from "../shared/dialog";
 import { Field, Switch } from "../shared/field";
 import { FileButton } from "../shared/file";
 import { useLook } from "../shared/look";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
+import { closedOf } from "../shared/result";
 import { fmtWhen } from "../shared/time";
 import {
   backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, confirmAccounts, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
@@ -50,13 +52,20 @@ function countsOf(report?: ServerRestoreReport): Record<string, { restored: numb
   return out;
 }
 
-/** Refusal is why the choice, or every scope together, would be refused, and the rows missing it lists. */
+/** The control each × here gives the focus back to, found as it is pressed: Restore…, which the choice has in place of the one that was pressed, and the outcome's heading, where the step takes the focus as it is shown. */
+const NEXT = () => document.getElementById("sb-restore-next");
+const HEADING = () => document.querySelector<HTMLElement>(".sb-restore-done .sb-restore-h");
+
+/** Refusal is why the choice, or every scope together, would be refused, and the rows missing it lists; its × closes both. */
 function Refusal() {
   useLook();
   if (!rs.refused) return null;
+  const said = outcomeOf(rs.refused, {
+    text: t(rs.refusedAll ? "serverbackup.restore.refusedAll" : "serverbackup.restore.refused", { error: refusalText(rs.refused) }), ok: false, from: NEXT });
+  if (closedOf(said).value) return null;
   return (
     <div class="sb-restore-refused" role="alert">
-      <p class="small bad">{t(rs.refusedAll ? "serverbackup.restore.refusedAll" : "serverbackup.restore.refused", { error: refusalText(rs.refused) })}</p>
+      <ResultLine res={said} cls="small" />
       {rs.missing.length > 0 && (
         <>
           <p class="small">{t("serverbackup.restore.missing")}</p>
@@ -346,7 +355,7 @@ function DoneStep({ focus }: { focus: Ref<HTMLElement> }) {
     <div class="sb-restore-step sb-restore-done">
       <h4 ref={focus as Ref<HTMLHeadingElement>} tabIndex={-1} class="sb-restore-h">{t("serverbackup.restore.doneTitle")}</h4>
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
-      {r.error && <p id="sb-restore-error" class="small bad">{t("serverbackup.restore.error", { error: refusalText(r) })}</p>}
+      {r.error && <ResultLine id="sb-restore-error" cls="small" res={outcomeOf(r, { text: t("serverbackup.restore.error", { error: refusalText(r) }), ok: false, from: HEADING })} />}
       {lost > 0 && <Notice role="note" text={tn("serverbackup.restore.secretsLost", lost)} />}
       {(r.report?.accounts_only?.accounts || []).length > 0 && <Notice id="sb-restore-no-passwords" role="note" text={t("serverbackup.restore.restrictedDone")} />}
       {r.before_backup_time && r.restored_at && (

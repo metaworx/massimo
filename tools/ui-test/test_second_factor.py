@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -100,6 +100,7 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages
         page.locator(SUBMIT).click()
         says(page, "#login-second .second-error", "second.wrong", {"tries": 2})
         assert field.input_value() == "", "the field emptied"
+        assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
 
         field.fill(totp_code(secret))
         page.locator(SUBMIT).click()
@@ -409,6 +410,7 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
         page.locator(SEND).click()
         says(page, REFUSED, "factor.wrongCode")
         assert field.input_value() == "", "the field emptied"
+        assert_error_x(page, REFUSED, [".factor-form .factor-cancel", SEND], field="#me-factor-code")
         assert not factor_of(name)["enabled"], "nothing is on"
 
         page.locator(".factor-form .switch").click()
@@ -499,6 +501,7 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         page.locator(YES).click()
         page.locator("#me-factor-again").wait_for()
         says(page, ".factor-renew .second-error", "err.2fa_code_needed")
+        assert_error_x(page, ".factor-renew .second-error", [YES], back="#me-factor-again")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator("#me-factor-again").fill(new[0])
         page.locator(YES).click()
@@ -563,6 +566,7 @@ def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, g
         page.locator("#login-code").fill("aaaaa-aaaaa")
         page.locator(SUBMIT).click()
         says(page, "#login-second .second-error", "err.2fa_setup_code_wrong")
+        assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
         after_the_one_time_code(page, name, code)
         assert scroll_width(page) <= case.width, "no horizontal scroll with the setup"
         says(page, "#login-second .second-later", "second.later")
@@ -900,6 +904,8 @@ def test_a_one_time_code_unlocks_only_this_time(new_context, case, watch, guard,
         page.locator("#unlock-code").fill("aaaaa-aaaaa")
         dialog.locator(".unlock-once").click()
         says(page, "dialog.unlock-ask .unlock-error", "err.2fa_setup_code_wrong")
+        assert_error_x(page, "dialog.unlock-ask .unlock-error", ["dialog.unlock-ask .unlock-cancel", "dialog.unlock-ask .unlock-once", "dialog.unlock-ask .unlock-setup"],
+                       field="#unlock-code")
         page.locator("#unlock-code").fill(code)
         dialog.locator(".unlock-once").click()
         assert new_code_shown(page) != code, "the next code"
@@ -933,6 +939,7 @@ def test_a_limited_session_with_a_factor_is_unlocked_by_its_code(new_context, ca
         page.locator("#unlock-code").fill(wrong_totp(secret))
         page.locator("dialog.unlock-ask button[type=submit]").click()
         says(page, "dialog.unlock-ask .unlock-error", "factor.wrongCode")
+        assert_error_x(page, "dialog.unlock-ask .unlock-error", ["dialog.unlock-ask .form-cancel", "dialog.unlock-ask button[type=submit]"], field="#unlock-code")
         page.locator("dialog.unlock-ask .form-cancel").click()
 
         refused = []
@@ -1121,6 +1128,7 @@ def test_the_sign_in_sets_it_up(new_context, case, watch, guard, after_pages):
         page.locator(SUBMIT).click()
         says(page, "#login-second .second-error", "factor.wrongCode")
         assert field.input_value() == "", "the field emptied"
+        assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
 
         field.fill(totp_code(secret))
         page.locator(SUBMIT).click()
@@ -1269,6 +1277,7 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         page.locator("#me-factor-one-time").fill("aaaaa-aaaaa")
         page.locator(SEND).click()
         says(page, REFUSED, "err.2fa_setup_code_wrong")
+        assert_error_x(page, REFUSED, [".factor-form .factor-cancel", SEND], field="#me-factor-one-time")
         badge_says(page, "warn", page_text(page, "factor.badgeRequired"))
         page.locator("#me-factor-one-time").fill(code)
         page.locator(SEND).click()

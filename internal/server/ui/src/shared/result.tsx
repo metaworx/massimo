@@ -32,8 +32,8 @@ interface Life {
   closed: Signal<boolean>;
   /** Its time, from the first drawing on, run while one of its lines is seen and none held (countdown.ts). */
   clock: Countdown;
-  /** The control that caused it, undefined before its line is drawn. */
-  from?: HTMLElement | null;
+  /** The control that caused it, or the function that finds it, undefined before its line is drawn. */
+  from?: HTMLElement | null | (() => HTMLElement | null);
 }
 
 const lives = new WeakMap<Outcome, Life>();
@@ -167,7 +167,7 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
   const hold = useHold(life?.clock ?? null, ref, !!shown || !!kept);
   const close = () => {
     if (!life || !res || !ref.current) return;
-    giveBack(ref.current, life.from); // before the × is gone
+    giveBack(ref.current, typeof life.from === "function" ? life.from() : life.from); // before the × is gone
     closeResult(res);
   };
   return (

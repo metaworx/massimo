@@ -45,6 +45,7 @@
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { ResultLine, useError } from "./badge";
 import { PageModal } from "./dialog";
 import { FormFooter } from "./field";
 import { type AskHost, type AskProvider, type AskWay, offers, webHost } from "./host";
@@ -215,7 +216,7 @@ function Code({ wait, onCancel }: { wait: CodeWait; onCancel: () => void }) {
 /** WithPassword asks for the user's password, then the code of a second factor, and answers its proof (signIn with the purpose proof). */
 function WithPassword({ a }: { a: Asking }) {
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const code = useCodeHere(a.host);
@@ -238,7 +239,7 @@ function WithPassword({ a }: { a: Asking }) {
     } catch (e) {
       if (code.gone()) return;
       // a wrong password stays in the field, masked at the submit (PasswordInput), and selected
-      setError(failedText(e));
+      setError(failedText(e), input.current);
       input.current?.focus();
       input.current?.select();
     } finally {
@@ -253,7 +254,7 @@ function WithPassword({ a }: { a: Asking }) {
       <input type="text" name="username" autocomplete="username" value={a.user} readOnly hidden />
       <PasswordField label={t("passwordAsk.password")} id="password-ask-input" name="password" autocomplete="current-password" required
         value={password} set={setPassword} inputRef={input} />
-      <p class="small bad password-ask-error" role="alert">{error}</p>
+      <ResultLine cls="small password-ask-error" role="alert" res={error} kept />
       <FormFooter submit={t("passwordAsk.send")} busy={busy} off={!password} cancel={() => a.done(null)} />
     </form>
   );
@@ -267,7 +268,7 @@ function FirstPassword({ a }: { a: Asking }) {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [refused, setRefused] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const [busy, setBusy] = useState(false);
   // The password once set: a sign-in that failed after it is tried again
   // alone, since the PUT would now be asked.
@@ -285,10 +286,11 @@ function FirstPassword({ a }: { a: Asking }) {
     // what the form refuses of what is typed, said before it waits for the list of common passwords
     const refuses = () => {
       const problem = newPasswordProblem(password, again, [a.user]);
-      setError(!problem || problem.rule || problem.again ? "" : problem.text);
+      const field = (problem?.again ? againRef : newRef).current;
+      setError(!problem || problem.rule || problem.again ? "" : problem.text, field);
       if (!problem) return false;
       if (problem.rule) setRefused((r) => r + 1);
-      (problem.again ? againRef : newRef).current?.focus();
+      field?.focus();
       return true;
     };
     if (!setPw.current && listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
@@ -304,7 +306,7 @@ function FirstPassword({ a }: { a: Asking }) {
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });
     } catch (e) {
-      if (!code.gone()) setError(failedText(e));
+      if (!code.gone()) setError(failedText(e), newRef.current);
     } finally {
       setBusy(false);
     }
@@ -316,7 +318,7 @@ function FirstPassword({ a }: { a: Asking }) {
       <NewPassword ids={["password-ask-new", "password-ask-again"]} label={t("users.password")} value={password} set={setPassword}
         again={again} setAgain={setAgain} inputRef={newRef} againRef={againRef} context={() => [a.user]} refused={refused} suggest />
       {listWait.question}
-      <p class="small bad password-ask-error" role="alert">{error}</p>
+      <ResultLine cls="small password-ask-error" role="alert" res={error} kept />
       <FormFooter submit={t("passwordAsk.send")} busy={busy} cancel={() => a.done(null)} />
     </form>
   );
@@ -330,7 +332,7 @@ function FirstPassword({ a }: { a: Asking }) {
  */
 function WithProvider({ a }: { a: Asking }) {
   const [providers, setProviders] = useState<AskProvider[] | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   useEffect(() => {
     if (a.host.inApp() || !a.host.providers) {
       setProviders([]);
@@ -360,7 +362,7 @@ function WithProvider({ a }: { a: Asking }) {
           ))}
         </p>
       )}
-      <p class="small bad password-ask-error" role="alert">{error}</p>
+      <ResultLine cls="small password-ask-error" role="alert" res={error} kept />
       <FormFooter cancel={() => a.done(null)} />
     </div>
   );
@@ -378,7 +380,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
   const [factor, setFactor] = useState(asked.current === true);
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<{ proof?: string; setup_code: string; setup_code_expires_at?: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -407,7 +409,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
       if (a.host.signedOut()) a.done(null); // signed out meanwhile
       // the factor's flag could not be read, and the server wants its code: the field for it is shown now
       if ((e as { code?: string }).code === "2fa_code_needed") setFactor(true);
-      setError((e as Error).message);
+      setError((e as Error).message, input.current);
     } finally {
       setBusy(false);
     }
@@ -428,7 +430,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
         <label><span>{t("factor.offCode")}</span> <input type="text" id="password-ask-factor" class="mono" name="code" autocomplete="one-time-code"
           autocapitalize="none" spellcheck={false} value={second} onInput={(ev) => setSecond(ev.currentTarget.value)} /></label>
       )}
-      <p class="small bad password-ask-error" role="alert">{error}</p>
+      <ResultLine cls="small password-ask-error" role="alert" res={error} kept />
       <FormFooter submit={t("passwordAsk.send")} busy={busy} off={!code.trim() || (factor && !second.trim())} cancel={() => a.done(null)} />
     </form>
   );

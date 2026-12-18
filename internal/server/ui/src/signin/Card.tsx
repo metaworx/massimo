@@ -76,6 +76,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { outcomeOf } from "../shared/action";
 import { app, readApp, toServers } from "../shared/app";
 import { ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
@@ -402,7 +403,7 @@ export function Card() {
           </div>
         </form>
         <div id="login-keep-failed" class={"login-keep-failed" + hid(!keepFailed)}>
-          <p id="login-keep-failed-text" class="small" role="alert">{keepFailed || ""}</p>
+          <ResultLine id="login-keep-failed-text" cls="small" role="alert" res={keepFailed && outcomeOf(keepFailed, { ...keepFailed, from: () => retryRef.current })} />
           <div class="actions">
             <button type="button" id="login-keep-skip" onClick={() => keepChosen(false)}>{t("login.keepSkip")}</button>
             <button ref={retryRef} type="button" id="login-keep-retry" class="primary" onClick={() => keepChosen(true)}>{t("login.keepRetry")}</button>

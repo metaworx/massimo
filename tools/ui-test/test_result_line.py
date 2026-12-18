@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from helpers import AUTO_TILE, has_focus, hold, pause_clock, reading_ms, released, safe_route, show_view, unhold, wait_held, wait_until
+from helpers import AUTO_TILE, close_result, hold, pause_clock, reading_ms, released, safe_route, show_view, unhold, wait_held, wait_until, x_room
 
 SETPOINT = "**/api/v1/cubes/*/rooms/*/setpoint"
 SETTINGS = "**/api/v1/settings"
@@ -71,15 +71,9 @@ def test_a_success_goes_after_its_automatic_time(page, case):
         close = page.locator(line + " .result-x")
         assert close.is_visible() and close.get_attribute("aria-label") == page.evaluate("t('action.close')"), "a × named Close"
         assert close.get_attribute("data-tip") == page.evaluate("t('action.close')") and close.get_attribute("title") is None, "its tooltip the page's, no title"
-        sizes = page.evaluate("""(s) => { const p = document.querySelector(s), b = p.querySelector('.result-x');
-          const height = () => p.getBoundingClientRect().height;
-          const box = b.getBoundingClientRect(), withIt = height();
-          b.style.display = 'none'; p.classList.remove('result-closable');
-          const without = height();
-          b.style.display = ''; p.classList.add('result-closable');
-          return {width: box.width, high: box.height, withIt, without}; }""", line)
+        sizes = x_room(page, line)
         assert sizes["width"] >= 24 and sizes["high"] >= 24, f"24 px to press: {sizes}"
-        assert sizes["withIt"] == sizes["without"], f"the × makes the tile no taller: {sizes}"
+        assert sizes["with"] == sizes["without"], f"the × makes the tile no taller: {sizes}"
         page.clock.run_for(stays(page, line) - 200)
         assert drawn(page, line), f"still there just under {stays(page, line)} ms on"
         page.clock.run_for(400)
@@ -109,8 +103,7 @@ def test_an_error_stays_until_closed_and_stays_closed(page, case, watch):
         pause_clock(page)
         page.clock.run_for(31000)
         assert drawn(page, line) and page.locator(line).inner_text() == said, "an error stays"
-        page.locator(line + " .result-x").click()
-        assert gone(page, line), "closed by its ×"
+        close_result(page, line)
         page.clock.resume()
         page.evaluate("async () => { await loadRooms(); }")
         show_view(page, "maint")
@@ -176,18 +169,14 @@ def test_close_gives_the_focus_back(page, case):
         assert wait_held(page, held), "Auto sent"
         released(page, held[0], **taken)
         assert has_class(page, line, "ok"), "taken"
-        page.locator(line + " .result-x").click()
-        assert gone(page, line), "closed"
-        assert has_focus(page, sel + " .mode-auto", 5), "the focus back on Auto"
+        close_result(page, line, focus=sel + " .mode-auto")
         page.locator(sel + " .step-plus").click()
         page.locator(sel + " .pending-save").click()
         assert wait_held(page, held, n=2), "the stepped setpoint sent"
         released(page, held[1], **taken)
         assert has_class(page, line, "ok"), "the stepped setpoint taken"
         assert wait_until(page, "document.querySelector(%s).classList.contains('hidden')" % json.dumps(sel + " .pending-row"), 5), "Save gone"
-        page.locator(line + " .result-x").click()
-        assert gone(page, line), "closed"
-        assert has_focus(page, sel + " .room-name-btn", 5), "the focus on the tile's title"
+        close_result(page, line, focus=sel + " .room-name-btn")
     finally:
         unhold(page, SETPOINT, held)
 
@@ -269,9 +258,7 @@ def test_close_leaves_what_was_used_elsewhere(page, case):
         other.locator(".tile-info").click()
         released(page, held[0], status=200, content_type="application/json", body="{}")
         assert has_class(page, line, "ok"), "taken"
-        page.locator(line + " .result-x").click()
-        assert gone(page, line), "closed"
-        assert has_focus(page, sel + " .room-name-btn", 5), "the focus on the title of the line's tile"
+        close_result(page, line, focus=sel + " .room-name-btn")
     finally:
         unhold(page, SETPOINT, held)
 
@@ -329,10 +316,8 @@ def test_a_rows_close_gives_the_focus_back_to_its_list(page, case):
         page.keyboard.press("Escape")
         page.locator(warn).select_option("180")
         assert has_class(page, msg, "ok"), "saved"
-        page.locator(msg + " .result-x").click()
-        assert wait_until(page, "document.querySelector(%s).textContent === ''" % json.dumps(msg), 5), "emptied"
+        close_result(page, msg, focus=warn)
         assert drawn(page, msg) and not page.locator(msg + " .result-x").is_visible(), "the empty line in its place, without its ×"
-        assert has_focus(page, warn, 5), "the focus back on the list"
     finally:
         page.unroute(SETTINGS)
         show_view(page, "tiles")
