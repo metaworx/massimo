@@ -201,6 +201,29 @@ at the server's check of the proxy's certificate:
 the check starts when System Info is opened through the proxy
 and repeats at most once a day.
 
+### The link that adds the server to the app
+
+The link of System info's **Add to the Android app**, of `massimo link`
+and of `GET /api/v1/app-link` names the address the phone reaches the server at.
+Where `MASSIMO_PUBLIC_URL` is not set and the proxy's certificate files
+are given, the link takes that address from them:
+where the certificates' DNS names (the Subject Alternative Names)
+are exactly one host name in all the files,
+it carries `https://<that name>`, on the default port,
+as if `MASSIMO_PUBLIC_URL` had it.
+No wildcard name counts, nor an address, nor the certificate's Common Name,
+and a file that does not read is passed over.
+The files are read each time the link is read,
+so that a renewed certificate is followed.
+Several names, none or a wildcard alone give no address from the files:
+then `MASSIMO_PUBLIC_URL` is to be set,
+and System info says which of the two it is
+where the certificates are why there is no address.
+`MASSIMO_PUBLIC_URL`, where it is set, always wins.
+This changes the link alone:
+the signed answer, the announcement's `url`
+and the origins the server vouches for stay as they are.
+
 ## nginx
 
 ```nginx
