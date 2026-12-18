@@ -1038,7 +1038,14 @@ the same commit as `app/android/signing/fdroid-cert.pem`;
 `packaging/fdroid/test.sh`, which the Debian package job runs, fails where the
 certificate is committed and the QR code is not, so that CI says so before a
 release's site build does.
-Its read-back test comes with the upward merge to `main`.
+`TestFDroidQRCodeHoldsTheCertificatesLink` of `internal/qrcode` reads the picture back,
+as that package's own tests read the codes it draws (`internal/qrcode/qrtest`),
+and requires the link it holds to be
+`https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint=`
+and the SHA-256 of the DER form of the committed certificate in capitals,
+which is what `build.sh` puts into the page.
+A certificate changed without a new picture,
+or a picture of another link, fails `go test`, in Vet and test.
 
 **What a thief of the key could do:** offer another app, or an old version of
 ours, to whoever uses the repository; not an update of the installed app,
