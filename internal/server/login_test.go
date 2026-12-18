@@ -151,11 +151,7 @@ func TestLoginOneAtATime(t *testing.T) {
 	s.opts.Store.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleViewer}, "pw", 0)
 	login := func(password string) *http.Response {
 		t.Helper()
-		resp, err := http.Post(ts.URL+"/api/v1/login", "application/json", strings.NewReader(`{"user":"anna","password":"`+password+`"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := testkit.Request(t, ts.URL, "POST", "/api/v1/login", "", `{"user":"anna","password":"`+password+`"}`, testkit.WithoutToken())
 		return resp
 	}
 	key := store.LockoutAddr("127.0.0.1")

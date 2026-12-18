@@ -5,7 +5,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -37,13 +36,8 @@ func TestUIServed(t *testing.T) {
 	t.Parallel()
 	ts := startServer(t, withOptions(Options{Token: "secret"})).ts
 	get := func(path string) (int, string, string) {
-		resp, err := http.Get(ts.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, resp.Header.Get("Content-Type"), string(body)
+		resp, body := testkit.Request(t, ts.URL, "GET", path, "", "", testkit.Raw())
+		return resp.StatusCode, resp.Header.Get("Content-Type"), body
 	}
 	// The page and its files are public even with a token configured.
 	if code, ct, body := get("/"); code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(body, `<script src="ui/app.js">`) {
@@ -112,9 +106,7 @@ func TestUIServed(t *testing.T) {
 	// The credits' ETag holds the digest of what is served, which carries
 	// the versions of Go and of the modules the binary was built with.
 	digest := sha256.Sum256(credits.JSON())
-	if resp, err := http.Get(ts.URL + "/ui/credits.json"); err != nil {
-		t.Fatal(err)
-	} else if resp.Body.Close(); !strings.HasSuffix(resp.Header.Get("ETag"), "/credits.json/"+hex.EncodeToString(digest[:8])+`"`) {
+	if resp, _ := testkit.Request(t, ts.URL, "GET", "/ui/credits.json", "", "", testkit.Raw()); !strings.HasSuffix(resp.Header.Get("ETag"), "/credits.json/"+hex.EncodeToString(digest[:8])+`"`) {
 		t.Fatalf("GET /ui/credits.json: ETag %q, want the list's digest %x in it", resp.Header.Get("ETag"), digest[:8])
 	}
 	// The credits, without a token: the bytes internal/credits serves.
@@ -165,11 +157,7 @@ func TestUIServed(t *testing.T) {
 	if purposes["any"] != 2 || purposes["maskable"] != 2 {
 		t.Fatalf("the manifest's icons by purpose: %v", purposes)
 	}
-	resp, err := http.Get(ts.URL + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	resp, _ := testkit.Request(t, ts.URL, "GET", "/", "", "", testkit.Raw())
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval';") || strings.Contains(csp, "'unsafe-eval'") && !strings.Contains(csp, "'wasm-unsafe-eval'") ||
 		!strings.Contains(csp, "worker-src 'self';") || !strings.Contains(csp, "manifest-src 'self';") {
 		t.Fatalf("the page's CSP: %s", csp)
@@ -187,30 +175,16 @@ func TestUIServed(t *testing.T) {
 	}
 	// Every file carries an ETag and answers 304 to it; no-cache stays.
 	for _, p := range []string{"/", "/ui/app.js", "/ui/i18n/de.json", "/ui/credits.json"} {
-		resp, err := http.Get(ts.URL + p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := testkit.Request(t, ts.URL, "GET", p, "", "", testkit.Raw())
 		etag := resp.Header.Get("ETag")
 		if !strings.HasPrefix(etag, `"`) || !strings.HasSuffix(etag, `"`) || resp.Header.Get("Cache-Control") != "no-cache" {
 			t.Fatalf("GET %s: ETag %q, Cache-Control %q", p, etag, resp.Header.Get("Cache-Control"))
 		}
-		req, _ := http.NewRequest("GET", ts.URL+p, nil)
-		req.Header.Set("If-None-Match", etag)
-		resp, err = http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ = testkit.Request(t, ts.URL, "GET", p, "", "", testkit.Raw(), testkit.WithHeaders(map[string]string{"If-None-Match": etag}))
 		if resp.StatusCode != http.StatusNotModified {
 			t.Fatalf("GET %s with If-None-Match %s: %d, want 304", p, etag, resp.StatusCode)
 		}
-		req.Header.Set("If-None-Match", `"other"`)
-		if resp, err = http.DefaultClient.Do(req); err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ = testkit.Request(t, ts.URL, "GET", p, "", "", testkit.Raw(), testkit.WithHeaders(map[string]string{"If-None-Match": `"other"`}))
 		if resp.StatusCode != 200 {
 			t.Fatalf("GET %s with another ETag: %d, want 200", p, resp.StatusCode)
 		}
@@ -223,23 +197,11 @@ func TestUIServed(t *testing.T) {
 	if code, _, _ := get("/api/v1/cubes?token=secret"); code != 401 {
 		t.Fatalf("GET /api/v1/cubes?token=secret: %d, want 401", code)
 	}
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/KEQ0000100/events?token=secret", nil)
-	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(2*time.Second))
-	defer cancel()
-	resp, err = http.DefaultClient.Do(req.WithContext(ctx))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	resp = send(t, "GET", ts.URL+"/api/v1/cubes/KEQ0000100/events?token=secret", "")
 	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		t.Fatalf("events?token=secret: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	req, _ = http.NewRequest("GET", ts.URL+"/api/v1/cubes/KEQ0000100/events?token=wrong", nil)
-	resp, err = http.DefaultClient.Do(req.WithContext(ctx))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	resp = send(t, "GET", ts.URL+"/api/v1/cubes/KEQ0000100/events?token=wrong", "")
 	if resp.StatusCode != 401 {
 		t.Fatalf("events?token=wrong: %d, want 401", resp.StatusCode)
 	}
@@ -299,13 +261,7 @@ func TestUIBrand(t *testing.T) {
 	ts := startServer(t).ts
 	get := func(p string) (*http.Response, string) {
 		t.Helper()
-		resp, err := http.Get(ts.URL + p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp, string(b)
+		return testkit.Request(t, ts.URL, "GET", p, "", "", testkit.Raw())
 	}
 	_, page := get("/")
 	_, connect := get("/ui/connect.html")
@@ -437,13 +393,7 @@ func TestUIPage(t *testing.T) {
 	}
 
 	ts := startServer(t).ts
-	resp, err := http.Get(ts.URL + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if string(body) != page {
+	if _, body := callAPI(t, ts, "GET", "/", "", ""); body != page {
 		t.Errorf("GET / is not the assembled page (%d bytes, want %d)", len(body), len(page))
 	}
 }

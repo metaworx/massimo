@@ -100,11 +100,8 @@ func TestReset(t *testing.T) {
 		t.Fatal("the test changed nothing")
 	}
 
-	resp, err := http.Post("http://"+control+"/reset", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	// the control asks for no token and reads no content type, so Raw sends none
+	resp, _ := testkit.Request(t, "http://"+control, http.MethodPost, "/reset", "", "", testkit.Raw())
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("POST /reset: %s", resp.Status)
 	}

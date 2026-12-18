@@ -49,7 +49,9 @@ func (r *rig) lateTicket(ticket, what string) {
 	}
 }
 
-// openStreamAt is openStreamWith with the query given, "" for none.
+// openStreamAt is openStreamWith with the query given, "" for none. It
+// sends through testkit.Request, with the body left open for the watch,
+// the token's header only where token is not "" and no content type.
 func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
 	return openCubeStream(t, ts, "KEQ0000100", query, token, headers)

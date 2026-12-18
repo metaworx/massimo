@@ -4,9 +4,7 @@
 package fakecube
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -450,28 +448,22 @@ func TestControl(t *testing.T) {
 	if _, err := (&Server{}).Control("0.0.0.0:0"); err == nil {
 		t.Fatal("control on a public address")
 	}
-	req, _ := http.NewRequest("PUT", "http://"+addr+"/devices/0a0204/state", bytes.NewBufferString(`{"actual_temp": 16.5, "mode": "manual"}`))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("PUT state: %v %v", resp, err)
+	// the control asks for no token and reads no content type, so Raw sends none
+	control := "http://" + addr
+	if resp, _ := testkit.Request(t, control, http.MethodPut, "/devices/0a0204/state", "", `{"actual_temp": 16.5, "mode": "manual"}`, testkit.Raw()); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PUT state: %s", resp.Status)
 	}
 	for path, code := range map[string]int{"/devices/0a0206/remove": 204, "/devices/0a0206/restore": 204, "/devices/zz/remove": 400, "/drop": 204} {
-		resp, err := http.Post("http://"+addr+path, "", nil)
-		if err != nil || resp.StatusCode != code {
-			t.Fatalf("POST %s: %v %v", path, resp, err)
+		if resp, _ := testkit.Request(t, control, http.MethodPost, path, "", "", testkit.Raw()); resp.StatusCode != code {
+			t.Fatalf("POST %s: %s", path, resp.Status)
 		}
 	}
-	req, _ = http.NewRequest("PUT", "http://"+addr+"/devices/0a0999/state", bytes.NewBufferString(`{"actual_temp": 16.5}`))
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("PUT state of no device: %v %v", resp, err)
+	if resp, _ := testkit.Request(t, control, http.MethodPut, "/devices/0a0999/state", "", `{"actual_temp": 16.5}`, testkit.Raw()); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("PUT state of no device: %s", resp.Status)
 	}
-	resp, err = http.Get("http://" + addr + "/devices")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
+	_, body := testkit.Request(t, control, http.MethodGet, "/devices", "", "", testkit.Raw())
 	var states []cube.DeviceState
-	if err := json.Unmarshal(body, &states); err != nil {
+	if err := json.Unmarshal([]byte(body), &states); err != nil {
 		t.Fatal(err)
 	}
 	for _, st := range states {

@@ -4,7 +4,6 @@
 package server
 
 import (
-	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -23,19 +22,15 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
+// getJSON reads path with a GET, with the token's header only where token
+// is not "" and no content type, through testkit.Request; the body of a
+// 200 is decoded into v, where v is not nil, and the status comes back.
 func getJSON(t *testing.T, ts *httptest.Server, token, path string, v any) int {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+path, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
+	resp, text := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	if v != nil && resp.StatusCode == 200 {
-		if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,16 +91,9 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 		{"/api/v1/cubes/KEQ0000100/devices/0a010d/setpoint", `{"mode":"manual","temp":21.5}`, "s:AARAAAAACgENBms="},
 		{"/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`, "s:AARAAAAACgENBgA="},
 	} {
-		req, _ := http.NewRequest("PUT", ts.URL+c.path, strings.NewReader(c.body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var res map[string]any
-		json.NewDecoder(resp.Body).Decode(&res)
-		resp.Body.Close()
-		if resp.StatusCode != 200 || res["ok"] != true {
-			t.Fatalf("%s: %d %v", c.path, resp.StatusCode, res)
+		code, res := do(t, ts, "PUT", c.path, c.body)
+		if code != 200 || res["ok"] != true {
+			t.Fatalf("%s: %d %v", c.path, code, res)
 		}
 		got := cubewatch.Strings(received.Since(0, cubewatch.Type('s')))
 		if got[len(got)-1] != c.want {
@@ -113,14 +101,8 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 		}
 	}
 	// Key lock: wakeup of the room, then radiogram 0x80 to the device.
-	req, _ := http.NewRequest("PUT", ts.URL+"/api/v1/cubes/KEQ0000100/devices/0a010d/lock", strings.NewReader(`{"locked":false}`))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("lock: %d", resp.StatusCode)
+	if code, _ := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/0a010d/lock", `{"locked":false}`); code != 200 {
+		t.Fatalf("lock: %d", code)
 	}
 	lines := cubewatch.Strings(received.Since(0, cubewatch.Except('l')))
 	if n := len(lines); n < 2 || lines[n-1] != "s:AACAAAAACgENAAA=" || !strings.HasPrefix(lines[n-2], "z:1e,G,06") {
@@ -132,11 +114,8 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 		path string
 		want int
 	}{{"/api/v1/cubes/KEQ0000100/rooms/6", 409}, {"/api/v1/cubes/KEQ0000100/rooms/42", 404}} {
-		req, _ = http.NewRequest("DELETE", ts.URL+c.path, nil)
-		resp, _ = http.DefaultClient.Do(req)
-		resp.Body.Close()
-		if resp.StatusCode != c.want {
-			t.Fatalf("DELETE %s: %d, want %d", c.path, resp.StatusCode, c.want)
+		if code, _ := do(t, ts, "DELETE", c.path, ""); code != c.want {
+			t.Fatalf("DELETE %s: %d, want %d", c.path, code, c.want)
 		}
 	}
 	rt := s.cubes["keq0000100"]
@@ -146,26 +125,19 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 	_, data, _ := strings.Cut(cmds[0].Data, ",")
 	rt.client.ApplyLocal(cube.Message{Type: 'M', Data: "00,01," + data})
 	before := received.Mark()
-	req, _ = http.NewRequest("DELETE", ts.URL+"/api/v1/cubes/KEQ0000100/rooms/7", nil)
-	resp, _ = http.DefaultClient.Do(req)
-	resp.Body.Close()
-	if n := received.Count(before, cubewatch.Type('m')); resp.StatusCode != 200 || n != 1 || len(rt.client.Snapshot().Metadata().Rooms) != 6 {
-		t.Fatalf("DELETE empty room: %d, %d m lines, rooms %d", resp.StatusCode, n, len(rt.client.Snapshot().Metadata().Rooms))
+	code, _ := do(t, ts, "DELETE", "/api/v1/cubes/KEQ0000100/rooms/7", "")
+	if n := received.Count(before, cubewatch.Type('m')); code != 200 || n != 1 || len(rt.client.Snapshot().Metadata().Rooms) != 6 {
+		t.Fatalf("DELETE empty room: %d, %d m lines, rooms %d", code, n, len(rt.client.Snapshot().Metadata().Rooms))
 	}
 	// Bad requests.
-	req, _ = http.NewRequest("PUT", ts.URL+"/api/v1/cubes/KEQ0000100/devices/0a010d/setpoint", strings.NewReader(`{"mode":"turbo"}`))
-	resp, _ = http.DefaultClient.Do(req)
-	resp.Body.Close()
-	if resp.StatusCode != 400 {
-		t.Fatalf("an unknown mode accepted: %d", resp.StatusCode)
+	if code, _ := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/0a010d/setpoint", `{"mode":"turbo"}`); code != 400 {
+		t.Fatalf("an unknown mode accepted: %d", code)
 	}
 	// Backup download.
-	resp, _ = http.Get(ts.URL + "/api/v1/cubes/KEQ0000100/backup?format=yaml")
-	body := make([]byte, 200)
-	n, _ := resp.Body.Read(body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(body[:n]), "serial: KEQ0000100") {
-		t.Fatalf("backup %d %q", resp.StatusCode, body[:n])
+	code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/backup?format=yaml", "", "")
+	head := text[:min(len(text), 200)]
+	if code != 200 || !strings.Contains(head, "serial: KEQ0000100") {
+		t.Fatalf("backup %d %q", code, head)
 	}
 }
 
@@ -380,17 +352,10 @@ func TestHSTSAndHealthzTLS(t *testing.T) {
 	st := certs.Status{Source: "files", Names: []string{"massimo.example.net"}, NotAfter: time.Now().Add(24 * time.Hour).Truncate(time.Second), Fingerprint: "SHA256:00:11"}
 	header := func(ts *httptest.Server, token, path string) (string, map[string]any) {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+path, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
+		resp, text := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 		var body map[string]any
-		json.NewDecoder(resp.Body).Decode(&body)
+		json.NewDecoder(strings.NewReader(text)).Decode(&body)
 		return resp.Header.Get("Strict-Transport-Security"), body
 	}
 	t.Run("a year", func(t *testing.T) {
@@ -450,14 +415,7 @@ func TestLockoutBehindProxy(t *testing.T) {
 	proxies, _ := ParseTrustedProxies("127.0.0.1,::1")
 	ts := startServer(t, withOptions(Options{Token: "secret", TrustedProxies: proxies, AuthFailures: 3})).ts
 	try := func(client, token string) int {
-		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes", nil)
-		req.Header.Set("X-Forwarded-For", client)
-		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := callWith(t, ts, "GET", "/api/v1/cubes", token, "", map[string]string{"X-Forwarded-For": client})
 		return resp.StatusCode
 	}
 	for i := 0; i < 3; i++ {
@@ -471,20 +429,8 @@ func TestLockoutBehindProxy(t *testing.T) {
 	if try("192.0.2.11", "secret") != 200 {
 		t.Fatal("another client behind the same proxy locked out")
 	}
-	resp, err := http.Get(ts.URL + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/KEQ0000100/events", nil)
-	req.Header.Set("Authorization", "Bearer secret")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	resp, err = http.DefaultClient.Do(req.WithContext(ctx))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	callAPI(t, ts, "GET", "/healthz", "", "")
+	resp := send(t, "GET", ts.URL+"/api/v1/cubes/KEQ0000100/events", "secret")
 	if resp.StatusCode != 200 || resp.Header.Get("X-Accel-Buffering") != "no" {
 		t.Fatalf("stream: %d %q", resp.StatusCode, resp.Header.Get("X-Accel-Buffering"))
 	}

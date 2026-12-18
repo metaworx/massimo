@@ -44,7 +44,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PageModal } from "./dialog";
 import { FormFooter } from "./field";
 import { type AskHost, type AskProvider, type AskWay, offers, webHost } from "./host";
@@ -220,8 +220,9 @@ function WithPassword({ a }: { a: Asking }) {
   const input = useRef<HTMLInputElement>(null);
   const code = useCodeHere(a.host);
   // the password's field in focus as it comes, at the start and again where the code's form gave way to it, what it holds
-  // (a wrong password, or the one whose code's step ended) selected, so that typing replaces it and an arrow key edits it (AP AppPages v1.4, Block 16)
-  useEffect(() => {
+  // (a wrong password, or the one whose code's step ended) selected, so that typing replaces it and an arrow key edits it (AP AppPages v1.4, Block 16);
+  // given in the drawing that shows the field, not a frame later (a layout effect)
+  useLayoutEffect(() => {
     if (code.wait) return;
     input.current?.focus();
     input.current?.select();
@@ -276,7 +277,8 @@ function FirstPassword({ a }: { a: Asking }) {
   const againRef = useRef<HTMLInputElement>(null);
   const listWait = useListWait();
   const code = useCodeHere(a.host);
-  useEffect(() => {
+  // the focus given in the drawing that shows the field, not a frame later (a layout effect)
+  useLayoutEffect(() => {
     if (!code.wait) newRef.current?.focus();
   }, [code.wait]);
   const submit = async (ev: Event) => {
