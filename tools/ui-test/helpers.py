@@ -3105,6 +3105,25 @@ PROOF_HEADER = "X-Massimo-Password-Proof"
 ASK_OPEN = "!!document.querySelector('dialog.password-ask[open]')"
 
 
+def assert_password_kept(page, password, what, eye=True):
+    """The password dialog's field after a wrong password, or the one
+    whose code's step ended (AP AppPages v1.4, Block 16): it holds
+    password, masked, in focus with the whole text selected, the eye of
+    the page (eye: it has one; the connect page's has none before Block
+    18) offering to show it; then the next typed key replaces the text,
+    so that the field ends holding "x". The caller leaves the eye as it
+    submitted: pressed to show the password, it is masked again here."""
+    field = "password-ask-input"
+    assert wait_until(page, f"document.activeElement && document.activeElement.id === '{field}'", 3), f"{what}: the focus in the field"
+    s = page.evaluate(EYE_STATE, field)
+    assert (s["type"], s["value"], s["focused"], s["caret"]) == ("password", password, True, [0, len(password)]), f"{what}: kept, masked, selected: {s}"
+    assert s["eye"] == eye, f"{what}: the eye {'is' if eye else 'is not'} there: {s}"
+    if eye:
+        assert s["pressed"] == "false", f"{what}: the eye offers to show it: {s}"
+    page.keyboard.type("x")
+    assert page.locator(f"#{field}").input_value() == "x", f"{what}: the next typed key replaces it"
+
+
 def proofs_of(page, path_part, method="PUT"):
     """The requests of method (a PUT by default) page sends to a path
     holding path_part, each as (its body, whether it carries a proof of

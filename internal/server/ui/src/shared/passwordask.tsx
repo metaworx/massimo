@@ -219,9 +219,12 @@ function WithPassword({ a }: { a: Asking }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const code = useCodeHere(a.host);
-  // the password's field in focus as it comes, at the start and again where the code's form gave way to it
+  // the password's field in focus as it comes, at the start and again where the code's form gave way to it, what it holds
+  // (a wrong password, or the one whose code's step ended) selected, so that typing replaces it and an arrow key edits it (AP AppPages v1.4, Block 16)
   useEffect(() => {
-    if (!code.wait) input.current?.focus();
+    if (code.wait) return;
+    input.current?.focus();
+    input.current?.select();
   }, [code.wait]);
   const submit = async (ev: Event) => {
     ev.preventDefault();
@@ -234,9 +237,10 @@ function WithPassword({ a }: { a: Asking }) {
       a.done({ proof: r.proof });
     } catch (e) {
       if (code.gone()) return;
+      // a wrong password stays in the field, masked at the submit (PasswordInput), and selected
       setError(failedText(e));
-      setPassword("");
       input.current?.focus();
+      input.current?.select();
     } finally {
       setBusy(false);
     }

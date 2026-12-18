@@ -31,7 +31,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
@@ -3752,7 +3752,9 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     password_needed, AP KeyLife v1.3 D30-A; AP MobileApp D162-A): the page
     asks for it in its dialog, as a server's page does; Cancel keeps
     nothing and says the refusal in plain words in the settings, never the
-    server's text; the password given, the page makes its proof by OPAQUE
+    server's text; a wrong password stays in the field, masked and selected,
+    and the right one is typed over it in the same dialog; the password
+    given, the page makes its proof by OPAQUE
     against the real server through the bridge's proofStart and
     proofFinish, no request carrying the password, and keeps again with
     the proof, once, and the login is kept. A provider's sign-in, which
@@ -3783,16 +3785,24 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
     assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
 
-    # the password given: its proof made, and kept again with it
+    # a wrong password: said in the dialog, which keeps it in the field, masked and selected (AP AppPages v1.4, Block 16; the
+    # connect page has no eye yet); the right one typed over it in the same dialog, a second proof within the one ask
+    watch.expected += [("/api/v1/login/finish", 401)]
     panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    page.locator("#password-ask-input").fill("not-the-password")
+    ask.locator("button[type=submit]").click()
+    assert wait_until(page, "document.querySelector('dialog.password-ask .password-ask-error').textContent !== ''", 5), "the wrong password said"
+    assert page.evaluate(ASK_OPEN), "the dialog stays"
+    assert_password_kept(page, "not-the-password", "a wrong password", eye=False)
     answer_ask(page, user, OPERATOR_PASSWORD)
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     keeps = bridge_calls(page, "keep")
     assert len(keeps) == 3 and keeps[1] == ["keep", "s1", HOME_TLS], f"asked, then kept with the proof: {keeps!r}"
     assert keeps[2][:3] == ["keep", "s1", HOME_TLS] and len(keeps[2]) == 4 and keeps[2][3], "the second keep carries the proof"
-    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_TLS, user]], "the proof's start at the address the probe found"
-    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]], "and its end"
-    assert not any(OPERATOR_PASSWORD in b for b in bodies), "no request carries the password"
+    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_TLS, user]] * 2, "the proof's start at the address the probe found, the wrong one's too"
+    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]] * 2, "and its end"
+    assert not any(OPERATOR_PASSWORD in b or "not-the-password" in b for b in bodies), "no request carries a password"
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
     assert kept.inner_text().startswith(page_text(page, "connect.loginKeptKey", name=user, id=62)), f"the login kept: {kept.inner_text()!r}"
@@ -3861,7 +3871,9 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     dialog, which the bridge's proofFinish hands the pending step for and
     proofSecond answers; a wrong code is said with its tries left, the field
     emptied, the dialog staying; a right one makes the proof and the login is
-    kept, once, with it. A recovery code does as well. No request and no
+    kept, once, with it. A recovery code does as well. After three wrong
+    codes the form returns from the code's step with the password in it,
+    masked and selected. No request and no
     bridge call carries the password."""
     name = f"sf-store-{case.width}-{case.lang}"
     after_pages(lambda: remove_user(name))
@@ -3931,6 +3943,21 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     said = page_text(third, "connect.storeLoginAsked", user=name)
     assert wait_until(third, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said in plain words"
     assert len(bridge_calls(third, "keep")) == 1 and not bridge_calls(third, "proofSecond"), "nothing kept, no code sent"
+
+    # the steps ended by wrong codes: the form comes back from the code's step with the password in it, masked and selected (AP AppPages
+    # v1.4, Block 16)
+    back = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(back, case)
+    back.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    back.locator("dialog.password-ask button[type=submit]").click()
+    for _ in range(3):
+        back.locator("#password-ask-code").wait_for()
+        back.locator("#password-ask-code").fill(wrong_totp(secret))
+        with back.expect_response(lambda r: r.url.endswith("/api/v1/login/second") and r.status == 401):
+            back.locator("dialog.password-ask button[type=submit]").click()
+    back.locator("#password-ask-input").wait_for()
+    assert back.evaluate(ASK_OPEN), "the dialog stays, at the password again"
+    assert_password_kept(back, FACTOR_PASSWORD, "back from the code's step", eye=False)
 
 
 def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, guard, after_pages):
