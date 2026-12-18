@@ -3133,9 +3133,17 @@ comparing no fingerprint, since the link names the server's CA.
 The link is shown with its copy icon.
 It holds `MASSIMO_PUBLIC_URL` and the server's own names and addresses,
 never the address a proxied request names:
-a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it.
+a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it,
+or, where it is not set, gives the proxy's certificate files
+(`MASSIMO_PROXY_CERTS`), which name exactly one host;
+that address is the host's root, on port 443,
+and a proxy that serves under a path prefix
+or on another port sets `MASSIMO_PUBLIC_URL`
+(docs/reverse-proxy.md, "The link that adds the server to the app").
 Where the server has no address a phone could reach it at,
-the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network;
+the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network,
+and, where the proxy's certificate names several hosts
+or only a wildcard, that this is why;
 a read that fails says why, with **Try again**.
 `massimo link` prints the same on the box.
 At its end, for a holder of `settings`,

@@ -761,6 +761,8 @@
   "applink.qrAlt": "QR code of the link that adds this server to the app",
   "applink.copy": "Copy the link",
   "applink.none": "The server has no address a phone could reach it at: set MASSIMO_PUBLIC_URL, or let it listen on the network.",
+  "applink.noneSeveral": "The server has no address a phone could reach it at, since the proxy’s certificate names several hosts: set MASSIMO_PUBLIC_URL, or let it listen on the network.",
+  "applink.noneWildcard": "The server has no address a phone could reach it at, since the proxy’s certificate has only a wildcard name: set MASSIMO_PUBLIC_URL, or let it listen on the network.",
   "applink.loading": "Loading the link…",
   "applink.failed": "The link could not be loaded: {error}",
   "applink.link": "Link",

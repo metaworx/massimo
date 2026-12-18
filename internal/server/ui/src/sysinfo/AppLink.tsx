@@ -8,7 +8,8 @@
  * and its code"): the link that adds this server to the app, copyable,
  * and its QR code, which the server draws (GET /api/v1/app-link), read
  * each time the fold is opened; where the server has no address a phone
- * could reach it at, it says so; a read that failed says why, with a
+ * could reach it at, it says so, and, where the proxy's certificate is
+ * why, says that; a read that failed says why, with a
  * button that tries again.
  */
 
@@ -17,6 +18,9 @@ import { Fold } from "../shared/fold";
 import { Link } from "../shared/link";
 import { busyProps } from "../shared/question";
 import { appLink, folds, loadAppLink } from "./store";
+
+/** NONE is the text of why there is no address, where the proxy's certificate is why (D55-A). */
+const NONE: Record<string, string> = { proxy_cert_several: "applink.noneSeveral", proxy_cert_wildcard: "applink.noneWildcard" };
 
 /** AppLinkBody is the fold's body: the link and its code, or why there is none. */
 function AppLinkBody() {
@@ -30,7 +34,7 @@ function AppLinkBody() {
     );
   }
   if (!v) return <p class="muted small">{t("applink.loading")}</p>;
-  if (!v.link) return <p id="app-link-none" class="small">{t("applink.none")}</p>;
+  if (!v.link) return <p id="app-link-none" class="small">{t(NONE[v.why ?? ""] ?? "applink.none")}</p>;
   return (
     <>
       <p class="muted small">{t("applink.intro")}</p>

@@ -763,6 +763,8 @@
   "applink.qrAlt": "Codice QR del link che aggiunge questo server all’app",
   "applink.copy": "Copia il link",
   "applink.none": "Il server non ha un indirizzo a cui un telefono possa raggiungerlo: imposta MASSIMO_PUBLIC_URL, o fallo ascoltare sulla rete.",
+  "applink.noneSeveral": "Il server non ha un indirizzo a cui un telefono possa raggiungerlo, perché il certificato del proxy nomina più host: imposta MASSIMO_PUBLIC_URL, o fallo ascoltare sulla rete.",
+  "applink.noneWildcard": "Il server non ha un indirizzo a cui un telefono possa raggiungerlo, perché il certificato del proxy ha solo un nome con carattere jolly (wildcard): imposta MASSIMO_PUBLIC_URL, o fallo ascoltare sulla rete.",
   "applink.loading": "Caricamento del link…",
   "applink.failed": "Impossibile caricare il link: {error}",
   "applink.link": "Link",
