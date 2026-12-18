@@ -1639,6 +1639,26 @@ repo_copy "$work/images"
 mkdir -p "$work/images/icons-160"
 cp "$root/internal/server/ui/brand/tile-512.png" "$work/images/icons-160/ch.metaworx.massimo.1.png"
 site_refused "an icon of a versionCode that no version of the index has" "is an image that the signed index does not name" --fdroid "$work/images"
+# The launcher icon of a version the index lists has no sum to hold it to, but it
+# is a PNG of at most 2 MiB: another kind of file under that name, or one larger,
+# is refused, and a PNG of 2 MiB is not.
+repo_copy "$work/images"
+mkdir -p "$work/images/icons-160"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/images/icons-160/ch.metaworx.massimo.$code.png"
+build_site "$work/site-icon" --fdroid "$work/images" >"$work/site-icon.out" 2>&1 || {
+	cat "$work/site-icon.out" >&2
+	fail "a PNG as the launcher icon of a version the index lists was refused"
+}
+{ printf '\x89PNG\r\n\x1a\n'; head -c $((2 * 1024 * 1024 - 8)) /dev/zero; } >"$work/images/icons-160/ch.metaworx.massimo.$code.png"
+[ "$(stat -c %s "$work/images/icons-160/ch.metaworx.massimo.$code.png")" = 2097152 ] || fail "the icon of 2 MiB is not 2 MiB: the test says nothing"
+build_site "$work/site-icon-big" --fdroid "$work/images" >"$work/site-icon.out" 2>&1 || {
+	cat "$work/site-icon.out" >&2
+	fail "a PNG of 2 MiB as the launcher icon of a version the index lists was refused"
+}
+printf 'other bytes' >"$work/images/icons-160/ch.metaworx.massimo.$code.png"
+site_refused "a launcher icon of a listed version that is no PNG" "is not a PNG of at most 2 MiB" --fdroid "$work/images"
+{ printf '\x89PNG\r\n\x1a\n'; head -c $((2 * 1024 * 1024 - 7)) /dev/zero; } >"$work/images/icons-160/ch.metaworx.massimo.$code.png"
+site_refused "a launcher icon of a listed version that is a PNG above 2 MiB" "is not a PNG of at most 2 MiB" --fdroid "$work/images"
 edit_asset "$asset" "$work/image-bytes.tar.gz" "printf 'other bytes' >fdroid/repo/icons/icon.png"
 site_refused "an index tarball whose icon has other bytes" "is not the image the signed index names" --fdroid-index "$work/image-bytes.tar.gz"
 edit_asset "$asset" "$work/image-extra.tar.gz" "cp '$root/internal/server/ui/brand/tile-512.png' fdroid/repo/icons/other.png"

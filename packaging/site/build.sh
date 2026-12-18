@@ -331,10 +331,11 @@ PY
 # the launcher icon of each version's APK, in icons/ and in each icons-<density>/
 # as <package>.<versionCode>.png, for the clients of the old index, where the
 # versionCode is one of a version the index lists (no sum exists for these, so
-# the bytes are not held); and a copy of an image of the index under the
-# package's own directory, as fdroid update leaves the plain name beside the
-# one with the hash in it, by its bytes. An image the index does not name and
-# these do not cover refuses the repository, as does one whose bytes differ.
+# the bytes are not held, but the file is a PNG, by its first eight bytes, and at
+# most 2 MiB); and a copy of an image of the index under the package's own
+# directory, as fdroid update leaves the plain name beside the one with the hash
+# in it, by its bytes. An image the index does not name and these do not cover
+# refuses the repository, as does one whose bytes differ.
 # The images the index names and the directory lacks are not asked for: sign.sh
 # does not pass on the names fdroid update makes with "=" in them.
 check_images() { # <repository directory>
@@ -396,6 +397,8 @@ for top, dirs, files in os.walk(repo):
             continue
         m = own.fullmatch(rel)
         if m and int(m.group(2)) in codes:
+            if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) > 2 * 1024 * 1024:
+                fail("%s is not a PNG of at most 2 MiB, which a launcher icon of the index's versions is" % rel)
             continue
         if rel.startswith(package + "/") and total in sums:
             continue
