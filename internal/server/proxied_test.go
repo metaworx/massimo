@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,19 +124,10 @@ func TestSystemBehindAProxy(t *testing.T) {
 	ts := startServer(t, withOptions(Options{Token: "secret", TrustedProxies: trusted})).ts
 	get := func(ts *httptest.Server) systemView {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/system", nil)
-		req.Header.Set("Authorization", "Bearer secret")
-		req.Header.Set("X-Forwarded-For", "192.0.2.20")
-		req.Header.Set("X-Forwarded-Proto", "https")
-		req.Header.Set("X-Forwarded-Host", "example.com")
-		req.Header.Set("X-Forwarded-Port", port)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		_, text := callWith(t, ts, "GET", "/api/v1/system", "secret", "", map[string]string{
+			"X-Forwarded-For": "192.0.2.20", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "example.com", "X-Forwarded-Port": port})
 		var v systemView
-		if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(&v); err != nil {
 			t.Fatal(err)
 		}
 		return v
@@ -172,18 +164,8 @@ func TestProxiedURL(t *testing.T) {
 	owner := userToken(t, st, "boss", store.RoleOwner)
 	call := func(path, token string, h map[string]string) {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+path, nil)
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		for k, v := range h {
-			req.Header.Set(k, v)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(h), testkit.WithoutEmptyToken()}
+		testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	}
 	https := map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "massimo.example.net", "X-Forwarded-Port": "443"}
 	call("/api/v1/integrations/requests/x", "", https) // anonymous

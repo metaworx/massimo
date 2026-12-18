@@ -4,7 +4,6 @@
 package server
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -52,25 +51,16 @@ func TestHiddenDevicesInvisible(t *testing.T) {
 		{"/api/v1/cubes/KEQ0000100/devices/0a010d/lock", `{"locked":false}`},
 		{"/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`},
 	} {
-		req, _ := http.NewRequest("PUT", ts.URL+c.path, strings.NewReader(c.body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != 404 {
-			t.Fatalf("%s: %d, want 404", c.path, resp.StatusCode)
+		if code, _ := do(t, ts, "PUT", c.path, c.body); code != 404 {
+			t.Fatalf("%s: %d, want 404", c.path, code)
 		}
 	}
 	if got := cubewatch.Lines(fc).Since(0, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("commands reached the cube: %v", got)
 	}
-	resp, _ := http.Get(ts.URL + "/api/v1/cubes/KEQ0000100/backup?format=json")
-	body := make([]byte, 64<<10)
-	n, _ := resp.Body.Read(body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || strings.Contains(string(body[:n]), `"rf_address": "0a010d"`) {
-		t.Fatalf("backup %d lists the hidden device", resp.StatusCode)
+	code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/backup?format=json", "", "")
+	if code != 200 || strings.Contains(text, `"rf_address": "0a010d"`) {
+		t.Fatalf("backup %d lists the hidden device", code)
 	}
 }
 

@@ -39,6 +39,7 @@ type requestConfig struct {
 	headers map[string]string
 	host    string
 	noToken bool
+	noEmpty bool
 	noType  bool
 	mode    bodyMode
 	wait    time.Duration // a headers-only request's wait for the headers, before the scale
@@ -77,11 +78,21 @@ func WithoutToken() RequestOption {
 	return func(c *requestConfig) { c.noToken = true }
 }
 
+// WithoutEmptyToken sends the token as "Authorization: Bearer <token>"
+// only where it is not empty: an empty token sends no Authorization
+// header at all, where the default sends the bare word Bearer, which a
+// server counts as a wrong key. It is for a helper whose token may be
+// empty to mean none. The other settings of the header go over it:
+// WithoutToken and Raw send none for any token, and an Authorization of
+// WithHeaders goes over every default, this one included.
+func WithoutEmptyToken() RequestOption {
+	return func(c *requestConfig) { c.noEmpty = true }
+}
+
 // WithoutContentType sends no default Content-Type: the request has one
 // only where WithHeaders gives it. The token's default stays, so that an
 // empty token still sends the bare word Bearer; a helper that sends an
-// Authorization only for a token that is not empty adds WithoutToken
-// where its token is empty.
+// Authorization only for a token that is not empty adds WithoutEmptyToken.
 func WithoutContentType() RequestOption {
 	return func(c *requestConfig) { c.noType = true }
 }
@@ -141,11 +152,11 @@ func newRequestConfig(opts []RequestOption) *requestConfig {
 // (HeadersOnly) fail the test, with the method and the URL in the failure.
 //
 // The options change the request: WithHeaders, WithHost, WithoutToken,
-// WithoutContentType and Raw what it sends, HeadersOnly and OpenBody what
-// is done with the answer's body. It takes a testing.TB, and calls only its Helper, Fatalf
-// and Cleanup, so that a recording test (FailureOf) takes its failure; it
-// is called from the test's own goroutine. TryRequest is its sibling for
-// any other goroutine.
+// WithoutEmptyToken, WithoutContentType and Raw what it sends, HeadersOnly
+// and OpenBody what is done with the answer's body. It takes a testing.TB,
+// and calls only its Helper, Fatalf and Cleanup, so that a recording test
+// (FailureOf) takes its failure; it is called from the test's own
+// goroutine. TryRequest is its sibling for any other goroutine.
 func Request(t testing.TB, base, method, path, token, body string, opts ...RequestOption) (*http.Response, string) {
 	t.Helper()
 	c := newRequestConfig(opts)
@@ -190,7 +201,7 @@ func (c *requestConfig) send(base, method, path, token, body string) (*http.Resp
 		cancel()
 		return nil, "", named(err)
 	}
-	if !c.noToken {
+	if !c.noToken && !(c.noEmpty && token == "") {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	if !c.noType {

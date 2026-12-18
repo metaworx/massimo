@@ -1076,17 +1076,10 @@ func startServe(t *testing.T, settingsFile, data string, args ...string) *builtS
 
 func get(t *testing.T, url, token string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", url, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	// no content type, and a token's header only where there is a token
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
+	resp, text := testkit.Request(t, url, http.MethodGet, "", token, "", opts...)
+	return resp.StatusCode, text
 }
 
 // The case on jaguar, end to end: an open server whose settings file
@@ -1154,15 +1147,10 @@ func TestServeReloadFromTheAPIRotatesAndCheckpoints(t *testing.T) {
 	reload := func(what string) (int, []byte) {
 		t.Helper()
 		m := s.log.Mark()
-		resp, err := http.Post("http://"+s.addr+"/api/v1/reload", "application/json", strings.NewReader("{}"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		resp, body := testkit.Request(t, "http://"+s.addr, http.MethodPost, "/api/v1/reload", "", "{}", testkit.WithoutToken())
 		s.log.Await(t, m, what+": the log file rotated", testkit.MsgAt(slog.LevelInfo, "log rotated", "reason", "reload"), serveWait)
 		s.log.Await(t, m, what+": the store checkpointed", testkit.Msg("store checkpointed"), serveWait)
-		return resp.StatusCode, body
+		return resp.StatusCode, []byte(body)
 	}
 	// failed is a read that fails with the error want: its reason has the
 	// code reason, "" for none.

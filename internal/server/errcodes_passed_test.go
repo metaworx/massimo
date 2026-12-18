@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strconv"
 	"strings"
@@ -264,23 +264,12 @@ func TestKeptErrorsAcrossARestart(t *testing.T) {
 	st := opts.Store
 	first := startServer(t, withOptions(opts), withFake(func(fc *fakecube.Server) { fc.Discard = true }))
 	const path, body = "/api/v1/cubes/KEQ0000100/devices/0a010a/setpoint", `{"mode": "manual", "temp": 20}`
-	send := func(ts string) (int, string, string) {
-		req, _ := http.NewRequest("PUT", ts+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer secret")
-		req.Header.Set("Idempotency-Key", "kept-1")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, resp.Header.Get("Idempotent-Replayed"), string(b)
+	send := func(ts *httptest.Server) (int, string, string) {
+		resp, text := callWith(t, ts, "PUT", path, "secret", body, map[string]string{"Idempotency-Key": "kept-1"})
+		return resp.StatusCode, resp.Header.Get("Idempotent-Replayed"), text
 	}
 	// the room's members hold no state on the fake Cube, which names them
-	status, _, answer := send(first.ts.URL)
+	status, _, answer := send(first.ts)
 	if status != http.StatusBadGateway || answerCode(answer) != "command_discarded_no_state" {
 		t.Fatalf("the setpoint: %d %s", status, answer)
 	}
@@ -295,7 +284,7 @@ func TestKeptErrorsAcrossARestart(t *testing.T) {
 
 	second := startServer(t, withOptions(storeOptions(t, dir, "secret")))
 	ts := second.ts
-	status, replayed, again := send(ts.URL)
+	status, replayed, again := send(ts)
 	if status != http.StatusBadGateway || replayed != "true" || again != answer {
 		t.Fatalf("the replay after the restart: %d %q %s\nwant %s", status, replayed, again, answer)
 	}

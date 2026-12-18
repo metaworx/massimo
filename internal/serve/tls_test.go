@@ -183,9 +183,9 @@ func TestServeTLS(t *testing.T) {
 	if resp.TLS == nil || resp.TLS.Version < tls.VersionTLS12 || !strings.HasPrefix(resp.Proto, "HTTP/") {
 		t.Fatalf("not TLS: %v %s", resp.TLS, resp.Proto)
 	}
-	// Plain HTTP to the TLS port is refused, not served.
-	if presp, err := http.Get("http://" + ln.Addr().String() + "/healthz"); err == nil {
-		presp.Body.Close()
+	// Plain HTTP to the TLS port is refused, not served: an error is a
+	// refusal, and an answer that came is a 400, whatever its body did.
+	if presp, _, _ := testkit.TryRequest("http://"+ln.Addr().String(), http.MethodGet, "/healthz", "", "", testkit.Raw()); presp != nil {
 		if presp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("plain request answered %d", presp.StatusCode)
 		}

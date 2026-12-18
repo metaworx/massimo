@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"net"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -118,11 +117,7 @@ func TestSerialLearnedWhileRead(t *testing.T) {
 					return
 				default:
 				}
-				req, _ := http.NewRequest("PUT", ts.URL+"/api/v1/cubes/"+addr, strings.NewReader("{}"))
-				req.Header.Set("Authorization", "Bearer secret")
-				if resp, err := http.DefaultClient.Do(req); err == nil {
-					resp.Body.Close()
-				}
+				testkit.TryRequest(ts.URL, "PUT", "/api/v1/cubes/"+addr, "secret", "{}", testkit.WithoutContentType())
 			}
 		}()
 	}

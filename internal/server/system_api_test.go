@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,21 +28,16 @@ func TestGetSystem(t *testing.T) {
 	ts := startServer(t, withOptions(Options{Token: "secret", Version: "v0.0.0-test (go1.26.0)", Install: "apt", TrustedProxies: proxies})).ts
 	get := func(forwarded string) systemView {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/system", nil)
-		req.Header.Set("Authorization", "Bearer secret")
+		var headers map[string]string
 		if forwarded != "" {
-			req.Header.Set("X-Forwarded-For", forwarded)
+			headers = map[string]string{"X-Forwarded-For": forwarded}
 		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		resp, text := callWith(t, ts, "GET", "/api/v1/system", "secret", "", headers)
 		if resp.StatusCode != 200 {
 			t.Fatalf("status %d", resp.StatusCode)
 		}
 		var v systemView
-		if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(&v); err != nil {
 			t.Fatal(err)
 		}
 		return v
@@ -55,13 +51,8 @@ func TestGetSystem(t *testing.T) {
 	if v := get("192.0.2.10"); v.ClientIP != "192.0.2.10" {
 		t.Fatalf("behind a trusted proxy: client %q", v.ClientIP)
 	}
-	resp, err := http.Get(ts.URL + "/api/v1/system")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("without a token: %d", resp.StatusCode)
+	if code := getJSON(t, ts, "", "/api/v1/system", nil); code != http.StatusUnauthorized {
+		t.Fatalf("without a token: %d", code)
 	}
 }
 

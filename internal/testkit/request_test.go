@@ -109,11 +109,14 @@ func (o *observer) push(t *testing.T, ev string) {
 // the server sees it so, in one case each: the token and the content
 // type by default; an empty token as the header "Bearer", where none is
 // no header at all; the test's headers over both defaults, an empty
-// Authorization among them; no content type alone, with the token's
-// default kept, an empty token's included; the raw mode with neither; the
-// later of two WithHeaders over the earlier. A case that is exact also
-// has the set of headers the server read, but Go's own, as the case says.
-// The answer's status, headers and text come back, the body closed.
+// Authorization among them; an empty token that sends none where
+// WithoutEmptyToken is set, a token that is not empty that still goes,
+// and WithoutToken, Raw and the test's own Authorization over it; no
+// content type alone, with the token's default kept, an empty token's
+// included; the raw mode with neither; the later of two WithHeaders over
+// the earlier. A case that is exact also has the set of headers the
+// server read, but Go's own, as the case says. The answer's status,
+// headers and text come back, the body closed.
 func TestRequest(t *testing.T) {
 	t.Parallel()
 	jsonType, plainType := []string{"application/json"}, []string{"text/plain;charset=UTF-8"}
@@ -141,6 +144,16 @@ func TestRequest(t *testing.T) {
 			map[string][]string{"Authorization": {"Bearer"}, "Content-Type": jsonType}, true},
 		{"no token sends no Authorization, and keeps the content type", "k", []RequestOption{WithoutToken()},
 			map[string][]string{"Authorization": nil, "Content-Type": jsonType}, true},
+		{"an empty token sends no Authorization where WithoutEmptyToken is set", "", []RequestOption{WithoutEmptyToken()},
+			map[string][]string{"Authorization": nil, "Content-Type": jsonType}, true},
+		{"a token that is not empty is sent where WithoutEmptyToken is set", "k", []RequestOption{WithoutEmptyToken()},
+			map[string][]string{"Authorization": {"Bearer k"}, "Content-Type": jsonType}, true},
+		{"an Authorization of the test's goes over WithoutEmptyToken", "", []RequestOption{WithoutEmptyToken(), WithHeaders(hdr("Authorization", "x"))},
+			map[string][]string{"Authorization": {"x"}, "Content-Type": jsonType}, true},
+		{"WithoutToken wins over WithoutEmptyToken for a token that is not empty", "k", []RequestOption{WithoutEmptyToken(), WithoutToken()},
+			map[string][]string{"Authorization": nil, "Content-Type": jsonType}, true},
+		{"Raw wins over WithoutEmptyToken", "k", []RequestOption{WithoutEmptyToken(), Raw()},
+			map[string][]string{"Authorization": nil, "Content-Type": nil}, true},
 		{"no content type keeps the token's header", "k", []RequestOption{WithoutContentType()},
 			map[string][]string{"Authorization": {"Bearer k"}, "Content-Type": nil}, true},
 		{"no content type still sends Bearer for an empty token", "", []RequestOption{WithoutContentType()},

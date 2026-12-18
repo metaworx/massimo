@@ -86,7 +86,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | What the test needs | The helper | Where it is described |
 |---------------------|------------|-----------------------|
 | a server over a fake Cube and a store of its own, to send requests to | `startServer(t, …)` of `internal/server` (`start_test.go`) and the rig it returns: `r.ts`, `r.fc`, `r.lines`, `r.st` | "The start" |
-| a request to a server a test started, in any package: a token, an empty one or none, headers, a body, a Host, a stream's headers | `testkit.Request(t, base, method, path, token, body, opts...)` with `testkit.WithHeaders`, `testkit.WithHost`, `testkit.WithoutToken`, `testkit.WithoutContentType`, `testkit.Raw`, `testkit.HeadersOnly` or `testkit.OpenBody`; `testkit.TryRequest(base, ...)` from a goroutine other than the test's | "The requests of a server test", below; "The kit" |
+| a request to a server a test started, in any package: a token, an empty one or none, headers, a body, a Host, a stream's headers | `testkit.Request(t, base, method, path, token, body, opts...)` with `testkit.WithHeaders`, `testkit.WithHost`, `testkit.WithoutToken`, `testkit.WithoutEmptyToken`, `testkit.WithoutContentType`, `testkit.Raw`, `testkit.HeadersOnly` or `testkit.OpenBody`; `testkit.TryRequest(base, ...)` from a goroutine other than the test's | "The requests of a server test", below; "The kit" |
 | a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
 | a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
 | a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
@@ -134,16 +134,22 @@ the test's headers set after both and so over them;
 the whole body read, and the response back with its body closed.
 A request that cannot be sent, or whose answer breaks off, fails the test,
 naming the method and the URL.
-Its options are the kinds of request the helpers below do not all send:
+Its options are the kinds of request the helpers below send between them:
 
 - `testkit.WithHeaders(h)` sets the headers `h` over the defaults;
   `{"Authorization": ""}` sends the header with no value.
 - `testkit.WithoutToken()` sends no `Authorization` at all and keeps the content type.
+- `testkit.WithoutEmptyToken()` sends the token's header
+  only where the token is not empty:
+  an empty token sends none, where the default sends the bare `Bearer`.
+  `testkit.WithoutToken()`, `testkit.Raw()`
+  and an `Authorization` of `WithHeaders` go over it.
 - `testkit.WithoutContentType()` sends no default content type
   and keeps the token's header, an empty token's bare `Bearer` too:
   a helper that sends the header only for a token that is not empty
-  adds `testkit.WithoutToken()` where its token is empty.
-- `testkit.Raw()` is both of those: neither default, only the test's headers,
+  adds `testkit.WithoutEmptyToken()`.
+- `testkit.Raw()` is `WithoutToken` and `WithoutContentType` together:
+  neither default, only the test's headers,
   as a browser's fetch from another page sends.
 - `testkit.WithHost(host)` sets the host the server reads (`r.Host`).
   Go's client sends the request's host and ignores a `Host` key of the headers,
@@ -163,38 +169,44 @@ as a test that races several or probes a port in a loop does.
 
 The helpers below are `internal/server`'s own,
 each of a test file that needed a request of its own kind.
+Each of them that sends over the network sits on `testkit.Request`:
+it keeps its signature and its defaults,
+and its body is a call of the core with the options that give them.
+`callback` is the one that does not,
+since it needs a client that follows no redirect.
 `callWith` is the package's general one:
 a request with a token, a body and headers of the test's,
 and the whole response back.
 A test that needs a header of its own, a forged or a missing one among them,
 takes `callWith` and sets it in `headers`,
 and builds no request by hand with `http.NewRequest`.
-A request of a kind none of them sends extends one of them,
+A request of a kind none of them sends takes the core with the options it needs,
 or a helper is built on `callWith`, as `askedWith` of `asks_test.go` is.
-"What it adds" says what the helper does beyond `callWith`, or in its place:
+"What it adds" says what the helper does beyond `callWith`, or in its place,
+and which options of the core it asks for:
 
 | Helper | File | What it adds to `callWith`, or leaves out | Take it when |
 |--------|------|-------------------------------------------|--------------|
-| `callWith(t, ts, method, path, token, body, headers)` | `commands_test.go` | the base: `Authorization: Bearer <token>` and `Content-Type: application/json` always, the test's `headers` set after them and so over them; the `*http.Response` and the body's text back | the request carries a header of the test's own, or the test reads the answer's headers |
-| `callAPI(t, ts, method, path, token, body)` | `capabilities_test.go` | no header of the test's; the token's header only where `token` is not "", the content type only where there is a body; the status and the text back, and no text for an event stream that answers 200 | the test checks a status and a text and sends no header: the commonest request of the package |
-| `getJSON(t, ts, token, path, v)` | `server_test.go` | GET alone; the body of a 200 decoded into `v`; the status back | a read the test checks as a value, not as a text |
-| `do(t, ts, method, path, body)` | `config_api_test.go` | no token, no content type; the answer decoded into a `map[string]any` | a route of a server that asks for no key, its answer read as an object |
-| `rawRequest(t, ts, method, path, body)` | `errcodes_test.go` | no token, no content type; the answer's text as it came, a failed read failing the test | an open server's answer whose text is checked as it came |
-| `sendWith(t, ts, method, path, body, headers)` | `crossorigin_test.go` | the headers the test gives and nothing else, as a browser's fetch from another page sends: no token, no content type | a request as a page of another site makes it |
-| `send(t, method, url, token)` | `auth_test.go` | the whole URL, no body, a context of 5 s, scaled; the response back with its body closed | a status or a header of a route, a stream's among them, whose body is not read |
-| `askedWith(t, ts, method, path, bearer, body, proof)` | `asks_test.go` | `callWith` with the password's proof in `ProofHeader`; the status and the refusal's code back | a write that asks for the password again; an example of a helper built on `callWith` |
+| `callWith(t, ts, method, path, token, body, headers)` | `commands_test.go` | the base, `testkit.Request` with its defaults, which are this helper's: `Authorization: Bearer <token>` and `Content-Type: application/json` always, the test's `headers` set after them and so over them; the `*http.Response` and the body's text back | the request carries a header of the test's own, or the test reads the answer's headers |
+| `callAPI(t, ts, method, path, token, body)` | `capabilities_test.go` | on `testkit.Request`; no header of the test's; the token's header only where `token` is not "" (`WithoutEmptyToken`), the content type only where there is a body (`WithoutContentType`); the status and the text back, and no text for an event stream that answers 200 (`OpenBody`, closed unread) | the test checks a status and a text and sends no header: the commonest request of the package |
+| `getJSON(t, ts, token, path, v)` | `server_test.go` | on `testkit.Request`; GET alone, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the body of a 200 decoded into `v`; the status back | a read the test checks as a value, not as a text |
+| `do(t, ts, method, path, body)` | `config_api_test.go` | on `testkit.Request` with `Raw`: no token, no content type; the answer decoded into a `map[string]any` | a route of a server that asks for no key, its answer read as an object |
+| `rawRequest(t, ts, method, path, body)` | `errcodes_test.go` | on `testkit.Request` with `Raw`: no token, no content type; the status and the answer's text as it came | an open server's answer whose text is checked as it came |
+| `sendWith(t, ts, method, path, body, headers)` | `crossorigin_test.go` | on `testkit.Request` with `Raw` and the test's `headers`: the headers the test gives and nothing else, as a browser's fetch from another page sends: no token, no content type | a request as a page of another site makes it |
+| `send(t, method, url, token)` | `auth_test.go` | on `testkit.Request` with `HeadersOnly`: the whole URL, no body, a context of 5 s, scaled; the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the response back with its body closed | a status or a header of a route, a stream's among them, whose body is not read |
+| `askedWith(t, ts, method, path, bearer, body, proof)` | `asks_test.go` | on `callWith`, so on the core: the password's proof in `ProofHeader`; the status and the refusal's code back | a write that asks for the password again; an example of a helper built on `callWith` |
 | `sendFrom(s, method, path, addr, token, body)`, `sendFromWith(…, headers)` | `keepopen_test.go` | no network: the server's handler is called with a recorder, `addr` the request's `RemoteAddr`; the `*httptest.ResponseRecorder` back | the answer depends on the client's address |
 | `serveFrom(s, method, path, addr, headers)` | `openlocal_test.go` | the same as `sendFromWith`, with no token and no body | a server that asks for no key, its answer to an address and a forwarding header |
-| `lanCall(t, ts, method, path, token, body)` | `newbox_test.go` | `X-Forwarded-For: 192.168.1.20` through the loopback the options trust as a proxy; `ts` is the server's URL, a string | a client of the local network that is not the box itself |
-| `ticketFor(t, ts, token, sn)`, `ticketForWith(…, headers)` | `auth_test.go` | `POST …/cubes/<sn>/events/ticket`; the ticket back, a failure where there is none | a stream ticket for a token |
-| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt` | `stream_admit_test.go` | `GET …/cubes/KEQ0000100/events`; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket or the query the helper's name says | a Cube's event stream |
-| `readStream(t, ts, header, param)`, `readStreamFrom(t, url, header)` | `resume_test.go` | a stream resumed at `Last-Event-ID` or `last_event_id`; the watch back | a stream that is to take up where an earlier one ended |
-| `call(t, ts, method, token)` | `update_api_test.go` | `/api/v1/update` alone, with the body `{}`; the answer decoded into a `map[string]any` | the update route's tests |
-| `postCode(t, ts, body, from)` | `revoke_code_test.go` | `POST /api/v1/tokens/revoke` alone, `X-Forwarded-For` set to `from` where it is not ""; the headers back too | a code posted to revoke a key |
-| `postBackup(t, ts, path, contentType, body)` | `restore_api_test.go` | a body of bytes with the content type given, no token; the answer decoded into a `map[string]any` | the restore's routes |
-| `putProgram(t, url, ifMatch, body)` | `etag_test.go` | `PUT` to the whole URL with `If-Match` where given; the answer decoded into a `map[string]any` | a programme's tag |
-| `callback(t, ts, query)`, `finish(t, ts, run, header...)` | `oidc_test.go` | the provider's callback with no redirect followed, and the trade of its code for the session | the OIDC sign-in |
-| `postDiscovery(t, ts)` | `discovery_test.go` | `POST /api/v1/cubes/discover` through `do`, failing where the run it answers with began before the call | a search the test asks for |
+| `lanCall(t, ts, method, path, token, body)` | `newbox_test.go` | on `testkit.Request`: `X-Forwarded-For: 192.168.1.20` through the loopback the options trust as a proxy; the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; `ts` is the server's URL, a string | a client of the local network that is not the box itself |
+| `ticketFor(t, ts, token, sn)`, `ticketForWith(…, headers)` | `auth_test.go` | on `testkit.Request`: `POST …/cubes/<sn>/events/ticket`, `Bearer <token>` always, no content type; the ticket back, a failure where there is none | a stream ticket for a token |
+| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt` | `stream_admit_test.go` | on `testkit.Request` with `OpenBody`, through `openStreamAt`: `GET …/cubes/KEQ0000100/events`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket or the query the helper's name says | a Cube's event stream |
+| `readStream(t, ts, header, param)`, `readStreamFrom(t, url, header)` | `resume_test.go` | on `testkit.Request` with `Raw` and `OpenBody` (`readStreamFrom`): a stream resumed at `Last-Event-ID` or `last_event_id`, no token; the watch back | a stream that is to take up where an earlier one ended |
+| `call(t, ts, method, token)` | `update_api_test.go` | on `testkit.Request`: `/api/v1/update` alone, with the body `{}`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the answer decoded into a `map[string]any` | the update route's tests |
+| `postCode(t, ts, body, from)` | `revoke_code_test.go` | on `testkit.Request` with `WithoutToken`: `POST /api/v1/tokens/revoke` alone, `X-Forwarded-For` set to `from` where it is not ""; the headers back too | a code posted to revoke a key |
+| `postBackup(t, ts, path, contentType, body)` | `restore_api_test.go` | on `testkit.Request` with `Raw`: a body of bytes with the content type given where it is not "", no token; the answer decoded into a `map[string]any` | the restore's routes |
+| `putProgram(t, url, ifMatch, body)` | `etag_test.go` | on `testkit.Request` with `Raw`: `PUT` to the whole URL with `If-Match` where given, no token, no content type; the answer decoded into a `map[string]any` | a programme's tag |
+| `callback(t, ts, query)`, `finish(t, ts, run, header...)` | `oidc_test.go` | `callback` by hand, a client of its own that follows no redirect, which the core has no option for; `finish` on `testkit.Request` with `WithoutToken`: the trade of the code for the session | the OIDC sign-in |
+| `postDiscovery(t, ts)` | `discovery_test.go` | `POST /api/v1/cubes/discover` through `do`, so on the core, failing where the run it answers with began before the call | a search the test asks for |
 
 ## A steady test
 
@@ -559,6 +571,7 @@ or a row names one that is gone):
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
 | `testkit.RequestOption` | what `Request` and `TryRequest` take after their arguments: the options below, applied in order, the later setting over the earlier |
 | `testkit.WithHeaders(h)`, `testkit.WithHost(host)` | `h` set on the request after its defaults and so over them (`{"Authorization": ""}` sends the header with no value); the host the server reads, which Go's client takes from the request and not from a `Host` key of the headers |
+| `testkit.WithoutEmptyToken()` | the token's header only where the token is not empty: an empty token sends no `Authorization` at all, where the default sends the bare `Bearer`; `WithoutToken`, `Raw` and an `Authorization` of `WithHeaders` go over it |
 | `testkit.WithoutToken()`, `testkit.WithoutContentType()`, `testkit.Raw()` | no `Authorization` header at all, the content type kept; no default `Content-Type`, the token's header kept (an empty token's bare `Bearer` too); the raw mode, both of these, with only the test's headers, as a browser's fetch from another page sends |
 | `testkit.HeadersOnly()`, `testkit.OpenBody()` | the answer's headers and no more: the body unread and closed at once, within 5 s scaled, for a stream whose end the test does not wait for; the body unread and open, for `testkit.StreamWatch`, closed at the test's end (`Request`) or by its caller (`TryRequest`) |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
