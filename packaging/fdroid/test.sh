@@ -1238,6 +1238,53 @@ with zipfile.ZipFile(jar) as src, zipfile.ZipFile(jar + ".new", "w") as dst:
 PY
 	mv "$1/$2.jar.new" "$1/$2.jar"
 }
+# polyglot_jar <genuine jar> <forged file> <name> <out jar>: the genuine jar, as
+# Java reads it, with a second archive in its end-of-archive comment: the forged
+# file under <name>, a manifest, a signature file and a block (the last two
+# junk). The second archive's own end-of-archive record is the last in the file,
+# with a comment length of 1 that nothing follows and a central directory offset
+# that no local file header stands at: Java passes over it and finds the genuine
+# jar's record, where a reader that takes the last record in the file (Python's
+# zipfile) reads the second archive.
+polyglot_jar() {
+	python3 -I - "$@" <<'PY'
+import io
+import struct
+import sys
+import zipfile
+
+genuine, forged, name, out = sys.argv[1:5]
+with open(genuine, "rb") as f:
+    jar = f.read()
+assert jar[-22:-18] == b"PK\x05\x06" and jar[-2:] == b"\0\0", "the genuine jar ends with a record that has no comment"
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+    with open(forged, "rb") as f:
+        z.writestr(name, f.read())
+    z.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\n\r\n")
+    z.writestr("META-INF/A.SF", b"x")
+    z.writestr("META-INF/A.RSA", b"x")
+second = buf.getvalue()
+_, _, _, entries, _, cd_size, cd_offset, _ = struct.unpack("<4sHHHHIIH", second[-22:])
+body = second[:-22]
+# Four junk bytes lead the second archive: its offsets are shifted by them, so
+# that the offset of its central directory, taken from the last record's own
+# position, falls on the junk and not on a local file header.
+pad = 4
+cd = bytearray(body[cd_offset:cd_offset + cd_size])
+i = 0
+while i < len(cd):
+    assert cd[i:i + 4] == b"PK\x01\x02"
+    name_len, extra_len, comment_len = struct.unpack("<HHH", cd[i + 28:i + 34])
+    offset = struct.unpack("<I", cd[i + 42:i + 46])[0]
+    cd[i + 42:i + 46] = struct.pack("<I", offset + pad)
+    i += 46 + name_len + extra_len + comment_len
+rest = b"JUNK" + body[:cd_offset] + bytes(cd)
+rest += struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0, entries, entries, cd_size, pad + cd_offset, 1)
+with open(out, "wb") as f:
+    f.write(jar[:-2] + struct.pack("<H", len(rest)) + rest)
+PY
+}
 page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
 	local site=$1 page=$1/fdroid/index.html
 	[ -s "$page" ] || fail "$site has no page /fdroid/"
@@ -1418,6 +1465,73 @@ PY
 jarsigner -keystore "$keys/fdroid.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 -sigalg SHA1withRSA \
 	"$work/sha1-entry/entry.jar" fdroid >/dev/null
 site_refused "an entry.jar signed with SHA1 digests" "entry.jar does not verify" --fdroid "$work/sha1-entry"
+# One plain archive. A jar that holds a second archive in the comment of its
+# end-of-archive record, which Java does not read and Python's zipfile does:
+# Java verifies the genuine jar and keytool names its signer, the second archive
+# is the forged file beside the jar, and a check that reads the jar with Python
+# alone takes the forgery for what was signed. The forged repository here is whole:
+# an index-v2.json changed and an entry.json that names it.
+repo_copy "$work/poly"
+sed -i '0,/"address"/s//"addresz"/' "$work/poly/index-v2.json"
+python3 -I - "$work/poly" <<'PY'
+import hashlib
+import json
+import sys
+
+repo = sys.argv[1]
+with open(repo + "/entry.json") as f:
+    entry = json.load(f)
+with open(repo + "/index-v2.json", "rb") as f:
+    entry["index"]["sha256"] = hashlib.sha256(f.read()).hexdigest()
+with open(repo + "/entry.json.forged", "w") as f:
+    f.write(json.dumps(entry))
+PY
+polyglot_jar "$signed/fdroid/repo/entry.jar" "$work/poly/entry.json.forged" entry.json "$work/poly/entry.jar"
+mv "$work/poly/entry.json.forged" "$work/poly/entry.json"
+printf '{"repo": {}, "apps": [], "packages": {"forged": []}}\n' >"$work/poly/index-v1.json"
+polyglot_jar "$signed/fdroid/repo/index-v1.jar" "$work/poly/index-v1.json" index-v1.json "$work/poly/index-v1.jar"
+for jar in entry index-v1; do
+	jar_verified "$work/poly/$jar.jar" || fail "jarsigner does not verify the $jar.jar of two archives: the test says nothing"
+	[ "$(jar_signer "$work/poly/$jar.jar")" = "$fdroid_sum" ] || fail "keytool does not name the repository's certificate for the $jar.jar of two archives: the test says nothing"
+	cmp -s <(python3 -I -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' "$work/poly/$jar.jar" "$jar.json") \
+		"$work/poly/$jar.json" || fail "Python does not read the forged $jar.json from the $jar.jar of two archives: the test says nothing"
+	! cmp -s "$signed/fdroid/repo/$jar.json" "$work/poly/$jar.json" || fail "the forged $jar.json is the genuine one: the test says nothing"
+done
+site_refused "an entry.jar of two archives, the second in the first's comment" "entry.jar does not hold the entry.json beside it" --fdroid "$work/poly"
+repo_copy "$work/poly-v1"
+cp "$work/poly/index-v1.json" "$work/poly/index-v1.jar" "$work/poly-v1/"
+site_refused "an index-v1.jar of two archives, the second in the first's comment" "index-v1.jar does not hold the index-v1.json beside it" \
+	--fdroid "$work/poly-v1"
+edit_asset "$asset" "$work/poly.tar.gz" "cp '$work/poly/entry.jar' '$work/poly/entry.json' '$work/poly/index-v2.json' fdroid/repo/"
+site_refused "an index tarball whose entry.jar is of two archives" "entry.jar does not hold the entry.json beside it" --fdroid-index "$work/poly.tar.gz"
+# A jar with bytes before its first entry, and one with a comment after its
+# end-of-archive record, are each refused, though each is the signed jar, and
+# Java verifies each.
+for jar in entry index-v1; do
+	repo_copy "$work/shape"
+	python3 -I - "$work/shape/$jar.jar" <<'PY'
+import sys
+
+with open(sys.argv[1], "rb") as f:
+    jar = f.read()
+with open(sys.argv[1], "wb") as f:
+    f.write(b"#!/bin/sh\nexit 0\n" + jar)
+PY
+	jar_verified "$work/shape/$jar.jar" || fail "jarsigner does not verify the $jar.jar with bytes before it: the test says nothing"
+	site_refused "a $jar.jar with bytes before its first entry" "$jar.jar does not hold the $jar.json beside it" --fdroid "$work/shape"
+	repo_copy "$work/shape"
+	python3 -I - "$work/shape/$jar.jar" <<'PY'
+import struct
+import sys
+
+with open(sys.argv[1], "rb") as f:
+    jar = f.read()
+with open(sys.argv[1], "wb") as f:
+    f.write(jar[:-2] + struct.pack("<H", 4) + b"note")
+PY
+	jar_verified "$work/shape/$jar.jar" || fail "jarsigner does not verify the $jar.jar with a comment: the test says nothing"
+	site_refused "a $jar.jar with a comment after its end-of-archive record" "$jar.jar does not hold the $jar.json beside it" --fdroid "$work/shape"
+done
 # No certificate to check the jars against: a site that serves the repository
 # fails, whichever way it has it, and does not leave the check out.
 site_refused "a repository served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \

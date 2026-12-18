@@ -223,19 +223,38 @@ jar_verified() { # <jar> [sha1]
 	grep -qx 'jar verified\.' <<<"$report"
 }
 
-# jar_holds says whether a jar holds the file <name> exactly as <file> is, and
-# nothing else but the files of one signature in META-INF/: MANIFEST.MF, one
-# <N>.SF and the one block <N>.RSA, <N>.DSA or <N>.EC that goes with it, each
-# named in capitals as the JDK and apksigner write them. Any other member
-# refuses, whatever its case: Java reads signature files without regard to it.
+# jar_holds says whether a jar is one plain archive that holds the file <name>
+# exactly as <file> is, and nothing else but the files of one signature in
+# META-INF/: MANIFEST.MF, one <N>.SF and the one block <N>.RSA, <N>.DSA or <N>.EC
+# that goes with it, each named in capitals as the JDK and apksigner write them.
+# Any other member refuses, whatever its case: Java reads signature files
+# without regard to it.
+# One plain archive means: the file begins with a local file header and ends
+# with the 22 bytes of the end-of-archive record, no comment after them; the
+# central directory ends where that record begins and starts where the record
+# says, so no bytes lie before the first entry; and zip64 is not used (these
+# jars are small). Java and Python look for the archive in a file by different
+# rules, and a file that holds a second archive in its comment, or bytes before
+# the first entry, can show each of them another one. Where the file is one
+# plain archive, the archive Java verified is the one Python reads.
 jar_holds() { # <jar> <file> <name>
 	python3 -I - "$1" "$2" "$3" <<'PY'
 import re
+import struct
 import sys
 import zipfile
 
 jar, path, name = sys.argv[1:4]
+with open(jar, "rb") as f:
+    raw = f.read()
+if raw[:4] != b"PK\x03\x04" or raw[-22:-18] != b"PK\x05\x06" or raw[-2:] != b"\0\0" or raw[-42:-38] == b"PK\x06\x07":
+    sys.exit(1)
+disk, start_disk, here, total, cd_size, cd_offset = struct.unpack("<HHHHII", raw[-18:-2])
+if disk or start_disk or here != total or cd_offset + cd_size != len(raw) - 22:
+    sys.exit(1)
 with zipfile.ZipFile(jar) as z:
+    if z.start_dir != cd_offset or len(z.infolist()) != total:
+        sys.exit(1)
     names = z.namelist()
     meta = sorted(n for n in names if n.startswith("META-INF/"))
     content = [n for n in names if not n.startswith("META-INF/")]
@@ -389,8 +408,8 @@ PY
 # the files sign.sh writes into a repository (fdroid_layout), the repository's
 # certificate, which must exist, and both jars checked against it: jarsigner
 # verifies each signature, keytool reads the jar's one signer from what Java
-# verified and it is the certificate, and the jar holds the JSON file beside
-# it, byte for byte, and nothing else; then index-v2.json is the file
+# verified and it is the certificate, and the jar is one plain archive that
+# holds the JSON file beside it, byte for byte, and nothing else; then index-v2.json is the file
 # entry.json names, by sum and size, and every image is one the signed index
 # names (check_images). With the second argument, "apks", the directory holds
 # the APKs too: one or more, each the sum the index names, and no other. It
@@ -445,7 +464,7 @@ check_fdroid() { # <repository directory> [apks]
 			return 1
 		}
 		jar_holds "$dir/$f.jar" "$dir/$f.json" "$f.json" || {
-			echo "build.sh: $f.jar does not hold the $f.json beside it, byte for byte, and nothing else but one signature" >&2
+			echo "build.sh: $f.jar does not hold the $f.json beside it, byte for byte, and nothing else but one signature, in one plain archive" >&2
 			return 1
 		}
 	done
