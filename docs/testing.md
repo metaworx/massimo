@@ -86,6 +86,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | What the test needs | The helper | Where it is described |
 |---------------------|------------|-----------------------|
 | a server over a fake Cube and a store of its own, to send requests to | `startServer(t, …)` of `internal/server` (`start_test.go`) and the rig it returns: `r.ts`, `r.fc`, `r.lines`, `r.st` | "The start" |
+| a request to a server a test started, in any package: a token, an empty one or none, headers, a body, a Host, a stream's headers | `testkit.Request(t, base, method, path, token, body, opts...)` with `testkit.WithHeaders`, `testkit.WithHost`, `testkit.WithoutToken`, `testkit.WithoutContentType`, `testkit.Raw`, `testkit.HeadersOnly` or `testkit.OpenBody`; `testkit.TryRequest(base, ...)` from a goroutine other than the test's | "The requests of a server test", below; "The kit" |
 | a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
 | a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
 | a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
@@ -118,9 +119,51 @@ and says in its pull request why none could be extended ("The authors' rule").
 
 ### The requests of a server test
 
-`internal/server`'s tests send their requests through the helpers below,
+The kit's general request, `testkit.Request`,
+is the one a test of any package takes:
+`testkit.Request(t, base, method, path, token, body, opts...)`.
+`base` is the server's URL as a string (`ts.URL`, or `"http://" + addr`
+where the test holds no `httptest.Server`),
+and the request goes through `http.DefaultClient`.
+Its defaults are those of `callWith`, below:
+`Authorization: Bearer <token>` always,
+so that an empty token sends the header with the bare word `Bearer`,
+which the server counts as a guess toward its lockout and not as none;
+`Content-Type: application/json`;
+the test's headers set after both and so over them;
+the whole body read, and the response back with its body closed.
+A request that cannot be sent, or whose answer breaks off, fails the test,
+naming the method and the URL.
+Its options are the kinds of request the helpers below do not all send:
+
+- `testkit.WithHeaders(h)` sets the headers `h` over the defaults;
+  `{"Authorization": ""}` sends the header with no value.
+- `testkit.WithoutToken()` sends no `Authorization` at all and keeps the content type.
+- `testkit.WithoutContentType()` sends no default content type
+  and keeps the token's header, an empty token's bare `Bearer` too:
+  a helper that sends the header only for a token that is not empty
+  adds `testkit.WithoutToken()` where its token is empty.
+- `testkit.Raw()` is both of those: neither default, only the test's headers,
+  as a browser's fetch from another page sends.
+- `testkit.WithHost(host)` sets the host the server reads (`r.Host`).
+  Go's client sends the request's host and ignores a `Host` key of the headers,
+  so a test that needs a host of its own takes this.
+- `testkit.HeadersOnly()` returns at the answer's headers, within 5 s scaled,
+  with the body unread and closed:
+  for a stream whose end the test does not wait for.
+- `testkit.OpenBody()` returns at the headers with the body open,
+  to hand to `testkit.StreamWatch`; the test's end closes it.
+
+`testkit.TryRequest(base, method, path, token, body, opts...)` takes no test
+and returns the error instead of failing,
+so that a goroutine other than the test's may send a request,
+as a test that races several or probes a port in a loop does.
+`Request` takes a `testing.TB`, so that a recording test
+(`testkit.FailureOf`) takes its failure.
+
+The helpers below are `internal/server`'s own,
 each of a test file that needed a request of its own kind.
-`callWith` is the general one:
+`callWith` is the package's general one:
 a request with a token, a body and headers of the test's,
 and the whole response back.
 A test that needs a header of its own, a forged or a missing one among them,
@@ -481,6 +524,8 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.Between(t, what, got, before, after, d)` | fails unless `got`, a time the product set `d` after a moment of its own, lies from `before+d` to `after+d`, both bounds and the moments in its failure; `d` 0 checks the moment itself |
 | `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
+| `testkit.Request(t, base, method, path, token, body, opts...)` | sends a request to the server at `base`, its URL as a string, through `http.DefaultClient`, and returns the response, its body closed, and the body's text: `Authorization: Bearer <token>` always (an empty token sends the bare word `Bearer`, which a server counts as a guess toward its lockout), `Content-Type: application/json`, the headers of `WithHeaders` over both; a request that cannot be sent, or an answer that breaks off, fails the test with the method and the URL ("The requests of a server test") |
+| `testkit.TryRequest(base, method, path, token, body, opts...)` | `Request` with no test: the error comes back and no call fails or logs, so that a goroutine other than the test's may send; for an answer that broke off the response and the text so far come back too; of the options with `OpenBody`, the caller closes the body |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
@@ -512,6 +557,10 @@ or a row names one that is gone):
 | `testkit.NewClock(at)`, `testkit.Clock`, `testkit.ClockTimer`, `testkit.ClockTimer.Stop()` | a clock that stands at `at` until the test moves it, its type and its timer; `Stop` as `time.Timer`'s |
 | `testkit.Gate.Pass()`, `testkit.Gate.Hold()`, `testkit.Gate.Open()`, `testkit.Gate.Waiting()`, `testkit.Gate.Held(t, what)` | the gate's calls: the product's hook waits in `Pass`; the test holds (`Hold` returns the release), opens whatever holds, counts what waits, and waits until something does |
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
+| `testkit.RequestOption` | what `Request` and `TryRequest` take after their arguments: the options below, applied in order, the later setting over the earlier |
+| `testkit.WithHeaders(h)`, `testkit.WithHost(host)` | `h` set on the request after its defaults and so over them (`{"Authorization": ""}` sends the header with no value); the host the server reads, which Go's client takes from the request and not from a `Host` key of the headers |
+| `testkit.WithoutToken()`, `testkit.WithoutContentType()`, `testkit.Raw()` | no `Authorization` header at all, the content type kept; no default `Content-Type`, the token's header kept (an empty token's bare `Bearer` too); the raw mode, both of these, with only the test's headers, as a browser's fetch from another page sends |
+| `testkit.HeadersOnly()`, `testkit.OpenBody()` | the answer's headers and no more: the body unread and closed at once, within 5 s scaled, for a stream whose end the test does not wait for; the body unread and open, for `testkit.StreamWatch`, closed at the test's end (`Request`) or by its caller (`TryRequest`) |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
