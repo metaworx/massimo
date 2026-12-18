@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,16 @@ type goFile struct {
 	ast   *ast.File
 	src   []byte
 	lines []string
+	canon map[string]string // an import's local name, where it has one of its own, to the package's name
+}
+
+// pkgName is the name of the package a qualifier stands for in this file:
+// an import under an alias (tm "time") is read as the package it is.
+func (f *goFile) pkgName(id string) string {
+	if c, ok := f.canon[id]; ok {
+		return c
+	}
+	return id
 }
 
 // module is every Go file the guard knows: the sites of its test files, and
@@ -119,7 +130,15 @@ func (m *module) add(rel string, src []byte) error {
 	}
 	gf := &goFile{
 		rel: rel, dir: path.Dir(rel), pkg: strings.TrimSuffix(f.Name.Name, "_test"), test: strings.HasSuffix(rel, "_test.go"),
-		fset: fset, ast: f, src: src, lines: strings.Split(string(src), "\n"),
+		fset: fset, ast: f, src: src, lines: strings.Split(string(src), "\n"), canon: map[string]string{},
+	}
+	for _, imp := range f.Imports {
+		if imp.Name == nil || imp.Name.Name == "_" || imp.Name.Name == "." {
+			continue
+		}
+		if p, err := strconv.Unquote(imp.Path.Value); err == nil {
+			gf.canon[imp.Name.Name] = path.Base(p)
+		}
 	}
 	m.files = append(m.files, gf)
 	for _, d := range f.Decls {
@@ -159,11 +178,13 @@ func (m *module) add(rel string, src []byte) error {
 }
 
 // settle finds the functions that return a scaled duration, once every file
-// is added: a function whose return gives an expression with a call of
-// Scale or For (testkit.LiveReplyTimeout is Scale(time.Second)), or a call
-// of such a function.
+// is added: a function of which every return gives an expression with a call
+// of Scale or For (testkit.LiveReplyTimeout is Scale(time.Second)), a
+// variable the function assigns from one, or a call of such a function. One
+// return that gives anything else, or a function that returns nothing, is no
+// such function.
 func (m *module) settle() {
-	for range 3 {
+	for range 10 {
 		changed := false
 		for _, f := range m.files {
 			for _, d := range f.ast.Decls {
@@ -175,20 +196,25 @@ func (m *module) settle() {
 				if key == "" || m.scaled[key] {
 					continue
 				}
+				returns, all := 0, true
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
 					switch n := n.(type) {
 					case *ast.FuncLit:
 						return false
 					case *ast.ReturnStmt:
+						returns++
+						scaled := false
 						for _, r := range n.Results {
-							if m.scaledExpr(f, nil, r, map[string]bool{}) {
-								m.scaled[key] = true
-								changed = true
-							}
+							scaled = scaled || m.scaledExpr(f, fn, r, map[string]bool{})
 						}
+						all = all && scaled
 					}
 					return true
 				})
+				if returns > 0 && all {
+					m.scaled[key] = true
+					changed = true
+				}
 			}
 		}
 		if !changed {
@@ -207,10 +233,11 @@ func (m *module) scaleCall(f *goFile, c *ast.CallExpr) bool {
 		if !ok {
 			return false
 		}
-		if x.Name == "testkit" && (fun.Sel.Name == "Scale" || fun.Sel.Name == "For") {
+		pkg := f.pkgName(x.Name)
+		if pkg == "testkit" && (fun.Sel.Name == "Scale" || fun.Sel.Name == "For") {
 			return true
 		}
-		return m.scaled[x.Name+"."+fun.Sel.Name]
+		return m.scaled[pkg+"."+fun.Sel.Name]
 	case *ast.Ident:
 		if f.pkg == "testkit" && (fun.Name == "Scale" || fun.Name == "For") {
 			return true
@@ -246,45 +273,76 @@ func (m *module) scaledExpr(f *goFile, fn *ast.FuncDecl, e ast.Expr, seen map[st
 	return found
 }
 
-// scaledIdent reports whether the function assigns the variable from a
-// scaled expression, or the package declares it from one.
+// scaledIdent reports whether every value a name takes is scaled: each
+// assignment to it in the function (= and :=, += and -=, a var with a value,
+// in a nested closure too) is a scaled expression, and it is no parameter,
+// no range variable of the function or a closure in it. A name the function
+// does not bind is the package's, whose every declaration must be scaled. A
+// name that gives itself again (d = d * 2, d *= 2) adds no value of its own.
 func (m *module) scaledIdent(f *goFile, fn *ast.FuncDecl, name string, seen map[string]bool) bool {
 	if seen[name] {
-		return false
+		return true
 	}
 	seen[name] = true
+	defer delete(seen, name)
+	bound, all := false, true
+	note := func(scaled bool) {
+		bound = true
+		all = all && scaled
+	}
 	if fn != nil && fn.Body != nil {
-		found := false
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			if found {
-				return false
+		params := func(ft *ast.FuncType) {
+			if ft.Params == nil {
+				return
 			}
+			for _, p := range ft.Params.List {
+				for _, id := range p.Names {
+					if id.Name == name {
+						note(false)
+					}
+				}
+			}
+		}
+		params(fn.Type)
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.FuncLit:
+				params(n.Type)
 			case *ast.AssignStmt:
 				for i, l := range n.Lhs {
-					if id, ok := l.(*ast.Ident); ok && id.Name == name {
-						found = found || m.scaledFrom(f, fn, n.Rhs, i, len(n.Lhs), seen)
+					id, ok := l.(*ast.Ident)
+					if !ok || id.Name != name {
+						continue
+					}
+					switch n.Tok {
+					case token.ASSIGN, token.DEFINE:
+						note(m.scaledFrom(f, fn, n.Rhs, i, len(n.Lhs), seen))
+					case token.ADD_ASSIGN, token.SUB_ASSIGN:
+						note(len(n.Rhs) == 1 && m.scaledExpr(f, fn, n.Rhs[0], seen))
 					}
 				}
 			case *ast.ValueSpec:
 				for i, id := range n.Names {
-					if id.Name == name {
-						found = found || m.scaledFrom(f, fn, n.Values, i, len(n.Names), seen)
+					if id.Name == name && len(n.Values) > 0 {
+						note(m.scaledFrom(f, fn, n.Values, i, len(n.Names), seen))
+					}
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if id, ok := e.(*ast.Ident); ok && id.Name == name {
+						note(false)
 					}
 				}
 			}
-			return !found
+			return true
 		})
-		if found {
-			return true
+	}
+	if !bound {
+		for _, e := range m.pkgVars[f.dir][name] {
+			note(m.scaledExpr(f, nil, e, seen))
 		}
 	}
-	for _, e := range m.pkgVars[f.dir][name] {
-		if m.scaledExpr(f, nil, e, seen) {
-			return true
-		}
-	}
-	return false
+	return bound && all
 }
 
 // scaledFrom reports whether the right side that gives the i-th of n names
@@ -319,7 +377,7 @@ func (m *module) literalDuration(f *goFile, e ast.Expr) bool {
 		case *ast.ParenExpr:
 			return lit(e.X, depth)
 		case *ast.SelectorExpr:
-			if x, ok := e.X.(*ast.Ident); ok && x.Name == "time" && durationUnits[e.Sel.Name] {
+			if x, ok := e.X.(*ast.Ident); ok && f.pkgName(x.Name) == "time" && durationUnits[e.Sel.Name] {
 				unit = true
 				return true
 			}
@@ -330,7 +388,7 @@ func (m *module) literalDuration(f *goFile, e ast.Expr) bool {
 			}
 		case *ast.CallExpr:
 			if sel, ok := e.Fun.(*ast.SelectorExpr); ok && len(e.Args) == 1 {
-				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "time" && sel.Sel.Name == "Duration" {
+				if x, ok := sel.X.(*ast.Ident); ok && f.pkgName(x.Name) == "time" && sel.Sel.Name == "Duration" {
 					return lit(e.Args[0], depth)
 				}
 			}
@@ -344,17 +402,25 @@ func (m *module) literalDuration(f *goFile, e ast.Expr) bool {
 	return lit(e, 0) && unit
 }
 
-// callee is "pkg.Func" for a call of a function of a package, and the name
-// of the method for a call of x.Method(…) of any x, "" for any other call.
-func callee(c *ast.CallExpr) (qualified, method string) {
+// callee is "pkg.Func" for a call of a function of a package (the package
+// by its own name, whatever alias the file gives it), and the name of the
+// method for a call of x.Method(…) of any x, "" for any other call.
+func (f *goFile) callee(c *ast.CallExpr) (qualified, method string) {
 	s, ok := c.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return "", ""
 	}
 	if id, ok := s.X.(*ast.Ident); ok {
-		return id.Name + "." + s.Sel.Name, s.Sel.Name
+		return f.pkgName(id.Name) + "." + s.Sel.Name, s.Sel.Name
 	}
 	return "", s.Sel.Name
+}
+
+// timeWaits are the calls of package time that wait or start a timer, which a
+// test gives a duration as its first argument.
+var timeWaits = map[string]bool{
+	"time.Sleep": true, "time.After": true, "time.AfterFunc": true,
+	"time.NewTimer": true, "time.NewTicker": true, "time.Tick": true,
 }
 
 // deadlineMethods are the calls of a connection that set a deadline, which
@@ -442,17 +508,17 @@ func (m *module) unscaledIn(f *goFile) []unscaled {
 		stack = append(stack, n)
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			q, method := callee(n)
+			q, method := f.callee(n)
 			switch {
-			case (q == "time.Sleep" || q == "time.After" || q == "time.AfterFunc") && len(n.Args) > 0:
+			case timeWaits[q] && len(n.Args) > 0:
 				if !m.scaledExpr(f, fn(), n.Args[0], map[string]bool{}) {
 					report(n, text(n))
 				}
-			case q == "context.WithTimeout" && len(n.Args) == 2:
+			case (q == "context.WithTimeout" || q == "context.WithTimeoutCause") && len(n.Args) >= 2:
 				if m.literalDuration(f, n.Args[1]) {
 					report(n, text(n))
 				}
-			case q == "context.WithDeadline" && len(n.Args) == 2:
+			case (q == "context.WithDeadline" || q == "context.WithDeadlineCause") && len(n.Args) >= 2:
 				if m.literalDeadline(f, n.Args[1]) {
 					report(n, text(n))
 				}
@@ -464,7 +530,7 @@ func (m *module) unscaledIn(f *goFile) []unscaled {
 		case *ast.BinaryExpr:
 			switch n.Op {
 			case token.LSS, token.GTR, token.LEQ, token.GEQ:
-				if (isStopwatch(n.X) && m.literalDuration(f, n.Y)) || (isStopwatch(n.Y) && m.literalDuration(f, n.X)) {
+				if (f.elapsed(fn(), n.X) && m.literalDuration(f, n.Y)) || (f.elapsed(fn(), n.Y) && m.literalDuration(f, n.X)) {
 					report(n, text(n))
 				}
 			}
@@ -474,19 +540,79 @@ func (m *module) unscaledIn(f *goFile) []unscaled {
 	return out
 }
 
-// isStopwatch reports whether an expression is a call of time.Since of a
-// plain variable, the moment a test took before it waited: time.Since of a
-// field or a call (the age of a time the product set) is no wait.
-func isStopwatch(e ast.Expr) bool {
-	c, ok := e.(*ast.CallExpr)
-	if !ok || len(c.Args) != 1 {
+// isSince reports whether a call is time.Since of a plain variable, the
+// moment a test took before it waited: time.Since of a field or a call (the
+// age of a time the product set) is no wait.
+func (f *goFile) isSince(c *ast.CallExpr) bool {
+	if q, _ := f.callee(c); q != "time.Since" || len(c.Args) != 1 {
 		return false
 	}
-	if q, _ := callee(c); q != "time.Since" {
+	_, ok := c.Args[0].(*ast.Ident)
+	return ok
+}
+
+// isStopwatch reports whether a call starts a stopwatch: time.Since(x) or
+// time.Now().Sub(x) of a plain variable x.
+func (f *goFile) isStopwatch(c *ast.CallExpr) bool {
+	if f.isSince(c) {
+		return true
+	}
+	sel, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Sub" || len(c.Args) != 1 {
+		return false
+	}
+	now, ok := sel.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if q, _ := f.callee(now); q != "time.Now" {
 		return false
 	}
 	_, ok = c.Args[0].(*ast.Ident)
 	return ok
+}
+
+// elapsed reports whether an expression is the time a stopwatch shows:
+// time.Since(x) of a plain variable, or a variable the function (fn) assigns
+// from a stopwatch, as in took := time.Since(start). time.Now().Sub(x)
+// compared with a duration is not read, only a variable assigned from it.
+func (f *goFile) elapsed(fn *ast.FuncDecl, e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.CallExpr:
+		return f.isSince(e)
+	case *ast.Ident:
+		if fn == nil || fn.Body == nil {
+			return false
+		}
+		found := false
+		from := func(rhs []ast.Expr, i, n int) {
+			if len(rhs) != n {
+				return
+			}
+			if c, ok := rhs[i].(*ast.CallExpr); ok && f.isStopwatch(c) {
+				found = true
+			}
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				for i, l := range n.Lhs {
+					if id, ok := l.(*ast.Ident); ok && id.Name == e.Name {
+						from(n.Rhs, i, len(n.Lhs))
+					}
+				}
+			case *ast.ValueSpec:
+				for i, id := range n.Names {
+					if id.Name == e.Name {
+						from(n.Values, i, len(n.Names))
+					}
+				}
+			}
+			return !found
+		})
+		return found
+	}
+	return false
 }
 
 // literalDeadline reports whether an expression is time.Now().Add(d) of a
@@ -504,7 +630,7 @@ func (m *module) literalDeadline(f *goFile, e ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	if q, _ := callee(now); q != "time.Now" {
+	if q, _ := f.callee(now); q != "time.Now" {
 		return false
 	}
 	return m.literalDuration(f, c.Args[0])
@@ -614,25 +740,35 @@ func readModule(t *testing.T) *module {
 }
 
 // TestUnscaledWaits keeps a test's wait by a literal out of the tests
-// (AP UnscaledWaits v1.0, Block 4): a call of time.Sleep, time.After or
-// time.AfterFunc whose duration the kit's scale does not give, a context
-// with a timeout or a deadline, a connection's deadline or an elapsed-time
-// guard (time.Since(x) > d, x a variable) of a duration written out fail
-// unless the wait takes the scale, goes to the kit (Eventually, Within, Never, Scale), or says why it
-// stays in a comment on its line or the line above it, of the form
+// (AP UnscaledWaits v1.0, Block 4): a call of time.Sleep, time.After,
+// time.AfterFunc, time.NewTimer, time.NewTicker or time.Tick whose duration
+// the kit's scale does not give, a context with a timeout or a deadline (also
+// WithTimeoutCause and WithDeadlineCause), a connection's deadline, or an
+// elapsed-time guard of a duration written out (time.Since(x) > d, or a
+// variable assigned from time.Since(x) or time.Now().Sub(x), x a variable)
+// fail unless the wait takes the scale, goes to the kit (Eventually, Within,
+// Never, Scale), or says why it stays in a comment on its line or the line
+// above it, of the form
 //
 //	// Built by hand, not through <helper>: <reason>
 //
-// where <helper> is the kit's function the site skips, the closest one, and
-// is declared in the module (a typo or a helper renamed fails at once), and
-// the reason has at least three words. The reason's truth, and whether the
-// helper is the closest, is the review's: the guard does not read them.
-// A duration it cannot see stays the review's too: an option field
-// (ReplyTimeout:, Timeout:), a dial's timeout, a duration through a
-// function's parameter, a sleep inside a script a test writes, a wait on
-// the wrong moment where nothing sleeps, and a testkit.Within whose answer
-// is dropped, where the lines after it check what it waited for. A benchmark
-// is not read.
+// where <helper> is the function or the method the site skips, the closest
+// one, and is declared in the module (a typo or a helper renamed fails at
+// once; any function of the module, a bare String too, does), and the reason
+// has at least three words. The reason's truth, and whether the helper is the
+// closest, is the review's: the guard does not read them. A duration passes
+// as the scale's where every value a name takes is scaled, and every return
+// of a function is.
+//
+// What it cannot see stays the review's too: an option field (ReplyTimeout:,
+// Timeout:), a dial's timeout, a duration through a function's parameter, a
+// field of a struct with one scaled field, min or max of a scale and a
+// literal, a name assigned in another way (through a pointer, from a
+// package variable assigned elsewhere), an elapsed time a function returns
+// or time.Now().Sub(x) compared at once, a method value (sleep :=
+// time.Sleep), a sleep inside a script a test writes, a wait on the wrong
+// moment where nothing sleeps, and a testkit.Within whose answer is dropped,
+// where the lines after it check what it waited for. A benchmark is not read.
 func TestUnscaledWaits(t *testing.T) {
 	m := readModule(t)
 	for _, u := range m.unscaledProblems() {
@@ -692,6 +828,23 @@ func TestUnscaledWaitsFinds(t *testing.T) {
 		{"an elapsed guard of a call: not a stopwatch", "func TestA(t *testing.T) {\n\tif time.Since(time.Unix(1, 0)) > time.Minute {\n\t}\n}", 0},
 		{"a Within as a statement: not read", "func TestA(t *testing.T) {\n\ttestkit.Within(time.Second, func() bool { return true })\n}", 0},
 		{"a time that is no duration", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif time.Since(start) > 0 {\n\t}\n}", 0},
+		{"a timer", "func TestA(t *testing.T) {\n\ttm := time.NewTimer(time.Second)\n\t<-tm.C\n}", 1},
+		{"a ticker", "func TestA(t *testing.T) {\n\ttk := time.NewTicker(10 * time.Millisecond)\n\tdefer tk.Stop()\n}", 1},
+		{"a tick", "func TestA(t *testing.T) {\n\t<-time.Tick(time.Second)\n}", 1},
+		{"a context timeout with a cause", "func TestA(t *testing.T) {\n\tctx, cancel := context.WithTimeoutCause(t.Context(), 2*time.Second, nil)\n\tdefer cancel()\n\t_ = ctx\n}", 1},
+		{"a context deadline with a cause", "func TestA(t *testing.T) {\n\tctx, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(time.Minute), nil)\n\tdefer cancel()\n\t_ = ctx\n}", 1},
+		{"an elapsed variable, greater", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\ttook := time.Since(start)\n\tif took > 5*time.Second {\n\t\tt.Error(\"slow\")\n\t}\n}", 1},
+		{"an elapsed variable, less, the literal first", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\ttook := time.Since(start)\n\tif 90*time.Millisecond >= took {\n\t}\n}", 1},
+		{"an elapsed variable declared in the if", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif took := time.Since(start); took >= time.Second {\n\t}\n}", 1},
+		{"an elapsed variable from Now().Sub", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\ttook := time.Now().Sub(start)\n\tif took > time.Second {\n\t}\n}", 1},
+		{"an elapsed variable from a var", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tvar took = time.Since(start)\n\tif took > time.Second {\n\t}\n}", 1},
+		{"an elapsed variable, compared twice", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\ttook := time.Since(start)\n\tif took < time.Second || took > 3*time.Second {\n\t}\n}", 2},
+		{"an elapsed variable in a closure of the function", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\ttook := time.Since(start)\n\tfunc() {\n\t\tif took > time.Second {\n\t\t}\n\t}()\n}", 1},
+		{"an elapsed variable of a time the product set: not a stopwatch", "type row struct{ At time.Time }\n\nfunc TestA(t *testing.T, r row) {\n\tage := time.Since(r.At)\n\tif age > time.Hour {\n\t}\n}", 0},
+		{"an elapsed variable compared with a variable: not seen", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tlimit := 2 * time.Second\n\ttook := time.Since(start)\n\tif took > limit {\n\t}\n}", 0},
+		{"an elapsed variable from a function: not seen", "func elapsed() time.Duration { return 0 }\n\nfunc TestA(t *testing.T) {\n\ttook := elapsed()\n\tif took > time.Second {\n\t}\n}", 0},
+		{"Now().Sub compared at once: not read", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif time.Now().Sub(start) > time.Second {\n\t}\n}", 0},
+		{"a method value: not seen", "func TestA(t *testing.T) {\n\tsleep := time.Sleep\n\tsleep(time.Second)\n}", 0},
 	} {
 		if got := problemsOf(t, map[string]string{"p/p_test.go": unscaledHead + c.body}); len(got) != c.want {
 			t.Errorf("%s: %d places, want %d: %q", c.name, len(got), c.want, got)
@@ -733,6 +886,24 @@ func TestUnscaledWaitsPasses(t *testing.T) {
 		{"a variable that is a parameter", "func TestA(t *testing.T) {\n\tf := func(d time.Duration) { time.Sleep(d) }\n\tf(testkit.Scale(time.Second))\n}", 1},
 		{"the elapsed guard of a Scale", "func TestA(t *testing.T) {\n\tstart := time.Now()\n\tif time.Since(start) > testkit.Scale(2*time.Second) {\n\t}\n}", 0},
 		{"the connection's deadline of a Scale", "func TestA(t *testing.T, c net.Conn) {\n\tc.SetReadDeadline(time.Now().Add(testkit.Scale(5 * time.Second)))\n}", 0},
+		{"a timer of Scale", "func TestA(t *testing.T) {\n\ttm := time.NewTimer(testkit.Scale(time.Second))\n\t<-tm.C\n}", 0},
+		{"a ticker of a scaled variable", "func TestA(t *testing.T) {\n\td := testkit.Scale(time.Second)\n\ttk := time.NewTicker(d)\n\tdefer tk.Stop()\n}", 0},
+		{"a name that is scaled in one place and a literal in another", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\tif t.Failed() {\n\t\twait = 5 * time.Second\n\t}\n\ttime.Sleep(wait)\n}", 1},
+		{"a name scaled in the function and a literal in a sibling closure", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\ttime.Sleep(wait)\n\tt.Run(\"b\", func(t *testing.T) {\n\t\twait := 5 * time.Second\n\t\ttime.Sleep(wait)\n\t})\n}", 2},
+		{"a name of a closure's parameter, the function's name scaled", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\tf := func(wait time.Duration) { time.Sleep(wait) }\n\tf(wait)\n}", 1},
+		{"a name added to by a literal", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\twait += time.Second\n\ttime.Sleep(wait)\n}", 1},
+		{"a name added to by a scale", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\twait += testkit.Scale(time.Second)\n\ttime.Sleep(wait)\n}", 0},
+		{"a name that gives itself again", "func TestA(t *testing.T) {\n\twait := testkit.Scale(time.Second)\n\twait *= 2\n\twait = wait + wait/2\n\ttime.Sleep(wait)\n}", 0},
+		{"a name of a literal that gives itself again", "func TestA(t *testing.T) {\n\twait := time.Second\n\twait = wait + wait\n\ttime.Sleep(wait)\n}", 1},
+		{"a name used twice, one of them a literal's", "func TestA(t *testing.T) {\n\ta := time.Second\n\ttime.Sleep(a + a)\n}", 1},
+		{"a range variable", "func TestA(t *testing.T) {\n\tfor _, d := range []time.Duration{time.Second} {\n\t\ttime.Sleep(d)\n\t}\n}", 1},
+		{"a function with a return that is no scale", "func nap(long bool) time.Duration {\n\tif long {\n\t\treturn testkit.Scale(time.Second)\n\t}\n\treturn time.Second\n}\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(nap(true))\n}", 1},
+		{"a function of which every return is scaled", "func nap(long bool) time.Duration {\n\tif long {\n\t\treturn testkit.Scale(time.Minute)\n\t}\n\treturn testkit.Scale(time.Second)\n}\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(nap(true))\n}", 0},
+		{"a function that returns a scaled local variable", "func nap() time.Duration {\n\tw := testkit.Scale(time.Second)\n\treturn w\n}\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(nap())\n}", 0},
+		{"a function that returns a local variable with a literal in it", "func nap() time.Duration {\n\tw := testkit.Scale(time.Second)\n\tw = time.Second\n\treturn w\n}\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(nap())\n}", 1},
+		{"a function that returns a scale of a scale", "func nap() time.Duration { return mid() }\n\nfunc mid() time.Duration { return testkit.Scale(time.Second) }\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(nap())\n}", 0},
+		{"min of a scale and a literal: not read", "func TestA(t *testing.T) {\n\ttime.Sleep(min(testkit.Scale(time.Second), 10*time.Millisecond))\n}", 0},
+		{"a field of a struct with one scaled field: not read", "type w struct{ long, short time.Duration }\n\nfunc TestA(t *testing.T) {\n\tp := w{long: testkit.Scale(time.Second), short: time.Millisecond}\n\ttime.Sleep(p.short)\n}", 0},
 		{"a variable that is the child's input: not scaled in the function", "func TestA(t *testing.T) {\n\tms := 5\n\t<-time.After(time.Duration(ms) * time.Millisecond)\n}", 1},
 	} {
 		got := problemsOf(t, map[string]string{"p/p_test.go": unscaledHead + c.body, "internal/testkit/testkit.go": kit})
@@ -744,6 +915,29 @@ func TestUnscaledWaitsPasses(t *testing.T) {
 	got := problemsOf(t, map[string]string{"internal/testkit/x_test.go": "package testkit\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestA(t *testing.T) {\n\ttime.Sleep(Scale(time.Second))\n\t<-time.After(For(time.Second))\n}\n", "internal/testkit/testkit.go": kit})
 	if len(got) != 0 {
 		t.Errorf("a Scale inside the kit's package: %q", got)
+	}
+}
+
+// TestUnscaledWaitsImports holds the guard to the packages by their own
+// names: an import under an alias is read as the package it is.
+func TestUnscaledWaitsImports(t *testing.T) {
+	const head = "package p\n\nimport (\n\tcx \"context\"\n\ttm \"time\"\n\n\ttk \"go.metaworx.ch/massimo/internal/testkit\"\n)\n\n"
+	for _, c := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{"a sleep", "func TestA() {\n\ttm.Sleep(tm.Second)\n}", 1},
+		{"a sleep of a scale", "func TestA() {\n\ttm.Sleep(tk.Scale(tm.Second))\n}", 0},
+		{"a context timeout", "func TestA() {\n\tcx.WithTimeout(nil, 2*tm.Second)\n}", 1},
+		{"a deadline", "func TestA() {\n\tcx.WithDeadline(nil, tm.Now().Add(tm.Minute))\n}", 1},
+		{"an elapsed guard", "func TestA() {\n\tstart := tm.Now()\n\tif tm.Since(start) > tm.Second {\n\t}\n}", 1},
+		{"an elapsed variable from Now().Sub", "func TestA() {\n\tstart := tm.Now()\n\ttook := tm.Now().Sub(start)\n\tif took > tm.Second {\n\t}\n}", 1},
+		{"a duration of a conversion", "func TestA() {\n\ttm.Sleep(tm.Duration(3) * tm.Second)\n}", 1},
+	} {
+		if got := problemsOf(t, map[string]string{"p/p_test.go": head + c.body, "internal/testkit/testkit.go": "package testkit\n\nimport \"time\"\n\nfunc Scale(d time.Duration) time.Duration { return d }\n"}); len(got) != c.want {
+			t.Errorf("%s: %d places, want %d: %q", c.name, len(got), c.want, got)
+		}
 	}
 }
 

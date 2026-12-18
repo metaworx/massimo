@@ -21,10 +21,11 @@
 // choice of a port for another socket: bound and connected to a second
 // socket on unix, bound alone on Windows.
 // unscaled_test.go keeps a wait by a literal out of the tests (AP
-// UnscaledWaits v1.0, Block 4): a sleep, a timer, a context's timeout or
-// deadline, a connection's deadline and an elapsed-time guard of a duration
-// written out fail unless the duration is the kit's scale or the line says,
-// in a comment, `Built by hand, not through <helper>: <reason>`, the helper
-// a function or a method of the module and the reason three words at least.
+// UnscaledWaits v1.0, Block 4): a sleep, a timer or ticker, a context's
+// timeout or deadline, a connection's deadline and an elapsed-time guard
+// (also of a variable that holds time.Since(start)) of a duration written
+// out fail unless the duration is the kit's scale or the line says, in a
+// comment, `Built by hand, not through <helper>: <reason>`, the helper a
+// function or a method of the module and the reason three words at least.
 // It does not read whether the reason is true.
 package helpers
