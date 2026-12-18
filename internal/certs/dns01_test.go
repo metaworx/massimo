@@ -481,7 +481,7 @@ func TestHookTimeoutEndsTheChildren(t *testing.T) {
 	case <-time.After(testkit.Scale(hookWaitDelay + 3*time.Second)):
 		t.Fatalf("runHook still running %s after its time was up", time.Since(start).Round(time.Millisecond))
 	}
-	if took := time.Since(start); err == nil || took > 3*time.Second {
+	if took := time.Since(start); err == nil || took > testkit.Scale(3*time.Second) {
 		t.Fatalf("runHook returned %v after %s, want an error within the time", err, took)
 	}
 	deadline := time.Now().Add(gone)

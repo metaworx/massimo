@@ -368,7 +368,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		if hold {
 			select {
 			case <-r.Context().Done():
-			case <-time.After(10 * time.Second): // so that Close never waits longer
+			case <-time.After(testkit.Scale(10 * time.Second)): // so that Close never waits longer
 			}
 			return
 		}
@@ -878,7 +878,7 @@ func TestDownloadGivesUpAStall(t *testing.T) {
 	}
 	start := time.Now()
 	err = c.Download(context.Background(), r, "massimo-linux-amd64", &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "no data for 200ms") || time.Since(start) > 3*time.Second {
+	if err == nil || !strings.Contains(err.Error(), "no data for 200ms") || time.Since(start) > testkit.Scale(3*time.Second) {
 		t.Fatalf("a stalled download: %v after %s", err, time.Since(start))
 	}
 }
@@ -1002,7 +1002,7 @@ func TestRetryWaitEndsWithTheContext(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err := c.Latest(ctx, "alpha")
-	if err == nil || !strings.Contains(err.Error(), "503") || time.Since(start) > 5*time.Second || gh.count(list) != 1 {
+	if err == nil || !strings.Contains(err.Error(), "503") || time.Since(start) > testkit.Scale(5*time.Second) || gh.count(list) != 1 {
 		t.Fatalf("got %v after %s and %d requests", err, time.Since(start), gh.count(list))
 	}
 }
@@ -1096,7 +1096,7 @@ func TestAnswerWaitLeavesTheBody(t *testing.T) {
 	gh := newFakeGitHub(t)
 	body := bytes.Repeat([]byte("massimo"), 4096)
 	gh.add(t, priv, "v1.0.0", "main", map[string][]byte{"massimo-linux-amd64": body}, nil)
-	slowBinary(t, gh, "v1.0.0", "massimo-linux-amd64", body, 4, 200*time.Millisecond)
+	slowBinary(t, gh, "v1.0.0", "massimo-linux-amd64", body, 4, testkit.Scale(200*time.Millisecond))
 	c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub}
 	r, err := c.ByTag(context.Background(), "v1.0.0")
 	if err != nil {
