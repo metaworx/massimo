@@ -272,6 +272,15 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			has[c] = true
 		}
 		for _, r := range routes {
+			if profileTwin(r.method + " " + r.path) {
+				// A twin is walked against its original by
+				// TestProfileTwinsAnswerAsTheirOriginals, not here: it runs on the
+				// caller's own user, so the sweep's {id}=6 ends or rekeys the role's
+				// own token in the middle of the sweep, and the original's answers on
+				// the own name are not "any" (POST and PUT identities answer 403 to
+				// a caller that does not hold users, selfOK being false).
+				continue
+			}
 			body := ""
 			if r.method == "PUT" || r.method == "POST" {
 				body = "{}"

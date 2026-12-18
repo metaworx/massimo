@@ -1755,6 +1755,7 @@ func (s *Server) routes() {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
 		action, audited := actions[pattern]
+		twin := profileTwin(pattern)
 		if strings.HasPrefix(pattern, "GET ") {
 			audited = false
 		}
@@ -1771,6 +1772,13 @@ func (s *Server) routes() {
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
+			}
+			// A twin of the own account's routes (profile_twins.go) takes
+			// the name of the principal's user, before the audit row, which
+			// names the user, and before the handler; one that is no user's,
+			// or comes through an integration, is refused as selfOf refuses.
+			if ok && twin {
+				ok = profileName(w, r, p)
 			}
 			// An apartment's route is resolved to the Cube route it stands
 			// for before the audit row and the command row, which name the
@@ -1905,6 +1913,32 @@ func (s *Server) routes() {
 	api("GET /api/v1/users/{name}/identities/link/pending/{code}", "users", s.getPendingLink)
 	api("POST /api/v1/users/{name}/identities/link/pending/{code}", "users", s.confirmPendingLink)
 	api("DELETE /api/v1/users/{name}/identities/link/pending/{code}", "users", s.cancelPendingLink)
+	// The twins of the routes above for the caller's own account (AP Apartments
+	// v1.5, Block 10, part 10b; profile_twins.go): the capability is any, since a
+	// guest holds none of users, and register sets the name from the principal.
+	api("GET /api/v1/me/profile", "any", s.getUser)
+	api("PUT /api/v1/me/profile", "any", s.putUser)
+	api("GET /api/v1/me/profile/tokens", "any", s.listTokens)
+	api("POST /api/v1/me/profile/tokens", "any", s.postToken)
+	api("PUT /api/v1/me/profile/tokens/{id}", "any", s.putToken)
+	api("POST /api/v1/me/profile/tokens/{id}/rekey", "any", s.rekeyToken)
+	api("DELETE /api/v1/me/profile/tokens/{id}", "any", s.deleteToken)
+	api("POST /api/v1/me/profile/register", "any", s.registerOpaque)
+	api("GET /api/v1/me/profile/second-factor", "any", s.getSecondFactor)
+	api("POST /api/v1/me/profile/second-factor", "any", s.startSecondFactor)
+	api("PUT /api/v1/me/profile/second-factor", "any", s.confirmSecondFactor)
+	api("DELETE /api/v1/me/profile/second-factor", "any", s.deleteSecondFactor)
+	api("POST /api/v1/me/profile/second-factor/recovery", "any", s.renewRecovery)
+	api("POST /api/v1/me/profile/second-factor/code", "any", s.postFactorCode)
+	api("PUT /api/v1/me/profile/second-factor/provider", "any", s.putProviderFactor)
+	api("GET /api/v1/me/profile/identities", "any", s.listIdentities)
+	api("POST /api/v1/me/profile/identities", "any", s.postIdentity)
+	api("PUT /api/v1/me/profile/identities/{id}", "any", s.putIdentity)
+	api("DELETE /api/v1/me/profile/identities/{id}", "any", s.deleteIdentity)
+	api("POST /api/v1/me/profile/identities/link/{key}", "any", s.oidcStartLink)
+	api("GET /api/v1/me/profile/identities/link/pending/{code}", "any", s.getPendingLink)
+	api("POST /api/v1/me/profile/identities/link/pending/{code}", "any", s.confirmPendingLink)
+	api("DELETE /api/v1/me/profile/identities/link/pending/{code}", "any", s.cancelPendingLink)
 	api("POST /api/v1/integrations/requests", "none", s.postIntegrationRequest)
 	api("GET /api/v1/integrations/requests/{id}", "none", s.getIntegrationRequest)
 	api("GET /api/v1/integrations", "integrations", s.getIntegrations)

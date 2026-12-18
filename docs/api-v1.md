@@ -410,6 +410,8 @@ and a capability disabled for every role but `owner`,
 through the routes of `/api/v1/roles` and `/api/v1/capabilities`.
 A user's own user and the routes of `/api/v1/users/{name}` with the user's
 own name are open to it for its display name and its password.
+The own account's routes are also under `/api/v1/me/profile`,
+needing no capability ("Your own profile").
 The keys of the server's backups and their restore are the owner's alone,
 a user of the role `owner` and never a call through an integration:
 no capability gives them (`x-capability: owner` in the OpenAPI file;
@@ -641,6 +643,24 @@ the command line on the box asks nothing either.
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
+| `PUT /api/v1/me/profile` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `POST /api/v1/me/profile/register` | – | always: it stores nothing |
+| `POST /api/v1/me/profile/second-factor` | always | – |
+| `PUT /api/v1/me/profile/second-factor` | – | always: its secret was asked for |
+| `DELETE /api/v1/me/profile/second-factor` | always, from a session alone | – |
+| `POST /api/v1/me/profile/second-factor/recovery` | always, from a session alone | – |
+| `POST /api/v1/me/profile/second-factor/code` | always, from a session alone | – |
+| `PUT /api/v1/me/profile/second-factor/provider` | always, from a session alone | – |
+| `POST /api/v1/me/profile/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
+| `PUT /api/v1/me/profile/tokens/{id}` | always | – |
+| `POST /api/v1/me/profile/tokens/{id}/rekey` | always | – |
+| `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
+| `POST /api/v1/me/profile/identities` | always | – |
+| `PUT /api/v1/me/profile/identities/{id}` | always | – |
+| `DELETE /api/v1/me/profile/identities/{id}` | – | always |
+| `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
+| `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
+| `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
 | `POST /api/v1/providers` | always | – |
 | `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
 | `DELETE /api/v1/providers/{key}` | – | always |
@@ -2994,6 +3014,58 @@ the removal would revoke the key with the user's tokens,
 and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
+
+### Your own profile: /api/v1/me/profile
+
+The routes of the caller's own account:
+every route under `/api/v1/users/{name}/` but the user's `DELETE`, 23 in all,
+with `/me/profile` in place of `/users/{name}`.
+With the route modes of Block 10 (part 10e),
+a scoped user meets `/api/v1/users/{name}/…` as `404` for its own name;
+a guest then changes its password, sets up a second factor,
+links a provider or ends a session here.
+
+| Route | Its original |
+|---|---|
+| `GET`, `PUT /api/v1/me/profile` | `GET`, `PUT /api/v1/users/{name}` |
+| `GET`, `POST /api/v1/me/profile/tokens` | `GET`, `POST …/users/{name}/tokens` |
+| `PUT`, `DELETE /api/v1/me/profile/tokens/{id}` | `PUT`, `DELETE …/users/{name}/tokens/{id}` |
+| `POST /api/v1/me/profile/tokens/{id}/rekey` | `POST …/users/{name}/tokens/{id}/rekey` |
+| `POST /api/v1/me/profile/register` | `POST …/users/{name}/register` |
+| `GET`, `POST`, `PUT`, `DELETE /api/v1/me/profile/second-factor` | the same under `…/users/{name}/second-factor` |
+| `POST /api/v1/me/profile/second-factor/recovery`, `…/code` | `POST …/users/{name}/second-factor/recovery`, `…/code` |
+| `PUT /api/v1/me/profile/second-factor/provider` | `PUT …/users/{name}/second-factor/provider` |
+| `GET`, `POST /api/v1/me/profile/identities` | `GET`, `POST …/users/{name}/identities` |
+| `PUT`, `DELETE /api/v1/me/profile/identities/{id}` | `PUT`, `DELETE …/users/{name}/identities/{id}` |
+| `POST /api/v1/me/profile/identities/link/{key}` | `POST …/users/{name}/identities/link/{key}` |
+| `GET`, `POST`, `DELETE /api/v1/me/profile/identities/link/pending/{code}` | the same under `…/users/{name}/identities/link/pending/{code}` |
+
+- **The name is the caller's.**
+  The server sets it from the caller's user and calls the original's handler,
+  so every narrowing the original does still applies:
+  a guest cannot give itself a role or an end date,
+  and what an own-name call to the original asks for, it asks for here
+  (the table of "The password asked again" has a row for each write).
+  The body of a call is the original's, and is read as the original reads it.
+- **Who may call.**
+  The routes need no capability, any signed-in user may;
+  `x-capability: any` in the OpenAPI file.
+  A caller that is no user of the store, and any call through an integration,
+  are refused as a route of one's own account refuses them:
+  `403 capability_required` naming `users`
+  (through an integration the plain `403` of its own, "Authentication");
+  an open server's caller is no user, and is refused so.
+- **The same answers.**
+  A twin answers the status and the code its original answers for the caller's own name,
+  for a full session, a key used directly,
+  a session that has not given its second factor, a viewer and a guest alike,
+  and writes the same audit row and command row:
+  the action of the original, the target `user:<name>` of the caller.
+- `POST …/second-factor/code` answers `2fa_code_not_own` for the caller's own account,
+  as its original does; it is here to keep the set whole.
+- The prefix is `profile` because `/api/v1/me/second-factor` already exists
+  and unlocks a session.
+  The routes under `/api/v1/users/{name}/` stay for whoever may call them.
 
 ### Unlocking a session: POST /api/v1/me/second-factor
 

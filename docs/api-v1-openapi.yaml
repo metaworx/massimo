@@ -2157,6 +2157,755 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/me/profile:
+    get:
+      summary: The caller's record
+      x-capability: any
+      description: |
+        As GET /api/v1/users/{name}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    put:
+      summary: Change the caller's record
+      x-capability: any
+      description: |
+        As PUT /api/v1/users/{name}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UserChange"}
+      responses:
+        "200":
+          description: The user as changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: >-
+            The last enabled owner without an end date; or the role makes the user need a second factor
+            (2fa_choose_first, 2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Affects"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+  /api/v1/me/profile/register:
+    post:
+      summary: Start a registration by OPAQUE
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/register, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Register"}
+      responses:
+        "200":
+          description: The server's response
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Registered"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/second-factor:
+    get:
+      summary: The caller's second factor
+      x-capability: any
+      description: |
+        As GET /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: Whether the user has one, and how it stands
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactor"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: A new secret to set an authenticator app up with
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code: {type: string, description: "The user's one-time code, where the setup takes it", example: abcde-fghij}
+      responses:
+        "200":
+          description: The secret, its link and the link's QR code
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactorSecret"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: The user has a second factor already (2fa_exists)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    put:
+      summary: Turn the second factor on with its first code
+      x-capability: any
+      description: |
+        As PUT /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorFirstCode"}
+      responses:
+        "200":
+          description: On, with its recovery codes
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactorOn"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No secret waits for a code (2fa_enrol_not_started), or the user has a factor already (2fa_exists)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    delete:
+      summary: Turn the caller's second factor off
+      x-capability: any
+      description: |
+        As DELETE /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
+      responses:
+        "200":
+          description: Off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/second-factor/provider:
+    put:
+      summary: Whether the sign-in through a provider asks the second factor
+      x-capability: any
+      description: |
+        As PUT /api/v1/users/{name}/second-factor/provider, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [required]
+              properties:
+                required: {type: boolean}
+                code: {type: string, description: "The app's code or a recovery code; off needs none within 5 minutes of one"}
+      responses:
+        "200":
+          description: As asked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, required]
+                properties:
+                  ok: {type: boolean}
+                  required: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/second-factor/code:
+    post:
+      summary: A one-time code (refused for the caller's own account)
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/second-factor/code, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                replaces_password: {type: boolean, description: The code takes the password's place}
+      responses:
+        "200":
+          description: The code, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  setup_code: {type: string, example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The user has a second factor (2fa_exists)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/second-factor/recovery:
+    post:
+      summary: New recovery codes
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/second-factor/recovery, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
+      responses:
+        "200":
+          description: Ten new codes, shown once
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecoveryCodes"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/tokens:
+    get:
+      summary: The caller's sessions and API keys
+      x-capability: any
+      description: |
+        As GET /api/v1/users/{name}/tokens, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: The live tokens, oldest first, without their secrets; the settings file's MASSIMO_API_TOKEN with from_settings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Token"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: Create an API key for the caller
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/tokens, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/keyProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: {type: string, maxLength: 64, example: Loxone}
+                idle_exempt: {type: boolean, description: "Keeps the key from the idle limit; false by default"}
+                expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
+                manages_users: {type: boolean, description: "Switches a key held to addresses to manage other users without the password (AP KeyLife v1.3, D26-A, D45-A); asked; a key without allowed_from is 400 key_switch_needs_from"}
+                bind_key: {type: string, description: "The phone's public key, an EC P-256 key as an SPKI in base64url, (AP MobileApp v1.7, D147-E); the key then answers only with the phone's signature, and holds no allowed_from and no manages_users (400 key_bind_list)"}
+                bind_proof: {type: string, description: "The phone's proof of purpose make, with bind_key, in the header's form: t=<server time as estimated>, d=<correction>, w=<window>, s=<signature>, over the key id 0 (AP MobileApp v1.7, D151-D); not the header X-Massimo-Key-Proof, which is the caller's own proof"}
+      responses:
+        "201":
+          description: The key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NewKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: The bearer is a key bound to its phone, used itself (key_bound)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/tokens/{id}:
+    put:
+      summary: Change an API key's life
+      x-capability: any
+      description: |
+        As PUT /api/v1/users/{name}/tokens/{id}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, description: The token's id from the list, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                idle_exempt: {type: boolean}
+                expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null removes it"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; [] for anywhere"}
+                manages_users: {type: boolean, description: "The switch to manage other users without the password, on a key held to addresses alone (AP KeyLife v1.3, D26-A, D45-A)"}
+            example: {idle_exempt: true, expires_at: "2026-12-24T18:00:00Z"}
+      responses:
+        "200":
+          description: The key as the list shows it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Token"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no such live token of the user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The token is the settings file's MASSIMO_API_TOKEN, or a key bound to its phone given allowed_from or manages_users (key_bound)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    delete:
+      summary: Revoke a session or an API key
+      x-capability: any
+      description: |
+        As DELETE /api/v1/users/{name}/tokens/{id}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, description: The token's id from the list, schema: {type: integer}}
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  id: {type: integer}
+                  heirs: {$ref: "#/components/schemas/TokenHeirs"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no such live token of the user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The token is the settings file's MASSIMO_API_TOKEN
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/tokens/{id}/rekey:
+    post:
+      summary: Give an API key a new secret
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/tokens/{id}/rekey, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, description: The key's id from the list, schema: {type: integer}}
+      responses:
+        "200":
+          description: The key with its new secret
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NewKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no such live token of the user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The key is the settings file's MASSIMO_API_TOKEN, it has ended, or it is bound to its phone (key_bound)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/identities:
+    get:
+      summary: The caller's identities at the OpenID Connect providers
+      x-capability: any
+      description: |
+        As GET /api/v1/users/{name}/identities, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: The identities, by provider
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Identity"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+    post:
+      summary: Assign an e-mail or a user id at a provider to the caller
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/identities, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/IdentityAdd"}
+      responses:
+        "201":
+          description: Assigned
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Identity"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user or provider
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The e-mail already waits at the provider, or the user id is another identity's
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/identities/link/{key}:
+    post:
+      summary: Link the caller's account at a provider
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/identities/link/{key}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: key, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OIDCStart"}
+      responses:
+        "200":
+          description: The provider's page to open
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OIDCStarted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no enabled provider of the key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The provider's discovery document cannot be read or does not do
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/me/profile/identities/link/pending/{code}:
+    parameters:
+      - {name: code, in: path, required: true, description: "The code of #oidc-link-confirm=", schema: {type: string}}
+    get:
+      summary: A link come back, before it is stored
+      x-capability: any
+      description: |
+        As GET /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      responses:
+        "200":
+          description: The pending link
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PendingLink"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No link waits under the code
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: Store a link come back
+      x-capability: any
+      description: |
+        As POST /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      responses:
+        "200":
+          description: Linked
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Identity"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No link waits under the code
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: Another user has linked the account since
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    delete:
+      summary: Drop a link come back
+      x-capability: any
+      description: |
+        As DELETE /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      responses:
+        "200":
+          description: Dropped
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No link waits under the code
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/profile/identities/{id}:
+    put:
+      summary: Change an identity no sign-in has used yet
+      x-capability: any
+      description: |
+        As PUT /api/v1/users/{name}/identities/{id}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Either email or subject.
+              additionalProperties: false
+              properties:
+                email: {type: string}
+                subject: {type: string}
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Identity"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no such identity of the user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: A sign-in used it, or the e-mail or user id is another identity's at the provider
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    delete:
+      summary: Remove one of the caller's identities
+      x-capability: any
+      description: |
+        As DELETE /api/v1/users/{name}/identities/{id}, for the caller's own account: the name is the
+        caller's, set by the server, and a caller that is no user of the store,
+        or a call through an integration, is refused as that route refuses it.
+        Its answers, its asks and its audit row are that route's (AP Apartments
+        v1.5, Block 10, part 10b).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  id: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user, or no such identity of the user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The user's own last way to sign in
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/integrations/requests:
     post:
       summary: An integration asks to be registered

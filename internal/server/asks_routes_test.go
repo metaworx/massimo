@@ -17,7 +17,8 @@ import (
 )
 
 // askCapabilities are the capabilities whose writes give or take access:
-// every write route under one of them, or under /api/v1/users/, has a row
+// every write route under one of them, or under /api/v1/users/ or
+// /api/v1/me/profile (its twins), has a row
 // in askRoutes.
 var askCapabilities = []string{"users", "passwords", "guests", "roles", "roles.disable", "capabilities", "auth", "integrations", "settings", "backup.server", "backup.retry", "owner"}
 
@@ -41,7 +42,7 @@ func TestAskTableCoversRoutes(t *testing.T) {
 	for _, r := range registeredRoutes(t) {
 		name := r.method + " " + r.path
 		registered[name] = true
-		if r.method == "GET" || !slices.Contains(askCapabilities, r.capability) && !strings.HasPrefix(r.path, "/api/v1/users/") {
+		if r.method == "GET" || !slices.Contains(askCapabilities, r.capability) && !strings.HasPrefix(r.path, "/api/v1/users/") && !profileTwin(r.method+" "+r.path) {
 			continue
 		}
 		if _, ok := rows[name]; !ok {
