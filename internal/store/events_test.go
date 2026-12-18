@@ -73,6 +73,29 @@ func flush(t *testing.T, s *Store) {
 	}
 }
 
+// holdPrune sets pruneStep, which runs after each chunk of a prune with
+// the store's one connection free, so that the prune waits after each of
+// its first chunks at the gate of that chunk while the test holds it
+// (testkit.Gate): after the first at gates[0], after the second at
+// gates[1], and so on; a later chunk goes on. The test acts between two
+// chunks for as long as it needs and lets the prune go on, where a hook
+// that slept a few milliseconds a chunk made the test's write only
+// likely to land between two of them. The count is of the chunks done.
+// The hook is the store package's own variable, so the helper is this
+// package's and not the kit's. The test sets pruneStep back to nil in
+// its cleanup and releases its holds in a cleanup registered after its
+// writer's start, which a failed test then runs before the writer's
+// stop, which a held prune would not let end.
+func holdPrune(gates ...*testkit.Gate) *atomic.Int32 {
+	chunks := new(atomic.Int32)
+	pruneStep = func() {
+		if n := int(chunks.Add(1)); n <= len(gates) {
+			gates[n-1].Pass()
+		}
+	}
+	return chunks
+}
+
 // A burst is one transaction; 250 events need three; a flush makes them
 // readable, in order.
 func TestEventsBatched(t *testing.T) {
@@ -986,7 +1009,13 @@ func eventIDs(page []Event) []int64 {
 }
 
 // A prune hands over between its chunks: a flush during it is answered,
-// the event written, while the prune goes on to the end.
+// the event written, while the prune goes on to the end. The prune waits
+// after its first chunk, where the flush is asked, and after its second,
+// where the flush is found answered and the prune not at its end
+// (testkit.Gate). The flush waits in a channel with a buffer of one, so
+// that the test sees it asked: through the writer's channel without one
+// the flush is only met if its caller waits there already when the
+// writer looks, which nothing of the test shows.
 func TestEventsPruneYields(t *testing.T) {
 	testkit.Swapping(t)
 	keep := pruneChunk
@@ -1000,37 +1029,37 @@ func TestEventsPruneYields(t *testing.T) {
 		t.Fatal(err)
 	}
 	fill(t, s, a.ID, 500, time.Now().Add(-60*24*time.Hour), time.Second)
-	var steps, after atomic.Int32
-	var flushed atomic.Bool
-	inPrune := make(chan struct{})
-	pruneStep = func() {
-		if steps.Add(1) == 1 {
-			close(inPrune)
-		}
-		if flushed.Load() {
-			after.Add(1)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	var first, second testkit.Gate
+	releaseFirst, releaseSecond := first.Hold(), second.Hold()
+	chunks := holdPrune(&first, &second)
+	s.ev.flush = make(chan chan error, 1)
 	startWriter(t, s)
-	select {
-	case <-inPrune:
-	case <-time.After(testkit.Scale(5 * time.Second)):
-		t.Fatal("no prune at the writer's start")
-	}
+	t.Cleanup(func() { releaseFirst(); releaseSecond() })
+	first.Held(t, "the prune after its first chunk, at the writer's start")
 	s.AddEvent(ev(a.ID, time.Now(), "hello", "", 1))
-	flush(t, s)
-	flushed.Store(true)
+	fctx, cancel := context.WithTimeout(ctx, testkit.Scale(10*time.Second))
+	defer cancel()
+	flushed := make(chan error, 1)
+	go func() { flushed <- s.FlushEvents(fctx) }()
+	testkit.Eventually(t, "the flush asked of the writer", func() bool { return len(s.ev.flush) == 1 })
+	releaseFirst()
+	second.Held(t, "the prune after its second chunk")
+	select {
+	case err := <-flushed:
+		if err != nil {
+			t.Fatalf("the flush during the prune, held after chunk %d: %v", chunks.Load(), err)
+		}
+	case <-time.After(testkit.Scale(5 * time.Second)):
+		t.Fatalf("the flush was not answered between the first and the second chunk (%d chunks)", chunks.Load())
+	}
 	if page, _ := s.Events(ctx, EventQuery{CubeID: a.ID, Kind: "hello"}); len(page) != 1 {
 		t.Fatalf("the flush during the prune: %d events", len(page))
 	}
+	releaseSecond()
 	testkit.Eventually(t, "the prune's end", func() bool {
 		page, _ := s.Events(ctx, EventQuery{CubeID: a.ID, Kind: "state", Limit: 1})
 		return len(page) == 0
 	}, testkit.For(10*time.Second))
-	if after.Load() == 0 {
-		t.Fatalf("the flush waited for the whole prune (%d chunks)", steps.Load())
-	}
 }
 
 // A done ctx ends a prune between two chunks; the writer's last write

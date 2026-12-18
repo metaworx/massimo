@@ -100,7 +100,7 @@ func TestSMBLive(t *testing.T) {
 			t.Skipf("%s is not set: make target-test runs this test against Samba", v)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(3*time.Minute))
 	defer cancel()
 	base := "massimo-live-" + smbRandomHex()
 	s, err := smbLive(t, map[string]string{"path": base + "/box"}, pass)
@@ -108,7 +108,7 @@ func TestSMBLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(time.Minute))
 		defer cancel()
 		c, err := s.connect(ctx)
 		if err == nil {
