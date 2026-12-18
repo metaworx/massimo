@@ -150,6 +150,9 @@ func TestQueueHoldsAtFullDutyCycle(t *testing.T) {
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
+	// Built by hand, not through Scale: a lower bound against the DutyWait of
+	// 100 ms that the test gives the queue, so a slow runner can only make d
+	// longer.
 	if d := time.Since(start); d < 90*time.Millisecond {
 		t.Fatalf("did not hold: %s", d)
 	}
