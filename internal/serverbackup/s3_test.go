@@ -983,7 +983,7 @@ func TestS3Live(t *testing.T) {
 	if env("ENDPOINT") == "" {
 		t.Skip("MASSIMO_TARGET_TEST_S3_ENDPOINT is not set (make target-test)")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Minute))
 	defer cancel()
 	var rnd [6]byte
 	rand.Read(rnd[:])
