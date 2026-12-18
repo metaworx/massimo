@@ -32,7 +32,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
 CONNECT = URL + "ui/connect.html"
@@ -4852,6 +4852,41 @@ def test_connect_row_head_is_the_shared_list_row(new_context, case, watch, guard
     }""")
     assert kept == {"same": True, "open": True, "item": True}, f"a redraw keeps the ⋯ open with the focus on its item: {kept}"
     page.keyboard.press("Escape")
+
+
+def test_connect_row_dots_sit_inside_the_rows_frame(new_context, case, watch, guard):
+    """A server's row has one frame, the head's (AP AppPages v1.4, Block 21,
+    F12): the open button and the ⋯ have no border of their own but the
+    hairline between them, the ⋯ is the frame's right end and as tall as
+    the row's head inside it, at 390 px as at the other widths, with a short
+    and a long name; the ⋯ still shows the tooltip above it."""
+    long_name = "A server with a rather long name for the cabin on the hill"
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob"), server("s3", long_name, NODE3, lan=CABIN_LAN, session="a-user-with-a-long-name")]
+    answers = {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE3}}
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    wait_state(page, long_name, STATE[case.lang]["lan"])
+    heights = {}
+    for name in ("Alpha", long_name):
+        heights[name] = row(page, name).locator(".server-head").bounding_box()["height"]
+        frame = row(page, name).evaluate("""(li) => {
+          const head = li.querySelector(':scope > .server-head'), open = head.querySelector('.server-open'), sum = head.querySelector('.server-menu-btn');
+          const h = head.getBoundingClientRect(), s = sum.getBoundingClientRect(), o = open.getBoundingClientRect();
+          const w = (e, side) => parseFloat(getComputedStyle(e)['border' + side + 'Width']);
+          return {head: ['Top', 'Right', 'Bottom', 'Left'].every((x) => w(head, x) === 1),
+            open: ['Top', 'Right', 'Bottom', 'Left'].every((x) => w(open, x) === 0),
+            dots: [w(sum, 'Top'), w(sum, 'Right'), w(sum, 'Bottom')].every((x) => x === 0) && w(sum, 'Left') === 1,
+            right: Math.abs(s.right - (h.right - 1)) < 1, tall: Math.abs(s.top - (h.top + 1)) < 1 && Math.abs(s.bottom - (h.bottom - 1)) < 1,
+            fills: Math.abs(o.left - (h.left + 1)) < 1 && Math.abs(o.right - s.left) < 1 && Math.abs(o.height - s.height) < 1};
+        }""")
+        assert all(frame.values()), f"{name}: one frame round the head, the ⋯ its right end as tall as the row: {frame}"
+    if case.width == 390:
+        assert heights[long_name] > heights["Alpha"] + 1, f"the long name wraps and its row is taller, the ⋯ with it: {heights}"
+    alpha = row(page, "Alpha")
+    alpha.locator(".server-menu-btn").hover()
+    assert wait_until(page, "!!document.getElementById('tooltip')", 5), "the ⋯ shows its tooltip"
+    assert tooltip_at(page, ".server-row[data-id='s1'] .server-menu-btn") == "above", "the tooltip stands above the ⋯"
+    page.mouse.move(0, 0)
 
 
 def test_connect_row_icon_is_decorative(new_context, case, watch, guard):
