@@ -861,11 +861,15 @@ CI runs it once, on trixie, in the Debian package job.
    or its artifact is not to be had (the download is `continue-on-error`, and
    its failure gives the same warning);
    a refusal of `sign.sh` fails the job.
-   The approval of the `signing` environment can come days after the first job
-   made the index, and `sign.sh` takes an index whose timestamps are at most
-   7 days old: after more than 7 days between the two jobs it refuses.
-   Run the whole release workflow again then, both jobs;
-   the signing job alone would take the same stale artifact again.
+   The job takes an index that is at most about an hour old:
+   the first job runs after the app is published, and this one waits for it
+   for 3600 s at most.
+   `sign.sh` takes timestamps at most 7 days in the past and 1 hour in the
+   future, which leaves room for the one late case, the signing job run again
+   alone: it takes the same artifact, which is kept one day, and within that
+   day signs the same index again; after it the download fails, and the job
+   ends green with the warning and signs nothing.
+   To get an index then, run the whole release workflow again, both jobs.
 
 The site (`site.yml`) waits for both and is built whatever they answer:
 from the artifact where there is one, else from the index made last (below).
@@ -917,19 +921,42 @@ The index asset's own time counts and not the highest version:
 F-Droid's app leaves aside an index that is not newer than the one it has seen.
 What the build checks, with no key, before it serves anything:
 
-- the certificate exists, and `jarsigner` (the JDK's, JDK 17 or later; the
-  site's job puts the runner's on the `PATH`) is there to verify the jars:
-  without either the build fails and says so;
-- `entry.jar` and `index-v1.jar` verify with `jarsigner -verify`, are signed by
-  that certificate, and each holds its JSON file, byte for byte equal to the one
-  beside it, and nothing else;
+- the certificate exists, and `jarsigner` and `keytool` (the JDK's, JDK 17 or
+  later; the site's job puts the runner's on the `PATH`) are there to read the
+  jars: without any of them the build fails and says so;
+- `entry.jar` and `index-v1.jar` verify with `jarsigner -verify` (by the JDK's
+  own rules for `entry.jar`, which is signed with SHA-256; with the one rule that
+  disables SHA1 lifted for `index-v1.jar`, which is signed with SHA1 for the old
+  clients), and the one signer that `keytool` reads from what Java verified is
+  that certificate;
+- each of the two jars holds its JSON file, byte for byte equal to the one
+  beside it, and nothing else but one signature, which is `META-INF/MANIFEST.MF`,
+  one `<N>.SF` and its block `<N>.RSA`, `.DSA` or `.EC`, named in capitals:
+  a block with no signature file beside it, a second one, or a member under
+  `META-INF/` in another case refuses, since Java pairs the files of a signature
+  without regard to case;
 - `index-v2.json` is the file the signed `entry.json` names, by SHA-256 and
   size;
 - the APK sums are the signed `index-v2.json`'s, by file name: `apks.tsv` names
   the same APKs, each once, with the same sums, and the APKs of a directory
   (`--fdroid`) are those the index names and no others;
-- the index asset holds the index files, `apks.tsv` and the icons and graphics
-  `sign.sh` writes, as plain files, and no APK;
+- a repository directory (`--fdroid`) is held to the same names as an index
+  asset: the five index files and the images (PNG and JPEG under `icons*/` and
+  `ch.metaworx.massimo/`), as plain files;
+  the APKs of a directory are at its top and nowhere else, and the asset adds
+  `apks.tsv` and holds no APK;
+  a page, a status file or an APK in a subdirectory refuses;
+- every image is the signed index's: `index-v2.json` gives the SHA-256 and the
+  size of each image it refers to, and an image of that name has them;
+  of the others only what `fdroid update` makes besides is let through, and by
+  no sum the index has: the launcher icon of a version in `icons/` and in each
+  `icons-<density>/` as `<package>.<versionCode>.png`, where the index lists
+  that version, and a copy under the package's directory of an image the
+  index names, by its bytes (the plain name beside the one with the hash in
+  it); any other image refuses the repository.
+  The images the index names and the directory lacks are not asked for:
+  `sign.sh` passes on no file whose name has a `=` in it, as the names
+  `fdroid update` makes from a hash have;
 - each APK is fetched, over https alone, from
   `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
   with this repository and a numbered version tag, and has the sum the signed

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.100.0)
+# Massimo — CI Conventions (v1.101.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1683,11 +1683,15 @@ not `app/android/signing/fdroid-cert.pem`,
 fetches every release's `SHA256SUMS` again and verifies it with the release key,
 holds the index to the APK list, and signs `entry.jar` and `index-v1.jar`;
 a refusal fails the job.
-It also holds the index's timestamps to 7 days into the past and 1 hour into the future:
-the job waits for the owner's approval of `signing`,
-so a run that waits longer than 7 days between the two jobs is refused,
-and the whole release workflow is run again, both jobs,
-not the signing job alone, which would keep the stale artifact.
+It also holds the index's timestamps to 7 days into the past and 1 hour into the future.
+The job takes an index that is at most about an hour old,
+since it waits for "Index the F-Droid repository" for 3600 s at most;
+the one late case is the signing job run again alone,
+which takes the same artifact (kept one day):
+within the day it signs the same index again,
+after it the download fails and the job ends green with the warning
+and signs nothing, and the whole release workflow is run again, both jobs,
+to get an index.
 The signed index goes onto the release as `massimo-fdroid-index.tar.gz`
 (`gh release upload --clobber`, `contents: write`),
 and the repository to `site` as the artifact `fdroid`, one day:
@@ -1897,16 +1901,21 @@ and nothing is deployed, the apt repository and the docs with it:
 that is meant, since a deploy replaces the whole site
 and the repository must not go offline unseen.
 What `build.sh` checks (packaging/README.md, "The F-Droid repository"):
-both jars by `jarsigner -verify` and against the certificate
-`app/android/signing/fdroid-cert.pem`, which must exist,
-the JSON file in each jar against the one beside it,
+both jars by `jarsigner -verify` and by `keytool`, whose one signer, read from
+what Java verified, is the certificate `app/android/signing/fdroid-cert.pem`,
+which must exist,
+the JSON file in each jar against the one beside it
+and nothing in the jar but one signature, named in capitals,
 `index-v2.json` against the sum and the size `entry.json` names,
-the tarball against the files `sign.sh` writes into one,
+the files of a directory as those of the tarball, against what `sign.sh` writes,
+every image against the signed index (the sum it names, or one of the two kinds
+of image `fdroid update` makes besides),
 `apks.tsv` against the signed index (the same APKs, each once, the same sums,
 each at the one address of its release's app, fetched over https),
 and each APK against the sum the signed index names.
-The jars are read with `jarsigner`, which the JDK has:
-a site that holds the repository fails without it,
+The jars are read with `jarsigner` and `keytool`, which the JDK has,
+in English whatever the locale:
+a site that holds the repository fails without them,
 so `site.yml` puts the runner's JDK 17 on the `PATH` as the F-Droid jobs do.
 The page `/fdroid/` and the home's link to it are built only where the site has
 the repository, which needs the certificate.

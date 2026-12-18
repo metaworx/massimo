@@ -58,8 +58,8 @@ is made again); every APK of apks.tsv against its release's SHA256SUMS, fetched 
 the release key, the package, the one signer, and its versionCode and versionName, which the index must
 carry; the index of fdroid update named by entry.json, with the sum it names, listing those APKs and
 no other package, address or request, with timestamps at most 7 days in the past and 1 hour in the
-future (the job waits for an approval between the two jobs; after more than 7 days it refuses, and the
-whole workflow is run again), the newest stable release as the suggested version (and no other as one)
+future (the job takes an index about an hour old, or one up to a day old where it is run again alone
+within its artifact's day), the newest stable release as the suggested version (and no other as one)
 and no file but the APKs; and no link among the index files, the list and the APKs. Signed: entry.jar
 and index-v1.jar, read back with apksigner and jarsigner against --cert.
 

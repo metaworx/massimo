@@ -34,8 +34,10 @@ client could be made to do with it:
     update writes them: F-Droid's client takes an index as new where
     entry.json's timestamp is above the one it holds, so one dated far in the
     future would leave every later index unread, while one dated in the past
-    can only be stale, and the job that signs waits for the owner's approval
-    between the making of the index and this check;
+    can only be stale: the job that signs takes the index about an hour after
+    it was made (it waits for the job that makes it for 3600 s at most), or up
+    to a day after, where it is run again alone within the one day its
+    artifact is kept; 7 days leaves room;
   - no index file is a link.
 
 What is not held: the texts, the icons and the other metadata of the app,
@@ -61,10 +63,11 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
 SUM_RE = re.compile(r"^[0-9a-f]{64}$")
 
 # A timestamp of an index is milliseconds since the epoch (fdroidserver's
-# index.py writes them so). It may lie at most 7 days in the past, since the
-# job that signs waits for the owner's approval of its environment after the
-# first job made the index, and at most 1 hour in the future, since a client
-# that has seen such an index takes no index as new that is not above it.
+# index.py writes them so). It may lie at most 7 days in the past (the job that
+# signs takes the index about an hour after it was made, or up to a day after,
+# where it is run again alone within its artifact's one day) and at most 1 hour
+# in the future, since a client that has seen such an index takes no index as
+# new that is not above it.
 PAST_MS = 7 * 24 * 3600 * 1000
 FUTURE_MS = 3600 * 1000
 

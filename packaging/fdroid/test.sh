@@ -942,8 +942,9 @@ index_refused "an index-v2 with a release channel other than Beta" "has the rele
 
 # The timestamps, which F-Droid's client compares with the ones it holds: a
 # date in the future would leave every later index unread. At most 7 days in
-# the past (the signing job waits for an approval after the index was made) and
-# at most 1 hour in the future.
+# the past (the signing job takes the index about an hour after it was made, or
+# up to a day after, where it is run again alone within its artifact's one day)
+# and at most 1 hour in the future.
 ts_refused() { # <what> <message> <python: the assignment>
 	copy_in
 	PATCH="import time
@@ -970,7 +971,7 @@ ts_refused "an index-v1 dated in the year 2000" "index-v1.json's repo.timestamp 
 ts_refused "an index-v1 dated an hour and a minute ahead" "index-v1.json's repo.timestamp is" 'v1["repo"]["timestamp"] = int(time.time() * 1000) + 61 * 60 * 1000'
 ts_refused "an index-v1 dated 7 days and a minute back" "index-v1.json's repo.timestamp is" 'v1["repo"]["timestamp"] = int(time.time() * 1000) - (7 * 24 * 60 + 1) * 60 * 1000'
 # Within the window: the job that signs ran days after the one that made the
-# index, or the runner's clock is a little ahead of this one's.
+# index, which it does not, or the runner's clock is a little ahead of this one's.
 ts_accepted "every timestamp 6 days back" 'e["timestamp"] = int(time.time() * 1000) - 6 * 24 * 3600 * 1000; v2["repo"]["timestamp"] = e["timestamp"]; v1["repo"]["timestamp"] = e["timestamp"]'
 ts_accepted "every timestamp half an hour ahead" 'e["timestamp"] = int(time.time() * 1000) + 30 * 60 * 1000; v2["repo"]["timestamp"] = e["timestamp"]; v1["repo"]["timestamp"] = e["timestamp"]'
 copy_in
