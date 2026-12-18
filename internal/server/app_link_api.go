@@ -22,6 +22,9 @@ type appLinkView struct {
 	Link      string   `json:"link"`
 	QR        string   `json:"qr"`
 	Addresses []string `json:"addresses"`
+	// Why says, where Link is "" because the proxy's certificates give no
+	// address, why: certs.ProxyHostSeveral or certs.ProxyHostWildcard.
+	Why string `json:"why,omitempty"`
 }
 
 // getAppLink handles GET /api/v1/app-link. The addresses are the server's
@@ -35,6 +38,8 @@ func (s *Server) getAppLink(w http.ResponseWriter, _ *http.Request) error {
 			return err
 		}
 		v.QR, v.Addresses = qr, l.Addresses
+	} else if l.Node != "" {
+		_, v.Why = s.linkPublicURL()
 	}
 	writeJSON(w, http.StatusOK, v)
 	return nil
@@ -56,7 +61,8 @@ func (s *Server) appLink() applink.Link {
 	}
 	host, _ := hostName()
 	l.Name = announce.InstanceName(host)
-	r := applink.Reach{PublicURL: s.opts.PublicURL, Node: l.Node}
+	publicURL, _ := s.linkPublicURL()
+	r := applink.Reach{PublicURL: publicURL, Node: l.Node}
 	if src, ok := s.opts.TLS.(interface{ PublicHosts() []string }); ok {
 		r.PublicHosts = src.PublicHosts()
 	}
@@ -72,4 +78,17 @@ func (s *Server) appLink() applink.Link {
 	}
 	l.Addresses = applink.Addresses(r)
 	return l
+}
+
+// linkPublicURL is the public address the link carries: MASSIMO_PUBLIC_URL,
+// else, where the proxy's certificate files name exactly one host, that
+// host over https (D55-A), as the host's root on port 443, read now so
+// that a renewed certificate is followed; and why the certificates give
+// none, where they say it. Only the link takes it: the signed answer and
+// the announcement do not, and no address a proxied request names is.
+func (s *Server) linkPublicURL() (string, string) {
+	if s.proxyCerts == nil {
+		return applink.Public(s.opts.PublicURL, nil)
+	}
+	return applink.Public(s.opts.PublicURL, s.proxyCerts.Host)
 }

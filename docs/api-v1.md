@@ -7758,6 +7758,11 @@ short enough for an answer the app reads whole.
 `link` and `qr` are `""`, and `addresses` empty,
 where the server has no address a phone could reach it at,
 or runs without a store.
+Where that is so because `MASSIMO_PUBLIC_URL` is not set and the proxy's
+certificate files give no address, `why` says it:
+`proxy_cert_several` for certificates that name several hosts,
+`proxy_cert_wildcard` for ones that name a wildcard alone;
+the field is absent otherwise.
 
 #### The link
 
@@ -7776,7 +7781,12 @@ An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
 The addresses are the server's own, never a request's `Host`:
-`MASSIMO_PUBLIC_URL`, over `https`;
+`MASSIMO_PUBLIC_URL`, over `https`,
+or, where it is not set and the proxy's certificate files
+(`MASSIMO_PROXY_CERTS`, "The signed answer") name exactly one host
+in the DNS names of their Subject Alternative Names, no wildcard among them,
+`https://` and that host as the host's root, on port 443,
+read each time the link is, so that a renewed certificate is followed;
 then, unless the server listens on a loopback address alone,
 the host names of its public certificate at the port it listens on,
 the addresses it listens on
@@ -7788,7 +7798,12 @@ and the name it announces itself by, `massimo-<id>.local`,
 where it listens on every address.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
-for the link to carry that address.
+for the link to carry that address,
+or gives the proxy's certificate files, which name one host:
+that address is the host's root on port 443, so that a proxy that serves
+the server under a path prefix or on another port sets `MASSIMO_PUBLIC_URL`.
+This changes the link alone, not the signed answer,
+the announcement's `url` or the origins the server vouches for.
 The address a proxied request names is never taken:
 any signed-in user can set it through a proxy that passes its headers on.
 

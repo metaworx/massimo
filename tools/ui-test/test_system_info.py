@@ -116,6 +116,30 @@ def test_system_info_app_link(page, case, watch):
     show_view(page, "tiles")
 
 
+def test_system_info_app_link_why(page, case):
+    """Where the proxy's certificate is why the server has no address, the
+    fold says so (D55-A): several hosts, or a wildcard alone."""
+    show_view(page, "info")
+    answer = [{"link": "", "qr": "", "addresses": [], "why": "proxy_cert_several"}]
+
+    def handle(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer[0]))
+    safe_route(page, "**/api/v1/app-link", handle)
+    page.locator("#app-link-info > summary").click()
+    page.locator("#app-link-none").wait_for()
+    assert page.locator("#app-link-none").inner_text() == page_text(page, "applink.noneSeveral")
+    assert "MASSIMO_PUBLIC_URL" in page.locator("#app-link-none").inner_text()
+    page.locator("#app-link-info > summary").click()
+    answer[0] = {"link": "", "qr": "", "addresses": [], "why": "proxy_cert_wildcard"}
+    page.locator("#app-link-info > summary").click()
+    page.wait_for_function(
+        "(t) => document.querySelector('#app-link-none')?.textContent === t",
+        arg=page_text(page, "applink.noneWildcard"))
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the reason"
+    page.locator("#app-link-info > summary").click()
+    show_view(page, "tiles")
+
+
 def certificate_print(pem):
     """A PEM certificate's SHA-256 as browsers show it."""
     digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
