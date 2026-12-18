@@ -9,6 +9,7 @@
     <string name="cert_changed_title">Certificate changed</string>
     <string name="cert_changed_text">The certificate of %1$s is not the one you trusted, so Massimo did not open it. Compare the new fingerprint in the list of servers before you trust it.</string>
     <string name="download_unsupported">The app cannot save files yet. Open the web UI in a browser to download this.</string>
+    <string name="back_again">Press Back again for the server list</string>
     <string name="err_not_allowed">This page may not ask the app for that.</string>
     <string name="err_bad_call">The page asked the app for something it does not know.</string>
     <string name="err_no_server">There is no such server in the app.</string>

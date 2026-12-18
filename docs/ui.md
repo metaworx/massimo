@@ -4915,7 +4915,10 @@ below);
 and `open`, `closeTop` and `watch` (AP AppPages v1.1, Block 3),
 the count of floating boxes and open dialogs of the shared parts still in the page,
 the close of the one opened last as Escape does, a held one staying,
-and a listener of the stack, which the page's Back reads; and
+and a listener of the stack, which the page's Back reads
+(the web page registers `closeTop` too, AP AppPages v1.4, Block 15: the app's
+Back on a server's page runs `MassimoParts.closeTop()` in the page shown,
+which answers `true` for a held box and leaves it open); and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,

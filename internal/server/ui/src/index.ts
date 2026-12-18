@@ -52,7 +52,7 @@ import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
 import { pagesPart } from "./shared/pages";
 import { iconsChanged } from "./shared/look";
-import { closePopups } from "./shared/popup";
+import { closePopups, closeTopPopup } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
@@ -131,6 +131,12 @@ export interface MassimoParts {
   serverEvent(ev: ServerEvent): void;
   /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long", "common", "context" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
   passwordProblem: typeof passwordProblem;
+  /**
+   * The app's Back on a server's page asks this (AP AppPages v1.4, Block 15: the app runs it in the page shown): the box
+   * opened last closed as Escape does, the ☰ and the ⋯ among them, a modal dialog that joined and a question, true where there
+   * was one, a held box counting as found and staying (shared/popup.ts closeTopPopup).
+   */
+  closeTop: typeof closeTopPopup;
   /** The list of common passwords, fetched once (shared/password.tsx); the UI test loads it before it gives the rule its cases. */
   commonPasswords: typeof commonPasswords;
   /** The SHA-1 of a text's UTF-8 bytes in hex (shared/sha1.ts), as Go's internal/password hashes; the UI test gives it every text of cases.json's hashes. */
@@ -216,6 +222,7 @@ register("icons", iconsChanged);
 register("minute", minuteTick);
 register("clock", { hold: holdClock, release: releaseClock });
 register("pages", pagesPart);
+register("closeTop", closeTopPopup);
 register("passwordProblem", passwordProblem);
 register("commonPasswords", commonPasswords);
 register("sha1Hex", sha1Hex);

@@ -6,6 +6,7 @@
     <string name="cert_changed_title">Certificat modifié</string>
     <string name="cert_changed_text">Le certificat de %1$s n\'est pas celui que vous avez approuvé, Massimo ne l\'a donc pas ouvert. Comparez la nouvelle empreinte dans la liste des serveurs avant de l\'approuver.</string>
     <string name="download_unsupported">L\'application ne peut pas encore enregistrer de fichiers. Ouvrez l\'interface web dans un navigateur pour télécharger ceci.</string>
+    <string name="back_again">Appuyez de nouveau sur Retour pour afficher la liste des serveurs</string>
     <string name="err_not_allowed">Cette page ne peut pas demander cela à l\'application.</string>
     <string name="err_bad_call">La page a demandé à l\'application quelque chose qu\'elle ne connaît pas.</string>
     <string name="err_no_server">Ce serveur n\'existe pas dans l\'application.</string>

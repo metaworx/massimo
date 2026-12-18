@@ -311,7 +311,6 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (`MainActivity.followBack`, which `doUpdateVisitedHistory` and `onPageFinished`
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
-  On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
   the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
@@ -323,7 +322,30 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
   Back, with the question open, is its Stay: the question closes, the settings
-  stay with their changes;
+  stay with their changes.
+  On a server's page (AP AppPages v1.4, Block 15; F1 to F3, D29-A) the
+  callback is on for every server's page (`shown` a server's origin, also
+  where nothing is behind it: the server opened at the app's start), off
+  where nothing is shown yet.
+  The app first asks the page, `web.evaluateJavascript` with the script
+  `window.MassimoParts && typeof MassimoParts.closeTop === "function" ?
+  MassimoParts.closeTop() : false`, one ask at a time, a late answer dropped by
+  a sequence number: `true` ends the Back (the ☰, a question or a dialog
+  closed, or a held box found, which stays open; the page's `closeTop` is the
+  web page's own, so a server of an older version answers `false`);
+  any other answer, or none within 400 ms, goes on to the step.
+  The step goes back in the WebView's history where the page before the
+  current one is of the server's origin (a page of ☰ pushes its own entry);
+  where it is the list, or there is none, the Back would leave the server: the
+  first shows Android's toast "Press Back again for the server list" and arms
+  for two seconds from the answer, a second Back within them (timed at its
+  press) leaves, back into the list or, with none behind, loading it;
+  any change of the history and a Back that closed something disarm, and a
+  newer toast cancels the older.
+  After three `true` answers in a row, each within two seconds of the one
+  before, Back skips the ask while Backs keep coming within two seconds of the
+  one before, so that a page that always answers `true` cannot trap the user
+  (`ServerBack`);
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,

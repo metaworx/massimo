@@ -2367,6 +2367,14 @@ def show_view(page, view):
 
 # The fake Cube's panel in System settings → Cubes.
 CUBE_PANEL = "#cubes-list .cube-panel[data-serial='KEQ0000100']"
+# The same Cube's panel on its own page (Cube settings), and the route of its clock command.
+CUBE_PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
+CUBE_CLOCK = "**/api/v1/cubes/KEQ0000100/clock"
+
+
+def question_box(page):
+    """The question open, one at a time: the floating box of the shared parts."""
+    return page.locator(".float.confirm-box")
 
 
 def open_cube_panel(page):
