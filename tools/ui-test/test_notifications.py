@@ -21,10 +21,9 @@ import hashlib
 import json
 import urllib.error
 
-from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import (TOAST, choose_dots, commit_field, held_timers, own_id, toast_gone, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+from helpers import (TOAST, axe_results, choose_dots, commit_field, held_timers, own_id, toast_gone, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
                      page_text)
 
 
@@ -42,7 +41,7 @@ def assert_axe(page, where):
     page.evaluate("window.scrollTo(0, 0)")
     assert wait_until(page, "window.scrollY === 0 && !document.body.classList.contains('scrolled')", 3), \
         f"the page at its top, the header not compacted, before axe on {where}"
-    results = Axe().run(page)
+    results = axe_results(page)
     assert results.violations_count == 0, f"axe on {where}:\n{results.generate_report()}"
 
 

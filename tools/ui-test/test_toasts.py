@@ -5,15 +5,18 @@ toaststore.ts, toastcard.tsx; AP UiCleanup, Block 4): five kinds, each with
 its token's colour at its edge, an error and a question staying until
 closed and the others going once they are read, at the speed My settings
 chooses; messages one above the other, each with its own time, which
-stands while the pointer or the focus is on a card and runs only while the
-card is seen; buttons, links and the tags of a translated text; a "Cube
-offline" until its Cube is back or gone; a notification naming a Cube the
-page does not show. The connect page's "does not answer", taken back by
+stands while the pointer or the focus is on a card; buttons, links and the
+tags of a translated text; a "Cube offline" until its Cube is back or gone;
+a notification naming a Cube the page does not show. What the column does
+with several (the previews, the pile, the plan of times, the limit) is
+test_toast_column.py's; the times here are the time a card has counted
+(toast_counted), which a move and a guard take nothing from. The connect page's "does not answer", taken back by
 cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_view, sign_out, toast_gone, wait_toast, wait_until)
+from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card,
+                     toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
 EDGES = {"error": "--bad", "question": "--accent", "warning": "--warn-mark", "success": "--ok", "info": "--muted"}
@@ -31,15 +34,6 @@ NOTIFIED = [
 TAGGED = "Press <b>Save</b> for <i>{name}</i>:<br><code>{name} 42</code> <key> <u>as written</u>"
 NAME = "<b>Casa</b>"  # a name that looks like a tag
 GIVEN_MS = 5000  # a time a caller gives
-
-
-def show(page, text, **opts):
-    """A message raised as a caller raises it."""
-    page.evaluate("([text, opts]) => { showToast(text, opts); }", [text, opts])
-
-
-def card(page, text):
-    return page.locator(TOAST).filter(has_text=text)
 
 
 def notify(page, kind, at, cube="KEQ0000001", **values):
@@ -65,10 +59,9 @@ def test_a_success_goes_after_the_time_of_its_text(page):
         page.evaluate("(s) => setSetting('readingSpeed', s)", speed)
         show(page, text, kind="success", title=title, links=[{"label": link, "href": "https://example.org/"}] if link else [])
         what = f"{speed}, {len(title + text + link)} characters"
-        page.clock.run_for(ms - 300)
-        assert card(page, text).count() == 1, f"{what}: still there just under {ms} ms on"
-        page.clock.run_for(600)
-        assert card(page, text).count() == 0, f"{what}: gone {ms} ms on"
+        counted, whole = toast_counted(page, text)
+        assert whole == ms, f"{what}: its time is {ms} ms, not {whole}"
+        assert counted is not None and ms - 150 <= counted <= ms, f"{what}: gone once it had counted {ms} ms, not {counted}"
 
 
 @pytest.mark.clock
@@ -80,14 +73,22 @@ def test_an_error_and_a_question_stay_until_closed(page):
     show(page, "The Cube did not answer.", kind="error")
     page.evaluate("() => { showToast('Rooms were changed.', { kind: 'success', buttons: [{ label: 'Show', run: () => {} }] }); }")
     show(page, "Saved.", kind="success")
+    # told at once: each comes into sight with the role alert (the pile's one that lies hidden later comes forward untold, which test_toast_column.py has)
+    assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 5)
+    roles = page.locator(TOAST).evaluate_all("(e) => Object.fromEntries(e.map((x) => [x.dataset.kind, x.getAttribute('role')]))")
+    assert roles == {"error": "alert", "question": "alert", "success": "status"}, f"told at once, or politely: {roles}"
     page.clock.run_for(120000)
     assert card(page, "Saved.").count() == 0, "a success went"
-    for text, kind in (("The Cube did not answer.", "error"), ("Rooms were changed.", "question")):
-        one = card(page, text)
-        assert one.count() == 1, f"{kind}: stays"
-        assert (one.get_attribute("data-kind"), one.get_attribute("role")) == (kind, "alert"), f"{kind}: {one.get_attribute('data-kind')}"
-        one.locator(".toast-close").click()
-        assert one.count() == 0, f"{kind}: closed by its ×"
+    assert toast_calm(page)
+    # both stay, one at the pile's front, the other behind it: each is closed by its ×, the front one in turn
+    seen = set()
+    for _ in range(2):
+        front = page.locator(".toast-cell.front .toast-card")
+        seen.add(front.get_attribute("data-kind"))
+        front.locator(".toast-close").click()
+        assert toast_calm(page)
+    assert seen == {"error", "question"}, f"both stayed until closed: {seen}"
+    assert page.locator(TOAST).count() == 0, "closed by their ×"
 
 
 @pytest.mark.clock
@@ -98,14 +99,11 @@ def test_a_callers_time(page):
     show(page, "Kept.", kind="success", timeout=0)
     show(page, "g" * 120, kind="error", timeout=-1)
     show(page, "Five seconds.", kind="info", timeout=GIVEN_MS)
-    page.clock.run_for(4700)
-    assert card(page, "Five seconds.").count() == 1
-    page.clock.run_for(600)
-    assert card(page, "Five seconds.").count() == 0, "gone after its milliseconds"
-    page.clock.run_for(4400)
-    assert card(page, "g" * 120).count() == 1, "the error still there just under 10 s on"
-    page.clock.run_for(600)
-    assert card(page, "g" * 120).count() == 0, "an error with -1 goes once read"
+    # the error that is timed by its length is the lowest preview and counts first, the info message after it
+    counted, whole = toast_counted(page, "g" * 120)
+    assert whole == 10000 and counted is not None and 9850 <= counted <= 10000, f"an error with -1 goes once read: {counted}"
+    counted, whole = toast_counted(page, "Five seconds.")
+    assert whole == GIVEN_MS and counted is not None and GIVEN_MS - 150 <= counted <= GIVEN_MS, f"gone after its milliseconds: {counted}"
     page.clock.run_for(60000)
     assert card(page, "Kept.").count() == 1, "a success with 0 stays"
 
@@ -142,18 +140,19 @@ def test_my_settings_keep_messages_and_set_the_reading_speed(page):
 @pytest.mark.clock
 def test_two_messages_stand_one_above_the_other_each_with_its_own_time(page):
     """A second message stands above the first, which it leaves in place;
-    each goes at its own time."""
+    each goes at its own time (the first, the pile's lone card, counts first,
+    the second waits for it: the plan of times, test_toast_column.py)."""
     pause_clock(page)
     show(page, "Older.", kind="success")
     show(page, "n" * 120, kind="success")
+    assert toasts_placed(page), "both are placed: the newer's fade in is over"
     older, newer = card(page, "Older.").bounding_box(), card(page, "n" * 120).bounding_box()
     assert newer["y"] + newer["height"] <= older["y"], f"the newer above the older: {newer}, {older}"
-    page.clock.run_for(2300)
-    assert card(page, "Older.").count() == 0 and card(page, "n" * 120).count() == 1, "the first gone at its time, the second not"
-    page.clock.run_for(7400)
-    assert card(page, "n" * 120).count() == 1, "the second still there just under its 10 s"
-    page.clock.run_for(600)
-    assert card(page, "n" * 120).count() == 0, "gone at its own time"
+    counted, whole = toast_counted(page, "Older.")
+    assert whole == 2000 and counted is not None and 1850 <= counted <= 2000, f"the first gone at its time: {counted}"
+    assert toast_card(page, "n" * 120)["elapsed"] == 0, "the second did not count meanwhile"
+    counted, whole = toast_counted(page, "n" * 120)
+    assert whole == 10000 and counted is not None and 9850 <= counted <= 10000, f"the second gone at its own time: {counted}"
 
 
 @pytest.mark.clock
@@ -167,6 +166,7 @@ def test_the_pointer_and_the_focus_hold_a_messages_time(page):
         def take(one, step):
             """The pointer put on the card, or the focus in it; step 1 moves it."""
             if by == "pointer":
+                assert toasts_placed(page), "the card's fade in is over, where the pointer is put"
                 box = one.bounding_box()
                 page.mouse.move(box["x"] + 20 + 5 * step, box["y"] + 10)
             else:
@@ -210,23 +210,6 @@ def test_the_pointer_and_the_focus_hold_a_messages_time(page):
         assert one.count() == 0, f"{by} gone: what was left, not the whole time anew"
 
 
-@pytest.mark.clock
-def test_a_card_scrolled_out_of_the_list_waits(page):
-    """Where the cards are taller than the window the list scrolls, and the
-    time of a card out of view stands until it is seen."""
-    pause_clock(page)
-    show(page, "The oldest, at the foot.", kind="success")
-    for i in range(20):
-        show(page, f"Error {i}.", kind="error")
-    assert page.evaluate("(() => { const l = document.getElementById('toasts'); return l.scrollHeight > l.clientHeight && l.clientHeight <= innerHeight; })()"), \
-        "the list scrolls, inside the window"
-    page.clock.run_for(60000)
-    assert card(page, "The oldest, at the foot.").count() == 1, "out of view, its time stands"
-    page.evaluate("() => { const l = document.getElementById('toasts'); l.scrollTop = l.scrollHeight; }")
-    page.clock.run_for(3000)
-    assert card(page, "The oldest, at the foot.").count() == 0, "seen, it goes"
-
-
 def test_close_gives_the_focus_on(page):
     """A card gone under a click gives the focus back to where it was; from
     the keyboard, to the × of the card beside it, and after the last to
@@ -235,10 +218,11 @@ def test_close_gives_the_focus_on(page):
     page.locator(opener).focus()
     show(page, "First.", kind="error")
     show(page, "Second.", kind="error")
-    card(page, "Second.").locator(".toast-close").click()
+    card(page, "Second.").locator(".toast-close").click()  # waits for the card's guard
     assert has_focus(page, opener, 3), "a click: back to where the focus was"
     show(page, "Third.", kind="error")
     x = card(page, "Third.").locator(".toast-close")
+    assert wait_until(page, "!document.querySelector('#toasts .toast-card.guarded')", 5), "the new card's guard ends"
     x.focus()
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Tab")
@@ -259,9 +243,9 @@ def test_a_repeated_key_updates_its_card_and_starts_its_time_anew(page):
     page.clock.run_for(7000)
     show(page, "j" * 120, kind="success", key="same")
     assert page.locator(TOAST).count() == 1 and card(page, "j" * 120).count() == 1, "one card, updated"
-    page.clock.run_for(9700)
-    assert card(page, "j" * 120).count() == 1, "its time started anew"
-    page.clock.run_for(600)
+    assert toast_card(page, "j" * 120)["elapsed"] == 0, "its time started anew"
+    counted, whole = toast_counted(page, "j" * 120)
+    assert whole == 10000 and counted is not None and 9850 <= counted <= 10000, f"gone after its whole time: {counted}"
     assert page.locator(TOAST).count() == 0
 
 
@@ -288,10 +272,15 @@ def test_a_handle_says_why_its_message_went(page):
       }
       return "replaced";
     }""")
-    assert said == ["gone", "preview", "number", 0], f"the handle: {said}"
-    page.clock.run_for(2500)
-    card(page, "Closed.").locator(".toast-close").click()
-    card(page, "Answered.").locator(".toast-action").click()
+    assert said == ["gone", "waiting", "number", 0], f"the handle: {said}"  # a card waits until it is drawn and measured
+    assert wait_until(page, f"MassimoParts.toast.inspect().cards.length === 5", 3), "the other five are there"
+    counted, _ = toast_counted(page, "Ok.")  # its 2 s counted, once the previews that count before it have gone into the pile
+    assert counted is not None, "the success went by itself"
+    assert toast_calm(page), "nothing moves or is guarded"
+    # a card may lie hidden in the pile: its buttons are pressed by script
+    card(page, "Closed.").locator(".toast-close").evaluate("(b) => b.click()")
+    assert toast_calm(page), "the card that came into its place is shielded for a moment"
+    card(page, "Answered.").locator(".toast-action").evaluate("(b) => b.click()")
     page.evaluate("hideToast()")
     assert wait_until(page, "Object.keys(window.__done).length === 5", 3), page.evaluate("window.__done")
     assert page.evaluate("window.__done") == {k: k for k in ("cancelled", "timedOut", "closed", "answered", "cleared")}
@@ -339,8 +328,13 @@ def test_a_notification_takes_the_kind_of_what_it_reports(page):
     for i, (kind, values, want) in enumerate(NOTIFIED):
         notify(page, kind, f"2026-01-01T10:00:{i:02d}Z", cube=f"KEQ00000{i:02d}", **values)
         assert wait_until(page, f"document.querySelectorAll({TOAST!r}).length === {i + 1}", 3), f"{kind}: a message"
-        got = page.locator(TOAST).first.get_attribute("data-kind")
+        got = page.locator(TOAST).last.get_attribute("data-kind")
         assert got == want, f"{kind} {values}: {got}, not {want}"
+
+
+def toast_calm_real(page):
+    """No card is on its way out, nor guarded, on the page's own clock."""
+    return wait_until(page, "!document.querySelector('#toasts .toast-card.leaving, #toasts .toast-card.guarded')", 5)
 
 
 def another_cube(page, listed):
@@ -460,6 +454,7 @@ def test_the_x_stands_beside_the_text(page):
     the text; with one, the text is above and the × below it; a text taller
     than the window scrolls inside its card, the × in sight."""
     def placed(c):
+        assert toasts_placed(page), "the card has come in: its box is its place"
         return c.evaluate("""(c) => { const box = (e) => e.getBoundingClientRect().toJSON();
           return { card: box(c), body: box(c.querySelector('.toast-body')), close: box(c.querySelector('.toast-close')), height: innerHeight }; }""")
 
@@ -479,8 +474,9 @@ def test_the_x_stands_beside_the_text(page):
         b = placed(long)
         assert b["card"]["top"] >= 0 and b["card"]["bottom"] <= b["height"], f"the card in the window: {b}"
         assert b["close"]["bottom"] <= b["card"]["bottom"] and b["close"]["top"] >= b["card"]["top"], f"the × in sight: {b}"
-        assert long.locator(".toast-body").evaluate("(e) => e.scrollHeight > e.clientHeight"), "the text scrolls in the card"
+        assert long.locator(".toast-message").evaluate("(e) => e.classList.contains('cut') && e.scrollHeight > e.clientHeight"), "the text is shrunk and scrolls in the card"
         long.locator(".toast-close").click()
+        assert toast_calm_real(page), "the card is gone"
 
 
 def test_buttons_and_a_link_wrap_left_of_the_x(page):
@@ -498,6 +494,7 @@ def test_buttons_and_a_link_wrap_left_of_the_x(page):
     one = page.locator(TOAST)
     one.wait_for()
     assert one.get_attribute("data-kind") == "question"
+    assert toasts_placed(page), "the card has come in: its boxes are its places"
     boxes = one.evaluate("""(c) => { const box = (e) => e.getBoundingClientRect().toJSON();
       return { card: box(c), close: box(c.querySelector('.toast-close')), does: [...c.querySelectorAll('.toast-action, .toast-link')].map(box),
                width: document.documentElement.clientWidth }; }""")
@@ -506,6 +503,7 @@ def test_buttons_and_a_link_wrap_left_of_the_x(page):
     for b in boxes["does"]:
         assert b["right"] <= close["left"] + 0.5 and b["left"] >= card_box["left"] and b["bottom"] <= card_box["bottom"], f"left of the ×: {b}, {close}"
     assert len({round(b["top"]) for b in boxes["does"]}) > 1, f"wrapped onto a new line: {boxes['does']}"
+    assert wait_until(page, "!document.querySelector('#toasts .toast-card.guarded')", 5), "the new card's guard ends: a link is not followed before"
     with page.context.expect_page() as opened:
         one.locator(".toast-link").click()
     opened.value.close()
@@ -563,10 +561,8 @@ def test_tags_count_nothing_in_the_reading_time(page):
     pause_clock(page)
     page.evaluate("""() => { I18N.en['test.time'] = '<b>' + 'x'.repeat(60) + '</b><br><i><code>' + 'y'.repeat(60) + '</code></i>';
       showToast(tTags('test.time'), { kind: 'success' }); }""")
-    page.clock.run_for(9700)
-    assert page.locator(TOAST).count() == 1
-    page.clock.run_for(600)
-    assert page.locator(TOAST).count() == 0, "120 characters, 10 s"
+    counted, whole = toast_counted(page, "x" * 60)
+    assert whole == 10000 and counted is not None and 9850 <= counted <= 10000, f"120 characters, 10 s: {counted}"
 
 
 @pytest.mark.clock

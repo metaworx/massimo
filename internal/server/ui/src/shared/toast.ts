@@ -12,9 +12,10 @@
  */
 
 import { lastUsed } from "./result";
+import { DURATIONS, FRACTIONS } from "./toastconst";
 import { kindOf, type ToastKind } from "./toastkinds";
 import {
-  addMessage, clearMessages, holdMessages, removeMessage,
+  addMessage, clearMessages, holdMessages, inspect, removeMessage,
   type Message, type MessageText, type ToastButton, type ToastEnd, type ToastEntry, type ToastLink, type ToastState,
 } from "./toaststore";
 
@@ -70,7 +71,7 @@ function handleOf(entry: ToastEntry): ToastHandle {
       return entry.startTime;
     },
     get elapsed() {
-      return entry.clock.elapsed;
+      return entry.elapsed;
     },
     cancel: () => removeMessage(entry, "cancelled"),
     replace: () => {
@@ -93,8 +94,8 @@ export function createToast(text: MessageText, opts: ToastOptions = {}): ToastHa
   return handleOf(addMessage(message, { key: opts.key, timeout: opts.timeout, from: lastUsed() }));
 }
 
-/** What MassimoParts.toast is: create a message; clear those that have a time, or all; hold every time (the UI tests). */
-export const toastParts = { create: createToast, clear: clearMessages, hold: holdMessages };
+/** What MassimoParts.toast is: create a message; clear those that have a time, or all; hold every time, look at what the column holds (inspect) and set the fractions (FRACTIONS, D81-A) and read the durations (DURATIONS, which the style sheet takes from the column's custom properties), the last four for the UI tests. */
+export const toastParts = { create: createToast, clear: clearMessages, hold: holdMessages, inspect, fractions: FRACTIONS, durations: DURATIONS };
 
 /** The type of MassimoParts.toast. */
 export type ToastPart = typeof toastParts;

@@ -854,6 +854,11 @@ It has a kind, which colours its left edge:
 An error and a question stay until they are closed,
 and a screen reader is told of them at once;
 the others go once they are read, and it is told politely.
+A card is told once, as it first comes into sight:
+a card that waits to arrive or lies hidden in the pile
+is hidden from a screen reader (`aria-hidden` on its cell),
+and one that comes forward again has no live role, so that it is not told again;
+a message put under its key again is told anew.
 The reading time is that of the title, the text and the links' labels,
 at 8, 12 or 18 characters a second as **Reading speed** under My settings says
 (12 on the apps' connect page, which has no settings),
@@ -863,21 +868,109 @@ the line that says how an action went takes the same
 With **Messages stay until closed** no message has a time.
 A caller may give one: `timeout` 0 stays, -1 is the reading time,
 even for an error or a question, any other number the milliseconds.
-A message's time runs only while its card can be seen,
-and stands while the pointer is on it or the focus in it,
-at most 30 s since either last moved.
 
-Messages stack, the oldest at the foot and newer ones above,
-each with its own time;
-where they are taller than the window the list scrolls.
-A card has when it came, its title where it has one, the text,
+### The column
+
+Messages show as a few previews over a pile (AP UiCleanup, Block 10;
+the open pile, its gestures and Clear all are Block 11's).
+Every arrival is a preview, shown in full above the pile, the newest on top,
+8 px apart; the pile holds the others, as a queue, and its front card stands
+at the foot with a bar under it once two cards lie in the pile.
+Behind the front card up to two frames stand for the hidden cards,
+each stepped 6 px up and to the right, with the colour of its card's kind
+at its left edge; the front card stands 6 px to the left of the margin for
+every hidden card, and keeps its side while the user is on it.
+Above the topmost preview stands **Hide previews**, which puts them into the pile.
+A lone card is the pile's front card, with no bar.
+
+`#toasts` is 16 px from the window's foot and side, outside `#page-root`
+(the password box makes that inert), above the password box's layer;
+while a dialog of the browser's top layer is open (Restore a backup, the
+second factor box, the apps' connect boxes, `FormsDialog`) the column stands
+in the topmost one, and goes back when it closes (`toastover.ts`).
+While a question box is open it steps aside and drops nothing, and no time
+runs.
+The web page's "back to top" button stands above the column while it holds
+messages (`--toasts-h` on the document element).
+
+**The times.** A success, warning or info message whose reading time is 10 s
+or less is short: it counts its full time as the lowest preview and is gone.
+Any other, an error and a question too, is bound for the pile: it runs its own
+5 s from its arrival and then falls into the pile, each counting its own
+5 s. Of the previews that will be gone only the lowest counts down, and the
+front card's time stands while the lowest preview counts, so that two cards
+never run out at once; only where the pile is one card and the lowest preview
+is short does the preview wait and the front card count. A card that becomes
+the pile's first restarts at its full time: a success or a warning its reading
+time, an error or a question its turn of 15 s, after which it goes to the back
+of the pile where others lie behind it. A hidden card and a card waiting to
+arrive count nothing, and **no time runs while a card moves**, while the page's
+window is hidden or while the column steps aside (`plan` in `toaststore.ts` is
+the one place that says which time runs).
+A line along each card's foot shows the time it has left: solid where the card
+is gone at its end, dashed where it moves on (into the pile or to the back),
+blue while it runs and gray while it stands, none for the preview that waits
+for the counting front card; with less motion asked for it goes in quarters,
+followed live.
+
+**Holding.** The mouse resting on a card (at most 30 s since it last moved),
+the keyboard's focus in it, a finger or a pen pressing it and a text selected in
+it stop that card's time alone; the mouse on **Hide previews** holds the ladder.
+A preview that is held holds every newer one and the front card,
+and arrivals wait without room (state `waiting`), where they would fit too,
+until it is let go;
+a held card keeps its size and its place
+(a held front card takes the bar's room, or gives it back, once it is let go),
+and a mouse that moves through a gap keeps what it held for 0.25 s.
+A card that moves by itself (the page, not the user) is guarded for 1 s,
+and so is a card that has just arrived:
+its **×**, answers and links are dimmed and do nothing; a card that stays
+and comes into the place of a card the user just cleared is shielded for 0.5 s,
+and **Hide previews** is off for 0.5 s after it moved, 1 s where the page moved
+it. The user's own action never guards what it moves.
+
+**The limit** (My settings, **Shown in full**: 25, 40 or 60 % of the window's
+height, 40 by default; 40 on the connect page) covers the whole column: the
+lowest preview is pushed into the pile while the column is taller, a held card
+is not pushed out, and where the front card and one preview alone are too
+tall their texts shrink, the longer first down to the other's length, then both
+alike, none below a line and a half; a shrunk text scrolls inside its card and
+fades at its foot.
+
+**The ladder.** When a preview leaves (closed, its time out, or into the pile)
+the cards above it fall once it has gone a third of its way
+(`FRACTIONS.LADDER_FALL_FRACTION`, a test may set it): the wait is derived from
+the durations and curves of `toastconst.ts`, which the style sheet reads as
+custom properties on `#toasts` too, so that style and store cannot drift.
+With less motion asked for there is no wait and no slide.
+
+A card has no long-press menu where it is touched or pressed by a pen:
+`contextmenu` from a touch or pen pointer is prevented, never from a mouse or
+the keyboard and never on a link, and `-webkit-touch-callout: none` stands on
+the card.
+
+| Part | What it is |
+|---|---|
+| `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each; the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
+| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) |
+| `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
+| `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
+| `toastinput.ts` | What the mouse, the focus and the fingers are doing |
+
+The icons of the bar are Tab Stash's basket (MPL 2.0,
+`third_party/tab-stash-icons/`): `icon-basket-one`, `icon-basket-pile` and
+`icon-basket-clear` of the sprite in `index.html` and `connect.html`, and the
+chevron twice, `icon-previews-hide`, of "Hide previews".
+
+Messages stack in the order they come; a card has when it came,
+its title where it has one, the text,
 a copy icon for the whole and one for each code,
 and its **×** at the bottom right, beside the text;
 a card with buttons or links has them in a row of their own below the text,
 left of the **×**, wrapping where they do not fit.
 **×** closes it;
 the focus it held goes back to where it was,
-or from the keyboard to the card beside it.
+or from the keyboard to the card below it, else above.
 A button does its own thing and takes the message away;
 a link opens in a tab of its own and leaves it.
 A caller gives at most two buttons (a convention, not checked),
@@ -893,7 +986,8 @@ a plain string is never read for tags, and anything else shows as written.
 Tags count nothing in the reading time and are not copied,
 and a `<br>` copies as a new line.
 
-`showToast` returns the message's handle: its `id` and `key`, `state`,
+`showToast` returns the message's handle: its `id` and `key`, `state`
+(`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
 `startTime` and `elapsed`, `cancel()`, which takes it away,
 `done`, which resolves with why it went
 (closed, timed out, answered, cancelled or cleared),
@@ -2573,7 +2667,8 @@ a scheme deleted in one browser goes from the others when they next load the pag
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
-**Language**, **Messages stay until closed**, **Reading speed**, **Mode**,
+**Language**, **Messages stay until closed**, **Reading speed**,
+**Shown in full**, **Mode**,
 **Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
@@ -2613,6 +2708,11 @@ without the switches.
 - **Reading speed**:
   how fast you read, fast, medium (at first) or slow,
   which sets how long a message, and such a line, stays.
+- **Shown in full**:
+  how much of the window's height the messages at the page's foot may take,
+  25, 40 (at first) or 60 %, the pile's front card and its bar included
+  ("Toasts", "The limit"); texts that do not fit are shortened and scroll
+  inside their cards, and a preview that has no room left goes into the pile.
 - **Appearance**:
   **Mode** is light, dark, or as the system,
   which follows the device's setting and changes with it.
@@ -5301,12 +5401,18 @@ for the first owner's toast and the log's `open_setup` line.
 | `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
-| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
-| `messages`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `plainText`, `stayHost` | `toaststore.ts` | the messages as a signal, the oldest first, and their times, apart from the handle and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` registers where "Messages stay until closed" is read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
-| `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS` | `toastconst.ts` | the reading speeds and the bounds of the reading time | – |
+| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
+| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
+| `arrange`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
+| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen | `ev` |
+| `watchOver` | `toastover.ts` | keeps the column's element where it belongs among the boxes (outside `#page-root`, in the topmost modal dialog while one is open) and steps it aside for a question box | `box` |
+| `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS`, `FRACTIONS`, `DURATIONS`, `SHOWN_PERCENTS` and the named times and sizes of the column | `toastconst.ts` | the reading speeds and the bounds of the reading time; the times (5 s, 10 s, 15 s, 0.5 s, 1 s, 0.25 s) and sizes (`GAP`, `STEP`, `EDGES`) of the column; `FRACTIONS`, which a test may set; the durations the style sheet shares | – |
 | `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
-| `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes | `entry`, `message`, `at` |
-| `mountToasts` | `toasts.tsx` | the list of the cards, drawn into `#toasts` once, on both pages | – |
+| `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
+| `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
+| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind and "send to the back" | – |
+| `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
+| `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |

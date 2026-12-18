@@ -39,6 +39,8 @@ function settingText(key: string, v: unknown): string {
     case "expert":
     case "toastStay":
       return t(v ? "kept.on" : "kept.off");
+    case "toastShown":
+      return t("settings.toastShownPct", { pct: s });
     case "lang":
       return s === "auto" ? t("lang.auto") : LANGUAGE_NAMES[s] || s;
     case "scheme":

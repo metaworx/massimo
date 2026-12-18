@@ -16,7 +16,7 @@ from conftest import TOKEN, URL, server_holds_settings
 from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
                      pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_toast, wait_until, sign_in, is_read, own_page, stub_creation,
                      DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed, each_language, mismatch_said_once,
-                     owner_card, requests_noted, toast_gone, TOAST)
+                     owner_card, requests_noted, toast_gone, toast_unguarded, TOAST)
 
 
 def test_a_card_opened_again_at_once_stays(new_context, case, watch, guard):
@@ -723,6 +723,7 @@ def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what
     assert what == "long" or show["top"] >= text["bottom"] - 1, f"Show under the text: {show}, {text}"
     if what == "long":
         return
+    assert toast_unguarded(page), "the card's answer is on: a card that has just come ignores a press for a second"
     action.focus()
     page.keyboard.press("Enter")
     assert toast_gone(page), "Show closes the message"

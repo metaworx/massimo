@@ -19,7 +19,10 @@
 // characters of 60 or more, docstring and comments dropped (copies.txt, a
 // pair and its reason a line; copies_test.go); and per test file the
 // users and Cubes it removes in a finally, the page still open, in place
-// of handing them to the after_pages fixture (removal_in_finally.txt). A
+// of handing them to the after_pages fixture (removal_in_finally.txt), and
+// (AP UiCleanup, Block 10) its own axe runs, Axe() in place of the kit's
+// axe_results, which waits for the messages at the page's foot to be at
+// rest (axe_run.txt). A
 // list may only fall:
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too
