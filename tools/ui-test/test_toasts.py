@@ -547,10 +547,12 @@ def test_a_text_draws_its_tags_and_shows_the_rest_as_written(page):
 
     plain = "<b>Casa</b> and <br> and <code>x</code>"
     show(page, plain, timeout=0)
+    wait_toast(page, plain)
     assert page.locator(TOAST + " .toast-text").inner_text() == plain, "a plain string shows as written"
     assert page.locator(TOAST + " .toast-text *").count() == 0
     one.locator(".toast-close").click()
     page.evaluate("() => { showToast(tTags('users.keyShown'), { timeout: 0 }); }")
+    wait_toast(page, page.evaluate("t('users.keyShown')"))
     assert page.locator(TOAST + " .toast-text").text_content() == page.evaluate("t('users.keyShown')"), "users.keyShown's <key> as written"
     assert page.locator(TOAST + " .toast-text *").count() == 0
 

@@ -20,7 +20,7 @@ import pytest
 from conftest import URL, api_call, backups_cleaned
 from helpers import (ASK_OPEN, axe_results, BACKUP_KEYS_API, BACKUP_TARGETS_API, BACKUPS_API, BACKUPS_CARD, TOAST, animations_done, choose_dots, data_path, long_page, own_page, page_text,
                      pause_clock, scaled_ms, scrolled_to, settled, show_toast as show, show_view, toast_calm, toast_card, toast_cards as card, toast_counted, toast_look,
-                     toast_unguarded, toasts_placed, toasts_at_rest, reload_with, wait_until)
+                     toast_unguarded, toasts_placed, toasts_at_rest, reload_with, wait_toast, wait_until)
 
 SPEEDS = {"slow": 8, "medium": 12, "fast": 18}  # the characters a second (the setting "Reading speed")
 
@@ -389,6 +389,52 @@ def test_a_held_preview_holds_every_newer_one_and_arrivals_wait_where_they_would
     assert toast_calm(page, 5), "calm again"
     assert state(page, "Arrival.") == "preview", f"the arrival has come in: {toast_look(page)}"
     assert cell_of(page, "Arrival.") == {"waiting": False, "front": False, "hidden": False}, "seen and told"
+
+
+def test_wait_toast_returns_a_card_that_is_drawn_and_not_one_that_waits(column):
+    """A message whose cell waits (an arrival while a preview is held) is in
+    the document with its text, hidden (visibility:hidden), and Playwright
+    reads its text as "": wait_toast does not return it, its failure says
+    how many that say it wait in their cell, and once the cell is drawn it
+    returns the text that the card's own read is, on a page whose clock is
+    paused. Fails on the helper before: wait_toast returned the waiting
+    card's text at once, and the read of its .toast-text right after was
+    '' (test_profile_failure_in_the_toast failed so on CI: the line's
+    words expected, the card's read as ''; CI run 50352362901)."""
+    page = column
+    tall(page)
+    stay(page, "Front.", "question")
+    show(page, prose("Older.", 130), kind="info")
+    show(page, prose("Newer.", 40), kind="success")
+    settle(page)
+    page.locator(TOAST).filter(has_text="Older.").hover()
+    page.clock.run_for(300)
+    assert toast_look(page)["held"], f"the pointer on a preview holds it: {toast_look(page)}"
+    show(page, "Arrival.", kind="info")
+    page.clock.run_for(3000)
+    assert state(page, "Arrival.") == "waiting", f"the arrival waits while the preview is held: {toast_look(page)}"
+    assert cell_of(page, "Arrival.")["waiting"], "its cell is drawn and waits"
+    arrival = card(page, "Arrival.")
+    assert not arrival.is_visible() and arrival.locator(".toast-text").inner_text() == "", \
+        "the cause: a card in a waiting cell is in the document, hidden, and reads as ''"
+    with pytest.raises(AssertionError, match="1 that says it waits in its cell") as failed:
+        wait_toast(page, "Arrival.", kind="info", seconds=1)
+    assert "'waits'" in str(failed.value), f"the failure lists the card with its cell waiting: {failed.value}"
+    page.mouse.move(0, 0)
+    page.clock.run_for(500)
+    assert wait_until(page, "MassimoParts.toast.inspect().held.length === 0", 3), "let go"
+    said = wait_toast(page, "Arrival.", kind="info")
+    assert said == "Arrival." and not cell_of(page, "Arrival.")["waiting"], f"the card that is drawn: {said!r}"
+    assert arrival.locator(".toast-text").inner_text() == said, "its own read is what wait_toast returned"
+    assert arrival.is_visible(), "and it is seen"
+
+
+def test_wait_toast_on_a_page_without_the_column_fails_naming_no_card(new_context, guard, watch):
+    """A page without #toasts has no card to wait for: the wait fails, as it
+    did, with the failure's own words and none of the page's error."""
+    page = own_page(new_context, guard, watch)
+    with pytest.raises(AssertionError, match=r"0 that says it waits in its cell: \[\]"):
+        wait_toast(page, "A message.", seconds=1)
 
 
 def test_a_held_front_card_stays_where_it_is_and_takes_the_bars_room_once_let_go(column):

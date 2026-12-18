@@ -3611,19 +3611,47 @@ def toast_says(page, key, seconds=10):
                       f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
 
 
+# The message wait_toast looks for, at one look: its title and text (null where none is drawn that says them, an error where bad and none where
+# not, of kind where given), and how many that say them wait in their cells (.toast-cell.waiting, visibility:hidden until the store has
+# measured the card and given it its place: toaststore.ts, arrive), which are not the card wait_toast returns, since the rendered
+# text of a hidden element is "" (Playwright's inner_text, is_visible). The cell's class is what the page draws, not the store's state;
+# a page without #toasts has no card.
+_TOAST_SAYS = """([text, bad, kind]) => {
+  const says = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].filter((e) =>
+    (e.dataset.kind === 'error') === bad && (kind === null || e.dataset.kind === kind)
+    && e.querySelector('.toast-message').textContent.includes(text));
+  const card = says.find((e) => !e.closest('.toast-cell.waiting'));
+  return { text: card ? card.querySelector('.toast-message').textContent : null, waiting: says.filter((e) => e.closest('.toast-cell.waiting')).length };
+}"""
+
+# Every card at the foot with its kind, its text and whether its cell waits, for a failure's message.
+_TOAST_CARDS = ("[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')]"
+                ".map((e) => [e.dataset.kind, e.textContent, e.closest('.toast-cell.waiting') ? 'waits' : 'drawn'])")
+
+
 def wait_toast(page, text="", bad=False, kind=None, seconds=5):
     """Waits until a message at the page's foot says text, in its title or
     its text, an error where bad and none where not, and of kind where
-    given, and returns its title and text, read at the same look: a message
-    read goes by itself."""
-    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
-          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
-          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
-          " return card ? card.querySelector('.toast-message').textContent : null; })()")
-    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
-    cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
-    assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
-    return got
+    given, and until its card is drawn: its cell does not wait any more to
+    be measured and given its place (.toast-cell.waiting). Returns its
+    title and text, read at the same look: a message read goes by itself.
+    A card in a waiting cell is in the document with its text but hidden
+    (visibility:hidden), and Playwright reads the rendered text of what is
+    hidden as "": an inner_text, an is_visible or a focus right after this
+    wait is the card's own, not a card that is not drawn yet
+    (test_profile_failure_in_the_toast: the line's text expected, the
+    card's read as '' on a slow runner). The cell's class is what the page
+    draws, whether its clock runs or is paused (pause_clock), and a page
+    without the column has no card, so that the wait fails there as before.
+    A box or a colour is read after toasts_placed, which also waits for the
+    transitions. The failure says how many that say it wait in their
+    cell, and what every card at the foot says and whether its cell
+    waits."""
+    ok, got = settled(page, lambda: page.evaluate(_TOAST_SAYS, [text, bad, kind]), lambda g: g["text"] is not None, seconds)
+    if not ok:
+        waits = f"{got['waiting']} that says it waits in its cell" if isinstance(got, dict) else "its last look threw"
+        raise AssertionError(f"a message that is drawn says {text!r}, bad {bad}, kind {kind}; {waits}: {page.evaluate(_TOAST_CARDS)}")
+    return got["text"]
 
 
 def show_toast(page, text, **opts):

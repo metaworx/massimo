@@ -16,7 +16,7 @@ from conftest import TOKEN, URL, server_holds_settings
 from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
                      pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_toast, wait_until, sign_in, is_read, own_page, stub_creation,
                      DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed, each_language, mismatch_said_once,
-                     owner_card, requests_noted, toast_gone, toast_unguarded, TOAST)
+                     owner_card, requests_noted, toast_gone, toast_unguarded, toasts_placed, TOAST)
 
 
 def test_a_card_opened_again_at_once_stays(new_context, case, watch, guard):
@@ -678,6 +678,7 @@ def created_with(new_context, case, watch, guard, setup):
     wait_rooms(page)
     assert len(made) == 1, f"the owner created once: {made}"
     assert page.locator(TOAST).count() == 1, "a message"
+    assert toasts_placed(page), "its card is drawn and placed: the callers read its text, its buttons and its boxes"
     return page, name
 
 

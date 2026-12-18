@@ -972,8 +972,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until a message at the foot has the text of a key in the page's language.
 - `wait_toast`:
   waits until a message says a text, an error or not and of a kind where given,
+  and its card is drawn, its cell no longer waiting to be placed,
   and returns what it says, read at the same look,
-  since a message read goes by itself.
+  since a message read goes by itself:
+  a read of the card's text, its visibility or its focus right after is its own.
+  ("A message read once its card is drawn")
 - `close_toasts`:
   closes every message by its ×, which at 390 px covers what is under it,
   those that lie hidden in the pile too, pressing again for a card
@@ -1598,6 +1601,49 @@ Block 7):
   until the test lets it go),
   and shows that the card is neither at rest nor placed meanwhile
   and that axe finds nothing once it is let go.
+- **A message read once its card is drawn**
+  (`wait_toast` of `helpers.py`,
+  `test_wait_toast_returns_a_card_that_is_drawn_and_not_one_that_waits`):
+  a message that has just come is in the page's document before it is drawn.
+  Its cell, `.toast-cell.waiting`, is `visibility: hidden`
+  until the store has measured the card and given it its place
+  (`arrive` of `toaststore.ts`),
+  and a preview that is held keeps an arrival there as long as it is held.
+  What is hidden reads as `""` to Playwright:
+  `inner_text()`, `is_visible()` and `focus()` of a card
+  right after a `wait_toast` that found it by its `textContent`
+  met a card that was not drawn yet.
+  `test_profile_failure_in_the_toast` failed so on CI, run 50352362901 (390-de):
+  the line's words expected, `'owner: the store is busy' == ''`.
+  It passed on the retry.
+  `wait_toast` returns a card only once its cell does not wait,
+  so that the read after it is the card's own.
+  It reads the cell's class,
+  which the page draws whether its clock runs or is paused.
+  A page without the column has no card,
+  so that the wait fails there in its own words.
+  Its failure says how many of the cards that say the text wait in their cell,
+  and lists each card with its kind, its text and `waits` or `drawn`.
+  A box or a colour of the card is read after `toasts_placed`,
+  which waits for the transitions too.
+  The new test holds an arrival in its waiting cell,
+  by the pointer on a preview, on a paused clock:
+  the old helper returned the card's text at once,
+  and `inner_text()` of the card read `""`.
+  The sweep of `tools/ui-test` for the shape found two tests that read a card's text,
+  buttons or boxes with no wait for it:
+  `created_with` of `test_first_owner.py`, which counted the cards only
+  (`toasts_placed` before its callers read now),
+  and the plain text and the key's text of
+  `test_a_text_draws_its_tags_and_shows_the_rest_as_written` (`wait_toast` now).
+  The tests that read after `wait_toast` have its guarantee now:
+  `test_connect.py`, `test_discover.py` and `test_users.py`.
+  Those that wait for Playwright's `visible` before they read had it,
+  since an element under `visibility: hidden` is not visible:
+  `test_battery_words.py`, `test_notifications.py`,
+  the titles of `test_toasts.py` and `test_tooltip.py`.
+  `test_sign_in_updates.py` and `test_sign_out_late.py` read `textContent`,
+  the store's text, drawn or not.
 - **A setting the page follows by an event**
   (`motion` of `test_toast_column.py`, `LATE_MEDIA`, AP UiCleanup, Block 10):
   the page follows the system's setting for motion
