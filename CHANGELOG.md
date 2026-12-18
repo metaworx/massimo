@@ -8,6 +8,26 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.18.0-alpha.4] - 2026-12-18
+
+### Added
+
+- The Android app installs and updates through F-Droid's app, from the
+  project's own repository, https://massimo.metaworx.ch/fdroid/repo
+  (`packaging/README.md`).
+
+### Fixed
+
+- On Windows, an update asked for twice in the same moment no longer
+  fails with "The process cannot access the file".
+
+### Security
+
+- The address a reverse proxy serves the server at, which the
+  announcement names, is taken only from a caller who holds `settings`:
+  a proxy that passes a client's `Forwarded` header on no longer lets
+  a viewer set it.
+
 ## [0.18.0-alpha.3] - 2026-12-14
 
 ### Added
