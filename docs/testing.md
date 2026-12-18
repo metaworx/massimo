@@ -101,6 +101,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a write on its way, or a write's deadline | `fc.HoldApply()` of the fake Cube; `r.dueNow(room)` of the rig | "A write on its way"; "A write's deadline" |
 | a step of the product, or a request in flight, held until the test lets it go | `testkit.Gate`; `testkit.HoldRequest(t, addr, method, path, header, body, n)` | "The kit" |
 | a deadline of the test's own that the kit's waits do not hold | `testkit.Scale(d)`, `MASSIMO_TEST_SCALE` | "The scale" |
+| a wait that stays written by hand: a pace, a window with no end, a product's own timer | the comment `// Built by hand, not through <helper>: <reason>`, the helper the closest one the site skips; `TestUnscaledWaits` of `tools/helpers` fails a wait by a literal that has neither the scale nor the comment | "Still written by hand" |
 | a port the test holds, or an address a product takes alone | `testkit.Listen(t)`, `testkit.Ports`; `testkit.FreeAddr(t)` | "Ports" |
 | a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
 | a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
@@ -444,6 +445,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
+| Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `context.WithTimeout` and `WithDeadline`, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (or a variable assigned from it), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -470,6 +472,8 @@ A test waits for the thing it checks, never for a fixed time.
   every deadline after which the test fails.
   Lengthening that can only let a slow runner pass;
   lengthening any other time can change what the test checks.
+  A wait that stays by a literal says why, in a comment of one form
+  ("Still written by hand"), which `go test ./tools/helpers` asks for.
 
 ## The kit
 
@@ -847,6 +851,16 @@ What does not take the scale:
   a fake's delay that is to outlast such a context is scaled alike,
   so that the two keep their order at every scale.
   A context the product is to wait out, as a lock refused at its end, is not.
+
+Where a wait stays unscaled for one of these reasons,
+it says so in the comment of "Still written by hand",
+and `TestUnscaledWaits` of `tools/helpers` fails the one that does not:
+a `time.Sleep`, `time.After` or `time.AfterFunc` that the scale does not give,
+a context's timeout or deadline, a connection's deadline,
+and an elapsed-time guard (`time.Since(start) > d`) of a duration written out.
+A duration that comes from `testkit.Scale` or `testkit.For` passes,
+as does a variable the function (or the package) assigns from one,
+and a function that returns one.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:
@@ -1758,6 +1772,90 @@ and the free-port helper stays there, its comment saying why:
 
 ## Still written by hand
 
+A wait that stays by a literal, because the kit has no wait for it,
+says why in one comment, on the line above the statement or after the call:
+
+```go
+// Built by hand, not through callWith: it sets the request's Host, which the headers map cannot.
+```
+
+The form is `// Built by hand, not through <helper>: <reason>`.
+It names the helper the site skips,
+so that a reader who copies the neighbour learns that the kit has one.
+The helper is the closest one:
+
+- `testkit.Eventually` or `testkit.Within` for a wait for something that must come;
+- `testkit.Never`, or a `Watch`'s `Never`,
+  for a window for something that must not come, where an end exists;
+- `testkit.Gate` for a hook the test could hold;
+- `testkit.Scale` for a deadline of the test's own;
+- `testkit.Watch`'s `Await` for the next line of a log or a feed;
+- a helper of the test's own package where that is the closest,
+  as `callWith` is for a request ("Which helper do I need?").
+
+What stays, and the comment it carries:
+
 - **A sleep before "nothing came"** stays where the test has no end to wait for yet,
   and takes no scale: the server's timers, which `pumpSync` does not end,
   are such waits.
+  Its comment names `Never` and says that no end exists.
+- **A pace** stays and takes no scale ("The scale"):
+  a feeder's pause, the product's own timer, a time the test gives the fake.
+  Its comment names the wait it is not (`Eventually`, `Never`) or `Scale`,
+  and says what the pause is for.
+- **A deadline the product waits out**, such as a context that ends the wait,
+  names `Scale` and says that the product waits it out.
+
+`go test ./tools/helpers` asks for the comment (`TestUnscaledWaits`).
+It reads every test file under `cmd`, `internal`, `packaging` and `tools`,
+every build tag, a benchmark's function apart, for:
+
+- a call of `time.Sleep`, `time.After` or `time.AfterFunc`;
+- a `context.WithTimeout` or `context.WithDeadline`;
+- a connection's `SetReadDeadline`, `SetWriteDeadline` or `SetDeadline`;
+- an elapsed-time guard `time.Since(start) > d` (also `<`, `>=`, `<=`),
+  where `start` is a variable: the age of a time the product set,
+  `time.Since(row.At)`, is no wait.
+
+The context, the deadline and the guard count only where their duration is written out:
+numbers, units of `time`, arithmetic, a package constant of those.
+For a deadline it is the `d` of `time.Now().Add(d)`.
+
+A duration passes where it comes from the kit's scale:
+a call of `testkit.Scale` or `testkit.For` in it,
+a variable the same function assigns from one (`wait := testkit.Scale(testkit.Wait)`),
+a variable the package declares from one,
+or a call of a function that returns one (`testkit.LiveReplyTimeout()`).
+Otherwise the comment must be there,
+after the statement or in the comment lines that end on the line above it,
+and:
+
+- the helper is one name, `X`, `pkg.X`, `Type.X` or `pkg.Type.X`,
+  that a function or a method of the module declares (every Go file is parsed once):
+  a typo, or a helper renamed since, fails at once;
+- the reason is at least three words,
+  on the line or on the comment's lines below it.
+
+The failure names the file and line, the call,
+the kit's waits by what each waits for, and the form of the comment.
+
+**What the guard cannot check** stays the review's:
+
+- **Whether the reason is true**, and whether the helper is the closest one:
+  the guard reads that a helper exists, never that a better one does.
+- **A time that is not the argument of a call it reads**:
+  an option field (`ReplyTimeout:`, `Timeout:`, `Idle:`),
+  a dial's timeout (`net.DialTimeout`),
+  a duration passed through a function's parameter (`answered(300 * time.Millisecond)`),
+  and a duration held in a variable that is no scale
+  (`context.WithTimeout(ctx, d)` with `d := 2 * time.Second`),
+  where `time.Sleep(d)` is read, since a sleep is a wait whatever its length.
+- **A scale applied elsewhere**, as a child process told its length
+  through the environment.
+- **A `testkit.Within` whose answer is dropped**:
+  the test fails on the lines after it that check what it waited for,
+  so the timeout fails the test, with a message of its own.
+- **A sleep inside a script a Go test writes**,
+  a string with `sleep 0.1` in it.
+- **A wait on the wrong moment** where nothing sleeps:
+  a step that runs before the state it needs.
