@@ -75,6 +75,86 @@ A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
 as the contract says ("The Cube").
 
+## Which helper do I need?
+
+Before the first line of a test, look the helper up here by what the test does,
+never by a name guessed for it.
+A helper that is not here is searched in the lists of "The kit"
+and of [docs/ui-testing.md](ui-testing.md), section 1, the index.
+A test that needs a thing the lists lack extends a helper,
+and says in its pull request why none could be extended ("The authors' rule").
+
+| What the test needs | The helper | Where it is described |
+|---------------------|------------|-----------------------|
+| a server over a fake Cube and a store of its own, to send requests to | `startServer(t, …)` of `internal/server` (`start_test.go`) and the rig it returns: `r.ts`, `r.fc`, `r.lines`, `r.st` | "The start" |
+| a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
+| a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
+| a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
+| an event stream of the server opened, or the ticket that opens one | `openStream`, `openStreamWith`, `openTicketStream` of `stream_admit_test.go`; `ticketFor` of `auth_test.go` | "The requests of a server test", below; "The watcher" |
+| the next line or event after an action: the fake Cube's lines, the server's log, a stream | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll`; `r.lines`, `withLog(level)` with `r.log`, `testkit.StreamWatch` | "The watcher" |
+| the log's next line as its API gives it, or the log's rows as the store holds them | `logMark`, `logAfter`, `logAfterN`, `logLines` (`logcursor_test.go`); `storekit.Events(t, st, q)` | "The log's cursor" |
+| a state that is to come, or one that is not to come before an end | `testkit.Eventually(t, what, cond)`, `testkit.Within(d, cond)`, `testkit.Never(t, what, cond, end)` | "The kit" |
+| the server's event pump, after a change seen through the API and before its effects | `pumpSync` of `pumpsync_test.go` | "The pump" |
+| a Cube client's first greeting, before its first step | `testkit.Ready(t, c)` | "The kit" |
+| a clock the test moves on, for a day, a window or a timer | `testkit.NewClock(at)`; `storeOn(clock)` of the rig | "The kit" |
+| a time the product set, checked between the moments the test read | `testkit.Between(t, what, got, before, after, d)` | "The kit" |
+| a write on its way, or a write's deadline | `fc.HoldApply()` of the fake Cube; `r.dueNow(room)` of the rig | "A write on its way"; "A write's deadline" |
+| a step of the product, or a request in flight, held until the test lets it go | `testkit.Gate`; `testkit.HoldRequest(t, addr, method, path, header, body, n)` | "The kit" |
+| a deadline of the test's own that the kit's waits do not hold | `testkit.Scale(d)`, `MASSIMO_TEST_SCALE` | "The scale" |
+| a port the test holds, or an address a product takes alone | `testkit.Listen(t)`, `testkit.Ports`; `testkit.FreeAddr(t)` | "Ports" |
+| a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
+| a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
+| a Cube that goes and comes back on its address, or whose error flags last | `fc.Pause()`, `fc.Resume()`; `fc.KeepErrors(true)` | "Ports"; "The kit" |
+| a store of the test's own | `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | "The store's template" |
+| a test that changes what the whole process shares | `serialTests`, `testkit.Swapping(t)` | "Parallel tests" |
+| UI: a sign-in of the test's own, by password or key | `sign_in(page, user, password)`, or `sign_in(page, key=True)` | [docs/ui-testing.md](ui-testing.md), "The sign-in" |
+| UI: the page's start, after a load, a reload or a sign-in | `wait_started`, `wait_rooms`; `started_again` | [docs/ui-testing.md](ui-testing.md), "The page's start" |
+| UI: the page's reads answered, or the answer an action brought | `answered(page)`; `taken(page, predicate)` | [docs/ui-testing.md](ui-testing.md), "The page's reads all answered"; "The answer taken" |
+| UI: a request held and then let go, and what a request carried | `hold`, `released(page, route)`; `wait_held`, `sent_requests` | [docs/ui-testing.md](ui-testing.md), "A held request let go"; "The request itself" |
+| UI: a route of the test's own | `safe_route(page, pattern, handler)` | [docs/ui-testing.md](ui-testing.md), "One safe route" |
+| UI: a stub of what the page reads, kept through its polls | `reads.change(pattern, fn)`, `reads.cube(…)`, `reads.device(…)` | [docs/ui-testing.md](ui-testing.md), "The page's reads answered" |
+| UI: the page signed in with given capabilities | `stub_me(page, capabilities)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures" |
+| UI: time on the page: its clock run by the test, a timer held, a value's age | `pause_clock(page)`, `held_timers(page, *kinds)`; `reads.age(rid, seconds, already=False)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures"; [docs/ui-testing.md](ui-testing.md), "A timed state held"; "How old the values are" |
+| UI: what a message at the page's foot says, or how its card looks | `wait_toast(page, text, …)`, which returns the message's `ToastWords` (its words by the page's text); `toast_says(page, key)`; `toasts_placed(page)` before a box, a colour or whether it shows | [docs/ui-testing.md](ui-testing.md), "A message's words, not its rendered text" |
+| UI: the page's next event of the stream | `stream.mark()`, `stream.wait(…)` | [docs/ui-testing.md](ui-testing.md), "The stream watched" |
+
+### The requests of a server test
+
+`internal/server`'s tests send their requests through the helpers below,
+each of a test file that needed a request of its own kind.
+`callWith` is the general one:
+a request with a token, a body and headers of the test's,
+and the whole response back.
+A test that needs a header of its own, a forged or a missing one among them,
+takes `callWith` and sets it in `headers`,
+and builds no request by hand with `http.NewRequest`.
+A request of a kind none of them sends extends one of them,
+or a helper is built on `callWith`, as `askedWith` of `asks_test.go` is.
+"What it adds" says what the helper does beyond `callWith`, or in its place:
+
+| Helper | File | What it adds to `callWith`, or leaves out | Take it when |
+|--------|------|-------------------------------------------|--------------|
+| `callWith(t, ts, method, path, token, body, headers)` | `commands_test.go` | the base: `Authorization: Bearer <token>` and `Content-Type: application/json` always, the test's `headers` set after them and so over them; the `*http.Response` and the body's text back | the request carries a header of the test's own, or the test reads the answer's headers |
+| `callAPI(t, ts, method, path, token, body)` | `capabilities_test.go` | no header of the test's; the token's header only where `token` is not "", the content type only where there is a body; the status and the text back, and no text for an event stream that answers 200 | the test checks a status and a text and sends no header: the commonest request of the package |
+| `getJSON(t, ts, token, path, v)` | `server_test.go` | GET alone; the body of a 200 decoded into `v`; the status back | a read the test checks as a value, not as a text |
+| `do(t, ts, method, path, body)` | `config_api_test.go` | no token, no content type; the answer decoded into a `map[string]any` | a route of a server that asks for no key, its answer read as an object |
+| `rawRequest(t, ts, method, path, body)` | `errcodes_test.go` | no token, no content type; the answer's text as it came, a failed read failing the test | an open server's answer whose text is checked as it came |
+| `sendWith(t, ts, method, path, body, headers)` | `crossorigin_test.go` | the headers the test gives and nothing else, as a browser's fetch from another page sends: no token, no content type | a request as a page of another site makes it |
+| `send(t, method, url, token)` | `auth_test.go` | the whole URL, no body, a context of 5 s, scaled; the response back with its body closed | a status or a header of a route, a stream's among them, whose body is not read |
+| `askedWith(t, ts, method, path, bearer, body, proof)` | `asks_test.go` | `callWith` with the password's proof in `ProofHeader`; the status and the refusal's code back | a write that asks for the password again; an example of a helper built on `callWith` |
+| `sendFrom(s, method, path, addr, token, body)`, `sendFromWith(…, headers)` | `keepopen_test.go` | no network: the server's handler is called with a recorder, `addr` the request's `RemoteAddr`; the `*httptest.ResponseRecorder` back | the answer depends on the client's address |
+| `serveFrom(s, method, path, addr, headers)` | `openlocal_test.go` | the same as `sendFromWith`, with no token and no body | a server that asks for no key, its answer to an address and a forwarding header |
+| `lanCall(t, ts, method, path, token, body)` | `newbox_test.go` | `X-Forwarded-For: 192.168.1.20` through the loopback the options trust as a proxy; `ts` is the server's URL, a string | a client of the local network that is not the box itself |
+| `ticketFor(t, ts, token, sn)`, `ticketForWith(…, headers)` | `auth_test.go` | `POST …/cubes/<sn>/events/ticket`; the ticket back, a failure where there is none | a stream ticket for a token |
+| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt` | `stream_admit_test.go` | `GET …/cubes/KEQ0000100/events`; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket or the query the helper's name says | a Cube's event stream |
+| `readStream(t, ts, header, param)`, `readStreamFrom(t, url, header)` | `resume_test.go` | a stream resumed at `Last-Event-ID` or `last_event_id`; the watch back | a stream that is to take up where an earlier one ended |
+| `call(t, ts, method, token)` | `update_api_test.go` | `/api/v1/update` alone, with the body `{}`; the answer decoded into a `map[string]any` | the update route's tests |
+| `postCode(t, ts, body, from)` | `revoke_code_test.go` | `POST /api/v1/tokens/revoke` alone, `X-Forwarded-For` set to `from` where it is not ""; the headers back too | a code posted to revoke a key |
+| `postBackup(t, ts, path, contentType, body)` | `restore_api_test.go` | a body of bytes with the content type given, no token; the answer decoded into a `map[string]any` | the restore's routes |
+| `putProgram(t, url, ifMatch, body)` | `etag_test.go` | `PUT` to the whole URL with `If-Match` where given; the answer decoded into a `map[string]any` | a programme's tag |
+| `callback(t, ts, query)`, `finish(t, ts, run, header...)` | `oidc_test.go` | the provider's callback with no redirect followed, and the trade of its code for the session | the OIDC sign-in |
+| `postDiscovery(t, ts)` | `discovery_test.go` | `POST /api/v1/cubes/discover` through `do`, failing where the run it answers with began before the call | a search the test asks for |
+
 ## A steady test
 
 A steady test fails only where the product is wrong:
@@ -126,6 +206,9 @@ and `GUIDELINES/shared/lang/go/TESTING.md` section 9,
 "Test Helpers and Flaky-Test Fixes".
 A fix of a flaky test is one case of it (AP SteadyTests, 2026-11-27):
 a fix that is a pattern is no local fix.
+A fix of a flaky test follows the contract's rule for fixes too
+("Branches and pull requests"):
+a line whose old test has the pattern gets the fix there, and then it goes up.
 
 - **The lists first.**
   Before a helper is written, its author looks through the kits' lists:
@@ -236,7 +319,8 @@ a state that held before the action, a line the action did not cause,
 a check before the request it checks,
 an answer that Playwright has and the page has not read yet,
 a card the page has added and not drawn yet, read by what is rendered,
-two reads where one moment is compared.
+two reads where one moment is compared,
+the one value of a display that counts on, which shows for a second.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
@@ -260,6 +344,7 @@ two reads where one moment is compared.
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
 | UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw, one whose element is not drawn yet among them (`looked`, `LookThrew`); a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
+| UI | `SECONDS_FROM` and `SAID` of `test_header.py`, with `wait_until(page, expr, seconds)` | a display that counts on, such as a time "ago" or a clock, shows each value for one second only: the test reads the moment it set the value from, and waits until the display shows any of the values from then on (`SECONDS_FROM`, a set of them), never the single value computed from its start, which a browser that stalls on a busy runner skips; `SAID` words what the display said for the failure | `tools/ui-test/test_header.py`, `test_reads_times_ago` |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
 | UI | `sign_in(page, user, password)`, or `sign_in(page, key=True)`; `wait="started"` or `wait=None` | a sign-in of a test's own, by password or key: the card closed, the page's start over (`started_again`) and the tiles shown, with no fixed pause; no test fills the card for a sign-in, and a new way to sign in extends `sign_in` | "The sign-in" |
@@ -306,7 +391,8 @@ A test that passes against the fake only because it does less than a Cube,
 or fails because of it:
 a command the fake answers and never applies,
 a line it records only while it answers,
-a device or a problem it never has.
+a device or a problem it never has,
+an event it delivers at once, a stub that answers calls it was not meant for.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
@@ -318,6 +404,8 @@ a device or a problem it never has.
 | UI | the fake's `-free-slots 50` and `-pair` (`run.sh`) | a Cube's free memory slots; a device that joins pairing | "The server sets"; `tools/ui-test/README.md` |
 | UI | `reads.device(rf, like=…)`; the guard's stubs (`CUBES_STUB`, `FOUND_STUB`, `JOINED_STUB`) | a device, a problem or a found Cube the fixture lacks, told with GETs alone | "What a test tells of a device or a room"; section 2, "How the regions came to pass it" |
 | UI | `AlertsStub(page, alerts)` | the log's open alerts and their settle, as the test tells them: an alert of a kind a person settles, which the server set never has, in place of the server's, which change with the run | "The log's open alerts answered" |
+| UI | a stub of something the page shares, such as random numbers (`crypto.getRandomValues`), the clock, `fetch` or a media query: it answers only the calls the test means and hands every other call to the original | a source the page draws from for other reasons than the test's: an idempotency key on a write, on one branch, drew from the same `crypto.getRandomValues` that a test had replaced, and so took the test's numbers | this row |
+| UI | the hold options of `fake_bridge.js` (`holdSettings`, with `window.__fakeBridge.answerSettings()` to let the answer go); its header says each option | an event the fake bridge delivers at once, where the app keeps events in order behind an answer still in flight: a test that needs the event ahead of an answer holds the answer, lets the event come, and then lets the answer go | `fake_bridge.js`, its header; `test_connect.py`, `test_connect_appearance_waits_for_the_app` |
 
 ### Host noise
 

@@ -345,10 +345,14 @@ func publicURL(proto, host string, port int) string {
 }
 
 // noteProxied takes the address of an authorized request that a trusted
-// proxy forwarded with its scheme, and stores it where it changed.
-func (s *Server) noteProxied(r *http.Request) {
+// proxy forwarded with its scheme, and stores it where it changed. Only a
+// caller who holds settings counts: the headers are the proxy's only where
+// it sets or strips them, and a proxy that passes a client's Forwarded or
+// X-Forwarded-Host on would let a viewer choose the host the announcement
+// names. A holder of settings could change the server's settings anyway.
+func (s *Server) noteProxied(r *http.Request, p *principal) {
 	st := s.opts.Store
-	if st == nil || !proxyHeaders(r.Header) || !s.trustedProxy(peerIP(r.RemoteAddr)) {
+	if st == nil || !p.has("settings") || !proxyHeaders(r.Header) || !s.trustedProxy(peerIP(r.RemoteAddr)) {
 		return
 	}
 	proto, host, port := forwardedTarget(r.Header, r.Host)

@@ -1688,7 +1688,7 @@ func (s *Server) routes() {
 				return
 			}
 			if capability != capNone {
-				s.noteProxied(r)
+				s.noteProxied(r, p)
 			}
 			if au != nil && !noCommand[action] && s.beginCommand(w, r, au) {
 				return
