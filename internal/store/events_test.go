@@ -81,7 +81,10 @@ func flush(t *testing.T, s *Store) {
 // chunks for as long as it needs and lets the prune go on, where a hook
 // that slept a few milliseconds a chunk made the test's write only
 // likely to land between two of them. The count is of the chunks done.
-// The hook is the store package's own variable, so the helper is this
+// The hook also runs after a final chunk that removes nothing, where no
+// between follows, so a hold on the first chunk assumes that chunk
+// removed rows, as the first chunks of the two tests' prunes do (10
+// each). The hook is the store package's own variable, so the helper is this
 // package's and not the kit's. The test sets pruneStep back to nil in
 // its cleanup and releases its holds in a cleanup registered after its
 // writer's start, which a failed test then runs before the writer's

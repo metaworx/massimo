@@ -69,7 +69,12 @@ func (r *sbRig) advance(t *testing.T, d time.Duration) {
 // that moves the clock to where nothing is due, so that no timer wakes
 // the loop, calls it before it checks that nothing was made, where
 // advance would wait for a timer that never comes. The loop is idle at
-// its timer when it is called, as after every wait for an arm.
+// its timer when it is called, as after every wait for an arm. Its end
+// holds only where no wake is queued before the clock moves:
+// wakeServerBackups drops a send while one is queued already, so a stray
+// earlier wake can let the loop re-arm on a pass that read the old clock,
+// and the check that follows then proves less; it never fails without a
+// fault.
 func (r *sbRig) wake(t *testing.T) {
 	t.Helper()
 	n := r.s.sb.armed.Load()
