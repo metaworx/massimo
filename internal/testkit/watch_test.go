@@ -25,8 +25,8 @@ func prefixed(p string) func(string) bool {
 func later(w *Watch[string], items ...string) {
 	go func() {
 		for _, it := range items {
-			// Built by hand, not through Await: the sleep is the test's own
-			// input, a feeder that adds one item per millisecond.
+			// Built by hand, not through Scale: the sleep is the test's own pace, a
+			// feeder that adds one item per millisecond.
 			time.Sleep(time.Millisecond)
 			w.Add(it)
 		}
@@ -62,9 +62,9 @@ func TestAwaitIsWoken(t *testing.T) {
 	w := NewWatch[string](nil)
 	m := w.Mark()
 	go func() {
-		// Built by hand, not through Await: the sleep is the test's own input,
-		// a feeder that delays the item so that the Await is already blocked
-		// when it arrives.
+		// Built by hand, not through Scale: the sleep is the test's own pace, a
+		// feeder that delays the item so that the Await is already blocked when
+		// it arrives.
 		time.Sleep(20 * time.Millisecond)
 		w.Add("the one")
 	}()
@@ -126,9 +126,9 @@ func TestAwaitFailsWhenTheFeedEnds(t *testing.T) {
 		t.Errorf("Err while the feed goes on: %v", err)
 	}
 	go func() {
-		// Built by hand, not through Await: the sleep is the test's own input,
-		// a feeder that ends the feed after a moment so that the wait is
-		// blocked first.
+		// Built by hand, not through Scale: the sleep is the test's own pace, a
+		// feeder that ends the feed after a moment so that the wait is blocked
+		// first.
 		time.Sleep(5 * time.Millisecond)
 		w.End(errors.New("the stream ended"))
 	}()
