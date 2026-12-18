@@ -859,9 +859,11 @@ a `time.Sleep`, `time.After`, `time.AfterFunc` or timer,
 the duration of which the scale does not give,
 a context's timeout or deadline, a connection's deadline,
 and an elapsed-time guard (`time.Since(start) > d`) of a duration written out.
-A duration that comes from `testkit.Scale` or `testkit.For` passes,
-as does a variable of which every value is scaled (the function's or the package's),
-and a function of which every return is.
+A duration passes if it comes from `testkit.Scale`,
+or from a name, a function or a package value of the module,
+all of whose values do.
+`testkit.For(d)` is an option of a kit wait, which scales its `d` itself:
+it is no duration, and no argument of a call the guard reads.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:
@@ -1812,36 +1814,46 @@ What stays, and the comment it carries:
 
 `go test ./tools/helpers` asks for the comment (`TestUnscaledWaits`).
 It reads every test file under `cmd`, `internal`, `packaging` and `tools`,
-every build tag, a benchmark's function apart, for:
+every build tag, a benchmark's function apart.
+It reads these, and no others:
 
 - a call of `time.Sleep`, `time.After`, `time.AfterFunc`,
-  `time.NewTimer`, `time.NewTicker` or `time.Tick`;
-- a `context.WithTimeout` or `context.WithDeadline`,
-  and their `WithTimeoutCause` and `WithDeadlineCause`;
-- a connection's `SetReadDeadline`, `SetWriteDeadline` or `SetDeadline`;
-- an elapsed-time guard `time.Since(start) > d` (also `<`, `>=`, `<=`)
-  or `time.Now().Sub(start) > d`,
-  and the same of a variable the function assigns from either
+  `time.NewTimer`, `time.NewTicker` or `time.Tick`,
+  whose duration is not the scale's, a literal or any other;
+- a `context.WithTimeout`, `context.WithDeadline`,
+  `context.WithTimeoutCause` or `context.WithDeadlineCause`,
+  and a connection's `SetReadDeadline`, `SetWriteDeadline` or `SetDeadline`
+  of `time.Now().Add(d)`,
+  where the duration is written out:
+  numbers, units of `time` and arithmetic, or a package constant of those;
+- `time.Since(start)` or `time.Now().Sub(start)`,
+  compared with `<`, `>`, `<=` or `>=` to a duration written out,
+  directly or through a variable the function assigns from either
   (`took := time.Since(start)`, then `took > d`),
-  where `start` is a variable: the age of a time the product set,
-  `time.Since(row.At)`, is no wait.
+  where `start` is a plain variable.
+  The age of a time the product set, `time.Since(row.At)`, is no wait,
+  and `time.Since(start).Seconds() > 5` is not read:
+  the elapsed time is converted before it is compared.
 
 A package is read by its own name: `tm "time"` is read as `time`.
-The context, the deadline and the guard count only where their duration is written out:
-numbers, units of `time`, arithmetic, a package constant of those.
-For a deadline it is the `d` of `time.Now().Add(d)`.
+A function is known by its package's directory and its name,
+so the `nap()` of one `main` is not the `nap()` of another.
 
 A duration passes where it comes from the kit's scale:
-a call of `testkit.Scale` or `testkit.For` in it,
+a call of `testkit.Scale` in it,
 a variable of which every value is scaled (`wait := testkit.Scale(testkit.Wait)`),
 a variable the package declares from one,
-or a call of a function of which every return is scaled (`testkit.LiveReplyTimeout()`).
+or a call of a function that gives a duration
+and of which every return is scaled (`testkit.LiveReplyTimeout()`).
 Every means every:
 a name that the function, or a closure in it,
 assigns a literal in another place,
 takes as a parameter or as a range variable, is not scaled,
 and neither is a function with one return that gives a literal.
-A name that gives itself again (`wait *= 2`) adds no value of its own.
+A name that gives itself again adds nothing:
+`wait *= 2`, `wait = wait * 2`.
+A literal that it adds to itself is a value:
+`wait += 5 * time.Second` and `wait = wait + 5*time.Second` fail alike.
 Otherwise the comment must be there,
 after the statement or in the comment lines that end on the line above it,
 and:
@@ -1873,6 +1885,17 @@ the kit's waits by what each waits for, and the form of the comment.
   and **`min` or `max` of a scale and a literal**,
   **a field of a struct that has one scaled field** (`p.short` beside `p.long`):
   each is read as scaled where the scale is in it.
+- **A scale and a literal in one argument**:
+  `time.Sleep(testkit.Scale(d) + 5*time.Second)` passes,
+  since a call of `testkit.Scale` is in it,
+  as `min` and `max` do.
+  The same sum through a name, `w = w + 5*time.Second`, fails.
+- **A name looked up without scope**:
+  a closure's parameter or a range variable of the name of a scaled variable
+  makes the name unscaled in the whole function,
+  and the guard fails the sleep falsely: the names differ then.
+  A function that gives its duration as a named result and a bare `return`
+  is not read as scaled, which fails likewise.
 - **An elapsed time that a function returns** (`took := s.stop(t)`),
   and **a method value** (`sleep := time.Sleep`).
 - **A helper that is any function of the module**:

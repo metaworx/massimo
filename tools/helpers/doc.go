@@ -21,11 +21,14 @@
 // choice of a port for another socket: bound and connected to a second
 // socket on unix, bound alone on Windows.
 // unscaled_test.go keeps a wait by a literal out of the tests (AP
-// UnscaledWaits v1.0, Block 4): a sleep, a timer or ticker, a context's
-// timeout or deadline, a connection's deadline and an elapsed-time guard
-// (also of a variable that holds time.Since(start)) of a duration written
-// out fail unless the duration is the kit's scale or the line says, in a
-// comment, `Built by hand, not through <helper>: <reason>`, the helper a
-// function or a method of the module and the reason three words at least.
-// It does not read whether the reason is true.
+// UnscaledWaits v1.0, Block 4): a time.Sleep, After, AfterFunc, NewTimer,
+// NewTicker or Tick whose duration is not the kit's scale, a context's
+// WithTimeout, WithDeadline or their Cause forms and a connection's deadline
+// of a duration written out, and time.Since(x) or time.Now().Sub(x), x a
+// variable, compared with one (also through a variable that holds it) fail
+// unless the line says, in a comment, `Built by hand, not through <helper>:
+// <reason>`, the helper a function or a method of the module and the reason
+// three words at least. A duration is the scale's where it comes from
+// testkit.Scale, or from a name, a function or a package value of the
+// module, all of whose values do. It does not read whether the reason is true.
 package helpers
