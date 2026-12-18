@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.108.0)
+# Massimo — CI Conventions (v1.109.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1955,6 +1955,14 @@ and every `x.y` release is cut there:
 `make release` counts the version tags of `x.y` and the lines before it alone,
 and refuses a next tag of another line (`BUMP=minor` starts a line that has no tag yet);
 on `main` it refuses a version whose line has a maintenance branch.
+A fix is evaluated against every line that still releases:
+it goes to the lowest line whose code has the fault,
+as a pull request into that `maint/<x.y>`,
+and is merged upward, line by line, into `main`,
+never to `main` first and then backported;
+what only `main` has is fixed on `main`,
+and the pull request says which lines were checked (`GUIDELINES/project/_CONTRACT.md`,
+"Branches and pull requests").
 The session that merged into `maint/<x.y>`, or cut a release there,
 merges it upward into `main` with a `merge:` commit straight away (D1-A);
 plan commits alone are not merged up for their own sake (owner, 2026-12-09;
