@@ -1,0 +1,12 @@
+# The rendered text of a message's card read in a test file, Playwright's
+# inner_text of a selector of the messages at the page's foot or of a part of
+# a card (idioms_test.go; AP UiCleanup, the failure of
+# test_profile_failure_in_the_toast): a test file and its count a line. A new
+# card is added `waiting`, hidden (visibility: hidden) until it is drawn and
+# measured, and one held back by the pointer on another card stays so, and
+# what is rendered of a hidden element is none: inner_text reads '' of it, and
+# a wait that found the card by its text (wait_toast, toast_says) has not
+# waited until it is drawn. A test takes what a message says from wait_toast
+# of helpers.py, its words by the page's text, and waits for toasts_placed
+# before it reads how a card looks (docs/ui-testing.md, section 1). A count
+# may fall and may not rise, as in the other lists. None is left.

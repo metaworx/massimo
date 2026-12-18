@@ -33,7 +33,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -464,7 +464,7 @@ def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch
     other = page_text(page, "connect.caLearned" if said == "connect.caOther" else "connect.caOther", address="home.example.net")
     assert "{address}" not in text and text != page_text(page, said, address="") and text != other, "the address filled into the message"
     wait_toast(page, text, bad=True)
-    assert other not in page.locator("#toasts").inner_text(), "not the other error"
+    assert toast_cards(page, other).count() == 0, "not the other error"
     assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
     assert page.locator("#fp-trust").count() == 0 or page.locator("#fp-trust").is_hidden(), "no Trust"
     assert bridge_calls(page, "trust") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing trusted, opened or saved"

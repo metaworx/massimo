@@ -235,6 +235,7 @@ A wait that holds before the moment its check is about:
 a state that held before the action, a line the action did not cause,
 a check before the request it checks,
 an answer that Playwright has and the page has not read yet,
+a card the page has added and not drawn yet, read by what is rendered,
 two reads where one moment is compared.
 
 | Suite | Helper | When a test takes it | In full |
@@ -252,6 +253,7 @@ two reads where one moment is compared.
 | UI | `reboot_says(page, answer, want)`, `restart_says(page, code, want)`, `software_says(page, element, want)` of `test_error_texts.py` | a route answered anew on one page and its view shown again: the wait is for the text of this answer, `want`, never for what every answer says, which the first answer's text meets already (`show_view` waits for the view alone) | "A second ask on the same page" |
 | UI | `motion(page, setting)` of `test_toast_column.py`, with `LATE_MEDIA`; `less` of `toast_look` | a system setting emulated with `emulate_media` that the page follows by the browser's `change` event, which a frame of its own brings, late on a slow runner: the test waits until the page shows it, never reads it right after the call or a tick of the page's clock; the other tests that emulate a setting wait for what they check already | "A setting the page follows by an event" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
+| UI | `wait_toast(page, text, …)`, which returns the message's `ToastWords`; `toast_says(page, key)`; `toasts_placed(page)` before a look | what a message at the page's foot says, or how it looks: a card the page has added is hidden until it is drawn (`waiting`, for the first frames, or for as long as the pointer on a preview holds arrivals back), and `inner_text` and `is_visible` read none of it, which a wait that found the card by its text does not wait out: the words by the page's text (`wait_toast`), never `inner_text` of a card's part (`toast_text.txt`), and a look, its box, colour or whether it shows, after `toasts_placed` | "A message's words, not its rendered text" |
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `after_pages(lambda: remove_user(name))`; `answered(page)` before a removal in the test's body | a user or a Cube taken off the server: in a cleanup once the test's pages are closed, never in a `finally` with a page open, whose next read meets a 404; where the test looks at the page after it, once the page's reads are answered | "Data removed under the page" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
