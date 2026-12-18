@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // fixture is the greeting recorded from a Cube with firmware 1.1.3, the
@@ -82,6 +83,7 @@ type startConfig struct {
 	optsSet  bool
 	edits    []func(*Options)
 	st       *store.Store
+	storeNow func() time.Time          // the clock of the store the start opens: storeOn
 	stored   bool                      // the Cube is a row of the store
 	seed     func(*store.Store, int64) // writes to the store before the start
 	greeting []cube.Message
@@ -123,6 +125,16 @@ func editOptions(f func(*Options)) startOpt {
 // its options name, and serves the fake Cube as the store's row
 // KEQ0000100, added with the fake's address, as serve does.
 func stored() startOpt { return func(c *startConfig) { c.stored = true } }
+
+// storeOn counts the store's own times on clock's, not on the real ones,
+// for a test whose clock stands in the past: the store keeps its events
+// log.keep_days, 30 days, from its time, and the real one, 30 days past
+// the test's start, found the events of a restart's first start too old
+// and pruned them as the next start began (storekit.OpenAt). With stored;
+// a store given through onStore or again keeps the clock it has.
+func storeOn(clock *testkit.Clock) startOpt {
+	return func(c *startConfig) { c.storeNow = clock.Now }
+}
 
 // onStore is stored over st, the store of an earlier start: its row of
 // KEQ0000100 is served where it has one.
@@ -255,7 +267,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		r.st = c.st
 	}
 	if r.st == nil && c.stored {
-		r.st = testStore(t, "")
+		r.st = storekit.OpenAt(t, "", c.storeNow)
 	}
 	o.Store = r.st
 	if c.given {

@@ -546,6 +546,7 @@ The options:
 | `withOptions(o)` | the server's options; the start sets their Cubes, and a gap of 1 ms where `o.Queue` sets none |
 | `editOptions(f)` | changes them, after `withOptions` whatever the order |
 | `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts |
+| `storeOn(clock)` | with `stored()`: the store counts its times on `clock`'s, not on the real ones (`storekit.OpenAt(t, dir, now)`, `Open` with the store's clock), for a test whose clock stands in the past: the store keeps its events `log.keep_days`, 30 days, from its own time, and on the real one the events of a first start were pruned as the next start began, once the real day was 30 past the test's; `resetsOn(clock)` sets it |
 | `withGreeting(g)`, `changeGreeting(f)`, `rooms()` | another greeting, a change to it, the rooms fixture (`fakecube.RoomsFixture`) with the commands applied |
 | `withFake(f)`, `withCube(f)` | a change to the fake before it starts, to the Cube's configuration |
 | `withCubes(cfg…)`, `alsoCube(cfg)` | other Cubes in place of the fake's, for a Cube that is late, held or found; one beside it; the start waits for neither |
