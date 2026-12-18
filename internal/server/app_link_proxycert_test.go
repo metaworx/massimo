@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // proxyCertWith writes a proxy's certificate naming the hosts into path.
@@ -58,6 +59,10 @@ func TestAppLinkProxyCertHost(t *testing.T) {
 	if v := get(); !slices.Equal(v.Addresses, []string{"https://heating.example.invalid/"}) || v.Link == "" || v.Why != "" {
 		t.Errorf("one host, the other file missing: %+v", v)
 	}
+	// the server vouches for no origin of the certificate's: the link alone takes it
+	if got := r.s.ownOrigins(); len(got) != 0 {
+		t.Errorf("the server's own origins %q", got)
+	}
 	proxyCertWith(t, two, "www.example.invalid")
 	if v := get(); v.Link != "" || v.QR != "" || len(v.Addresses) != 0 || v.Why != certs.ProxyHostSeveral {
 		t.Errorf("two hosts: %+v", v)
@@ -77,10 +82,13 @@ func TestAppLinkProxyCertHost(t *testing.T) {
 	if v := get(); v.Link != "" || v.Why != certs.ProxyHostWildcard {
 		t.Errorf("a wildcard alone: %+v", v)
 	}
-	// the signed answer names the certificates as before, and the address
-	// a proxied request names is no part of the link
+	// the signed answer names the certificates as before, and vouches for
+	// no origin of theirs
 	if got := r.s.proxyCerts.Fingerprints(); len(got) == 0 {
 		t.Error("the proxy's certificates are no longer read for the signed answer")
+	}
+	if got := r.s.ownOrigins(); len(got) != 0 {
+		t.Errorf("the server's own origins at the end %q", got)
 	}
 }
 
@@ -93,9 +101,9 @@ func TestAppLinkPublicURLWinsOverProxyCert(t *testing.T) {
 	if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || !slices.Equal(v.Addresses, []string{"https://set.example.invalid/"}) || v.Why != "" {
 		t.Errorf("%d %+v", code, v)
 	}
-	// and it is the announcement's url that MASSIMO_PUBLIC_URL gives, not the certificate's
-	if got := r.s.ProxiedURL(); got != "" {
-		t.Errorf("the proxied address %q", got)
+	// and the origin the server vouches for is MASSIMO_PUBLIC_URL's, not the certificate's
+	if got := r.s.ownOrigins(); !slices.Equal(got, []string{"https://set.example.invalid"}) {
+		t.Errorf("the server's own origins %q", got)
 	}
 }
 
@@ -119,5 +127,38 @@ func TestAppLinkProxyCertWhyOnlyWithoutAddress(t *testing.T) {
 	plain := startServer(t, stored(), withCubes(), withOptions(Options{Token: "secret"}))
 	if code := getJSON(t, plain.ts, "secret", "/api/v1/app-link", &v); code != 200 || v.Link != "" || v.Why != "" {
 		t.Errorf("no certificate files: %d %+v", code, v)
+	}
+}
+
+// A proxy that serves the server on another port than 443 is followed where
+// the address a trusted proxy was seen at names the certificate's host over
+// https: its port, never a prefix. The server vouches for no origin of it.
+func TestAppLinkProxyCertPort(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "proxy.pem")
+	proxyCertWith(t, path, "heating.example.invalid")
+	for name, c := range map[string]struct{ seen, want string }{
+		"its port":     {"https://heating.example.invalid:8443", "https://heating.example.invalid:8443/"},
+		"another host": {"https://foreign.example.invalid:8443", "https://heating.example.invalid/"},
+		"none seen":    {"", "https://heating.example.invalid/"},
+		"plain http":   {"http://heating.example.invalid:8080", "https://heating.example.invalid/"},
+		"the default":  {"https://heating.example.invalid", "https://heating.example.invalid/"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, stored(), withCubes(), withOptions(Options{Token: "secret", ProxyCerts: []string{path}}))
+			if c.seen != "" {
+				if err := r.st.SetSetting(t.Context(), store.ProxiedURLKey, c.seen); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var v appLinkView
+			if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || !slices.Equal(v.Addresses, []string{c.want}) {
+				t.Errorf("%d %+v, want %q", code, v, c.want)
+			}
+			if got := r.s.ownOrigins(); len(got) != 0 {
+				t.Errorf("the server's own origins %q", got)
+			}
+		})
 	}
 }

@@ -54,6 +54,7 @@ func TestProxyHost(t *testing.T) {
 	twoWild := proxyCertFile(t, dir, "twowild.pem", "", []string{"*.example.invalid", "a.example.invalid", "b.example.invalid"})
 	ipOnly := proxyCertFile(t, dir, "ip.pem", "", nil, "192.0.2.7")
 	ipAndName := proxyCertFile(t, dir, "ipname.pem", "", []string{"heating.example.invalid"}, "192.0.2.7")
+	ipDNS := proxyCertFile(t, dir, "ipdns.pem", "", []string{"192.0.2.7"})
 	none := proxyCertFile(t, dir, "none.pem", "", nil)
 	cnOnly := proxyCertFile(t, dir, "cn.pem", "cn.example.invalid", nil)
 	cnAndName := proxyCertFile(t, dir, "cnname.pem", "cn.example.invalid", []string{"heating.example.invalid"})
@@ -85,6 +86,7 @@ func TestProxyHost(t *testing.T) {
 		{"a wildcard only", []string{wild}, "", ProxyHostWildcard},
 		{"two files of a wildcard", []string{wild, wild}, "", ProxyHostWildcard},
 		{"an address only", []string{ipOnly}, "", ""},
+		{"an address written as a DNS name", []string{ipDNS}, "", ""},
 		{"no DNS name", []string{none}, "", ""},
 		{"a Common Name only", []string{cnOnly}, "", ""},
 		{"a name no host has", []string{oddName}, "", ""},

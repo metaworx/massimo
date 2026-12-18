@@ -83,11 +83,16 @@ func (s *Server) appLink() applink.Link {
 // linkPublicURL is the public address the link carries: MASSIMO_PUBLIC_URL,
 // else, where the proxy's certificate files name exactly one host, that
 // host over https (D55-A), read now so that a renewed certificate is
-// followed; and why the certificates give none, where they say it. Only
+// followed, at the port a trusted proxy was seen at where that is the same
+// host and not 443, never at a prefix; and why the certificates give none, where they say it. Only
 // the link takes it: the signed answer and the announcement do not.
 func (s *Server) linkPublicURL() (string, string) {
 	if s.proxyCerts == nil {
-		return applink.Public(s.opts.PublicURL, nil)
+		return applink.Public(s.opts.PublicURL, "", nil)
 	}
-	return applink.Public(s.opts.PublicURL, s.proxyCerts.Host)
+	proxied := ""
+	if s.opts.PublicURL == "" {
+		proxied = s.ProxiedURL() // its port alone, where its host is the certificate's
+	}
+	return applink.Public(s.opts.PublicURL, proxied, s.proxyCerts.Host)
 }

@@ -11,6 +11,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/qrcode"
 	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // linkInterfaces reads this computer's interfaces; a variable for tests.
@@ -53,8 +55,10 @@ server, and compares no fingerprint: the link names the server's CA. The
 addresses are MASSIMO_PUBLIC_URL and, where the server listens on the
 network, those of this computer. A box behind a proxy sets
 MASSIMO_PUBLIC_URL, or, where it is not set, takes the one host name that
-the proxy's certificate files (MASSIMO_PROXY_CERTS) name. Run it as the
-service user, as store and tls.
+the proxy's certificate files (MASSIMO_PROXY_CERTS) name, as the host's
+root on port 443: a proxy that serves the server under a path prefix or on
+another port sets MASSIMO_PUBLIC_URL. Run it as the service user, as store
+and tls.
 
 `)
 		fl.PrintDefaults()
@@ -73,7 +77,7 @@ service user, as store and tls.
 	link := l.String()
 	if link == "" {
 		cause := ""
-		if _, why := linkPublicURL(); why != "" {
+		if _, why := linkPublicURL(""); why != "" {
 			cause = " (" + proxyHostWhy[why] + ")"
 		}
 		return fmt.Errorf("link: the server has no address a phone could reach it at%s: set %s, or listen on the network (-listen, MASSIMO_LISTEN)", cause, env.PublicURL)
@@ -118,7 +122,8 @@ func boxLink() (applink.Link, error) {
 	if err != nil {
 		fmt.Fprintf(stderr, "note:          the public certificate cannot be read, so its names are not in the link: %v\n", err)
 	}
-	publicURL, _ := linkPublicURL()
+	proxied, _ := st.SettingString(context.Background(), store.ProxiedURLKey)
+	publicURL, _ := linkPublicURL(proxied)
 	l.Addresses = applink.Addresses(applink.Reach{PublicURL: publicURL, PublicHosts: hosts,
 		Listen: listen, Node: l.Node, Interfaces: linkInterfaces()})
 	return l, nil
@@ -134,10 +139,10 @@ var proxyHostWhy = map[string]string{
 // linkPublicURL is the public address the link carries: MASSIMO_PUBLIC_URL,
 // else the one host that the files of MASSIMO_PROXY_CERTS name (D55-A),
 // read now; and why they give none, where they say it.
-func linkPublicURL() (string, string) {
+func linkPublicURL(proxied string) (string, string) {
 	paths := certs.ParseProxyCerts(os.Getenv(env.ProxyCerts))
 	if len(paths) == 0 {
-		return applink.Public(os.Getenv(env.PublicURL), nil)
+		return applink.Public(os.Getenv(env.PublicURL), proxied, nil)
 	}
-	return applink.Public(os.Getenv(env.PublicURL), func() (string, string) { return certs.ProxyHost(paths) })
+	return applink.Public(os.Getenv(env.PublicURL), proxied, func() (string, string) { return certs.ProxyHost(paths) })
 }
