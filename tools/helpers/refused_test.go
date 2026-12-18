@@ -10,10 +10,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -259,45 +257,16 @@ func deadAddressesIn(file string, src []byte) ([]deadAddress, error) {
 }
 
 // readDeadAddresses reads every test file under cmd, internal, packaging
-// and tools (every build tag; a directory of another module or of no
-// code of the project's own is skipped, as readHelpers skips it) for the
-// dead addresses it makes.
+// and tools (every build tag; eachGoFile skips a directory of another
+// module or of no code of the project's own) for the dead addresses it makes.
 func readDeadAddresses(t *testing.T) []deadAddress {
 	t.Helper()
 	var out []deadAddress
-	for _, dir := range sourceDirs {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if skippedDir(d.Name()) {
-					return filepath.SkipDir
-				}
-				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			src, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			ds, err := deadAddressesIn(filepath.ToSlash(rel), src)
-			out = append(out, ds...)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	eachGoFile(t, isTestFile, func(rel string, src []byte) error {
+		ds, err := deadAddressesIn(rel, src)
+		out = append(out, ds...)
+		return err
+	})
 	return out
 }
 

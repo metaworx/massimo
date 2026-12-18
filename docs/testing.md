@@ -87,6 +87,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 |---------------------|------------|-----------------------|
 | a server over a fake Cube and a store of its own, to send requests to | `startServer(t, …)` of `internal/server` (`start_test.go`) and the rig it returns: `r.ts`, `r.fc`, `r.lines`, `r.st` | "The start" |
 | a request to a server a test started, in any package: a token, an empty one or none, headers, a body, a Host, a stream's headers | `testkit.Request(t, base, method, path, token, body, opts...)` with `testkit.WithHeaders`, `testkit.WithHost`, `testkit.WithoutToken`, `testkit.WithoutEmptyToken`, `testkit.WithoutContentType`, `testkit.Raw`, `testkit.HeadersOnly` or `testkit.OpenBody`; `testkit.TryRequest(base, ...)` from a goroutine other than the test's | "The requests of a server test", below; "The kit" |
+| a request that must stay by hand: a client of its own, a request only signed and never sent | no helper: the line `// Built by hand, not through <helper>: <reason>` directly above the call, `<helper>` the function it skips (`testkit.Request`) | "Still written by hand"; "The guards and the soak" |
 | a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
 | a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
 | a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
@@ -173,13 +174,15 @@ Each of them that sends over the network sits on `testkit.Request`:
 it keeps its signature and its defaults,
 and its body is a call of the core with the options that give them.
 `callback` is the one that does not,
-since it needs a client that follows no redirect.
+since it needs a client that follows no redirect,
+and it says so in its `// Built by hand, not through testkit.Request:` line.
 `callWith` is the package's general one:
 a request with a token, a body and headers of the test's,
 and the whole response back.
 A test that needs a header of its own, a forged or a missing one among them,
 takes `callWith` and sets it in `headers`,
-and builds no request by hand with `http.NewRequest`.
+and builds no request by hand with `http.NewRequest`:
+`tools/helpers` fails one ("The guards and the soak").
 A request of a kind none of them sends takes the core with the options it needs,
 or a helper is built on `callWith`, as `askedWith` of `asks_test.go` is.
 "What it adds" says what the helper does beyond `callWith`, or in its place,
@@ -314,6 +317,16 @@ a line whose old test has the pattern gets the fix there, and then it goes up.
   a pair is not added to get past the guard,
   the author extends the kit's helper or moves the helper to the kit under a name of its own,
   and documents it under "The kit".
+- **No request by hand where a helper exists.**
+  A test sends its request to a server it started through `testkit.Request`,
+  or through a helper of its package that sits on it ("Which helper do I need?"),
+  and builds none with `http.NewRequest`, `http.NewRequestWithContext`,
+  `http.Get`, `http.Post` or `Get` on a call of `Client`.
+  `tools/helpers` fails such a call that has no
+  `// Built by hand, not through <helper>: <reason>` line directly above it
+  ("Still written by hand"), and the failure names `testkit.Request`.
+  A kind of request the core lacks is an option of the core,
+  not a request written out again.
 
 ## The kit by pattern
 
@@ -490,6 +503,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
+| Go | `TestNoHandMadeRequests` of `tools/helpers` (`go test ./tools/helpers`) | a request built by hand: a call of `http.NewRequest`, `http.NewRequestWithContext`, `http.Get`, `http.Post` or `Get` on a call of `Client`, in a test file under `cmd`, `internal`, `packaging` and `tools`, fails unless the comment directly above it reads `// Built by hand, not through <helper>: <reason>`: the helper a function of `internal/testkit` (`testkit.Request`) or of a test file of the same package (`callWith`), the reason not empty; the comment is the allowance and there is no list file, and the core's own files (`internal/testkit/request*.go`) are the one exception; a form in a string or a comment is no site, `httptest.NewRequest` (a request for a handler) and `Get` on a client of the test's own are not read, and a reason's truth is for review | "Which helper do I need?"; "The authors' rule"; "Still written by hand" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -1771,3 +1785,30 @@ and the free-port helper stays there, its comment saying why:
 - **A sleep before "nothing came"** stays where the test has no end to wait for yet,
   and takes no scale: the server's timers, which `pumpSync` does not end,
   are such waits.
+- **A request built by hand** stays only with its line directly above the call:
+  `// Built by hand, not through <helper>: <reason>`.
+  `<helper>` is the function it skips, and it exists:
+  `testkit.Request` or another function of `internal/testkit`,
+  named with `testkit.`,
+  or a function of a test file of the same package,
+  such as `callWith`, named bare:
+  an external test package (`p_test`) is another package than `p`.
+  `<reason>` is one true sentence that may go on over the lines of the same comment.
+  `tools/helpers` fails a call with no such line, a helper that does not exist
+  and an empty reason; review reads whether the reason is true.
+  The comment is the allowance: there is no list to add the place to.
+  A line left above a call that is no such request any longer is not found,
+  so whoever takes the request away takes its line with it.
+  The two that stay are a request built only to be signed and never sent
+  (`TestS3SignatureExamples` of `internal/serverbackup`)
+  and a client that follows no redirect (`callback` of `internal/server/oidc_test.go`).
+  The guard does not read `Get` on a client the test made
+  (`callback` and `tls_test.go` of `internal/serve` are two),
+  nor `httptest.NewRequest`, which builds a request for a handler with no server
+  and has its own helpers (`sendFrom`, `sendFromWith`, `serveFrom`).
+  The site is the line of the call,
+  so a call that is an argument on a later line
+  takes its comment inside the outer call's parentheses.
+  A local variable named like the `net/http` import,
+  or any `.Client().Get(` of a type that has a `Client()` method, is reported;
+  neither is in the tree.
