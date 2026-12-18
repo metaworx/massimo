@@ -352,13 +352,14 @@ func TestRestoreDoneAfterItsReference(t *testing.T) {
 		t.Fatalf("restore: %d %v", code, out)
 	}
 	// Without HTTP in between, so that a window after done is not missed.
-	for deadline := time.Now().Add(testkit.Scale(5 * time.Second)); ; {
-		if run, _ := rt.restoreStatus(); run.State == "done" {
-			break
-		} else if run.State == "failed" || time.Now().After(deadline) {
-			t.Fatalf("the restore: %+v", run)
-		}
-		time.Sleep(50 * time.Microsecond)
+	// Within, not Eventually, so that the failure shows the run: where it
+	// failed the wait ends at once, and where it never ended it is shown.
+	var run restoreRun
+	if !testkit.Within(5*time.Second, func() bool {
+		run, _ = rt.restoreStatus()
+		return run.State == "done" || run.State == "failed"
+	}, testkit.Every(50*time.Microsecond)) || run.State != "done" {
+		t.Fatalf("the restore: %+v", run)
 	}
 	rt.bk.mu.Lock()
 	ref := rt.bk.ref

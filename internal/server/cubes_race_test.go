@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,7 +109,8 @@ func TestSerialLearnedWhileRead(t *testing.T) {
 	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), withCubes(CubeConfig{Addr: addr})).ts
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < 4; i++ {
+	var answered [4]atomic.Int64 // each handler goroutine's answered PUTs
+	for i := range answered {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -122,12 +124,22 @@ func TestSerialLearnedWhileRead(t *testing.T) {
 				req.Header.Set("Authorization", "Bearer secret")
 				if resp, err := http.DefaultClient.Do(req); err == nil {
 					resp.Body.Close()
+					answered[i].Add(1)
 				}
 			}
 		}()
 	}
 	defer func() { close(stop); wg.Wait() }()
-	time.Sleep(200 * time.Millisecond)
+	// The Cube comes up once all four are in their loop, each with a few
+	// answers: the serial is then written while the handlers read it.
+	testkit.Eventually(t, "the four PUT loops to run", func() bool {
+		for i := range answered {
+			if answered[i].Load() < 5 {
+				return false
+			}
+		}
+		return true
+	})
 	fc.Serve(held)
 	testkit.Eventually(t, "the serial learned", func() bool {
 		var cubes []cubeView

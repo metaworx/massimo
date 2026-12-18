@@ -112,6 +112,20 @@ func (r *Responder) othersSeen() int {
 	return r.others
 }
 
+// waitPast waits until more than window has passed since the time *at
+// holds, a time the responder keeps under its lock (ownSend, opEnd): a
+// window of its own clock, the own echo or the grace after an operation,
+// that a packet read after it is no longer inside. The window's end is a
+// moment of the product's clock, so the wait is for it and no sleep.
+func waitPast(t *testing.T, r *Responder, what string, at *time.Time, window time.Duration) {
+	t.Helper()
+	testkit.Eventually(t, what, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return time.Since(*at) > window
+	})
+}
+
 // A search from this host and the responder's port is another
 // program's, unless it is the responder's own come back; one from
 // another port or another host is not.
@@ -123,11 +137,7 @@ func TestResponderTellsAnotherProgramsSearch(t *testing.T) {
 	fc.in <- fakePacket{identify, &net.UDPAddr{IP: hostAddr, Port: cubelan.DiscoveryPort}}
 	// The responder reads in turn: once the next one is noted, the ones
 	// before it were looked at.
-	testkit.Eventually(t, "own echo's end", func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return time.Since(r.ownSend) > defaultOwnEcho
-	})
+	waitPast(t, r, "own echo's end", &r.ownSend, defaultOwnEcho)
 	fc.in <- fakePacket{identify, &net.UDPAddr{IP: hostAddr, Port: cubelan.DiscoveryPort}}
 	testkit.Eventually(t, "other program's search", func() bool { return r.othersSeen() > 0 })
 	if n := r.othersSeen(); n != 1 {
@@ -195,7 +205,7 @@ func TestDiscoverCutShortByAnotherProgramsSearch(t *testing.T) {
 	// Search sends twice, 50 ms apart; another program's search comes
 	// well after the second.
 	testkit.Eventually(t, "the search's two requests", func() bool { return len(fc.written()) >= 2 })
-	time.Sleep(100 * time.Millisecond)
+	waitPast(t, r, "the own echo's end after the second request", &r.ownSend, r.ownEcho)
 	fc.in <- fakePacket{identify, &net.UDPAddr{IP: hostAddr, Port: cubelan.DiscoveryPort}}
 	select {
 	case err := <-done:
@@ -251,7 +261,7 @@ func TestResponderWarnsOfAnswersItDidNotAskFor(t *testing.T) {
 	r.mu.Lock()
 	r.opGrace = time.Millisecond
 	r.mu.Unlock()
-	time.Sleep(10 * time.Millisecond)
+	waitPast(t, r, "the grace after the operation", &r.opEnd, r.opGrace)
 	fc.in <- fakePacket{answer('R'), cube}
 	if w, _ := logs.Await(t, next, "the warning after the grace", warning); w.Attrs["op"] != "R" {
 		t.Errorf("third warning %q, want the one after the grace", w)
