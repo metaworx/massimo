@@ -64,6 +64,19 @@ func (r *sbRig) advance(t *testing.T, d time.Duration) {
 	testkit.Eventually(t, "the loop's next timer", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
 }
 
+// wake wakes the loop and waits for its next timer: the loop has read
+// the clock, made what was due by then and retried what was due. A test
+// that moves the clock to where nothing is due, so that no timer wakes
+// the loop, calls it before it checks that nothing was made, where
+// advance would wait for a timer that never comes. The loop is idle at
+// its timer when it is called, as after every wait for an arm.
+func (r *sbRig) wake(t *testing.T) {
+	t.Helper()
+	n := r.s.sb.armed.Load()
+	r.s.wakeServerBackups()
+	testkit.Eventually(t, "the loop's wake", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
+}
+
 // makeLines are the server_backup lines of step make, newest first.
 func (r *sbRig) makeLines(t *testing.T) (all, warn int) {
 	t.Helper()
@@ -201,9 +214,7 @@ func TestServerBackupManualNotRetried(t *testing.T) {
 	}
 	before := len(r.lines(t))
 	r.clock.Add(time.Hour)
-	n := r.s.sb.armed.Load()
-	r.s.wakeServerBackups()
-	testkit.Eventually(t, "the loop's wake", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
+	r.wake(t)
 	if after := len(r.lines(t)); after != before || failedCopy().Tries != 1 {
 		t.Fatalf("the loop retried a backup made by hand: %d lines, %+v", after-before, failedCopy())
 	}
