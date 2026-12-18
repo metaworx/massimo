@@ -82,20 +82,16 @@ func TestTicketStore(t *testing.T) {
 }
 
 // send sends a request and returns the response with its body closed; for
-// the event stream, the context is cancelled once the headers are in.
+// the event stream, the context is cancelled once the headers are in. It
+// is testkit.Request's headers-only form (5 s, scaled), with the token's
+// header only where token is not "" and no content type.
 func send(t *testing.T, method, url, token string) *http.Response {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Second))
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, method, url, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.HeadersOnly()}
+	if token == "" {
+		opts = append(opts, testkit.WithoutToken())
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	resp, _ := testkit.Request(t, url, method, "", token, "", opts...)
 	return resp
 }
 
@@ -105,24 +101,17 @@ func ticketFor(t *testing.T, ts *httptest.Server, token, sn string) string {
 }
 
 // ticketForWith is ticketFor with the headers given, such as an
-// integration's X-MassimoHA-On-Behalf-Of (as, onbehalf_test.go).
+// integration's X-MassimoHA-On-Behalf-Of (as, onbehalf_test.go). It sends
+// through testkit.Request: "Bearer " and the token always, and no content
+// type.
 func ticketForWith(t *testing.T, ts *httptest.Server, token, sn string, headers map[string]string) string {
 	t.Helper()
-	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/cubes/"+sn+"/events/ticket", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, "POST", "/api/v1/cubes/"+sn+"/events/ticket", token, "", testkit.WithoutContentType(), testkit.WithHeaders(headers))
 	var out struct {
 		Ticket    string    `json:"ticket"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&out) != nil || out.Ticket == "" || out.ExpiresAt.IsZero() {
+	if resp.StatusCode != 200 || json.NewDecoder(strings.NewReader(text)).Decode(&out) != nil || out.Ticket == "" || out.ExpiresAt.IsZero() {
 		t.Fatalf("ticket: %d %+v", resp.StatusCode, out)
 	}
 	return out.Ticket

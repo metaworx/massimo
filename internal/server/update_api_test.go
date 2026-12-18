@@ -74,19 +74,18 @@ func updateServerWith(t *testing.T, token string, o UpdateOptions) (*httptest.Se
 	return ts, status
 }
 
+// call sends the update route a request with the body {} and returns the
+// status and the answer decoded into a map, through testkit.Request: the
+// token's header only where token is not "", and no content type.
 func call(t *testing.T, ts *httptest.Server, method, token string) (int, map[string]any) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+"/api/v1/update", strings.NewReader("{}"))
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	opts := []testkit.RequestOption{testkit.WithoutContentType()}
+	if token == "" {
+		opts = append(opts, testkit.WithoutToken())
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, method, "/api/v1/update", token, "{}", opts...)
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 

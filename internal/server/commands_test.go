@@ -23,22 +23,13 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
-// callWith sends a request with extra headers and returns the response.
+// callWith sends a request with extra headers and returns the response
+// and its body's text: testkit.Request with its defaults, which are this
+// helper's, and the headers given over them (an empty token sends the
+// bare word Bearer, as the lockout tests rely on).
 func callWith(t *testing.T, ts *httptest.Server, method, path, token, body string, headers map[string]string) (*http.Response, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp, string(b)
+	return testkit.Request(t, ts.URL, method, path, token, body, testkit.WithHeaders(headers))
 }
 
 func commandOfRow(t *testing.T, ts *httptest.Server, token string, row auditView) commandView {

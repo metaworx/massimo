@@ -6,7 +6,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -49,20 +48,16 @@ func (r *rig) lateTicket(ticket, what string) {
 	}
 }
 
-// openStreamAt is openStreamWith with the query given, "" for none.
+// openStreamAt is openStreamWith with the query given, "" for none. It
+// sends through testkit.Request, with the body left open for the watch,
+// the token's header only where token is not "" and no content type.
 func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/KEQ0000100/events"+query, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithHeaders(headers)}
+	if token == "" {
+		opts = append(opts, testkit.WithoutToken())
 	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, ts.URL, "GET", "/api/v1/cubes/KEQ0000100/events"+query, token, "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		t.Fatalf("stream: %d", resp.StatusCode)

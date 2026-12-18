@@ -4,7 +4,6 @@
 package server
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -34,17 +33,15 @@ func readStreamURL(t *testing.T, url string) *testkit.Watch[testkit.Event] {
 }
 
 // readStreamFrom opens an event stream, with the header naming the last
-// id where given.
+// id where given. It sends through testkit.Request in its raw mode (no
+// token, no content type), with the body left open for the watch.
 func readStreamFrom(t *testing.T, url, header string) *testkit.Watch[testkit.Event] {
 	t.Helper()
-	req, _ := http.NewRequest("GET", url, nil)
+	opts := []testkit.RequestOption{testkit.Raw(), testkit.OpenBody()}
 	if header != "" {
-		req.Header.Set("Last-Event-ID", header)
+		opts = append(opts, testkit.WithHeaders(map[string]string{"Last-Event-ID": header}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, url, "GET", "", "", "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		t.Fatalf("stream: %d", resp.StatusCode)

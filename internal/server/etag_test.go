@@ -36,20 +36,17 @@ func programWith(t *testing.T, url string) (map[string]any, string) {
 	return body, tag
 }
 
-// putProgram writes a programme with If-Match where given.
+// putProgram writes a programme with If-Match where given, to the whole
+// URL, through testkit.Request in its raw mode: no token, no content type.
 func putProgram(t *testing.T, url, ifMatch, body string) (int, map[string]any) {
 	t.Helper()
-	req, _ := http.NewRequest("PUT", url, strings.NewReader(body))
+	opts := []testkit.RequestOption{testkit.Raw()}
 	if ifMatch != "" {
-		req.Header.Set("If-Match", ifMatch)
+		opts = append(opts, testkit.WithHeaders(map[string]string{"If-Match": ifMatch}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, url, "PUT", "", "", body, opts...)
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 

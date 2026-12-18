@@ -80,20 +80,18 @@ func marshal(t *testing.T, f *backup.File) []byte {
 }
 
 // postBackup sends body to path with the content type and decodes the
-// JSON answer.
+// JSON answer. It sends through testkit.Request in its raw mode: no
+// token, and no content type where contentType is "", which the restore
+// route reads (a YAML file is told by it).
 func postBackup(t *testing.T, ts *httptest.Server, path, contentType string, body []byte) (int, map[string]any) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", ts.URL+path, bytes.NewReader(body))
+	opts := []testkit.RequestOption{testkit.Raw()}
 	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+		opts = append(opts, testkit.WithHeaders(map[string]string{"Content-Type": contentType}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, "POST", path, "", string(body), opts...)
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 

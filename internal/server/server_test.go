@@ -23,19 +23,18 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
+// getJSON reads path with a GET, with the token's header only where token
+// is not "" and no content type, through testkit.Request; the body of a
+// 200 is decoded into v, where v is not nil, and the status comes back.
 func getJSON(t *testing.T, ts *httptest.Server, token, path string, v any) int {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+path, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	opts := []testkit.RequestOption{testkit.WithoutContentType()}
+	if token == "" {
+		opts = append(opts, testkit.WithoutToken())
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	if v != nil && resp.StatusCode == 200 {
-		if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(v); err != nil {
 			t.Fatal(err)
 		}
 	}
