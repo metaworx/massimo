@@ -8,6 +8,7 @@
     <string name="webview_outdated">Massimo needs a newer Android System WebView. Update it in your app store, then open Massimo again.</string>
     <string name="cert_changed_title">Certificate changed</string>
     <string name="cert_changed_text">The certificate of %1$s is not the one you trusted, so Massimo did not open it. Compare the new fingerprint in the list of servers before you trust it.</string>
+    <string name="link_unhandled">No app on this phone opens this link. Enter the key shown above in your authenticator app instead.</string>
     <string name="download_unsupported">The app cannot save files yet. Open the web UI in a browser to download this.</string>
     <string name="err_not_allowed">This page may not ask the app for that.</string>
     <string name="err_bad_call">The page asked the app for something it does not know.</string>

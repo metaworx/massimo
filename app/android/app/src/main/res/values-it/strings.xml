@@ -5,6 +5,7 @@
     <string name="webview_outdated">Massimo ha bisogno di una versione più recente di Android System WebView. Aggiornala dal tuo store di app, poi riapri Massimo.</string>
     <string name="cert_changed_title">Certificato cambiato</string>
     <string name="cert_changed_text">Il certificato di %1$s non è quello che hai accettato, quindi Massimo non l\'ha aperto. Confronta la nuova impronta nell\'elenco dei server prima di accettarla.</string>
+    <string name="link_unhandled">Nessuna app di questo telefono apre questo link. Inserisci invece la chiave mostrata sopra nella tua app di autenticazione.</string>
     <string name="download_unsupported">L\'app non può ancora salvare file. Apri l\'interfaccia web in un browser per scaricarlo.</string>
     <string name="err_not_allowed">Questa pagina non può chiedere questo all\'app.</string>
     <string name="err_bad_call">La pagina ha chiesto all\'app qualcosa che non conosce.</string>
