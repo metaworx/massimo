@@ -55,7 +55,7 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                        docs/fragments/_documents.md (default main)
   --repo <o/n>         the GitHub repository (default metaworx/massimo)
 
-A site that holds the F-Droid repository needs the JDK's jarsigner on the PATH and openssl, python3, curl.
+A site that holds the F-Droid repository needs the JDK's jarsigner and keytool (JDK 17 or later) on the PATH.
 Exit 0 built, 1 failed, 2 usage, 3 no release carries an apt index (nothing written).
 EOF
 	exit 2
@@ -182,55 +182,67 @@ cert_sha256() { # <pem>
 	printf '%s\n' "$sum"
 }
 
-# jar_signer prints the SHA-256 of the one certificate a jar's signature
-# block holds; it fails where the jar has not exactly one block and one
-# certificate. That the signature is the block's own, and that the jar holds
-# what it should, are jar_verified's and jar_holds'.
-jar_signer() { # <jar>
-	local block=$work/jar-block
-	rm -f "$block" "$block.pem"
-	python3 -I - "$1" "$block" <<'PY' || return 1
-import re
-import sys
-import zipfile
+# The JDK's tools are read in English: what a check looks for in their output,
+# "jar verified." and "Signer #1:", is not said so under another locale.
+jdk_en=(-J-Duser.language=en -J-Duser.country=US)
 
-with zipfile.ZipFile(sys.argv[1]) as z:
-    blocks = [n for n in z.namelist() if re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC)", n)]
-    if len(blocks) != 1:
-        sys.exit(1)
-    open(sys.argv[2], "wb").write(z.read(blocks[0]))
-PY
-	openssl pkcs7 -inform DER -in "$block" -print_certs -out "$block.pem" 2>/dev/null || return 1
-	[ "$(grep -c 'BEGIN CERTIFICATE' "$block.pem")" = 1 ] || return 1
-	cert_sha256 "$block.pem"
+# jar_signer prints the SHA-256 of the one signer of a jar, as keytool reads it
+# from what Java has verified: the signature of a jar is a signature file and
+# the block beside it, which Java pairs by name without regard to case, and a
+# block that no signature file goes with is not a signer. It fails where the
+# jar has not exactly one signer with one certificate. The file names in the jar
+# are not read here: that the jar holds nothing but its signature is jar_holds'.
+jar_signer() { # <jar>
+	local report sums
+	report=$(keytool "${jdk_en[@]}" -printcert -jarfile "$1" 2>&1) || return 1
+	[ "$(grep -c '^Signer #[0-9]*:' <<<"$report")" = 1 ] || return 1
+	sums=$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$report" | fd_hex)
+	[ "$(grep -c . <<<"$sums")" = 1 ] || return 1
+	printf '%s\n' "$sums"
 }
 
 # jar_verified says whether jarsigner finds a jar's signature valid: its
 # exit status is 0 and it says "jar verified." The certificate is
-# self-signed, so no chain is asked for (no -strict). index-v1.jar is signed
-# with SHA1 digests and SHA1withRSA, for the clients that read the old index,
-# and jarsigner holds that to be weak and disabled, as it is, and still exits
-# 0, saying the jar "will be treated as unsigned": the one rule that disables
-# it is lifted for this call, so that the line is the verdict. The report is
-# read whole, not piped into grep -q, which ends jarsigner while it writes.
-jar_verified() { # <jar>
+# self-signed, so no chain is asked for (no -strict). With a second argument,
+# "sha1", the one rule that disables SHA1 is lifted for the call: index-v1.jar
+# is signed with SHA1 digests and SHA1withRSA, for the clients that read the old
+# index, and jarsigner holds that to be weak and disabled, as it is, and still
+# exits 0, saying the jar "will be treated as unsigned"; with the rule lifted
+# the line is the verdict. entry.jar is signed with SHA-256 and is held to the
+# JDK's own rules. The report is read whole, not piped into grep -q, which ends
+# jarsigner while it writes.
+jar_verified() { # <jar> [sha1]
 	local report
-	printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
-	report=$(jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1) || return 1
+	local -a lift=()
+	if [ "${2:-}" = sha1 ]; then
+		printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
+		lift=(-J-Djava.security.properties="$work/jar.security")
+	fi
+	report=$(jarsigner "${jdk_en[@]}" "${lift[@]}" -verify "$1" 2>&1) || return 1
 	grep -qx 'jar verified\.' <<<"$report"
 }
 
 # jar_holds says whether a jar holds the file <name> exactly as <file> is, and
-# no other file but its signature's, META-INF/.
+# nothing else but the files of one signature in META-INF/: MANIFEST.MF, one
+# <N>.SF and the one block <N>.RSA, <N>.DSA or <N>.EC that goes with it, each
+# named in capitals as the JDK and apksigner write them. Any other member
+# refuses, whatever its case: Java reads signature files without regard to it.
 jar_holds() { # <jar> <file> <name>
 	python3 -I - "$1" "$2" "$3" <<'PY'
+import re
 import sys
 import zipfile
 
 jar, path, name = sys.argv[1:4]
 with zipfile.ZipFile(jar) as z:
-    content = [n for n in z.namelist() if not n.startswith("META-INF/")]
+    names = z.namelist()
+    meta = sorted(n for n in names if n.startswith("META-INF/"))
+    content = [n for n in names if not n.startswith("META-INF/")]
     if content != [name] or z.read(name) != open(path, "rb").read():
+        sys.exit(1)
+    stems = [m.group(1) for m in (re.fullmatch(r"META-INF/([A-Za-z0-9_-]+)\.SF", n) for n in meta) if m]
+    blocks = [m.group(1) for m in (re.fullmatch(r"META-INF/([A-Za-z0-9_-]+)\.(RSA|DSA|EC)", n) for n in meta) if m]
+    if len(meta) != 3 or "META-INF/MANIFEST.MF" not in meta or len(stems) != 1 or blocks != stems:
         sys.exit(1)
 PY
 }
@@ -294,15 +306,15 @@ PY
 # check_fdroid says, and fails, where a directory is not an F-Droid
 # repository the site can serve: the five index files, nothing but files, the
 # repository's certificate, which must exist, and both jars checked against
-# it: jarsigner verifies each signature, the jar's one signer is the
-# certificate, and the jar holds the JSON file beside it, byte for byte, and
-# nothing else; then index-v2.json is the file entry.json names, by sum and
-# size. With the second argument, "apks", the directory holds the APKs too:
-# one or more, each the sum the index names, and no other. It leaves the
-# APKs the index lists, a name and a SHA-256 on a line, in
-# $work/index-apks.tsv.
+# it: jarsigner verifies each signature, keytool reads the jar's one signer
+# from what Java verified and it is the certificate, and the jar holds the JSON
+# file beside it, byte for byte, and nothing else but one signature; then
+# index-v2.json is the file entry.json names, by sum and size. With the second
+# argument, "apks", the directory holds the APKs too: one or more, each the sum
+# the index names, and no other. It leaves the APKs the index lists, a name and
+# a SHA-256 on a line, in $work/index-apks.tsv.
 check_fdroid() { # <repository directory> [apks]
-	local dir=$1 with_apks=${2:-} f want got apk name
+	local dir=$1 with_apks=${2:-} f want got apk name lift
 	local -A index_sum=() seen=()
 	for f in entry.json entry.jar index-v1.json index-v1.jar index-v2.json; do
 		[ -s "$dir/$f" ] || {
@@ -328,12 +340,18 @@ check_fdroid() { # <repository directory> [apks]
 		echo "build.sh: $fdroid_cert is no certificate" >&2
 		return 1
 	}
-	command -v jarsigner >/dev/null || {
-		echo "build.sh: jarsigner is not on the PATH, so the jars of the F-Droid repository cannot be verified (it is the JDK's; JDK 17 or later)" >&2
-		return 1
-	}
+	for f in jarsigner keytool; do
+		command -v "$f" >/dev/null || {
+			echo "build.sh: $f is not on the PATH, so the jars of the F-Droid repository cannot be verified (it is the JDK's; JDK 17 or later)" >&2
+			return 1
+		}
+	done
 	for f in entry index-v1; do
-		jar_verified "$dir/$f.jar" || {
+		lift=""
+		if [ "$f" = index-v1 ]; then
+			lift=sha1
+		fi
+		jar_verified "$dir/$f.jar" "$lift" || {
 			echo "build.sh: $f.jar does not verify (jarsigner -verify)" >&2
 			return 1
 		}
@@ -343,7 +361,7 @@ check_fdroid() { # <repository directory> [apks]
 			return 1
 		}
 		jar_holds "$dir/$f.jar" "$dir/$f.json" "$f.json" || {
-			echo "build.sh: $f.jar does not hold the $f.json beside it, byte for byte, and nothing else" >&2
+			echo "build.sh: $f.jar does not hold the $f.json beside it, byte for byte, and nothing else but one signature" >&2
 			return 1
 		}
 	done

@@ -568,12 +568,12 @@ want_files=$(printf '%s\n' fdroid/apks.tsv fdroid/repo/entry.jar fdroid/repo/ent
 printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
 jar_verified() { # <jar>: not a pipe into grep -q, which ends the writer, and fails pipefail, once it has its line
 	local report
-	report=$(jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1) || true
+	report=$(jarsigner -J-Duser.language=en -J-Duser.country=US -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1) || true
 	grep -qx 'jar verified\.' <<<"$report"
 }
 jar_signer() { # <jar>: the SHA-256 of the signing certificate, of one signer
 	local report
-	report=$(keytool -printcert -jarfile "$1" 2>&1)
+	report=$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$1" 2>&1)
 	[ "$(grep -c '^Signer #[0-9]*:' <<<"$report")" = 1 ] || { echo none; return; }
 	sed -n 's/^[[:space:]]*SHA256: //p' <<<"$report" | tr -d ': ' | tr 'A-F' 'a-f'
 }
@@ -652,6 +652,13 @@ sign_refused "a certificate that is no RSA key's" "RSA key" "$pub" --cert "$keys
 FDROID_KS_PASS='' sign_refused "an empty password" "FDROID_KS_PASS is empty" "$pub"
 sign_refused "a release key that did not sign SHA256SUMS" "not the release key's" "$pub" --release-key "$keys/release2.pem"
 sign_refused "a repository to be at another address" "the repository's address" "$pub" --repo-url https://other.example/fdroid/repo
+# The JDK's tools speak the language of the machine, and sign.sh reads their
+# output in English, as it asks for: where they would speak German it signs.
+JAVA_TOOL_OPTIONS='-Duser.language=de -Duser.country=DE' sign "$pub" "$work/signed-de" >"$work/signed-de.out" 2>&1 || {
+	cat "$work/signed-de.out" >&2
+	fail "sign.sh failed where the JDK's tools speak German"
+}
+rm -rf "${work:?}/signed-de"
 
 copy_in() { rm -rf "$work/in"; cp -R "$pub" "$work/in"; }
 patch_index() { # <in dir>: edits e (entry.json), v1 and v2 by the Python in $PATCH, entry.json taking index-v2.json's sum
@@ -1171,6 +1178,55 @@ PY
 			-sigalg SHA1withRSA "$dir/$name.jar" fdroid >/dev/null
 	fi
 }
+# forge_jar <repository directory> <entry|index-v1>: the jar of the JSON file
+# beside it, signed by ANOTHER key ($keys/fdroid2.p12) under the signature name
+# X, its block then renamed X.rsa, and the genuine jar's block, FDROID.RSA, put
+# in beside it with no signature file. Java pairs X.SF with X.rsa, whatever the
+# case, and verifies the other key's signature; a reader that looks for the
+# block by its capitals finds the genuine one.
+forge_jar() {
+	local dir=$1 name=$2 genuine=$work/genuine-$2.jar
+	local -a alg=()
+	cp "$dir/$name.jar" "$genuine"
+	rm -f "${dir:?}/$name.jar"
+	python3 -I - "$dir/$name.jar" "$dir/$name.json" "$name.json" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.write(sys.argv[2], sys.argv[3])
+PY
+	if [ "$name" = index-v1 ]; then
+		alg=(-digestalg SHA1 -sigalg SHA1withRSA)
+	fi
+	jarsigner -keystore "$keys/fdroid2.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS "${alg[@]}" -sigfile X \
+		"$dir/$name.jar" fdroid >/dev/null
+	python3 -I - "$genuine" "$dir/$name.jar" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as genuine, zipfile.ZipFile(sys.argv[2]) as src, zipfile.ZipFile(sys.argv[2] + ".new", "w") as dst:
+    for item in src.infolist():
+        dst.writestr(item.filename.replace("META-INF/X.RSA", "META-INF/X.rsa"), src.read(item.filename))
+    dst.writestr("META-INF/FDROID.RSA", genuine.read("META-INF/FDROID.RSA"))
+PY
+	mv "$dir/$name.jar.new" "$dir/$name.jar"
+}
+# add_member <repository directory> <entry|index-v1> <member> <content file>: the
+# genuine jar with one more member.
+add_member() {
+	python3 -I - "$1/$2.jar" "$3" "$4" <<'PY'
+import sys
+import zipfile
+
+jar, member, source = sys.argv[1:4]
+with zipfile.ZipFile(jar) as src, zipfile.ZipFile(jar + ".new", "w") as dst:
+    for item in src.infolist():
+        dst.writestr(item, src.read(item.filename))
+    dst.writestr(member, open(source, "rb").read())
+PY
+	mv "$1/$2.jar.new" "$1/$2.jar"
+}
 page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
 	local site=$1 page=$1/fdroid/index.html
 	[ -s "$page" ] || fail "$site has no page /fdroid/"
@@ -1304,6 +1360,53 @@ for jar in entry index-v1; do
 	sign_jar "$work/foreign-jar" "$jar" fdroid2
 	site_refused "a repository whose $jar.jar another key signed" "$jar.jar is not signed by" --fdroid "$work/foreign-jar"
 done
+# A jar signed by ANOTHER key whose block is renamed to lower case, and the
+# genuine jar's block left in beside it with no signature file: jarsigner
+# verifies it (the other key's signature), and the one block that a reader of
+# capitals finds is the genuine one. The signer is the one keytool reads from
+# what Java verified.
+for jar in entry index-v1; do
+	repo_copy "$work/forged"
+	forge_jar "$work/forged" "$jar"
+	site_refused "a $jar.jar signed by another key with the genuine block left in beside it, in lower case" "$jar.jar is not signed by" \
+		--fdroid "$work/forged"
+done
+# And the files of a signature, which are one manifest, one signature file and
+# its block, in capitals, and no other: a block more, in lower case too, and a
+# second signature each refuse, though the signer is the right one in the first two.
+printf 'not a block' >"$work/block.bin"
+for jar in entry index-v1; do
+	repo_copy "$work/forged"
+	add_member "$work/forged" "$jar" META-INF/EXTRA.RSA "$work/block.bin"
+	site_refused "a $jar.jar with a second block" "$jar.jar does not hold the $jar.json beside it" --fdroid "$work/forged"
+	repo_copy "$work/forged"
+	add_member "$work/forged" "$jar" META-INF/fdroid.rsa "$work/block.bin"
+	site_refused "a $jar.jar with a block of its name in lower case" "$jar.jar does not hold the $jar.json beside it" --fdroid "$work/forged"
+	repo_copy "$work/forged"
+	add_member "$work/forged" "$jar" meta-inf/notes.txt "$work/block.bin"
+	site_refused "a $jar.jar with a member under meta-inf" "$jar.jar does not hold the $jar.json beside it" --fdroid "$work/forged"
+	repo_copy "$work/forged"
+	alg=()
+	[ "$jar" != index-v1 ] || alg=(-digestalg SHA1 -sigalg SHA1withRSA)
+	jarsigner -keystore "$keys/fdroid2.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS "${alg[@]}" -sigfile X \
+		"$work/forged/$jar.jar" fdroid >/dev/null
+	site_refused "a $jar.jar signed by the right key and by another" "$jar.jar is not signed by" --fdroid "$work/forged"
+done
+# entry.jar is held to the JDK's own rules, which do not take SHA1 digests: one
+# signed so by the right key does not verify. (index-v1.jar is signed so, by
+# design, and has the one rule that disables it lifted.)
+repo_copy "$work/sha1-entry"
+rm -f "${work:?}/sha1-entry/entry.jar"
+python3 -I - "$work/sha1-entry/entry.jar" "$work/sha1-entry/entry.json" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.write(sys.argv[2], "entry.json")
+PY
+jarsigner -keystore "$keys/fdroid.p12" -storetype PKCS12 -storepass:env FDROID_KS_PASS -digestalg SHA1 -sigalg SHA1withRSA \
+	"$work/sha1-entry/entry.jar" fdroid >/dev/null
+site_refused "an entry.jar signed with SHA1 digests" "entry.jar does not verify" --fdroid "$work/sha1-entry"
 # No certificate to check the jars against: a site that serves the repository
 # fails, whichever way it has it, and does not leave the check out.
 site_refused "a repository served without the certificate" "does not exist: a site that serves the F-Droid repository needs the certificate" \
@@ -1444,6 +1547,12 @@ refuses "a site built where jarsigner is not on the PATH" "jarsigner is not on t
 	env PATH="$work/nojdk" bash "$site_sh" --out "$work/site-refused" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" \
 	--fdroid-qr "$qr" --fdroid "$signed/fdroid/repo"
 nothing "$work/site-refused"
+ln -s "$(command -v jarsigner)" "$work/nojdk/jarsigner"
+refuses "a site built where keytool is not on the PATH" "keytool is not on the PATH" \
+	env PATH="$work/nojdk" bash "$site_sh" --out "$work/site-refused" --no-apt --no-docs --fdroid-cert "$keys/fdroid.pem" \
+	--fdroid-qr "$qr" --fdroid "$signed/fdroid/repo"
+nothing "$work/site-refused"
+rm "$work/nojdk/jarsigner"
 # Exactly one way to have, or not have, each repository.
 rc=0
 "$site_sh" --out "$work/site-usage" --no-apt --no-docs >/dev/null 2>&1 || rc=$?
@@ -1453,4 +1562,11 @@ rc=0
 [ "$rc" = 2 ] || fail "build.sh with --no-fdroid and --fdroid exits $rc, not 2"
 "$site_sh" --out "$work/site-none" --no-apt --no-docs --no-fdroid >/dev/null || fail "build.sh --no-fdroid failed"
 [ ! -e "$work/site-none/fdroid" ] || fail "build.sh --no-fdroid made an fdroid directory"
+# The same for the site's build: the JDK's tools speak German here, and what it
+# reads of their output is English by its own asking.
+JAVA_TOOL_OPTIONS='-Duser.language=de -Duser.country=DE' build_site "$work/site-de" --fdroid "$signed/fdroid/repo" >"$work/site-de.out" 2>&1 || {
+	cat "$work/site-de.out" >&2
+	fail "the site's build failed where the JDK's tools speak German"
+}
+diff -r "$signed/fdroid/repo" "$work/site-de/fdroid/repo" >/dev/null || fail "the repository built where the JDK's tools speak German is not the signed one"
 echo "fdroid test: what the site's build refuses: ok"

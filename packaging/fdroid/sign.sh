@@ -295,12 +295,14 @@ got=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$report" | fd_he
 [ "$got" = "$cert_sum" ] || fd_die "apksigner reads entry.jar as signed by ${got:-none}, not by $cert ($cert_sum)"
 # jarsigner holds a SHA1 signature of a jar to be weak and disabled, as it is,
 # and says so with an exit status of 0: the check is the line it prints, with
-# that one rule lifted for this run.
+# that one rule lifted for this run. What is read in the tools' output is
+# English: "jar verified." and "Signer #1:" are not said so under another locale.
 printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
+jdk_en=(-J-Duser.language=en -J-Duser.country=US)
 for name in entry index-v1; do
-	report=$(jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$repo_out/$name.jar" 2>&1) || true
+	report=$(jarsigner "${jdk_en[@]}" -verify -J-Djava.security.properties="$work/jar.security" "$repo_out/$name.jar" 2>&1) || true
 	grep -qx 'jar verified\.' <<<"$report" || fd_die "jarsigner does not verify $name.jar"
-	report=$(keytool -printcert -jarfile "$repo_out/$name.jar" 2>&1)
+	report=$(keytool "${jdk_en[@]}" -printcert -jarfile "$repo_out/$name.jar" 2>&1)
 	[ "$(grep -c '^Signer #[0-9]*:' <<<"$report")" = 1 ] || fd_die "$name.jar has not one signer"
 	got=$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$report" | fd_hex)
 	[ "$got" = "$cert_sum" ] || fd_die "keytool reads $name.jar as signed by ${got:-none}, not by $cert ($cert_sum)"
