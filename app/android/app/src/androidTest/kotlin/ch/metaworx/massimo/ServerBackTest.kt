@@ -69,7 +69,7 @@ class ServerBackTest : EmulatorTest() {
         tap(id)
         signIn(t, A, keep = false)
         menu(open = true)
-        page.click("#menu-log")
+        page.touch("#menu-log")
         page.waitFor("location.hash === '#log'", "the log shown")
         Rig.device.pressBack()
         page.waitFor("location.hash !== '#log'", "the page before the log")
@@ -78,7 +78,7 @@ class ServerBackTest : EmulatorTest() {
     }
 
     private fun menu(open: Boolean) {
-        if (open) page.click("#nav-menu > summary")
+        if (open) page.touch("#nav-menu > summary")
         page.waitFor("document.getElementById('nav-menu').open === $open", "☰ ${if (open) "open" else "closed"}")
     }
 
