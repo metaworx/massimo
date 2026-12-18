@@ -574,7 +574,13 @@ each with its reason.
 Go runs the listed tests first, one after the other,
 and the parallel ones once the listed ones have ended,
 as many at a time as `-parallel` says (by default as many as there are CPUs).
-The other packages' tests still run one after the other.
+The other packages are not guarded:
+a test there runs in parallel where its author called `t.Parallel()`,
+as many of `internal/testkit`'s and `packaging`'s do,
+and one after the other where not;
+the serial ones of a package run first, as above.
+Nothing checks them, so a parallel test there follows the same rules (no `t.Setenv`,
+no swapped package variable, no fixed port) on its own.
 
 A test goes on the list where it:
 
