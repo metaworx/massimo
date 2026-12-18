@@ -92,10 +92,11 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
 | a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
 | a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
-| an event stream of the server opened, or the ticket that opens one | `openStream`, `openStreamWith`, `openTicketStream` of `stream_admit_test.go`; `ticketFor` of `auth_test.go` | "The requests of a server test", below; "The watcher" |
+| an event stream of the server opened, or the ticket that opens one | `openStream`, `openStreamWith`, `openTicketStream`, `openCubeStream` (another Cube's serial) of `stream_admit_test.go`; `ticketFor` of `auth_test.go` | "The requests of a server test", below; "The watcher" |
 | the next line or event after an action: the fake Cube's lines, the server's log, a stream | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll`; `r.lines`, `withLog(level)` with `r.log`, `testkit.StreamWatch` | "The watcher" |
 | the log's next line as its API gives it, or the log's rows as the store holds them | `logMark`, `logAfter`, `logAfterN`, `logLines` (`logcursor_test.go`); `storekit.Events(t, st, q)` | "The log's cursor" |
 | a state that is to come, or one that is not to come before an end | `testkit.Eventually(t, what, cond)`, `testkit.Within(d, cond)`, `testkit.Never(t, what, cond, end)` | "The kit" |
+| a count the server keeps, waited for once its events are out | `waitSteps`, `waitStepsAtLeast` of `stepcount_test.go` | "A count after its events" |
 | the server's event pump, after a change seen through the API and before its effects | `pumpSync` of `pumpsync_test.go` | "The pump" |
 | a Cube client's first greeting, before its first step | `testkit.Ready(t, c)` | "The kit" |
 | a clock the test moves on, for a day, a window or a timer | `testkit.NewClock(at)`; `storeOn(clock)` of the rig | "The kit" |
@@ -116,6 +117,9 @@ and says in its pull request why none could be extended ("The authors' rule").
 | UI: a route of the test's own | `safe_route(page, pattern, handler)` | [docs/ui-testing.md](ui-testing.md), "One safe route" |
 | UI: a stub of what the page reads, kept through its polls | `reads.change(pattern, fn)`, `reads.cube(…)`, `reads.device(…)` | [docs/ui-testing.md](ui-testing.md), "The page's reads answered" |
 | UI: the page signed in with given capabilities | `stub_me(page, capabilities)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures" |
+| UI: axe on a page that may show a message | `axe_results(page, context=None, options=None)` | [docs/ui-testing.md](ui-testing.md), "axe, with a message on the page" |
+| UI: an animation or a transition ended before a style, a box or a colour is read | `animations_done(page, sel, but=…)`; `toasts_placed(page)` | [docs/ui-testing.md](ui-testing.md), "A style read after a change"; "axe, with a message on the page" |
+| UI: a system setting the page follows, such as less motion | `motion(page, setting)` of `test_toast_column.py`, with `LATE_MEDIA` | [docs/ui-testing.md](ui-testing.md), "A setting the page follows by an event" |
 | UI: time on the page: its clock run by the test, a timer held, a value's age | `pause_clock(page)`, `held_timers(page, *kinds)`; `reads.age(rid, seconds, already=False)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures"; [docs/ui-testing.md](ui-testing.md), "A timed state held"; "How old the values are" |
 | UI: the page's next event of the stream | `stream.mark()`, `stream.wait(…)` | [docs/ui-testing.md](ui-testing.md), "The stream watched" |
 
@@ -203,12 +207,14 @@ and which options of the core it asks for:
 | `serveFrom(s, method, path, addr, headers)` | `openlocal_test.go` | the same as `sendFromWith`, with no token and no body | a server that asks for no key, its answer to an address and a forwarding header |
 | `lanCall(t, ts, method, path, token, body)` | `newbox_test.go` | on `testkit.Request`: `X-Forwarded-For: 192.168.1.20` through the loopback the options trust as a proxy; the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; `ts` is the server's URL, a string | a client of the local network that is not the box itself |
 | `ticketFor(t, ts, token, sn)`, `ticketForWith(…, headers)` | `auth_test.go` | on `testkit.Request`: `POST …/cubes/<sn>/events/ticket`, `Bearer <token>` always, no content type; the ticket back, a failure where there is none | a stream ticket for a token |
-| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt` | `stream_admit_test.go` | on `testkit.Request` with `OpenBody`, through `openStreamAt`: `GET …/cubes/KEQ0000100/events`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket or the query the helper's name says | a Cube's event stream |
+| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt`, `openCubeStream` | `stream_admit_test.go` | on `testkit.Request` with `OpenBody`, through `openCubeStream`: `GET …/cubes/<sn>/events`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket, the query or the serial the helper's name says (the others take `KEQ0000100`) | a Cube's event stream |
 | `readStream(t, ts, header, param)`, `readStreamFrom(t, url, header)` | `resume_test.go` | on `testkit.Request` with `Raw` and `OpenBody` (`readStreamFrom`): a stream resumed at `Last-Event-ID` or `last_event_id`, no token; the watch back | a stream that is to take up where an earlier one ended |
 | `call(t, ts, method, token)` | `update_api_test.go` | on `testkit.Request`: `/api/v1/update` alone, with the body `{}`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the answer decoded into a `map[string]any` | the update route's tests |
 | `postCode(t, ts, body, from)` | `revoke_code_test.go` | on `testkit.Request` with `WithoutToken`: `POST /api/v1/tokens/revoke` alone, `X-Forwarded-For` set to `from` where it is not ""; the headers back too | a code posted to revoke a key |
 | `postBackup(t, ts, path, contentType, body)` | `restore_api_test.go` | on `testkit.Request` with `Raw`: a body of bytes with the content type given where it is not "", no token; the answer decoded into a `map[string]any` | the restore's routes |
 | `putProgram(t, url, ifMatch, body)` | `etag_test.go` | on `testkit.Request` with `Raw`: `PUT` to the whole URL with `If-Match` where given, no token, no content type; the answer decoded into a `map[string]any` | a programme's tag |
+| `getCA(t, ts, header...)` | `ca_api_test.go` | on `testkit.Request` with `Raw` and the headers given, as pairs of a name and a value: `GET /ca.crt` with no sign-in and no content type; the response and the body as bytes | the CA's download |
+| `askProof(t, s, a)` with `proofAsk` | `proof_test.go` | no network: `POST /api/v1/server-proof` to the server's handler with the host, the TCP peer, the TLS state and the headers of `a`; the recorder and the proof back | the server's signed proof |
 | `callback(t, ts, query)`, `finish(t, ts, run, header...)` | `oidc_test.go` | `callback` by hand, a client of its own that follows no redirect, which the core has no option for; `finish` on `testkit.Request` with `WithoutToken`: the trade of the code for the session | the OIDC sign-in |
 | `postDiscovery(t, ts)` | `discovery_test.go` | `POST /api/v1/cubes/discover` through `do`, so on the core, failing where the run it answers with began before the call | a search the test asks for |
 
@@ -1851,11 +1857,15 @@ and the free-port helper stays there, its comment saying why:
   The comment is the allowance: there is no list to add the place to.
   A line left above a call that is no such request any longer is not found,
   so whoever takes the request away takes its line with it.
-  The two that stay are a request built only to be signed and never sent
-  (`TestS3SignatureExamples` of `internal/serverbackup`)
-  and a client that follows no redirect (`callback` of `internal/server/oidc_test.go`).
+  The four that stay are a request built only to be signed and never sent
+  (`TestS3SignatureExamples` of `internal/serverbackup`),
+  a client that follows no redirect (`callback` of `internal/server/oidc_test.go`),
+  the request of `TestPortPlainHTTP` of `internal/serve`,
+  which goes through a client that follows no redirect (the 302 is what the test checks),
+  and that of `TestPortServerProof`,
+  which goes through a client with the TLS configuration the test sets.
   The guard does not read `Get` on a client the test made
-  (`callback` and `tls_test.go` of `internal/serve` are two),
+  (`callback` of `oidc_test.go` and `shows` of `internal/serve/port_test.go` are two),
   nor `httptest.NewRequest`, which builds a request for a handler with no server
   and has its own helpers (`sendFrom`, `sendFromWith`, `serveFrom`).
   The site is the line of the call,

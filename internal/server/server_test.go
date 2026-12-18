@@ -308,14 +308,9 @@ func TestKeyStatements(t *testing.T) {
 	get := func(t *testing.T, o Options, path string) map[string]any {
 		t.Helper()
 		ts := startServer(t, withOptions(o)).ts
-		resp, err := ts.Client().Get(ts.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
 		var body map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s: %s %v", path, resp.Status, err)
+		if code := getJSON(t, ts, "", path, &body); code != http.StatusOK {
+			t.Fatalf("%s: %d", path, code)
 		}
 		return body
 	}
@@ -329,15 +324,11 @@ func TestKeyStatements(t *testing.T) {
 	if first, _ := list[0].(map[string]any); first["text"] != "massimo key statement v1" || first["signature"] != "c2ln" || first["certificate"] != "Y2VydA==" {
 		t.Fatalf("statement %v", list[0])
 	}
-	resp, err := http.Get(showing(t, startServer(t, withOptions(o)).s, false, box.Status()).URL + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, text := testkit.Request(t, showing(t, startServer(t, withOptions(o)).s, false, box.Status()).URL, "GET", "/healthz", "", "", testkit.Raw())
 	var health struct {
 		TLS map[string]any `json:"tls"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil || health.TLS["ca_fingerprint"] != "SHA256:abc" {
+	if err := json.NewDecoder(strings.NewReader(text)).Decode(&health); err != nil || health.TLS["ca_fingerprint"] != "SHA256:abc" {
 		t.Errorf("healthz tls %v %v", health.TLS, err)
 	}
 	for name, o := range map[string]Options{"owner's files": {Token: "secret", TLS: fakeSource{certs.Status{Source: "files"}}}, "no TLS": {Token: "secret"}} {

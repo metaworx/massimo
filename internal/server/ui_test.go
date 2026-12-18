@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -115,11 +114,9 @@ func TestUIServed(t *testing.T) {
 	}
 	// The list of common passwords, without a token: the bytes the
 	// server checks against, its ETag holding their digest.
-	if resp, err := http.Get(ts.URL + "/ui/common-passwords.bin"); err != nil {
-		t.Fatal(err)
-	} else {
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+	{
+		resp, text := testkit.Request(t, ts.URL, "GET", "/ui/common-passwords.bin", "", "", testkit.Raw())
+		body := []byte(text)
 		listSum := sha256.Sum256(password.Common())
 		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/octet-stream" || !bytes.Equal(body, password.Common()) {
 			t.Fatalf("GET /ui/common-passwords.bin: %d %s, %d bytes", resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
