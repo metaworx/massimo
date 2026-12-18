@@ -152,6 +152,8 @@ func (f *fakeIdP) grant(t *testing.T, ts *httptest.Server, startAnswer string, c
 func callback(t *testing.T, ts *httptest.Server, query string) oidcRun {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// Built by hand, not through testkit.Request: its client must not follow the redirect,
+	// and the helper's client does.
 	resp, err := client.Get(ts.URL + "/api/v1/login/oidc/callback?" + query)
 	if err != nil {
 		t.Fatal(err)
