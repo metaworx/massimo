@@ -1,8 +1,9 @@
 # NOTE UnscaledWaits v1.0: Block 4 deviations
 
 Where the guard of Block 4 reads less or more than the plan says,
-what the plan's lines below leave to stay,
+where a site stays that the plan's rows would change,
 and what stays open.
+The limits of the guard are in `docs/testing.md`, "Still written by hand".
 
 ## Where the guard differs from the plan
 
@@ -28,6 +29,8 @@ and what stays open.
   (a literal assigned in a closure, a parameter, a range variable fail it),
   and a function only where every return is.
   The plan follows a variable of the same function only.
+  `testkit.For` is not a scale:
+  it gives an option, which the wait scales itself.
 - The plan's `Gate for a hook that can hold` names a type.
   The comments name its method, `Gate.Pass`, which the product's hook calls;
   a comment may name a method (`Gate.Pass`, `Watch.Never`, `Watch.Await`)
@@ -36,46 +39,26 @@ and what stays open.
   `context.WithTimeoutCause` and `WithDeadlineCause`,
   and reads a package under the alias a file gives it.
   The plan names none of them; no test file uses any of them today.
+- Six elapsed guards stay literal, with a comment naming `Scale`.
+  Each checks a timer of the product or of the fake,
+  which the test does not scale:
+  `hookWaitDelay` in `internal/certs/dns01_test.go`,
+  `ReplyGap` in `internal/cubelan/client_test.go`,
+  the second of an inclusion in `internal/cubelan/fakecube/fakecube_test.go`,
+  `SlotWait` and `DutyWait` in `internal/engine/queue_holds_test.go`,
+  `DutyWait` in `internal/engine/queue_test.go`.
+  A scaled bound would no longer be the timer's length,
+  and a lower bound cannot fail on a slow runner.
+  The plan's rule for an elapsed guard is `Scale`,
+  which fits a test's own limit only.
 - `internal/install/windows_exit_test.go`,
   the `time.After` of the child's ceiling,
   takes the comment instead of a rule for it:
   the parent scales the ceiling and tells the child through `MASSIMO_TEST_CHILD_MS`,
   which a parse of the child's file cannot see.
 
-## What the guard cannot see
-
-- It parses `_test.go` files and finds the call forms of "Still written by hand" only,
-  so it does not see an option field (`ReplyTimeout:`, `Timeout:`),
-  a dial's timeout (`net.DialTimeout`),
-  a duration passed through a function's parameter,
-  a scale applied elsewhere,
-  or a sleep inside a script a Go test writes.
-  A hand polling loop is found as the `time.Sleep` or `time.After` inside it.
-- It reads a name as scaled where the scale is in it:
-  `min(testkit.Scale(d), 10*time.Millisecond)`,
-  a field of a struct that has one scaled field,
-  and a name assigned in another way (through a pointer,
-  or a package variable that a function sets) are not solved.
-- It does not see a method value (`sleep := time.Sleep`),
-  and a comment's helper may be any function or method of the module:
-  a bare name such as `String` passes.
-- Two waits inside a script a Go test writes stay as they are,
-  in `tools/app-emulator/scripts_test.go`:
-  the poll of 20 scans of 0.1 s in `TestSlotHoldHandsTheLocksToOneHolder`,
-  which ends at once when the holder is found,
-  and the trap's `read -r -t 20` in `TestSlotHoldOutlivesASignalToTheGroup`,
-  which waits for the test's write in the fifo,
-  a ceiling that only a test that never writes reaches.
-  Both come with the 0.17 line's change to those tests, which keeps them,
-  and their reason is given here, not as a fix there.
-
 ## Left open
 
-- The maint-only gaps are left alone, as the plan says:
-  16 lines in 9 files on `maint/0.17` and 5 lines on `maint/0.18`.
-  They come with the merge of a line below into the next one,
-  where `TestUnscaledWaits` fails on a wait that has no comment,
-  and the merge adds it.
 - Sites that stay although their row of the analyses names a change
   that none of the lower pull requests made,
   each with the comment that says why it stays:
@@ -92,6 +75,15 @@ and what stays open.
     `Scale` on the helper's work would strengthen the overlap it checks.
   - `refused` (`internal/cubelan/fakecube/oneclient_test.go`):
     scaling its 300 ms read would be safe and would harden the "served" case.
+- Two waits inside a script a Go test writes stay as they are,
+  in `tools/app-emulator/scripts_test.go`, which the guard cannot see:
+  the poll of 20 scans of 0.1 s in `TestSlotHoldHandsTheLocksToOneHolder`,
+  which ends at once when the holder is found,
+  and the trap's `read -r -t 20` in `TestSlotHoldOutlivesASignalToTheGroup`,
+  which waits for the test's write in the fifo,
+  a ceiling that only a test that never writes reaches.
+  Both come with the 0.17 line's change to those tests, which keeps them,
+  and their reason is given here, not as a fix there.
 - The reasons in the comments are the analyses' own, reworded.
   Whether each is true, and each helper the closest one, is for the review:
   the guard reads only that the helper exists.
