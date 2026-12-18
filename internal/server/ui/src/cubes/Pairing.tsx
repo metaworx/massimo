@@ -17,7 +17,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { NewDevice } from "../api";
-import { ResultLine } from "../shared/badge";
+import { ResultLine, StateLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DeviceIds } from "../shared/device";
 import { FormFooter, NumberField } from "../shared/field";
@@ -107,7 +107,7 @@ export function Pairing({ serial, menu }: { serial: string; menu: RefObject<HTML
         }} />
       </form>
       <div ref={run} class={"pairing-running" + hid(!f.active)}>
-        <p class="pairing-countdown" role="status">{f.active ? (left > 0 ? t("pairing.left", { seconds: left }) : t("pairing.ending")) : ""}</p>
+        <StateLine text={f.active ? (left > 0 ? t("pairing.left", { seconds: left }) : t("pairing.ending")) : ""} cls="pairing-countdown" role="status" kept />
         <div class="actions">
           <span class="actions-right">
             <button type="button" {...busyProps("pair-stop", f.sending === "stop")} onClick={() => stopPairing(serial)}>{t("pairing.stop")}</button>

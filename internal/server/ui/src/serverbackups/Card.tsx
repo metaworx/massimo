@@ -17,7 +17,7 @@
  */
 
 import { useLayoutEffect } from "preact/hooks";
-import { Notice, ResultLine } from "../shared/badge";
+import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { FileButton } from "../shared/file";
 import { useLook } from "../shared/look";
@@ -58,11 +58,11 @@ function Status() {
           <Notice id="sb-no-key" role="note" text={t("serverbackup.noKey") + " " + t(ownerOf() ? "serverbackup.noKeyOwner" : "serverbackup.noKeyOther")} />
         )}
         {l && !noKey && <p id="sb-schedule" class="muted small">{t("serverbackup.schedule", { time: l.time || "" })}</p>}
-        {sb.failed && <p class="small cubes-msg bad" role="status">{t("serverbackup.readFailed", { error: sb.failed })}</p>}
+        {sb.failed && <StateLine text={t("serverbackup.readFailed", { error: sb.failed })} ok={false} cls="small cubes-msg" role="status" />}
         <ResultLine id="sb-msg" cls="small cubes-msg" role="status" res={card.backups} />
         {!rs.backup && <ResultLine id="sb-restored" cls="small cubes-msg" role="status" res={restoreRestart.outcome} />}
         {!rs.backup && restoreRestart.text && (
-          <p id="sb-restart" class={"small cubes-msg" + (restoreRestart.on ? "" : restoreRestart.ok ? " ok" : " bad")} role="status">{restoreRestart.text()}</p>
+          <StateLine id="sb-restart" text={restoreRestart.text()} ok={restoreRestart.on ? undefined : restoreRestart.ok} cls="small cubes-msg" role="status" />
         )}
       </div>
       {server && (

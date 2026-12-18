@@ -47,6 +47,7 @@ import { signal } from "@preact/signals";
 import type { ComponentChildren, Ref } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { app, serverOf } from "./app";
+import { StateLine } from "./badge";
 import { Copy } from "./copy";
 import { Field } from "./field";
 import { Icon, IconButton } from "./icon";
@@ -597,18 +598,19 @@ export function PasswordRule({ id, value, context, refused, note = "", fresh = 0
   fresh?: number;
 }) {
   useLang();
-  const lineRef = useRef<HTMLParagraphElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const latest = useRef("");
   const answer = value ? passwordRefusal(value, context()) : "";
   const failed = note === "nolist" || note === "none";
-  const look = failed ? " bad" : !value ? "" : answer ? (refused ? " bad refused" : " bad") : " ok";
+  // the line's colour: warning where the rule finds something or no suggestion came, green where it takes the password, none for the hint
+  const ok = failed ? false : !value ? undefined : !answer;
   const text = failed ? NOTES[note]() : !value ? t("password.hint") : answer ? passwordSaid(answer, refused) : note ? NOTES[note]() : t("password.fine");
   const sign = failed ? "mark-warn" : !value ? "icon-info" : answer ? "mark-warn" : "icon-check";
   latest.current = text;
   // written anew at each change of fresh, as showBubble() of components.js writes its status: emptied, then the words, so
   // that a screen reader hears a text it holds already; the words as they are by then
   useLayoutEffect(() => {
-    const words = lineRef.current?.lastChild;
+    const words = boxRef.current?.querySelector(".pw-rule-line > .result-text")?.lastChild;
     if (!fresh || !(words instanceof Text)) return;
     words.data = "";
     const timer = setTimeout(() => {
@@ -620,11 +622,10 @@ export function PasswordRule({ id, value, context, refused, note = "", fresh = 0
     };
   }, [fresh]);
   return (
-    <div class="pw-rule small">
-      <p ref={lineRef} id={id} class={"pw-rule-line" + look} role="status">
+    <div ref={boxRef} class="pw-rule small">
+      <StateLine id={id} text={text} ok={ok} cls={"pw-rule-line" + (!failed && value && answer && refused ? " refused" : "")} role="status">
         <Icon key={sign} symbol={sign} cls="ni pw-rule-sign" />
-        {text}
-      </p>
+      </StateLine>
       <span class="pw-rule-room" aria-hidden="true">
         {RULE_TEXTS.map((said, i) => <span key={i}>{said()}</span>)}
       </span>
@@ -1141,7 +1142,7 @@ export function PasswordField(props: One & {
         // the line and, hidden in the same cell, the longest text it may say, so that its place stays while it is empty
         <p class="small pw-problem">
           {room && <span class="pw-problem-room" aria-hidden="true">{room}</span>}
-          <span id={id + "-problem"} class="pw-problem-now">{problem || ""}</span>
+          <StateLine as="span" id={id + "-problem"} text={problem || ""} cls="pw-problem-now" kept />
         </p>
       )}
     </Field>
