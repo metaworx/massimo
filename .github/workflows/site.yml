@@ -1,13 +1,15 @@
 name: Site
 
 # The project's site, https://massimo.metaworx.ch (packaging/README.md,
-# "The site"): the apt repository, the pages of packaging/site and the
-# documentation of every channel, built by packaging/site/build.sh without
-# a key, and deployed to GitHub Pages.
+# "The site"): the apt repository, the F-Droid repository with its page,
+# the pages of packaging/site and the documentation of every channel,
+# built by packaging/site/build.sh without a key, and deployed to GitHub
+# Pages.
 #
 # release.yml calls it once per run, after the release or the rolling
 # build, and ci.yml's Deploy site for a push to main of the site's
-# documents alone, which builds and releases nothing. A release hands over the apt repository it has just signed, as
+# documents alone, which builds and releases nothing, with no input.
+# A release hands over the apt repository it has just signed, as
 # the artifact named by apt-artifact; every other run (a push to main, the
 # nightly build) takes the signed index of the newest release that carries
 # one (massimo-apt-index.tar.gz), so that the docs follow main without a
@@ -18,11 +20,29 @@ name: Site
 # yet, the build ends without a site and nothing is deployed: a deploy
 # replaces the whole site, and one without the repository would take the
 # repository offline.
+#
+# The F-Droid repository the same way (AP MobileApp, Block 23): a release
+# hands over the one it has just signed, as the artifact named by
+# fdroid-artifact, and every other run, and a release whose F-Droid jobs
+# failed or signed nothing, takes the signed index of the version tag's
+# release whose index was made last (massimo-fdroid-index.tar.gz), its
+# APKs fetched by the list it carries and every one checked by its sum.
+# The two cases of "no index" are told apart by build.sh, which lists the
+# releases' assets: while no release carries an index (the key is not made,
+# no release has run since), the site is built without fdroid/repo/ and
+# deployed as before, since nothing is online to take offline; once one
+# carries it, a build that cannot get it, or whose APKs or signer do not
+# check out, ends in exit 1 and deploys nothing, for the same reason as
+# apt's. A listing of the releases that fails is such a failure too.
 on:
   workflow_call:
     inputs:
       apt-artifact:
         description: The artifact holding the apt repository a release has just built, or empty.
+        type: string
+        default: ''
+      fdroid-artifact:
+        description: The artifact holding the F-Droid repository a release has just signed, or empty.
         type: string
         default: ''
 
@@ -50,20 +70,43 @@ jobs:
           name: ${{ inputs.apt-artifact }}
           path: apt-built
 
-      # build.sh's exit 3: no release carries the apt index yet.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.fdroid-artifact != ''
+        with:
+          name: ${{ inputs.fdroid-artifact }}
+          path: fdroid-built
+
+      # build.sh's exit 3: no release carries the apt index yet. For the
+      # F-Droid repository it is the other way round: --fdroid-index newest
+      # builds without the repository, with exit 0, only where no release
+      # carries an index (a repository that was never online), and an index
+      # that is carried and cannot be had or checked is exit 1, which fails
+      # this job and deploys nothing.
+      # The F-Droid repository's two jars are verified with jarsigner, which the
+      # runner's JDK 17 has (the F-Droid jobs of release.yml put it on the PATH
+      # the same way); build.sh fails, saying so, where a repository is held and
+      # jarsigner is not there.
       - name: Build the site
         id: site
         env:
           GH_TOKEN: ${{ github.token }}
           APT_ARTIFACT: ${{ inputs.apt-artifact }}
+          FDROID_ARTIFACT: ${{ inputs.fdroid-artifact }}
         run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          export PATH="${JAVA_HOME:+${JAVA_HOME}/bin:}${PATH}"
           if [ -n "$APT_ARTIFACT" ]; then
             apt=(--apt apt-built)
           else
             apt=(--apt-index newest)
           fi
+          if [ -n "$FDROID_ARTIFACT" ]; then
+            fdroid=(--fdroid fdroid-built)
+          else
+            fdroid=(--fdroid-index newest)
+          fi
           rc=0
-          packaging/site/build.sh --out site "${apt[@]}" || rc=$?
+          packaging/site/build.sh --out site "${apt[@]}" "${fdroid[@]}" || rc=$?
           case "$rc" in
           0) echo "built=true" >> "$GITHUB_OUTPUT" ;;
           3) echo "::notice::No release carries the apt index yet: the site stays as it is." ;;
