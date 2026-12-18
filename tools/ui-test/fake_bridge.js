@@ -48,6 +48,8 @@
 //            for the kept login's key (Opening's trade), for `opening`
 //   push     true for a bridge with push
 //   token    the token the app keeps, for kind "server"
+//   codeCalls for kind "server", false for an app before contract version
+//            12's codeTaken and codeWasTaken (AP AppPages v1.4, Block 17)
 //   appEntries for kind "server", false for an app before contract
 //            version 5: no openServerSettings and openAppSettings, which
 //            are there otherwise, login or none
@@ -242,6 +244,30 @@
   // proved is a proof's end as the app's bridge answers it (Bridge.kt proved): the proof, a string, or the pending step, its four fields and skew
   // the step also carries skew, the server's clock less the phone's the app noted, config skew {<server id>: ms} (AP AppPages, Block 13 (D25-A))
   const proved = (id) => (o) => (o.second ? { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: (cfg.skew || {})[id] || 0 } : o.proof);
+  // taken is the TOTP codes the server took from this phone, as the app's TakenCodes keeps them (contract version 12; AP AppPages
+  // v1.4, Block 17, D31-D): per server, six digits once the spaces are left out, 90 s on the page's own clock (which a test's
+  // moved clock moves), 16 at most
+  const taken = new Map();
+  const digitsOf = (code) => {
+    const d = String(code).replace(/\s+/g, "");
+    return /^[0-9]{6}$/.test(d) ? d : "";
+  };
+  const took = (id, code) => {
+    const d = digitsOf(code);
+    if (!d) return;
+    const m = taken.get(id) || new Map();
+    taken.set(id, m);
+    m.delete(d);
+    m.set(d, Date.now());
+    while (m.size > 16) m.delete(m.keys().next().value);
+  };
+  const wasTaken = (id, code) => {
+    const d = digitsOf(code);
+    const m = taken.get(id);
+    if (!d || !m) return false;
+    for (const [c, at] of m) if (Date.now() - at >= 90000) m.delete(c);
+    return m.has(d);
+  };
   // held is the session the app holds at server id, config held: never given to the page
   const held = (id) => (cfg.held || {})[id] || "";
   // answerOf resolves an answer, or rejects one of "error:<message>".
@@ -340,6 +366,18 @@
       api.openAppSettings = () => {
         call("openAppSettings");
         return later(null);
+      };
+    }
+    if (cfg.codeCalls !== false) {
+      // the codes the server took (version 12), never recorded with their code; codeCalls false is an app before them
+      api.codeTaken = (code) => {
+        call("codeTaken");
+        took("", code);
+        return later(null);
+      };
+      api.codeWasTaken = (code) => {
+        call("codeWasTaken");
+        return later(wasTaken("", code));
       };
     }
     window.massimo = api;
@@ -658,7 +696,17 @@
       // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5): the proof, or a further step
       proofSecond(id, url, pending, code) {
         call("proofSecond", id, url, pending);
-        return relay("api/v1/login/second", { pending, code }, proved(id));
+        // as Bridge.kt does (TakenCodes.relayed): an answer that is no refusal records the code, a 2fa_wrong for a code on the record carries used
+        return relay("api/v1/login/second", { pending, code }, proved(id)).then(
+          (r) => {
+            took(id, code);
+            return r;
+          },
+          (e) => {
+            if (e.code === "2fa_wrong" && wasTaken(id, code)) e.params = { ...e.params, used: true };
+            throw e;
+          },
+        );
       },
       // whether the user of the session the app holds at the server has a second factor (GET api/v1/me with it)
       async secondFactor(id, url) {

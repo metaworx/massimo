@@ -2812,13 +2812,16 @@ massimo-week-program { display: contents; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 /* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
-.server-head { flex: 1 1 100%; min-width: 0; }
-/* the head as tall as the row: its button fills it, the ⋯ right-most, as tall as the row, its button centred in it */
-.server-head > .list-row-head { align-items: stretch; gap: 6px; }
-.server-open { align-items: center; padding: 10px 12px; }
+/* the row's frame is the head's (AP AppPages v1.4, Block 21, F12): one border, one radius, one fill round the open button and the ⋯, which have none of their own; the open button fills the head, the ⋯ is its right end, as tall as the row, set apart by a hairline, its button centred in it. The corners are the parts', not the head's overflow, so that the ⋯'s tooltip (data-tip) and its list are never cut. The open button shows its hover by its name's colour, as the room's name does (a tint behind the address and badges would lower their contrast); the ⋯ tints, hovered or open, inside the frame. */
+.server-head { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.server-head > .list-row-head { align-items: stretch; gap: 0; }
+.server-open { align-items: center; padding: 10px 12px; border: 0; background: none; border-start-start-radius: 7px; border-end-start-radius: 7px; border-start-end-radius: 0; border-end-end-radius: 0; }
+@media (hover: hover) { .server-open:hover .server-name { color: var(--accent); } }
 .server-name { font-weight: 600; }
 .server-head > .list-row-head > details.dots { display: flex; }
-.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
+.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; border: 0; border-inline-start: 1px solid var(--line); border-start-start-radius: 0; border-end-start-radius: 0; border-start-end-radius: 7px; border-end-end-radius: 7px; background: var(--card-head); }
+.server-head > .list-row-head > details.dots > summary:hover, .server-head > .list-row-head > details.dots[open] > summary { background: color-mix(in srgb, var(--card-head) 85%, var(--fg)); }
+.server-head > .list-row-head > details.dots > summary:focus-visible, .server-open:focus-visible { outline-offset: -2px; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }

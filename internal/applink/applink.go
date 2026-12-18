@@ -110,8 +110,9 @@ func Name(s string) string {
 // request's Host or a header of one.
 type Reach struct {
 	// PublicURL is MASSIMO_PUBLIC_URL, taken over https alone. The
-	// address a proxied request names is no part of a link: any signed-in
-	// user can set it (server.ProxiedURL).
+	// address a proxied request names is no part of a link: a proxy that
+	// passes a client's headers on lets the client choose it, which only a
+	// holder of settings may do to the announcement (server.ProxiedURL).
 	PublicURL string
 	// PublicHosts are the host names of the public certificate.
 	PublicHosts []string
