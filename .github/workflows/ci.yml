@@ -1216,7 +1216,10 @@ jobs:
   # container has no systemd; the cases that need one run each in a
   # container of its own with systemd as its first process
   # (packaging/deb/systemd-test.sh): the first start, the restart, and the
-  # upgrade from v0.12.0-alpha.1 with the service running.
+  # upgrade from v0.12.0-alpha.1 with the service running. The F-Droid
+  # repository's own test (packaging/fdroid/test.sh) runs here too, once, on
+  # trixie, since its paths are code and this is the job that tests the
+  # release's other repository.
   deb:
     name: Debian package (${{ matrix.image }})
     needs: changes
@@ -1259,6 +1262,23 @@ jobs:
         run: |
           command -v apt-ftparchive >/dev/null || sudo apt-get -qq install -y apt-utils
           make apt-test DEB_IMAGE=${{ matrix.image }}
+
+      # The F-Droid repository (packaging/README.md, "The F-Droid
+      # repository"; AP MobileApp v2.0, Block 23) made and signed with
+      # throwaway keys from the releases of a gh of the test's own, and read
+      # back (packaging/fdroid/test.sh). Once, on the newer image: it runs on
+      # the runner, not in the container, with the runner's JDK 17 for
+      # keytool and jarsigner, the SDK's build-tools for aapt2 and apksigner,
+      # and fdroidserver, installed from its hashed requirements.
+      - name: Make and sign an F-Droid repository with throwaway keys
+        if: matrix.image == 'debian:trixie-slim'
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
+          if [ ! -d "${ANDROID_HOME:?the runner image has no Android SDK}/build-tools/36.0.0" ]; then
+            echo "::error::the runner image's Android SDK lacks build-tools/36.0.0"
+            exit 1
+          fi
+          make fdroid-test
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.image == 'debian:trixie-slim'
@@ -1361,8 +1381,8 @@ jobs:
         run: GUIDELINES/shared/tools/check --commit-range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
 
   # The site's pages and the docs of the commit (packaging/site/build.sh;
-  # packaging/README.md, "The site"), without the apt repository and never
-  # deployed: it fails on a document under docs/ missing from
+  # packaging/README.md, "The site"), without the apt repository and the
+  # F-Droid repository and never deployed: it fails on a document under docs/ missing from
   # docs/fragments/_documents.md, on a link to a file the commit does not
   # have, and on one to a page or heading that is not there. The deploy is
   # site.yml's, which release.yml calls, and Deploy site for a push of the
@@ -1379,7 +1399,7 @@ jobs:
           submodules: true
 
       - name: Build the pages and the docs of the commit
-        run: packaging/site/build.sh --out site --no-apt --ref main=HEAD
+        run: packaging/site/build.sh --out site --no-apt --no-fdroid --ref main=HEAD
 
   # The code's verdict where What to test answers code=false and no code
   # job runs (packaging/code-result.sh; GUIDELINES/project/CI.md, section

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.97.0)
+# Massimo — CI Conventions (v1.102.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -118,7 +118,7 @@ flowchart TD
 
 | Trigger | Jobs |
 |---------|------|
-| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key; the packages uploaded as the artifact `packages`); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, the kit's own tests, `internal/testkit`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile`, `internal/cause` and the kit's own tests, `internal/testkit`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
+| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key, and on trixie alone the F-Droid repository made and signed with throwaway keys from the releases of a stand-in `gh` and read back with `apksigner` and `jarsigner` (`make fdroid-test`, `packaging/fdroid/test.sh`, on the runner's JDK 17 and Android SDK, with fdroidserver installed from the hashed `packaging/fdroid/requirements.txt`); the packages uploaded as the artifact `packages`); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, the kit's own tests, `internal/testkit`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile`, `internal/cause` and the kit's own tests, `internal/testkit`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt --no-fdroid`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
 | beside the jobs above, on a push | Build (build.yml): What to release decides what the run releases, then every target built without cgo with the Debian packages, the build record, `SHA256SUMS` and the manifest, the provenance attested; for a version tag the Android app's APK and AAB, for the nightly build its nightly APK, unsigned, attested too; nothing signed (section 6) |
 | after every job above | All tests passed: fails unless none of them failed or was cancelled, but for a macOS or Windows job no runner took on a pull request, a manual run or a push to `main`, which counts as not run, and names each with its result in its summary, an annotation for each that did not pass, and on a pull request in one comment; a job that passed only on a re-run counts, and is named in a line of the summary, a warning, that comment and, on a pull request, a comment of its own; then, on a push, once Build is done, Release (release.yml): a push to `main` becomes the `devel` build, the GitHub release `release/devel` replaced in place, signed with the rolling key (section 6); then, at every run of release.yml, Site (site.yml): the site built with the newest release's signed apt index and the docs of every channel, and deployed to GitHub Pages; nothing where no release carries the index yet; for a push to `main` of the site's documents alone, which has no Build and so no Release, Deploy site (site.yml) instead |
 | push to a maintenance branch `maint/<x.y>` (`make freeze`, section 6) | every job of the first row, as for a push to `main`, Fuzz included, and a release commit's push runs What to test alone, as on `main`; All tests passed writes the Tested record, but a macOS or Windows job no runner took fails it, as on a tag, since no nightly build follows the branch; no Build and no Release: the `devel` and nightly builds and the site stay `main`'s, and release.yml's Site, which runs for a release of nothing too, would deploy the site from the branch |
@@ -1412,6 +1412,11 @@ Where CI differs, and why:
   The job tests the package alone, not `cubewatch` and `storekit`.
 - The Debian package job runs `make packages` and `make deb-test` as a developer does,
   on two Debian releases; `packaging/deb/test.sh` is the one script for both.
+  The same job runs `make fdroid-test` once, on trixie:
+  it runs on the runner, not in the container,
+  and a developer needs a JDK 17, the Android SDK's build-tools,
+  and the network for fdroidserver
+  (`FDROID_VENV` names a virtual environment that has it).
 
 ## 4. Guideline Gates
 
@@ -1475,6 +1480,7 @@ and on 2026-11-08 it read a Dependabot pull request's that way.
 | `MASSIMO_APT_KEY`, `MASSIMO_APT_KEY_PASSPHRASE` | the `signing` environment, once the owner has made the key (packaging/README.md, "The apt repository") | release.yml's `apt-build` job, to sign the apt suites; the site's `massimo.asc` is its public half; without them the apt jobs are skipped |
 | `MASSIMO_ROLLING_APT_KEY`, `MASSIMO_ROLLING_APT_KEY_PASSPHRASE` | the `signing-rolling` environment (packaging/README.md, "The apt repository") | release.yml's `rolling` job, to sign the apt suite `devel` or `nightly`; its public half is `packaging/apt/rolling-archive-key.asc`, the site's `massimo-rolling.asc`; without them the rolling suite is left off the site |
 | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD` | the `signing` environment, once the owner has made the key (`app/README.md`, "The signing keys") | release.yml's `app-sign`, to sign the Android app's APK: the app signing key, alias `massimo`, a PKCS#12 keystore in base64; its certificate is `app/android/signing/app-cert.pem`, which the signer must match; without them a release carries no app |
+| `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD` | the `signing` environment, once the owner has made the key (`app/README.md`, "The signing keys"; packaging/README.md, "The F-Droid repository") | release.yml's `fdroid-sign`, to sign the index of the project's own F-Droid repository: the repository key, alias `fdroid`, a PKCS#12 keystore in base64, which signs no app; its certificate is `app/android/signing/fdroid-cert.pem`, which the key must match, and whose fingerprint is on the page `/fdroid/` of the site; without them, or without the certificate, the job warns and signs nothing, and the site keeps the repository of the newest index there is |
 | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD` | the `signing` environment, as above | release.yml's `app-sign`, to sign the AAB with Google Play's upload key, alias `upload`; its certificate is `app/android/signing/upload-cert.pem`; without them a release carries the APK and no AAB |
 | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD` | the `signing-rolling` environment, as above | release.yml's `rolling`, to sign the nightly build's APK, `ch.metaworx.massimo.nightly`, alias `rolling`; its certificate is `app/android/signing/rolling-cert.pem`; without them the nightly build carries no app |
 | `GITHUB_TOKEN` | provided by GitHub | the release jobs to publish, the Windows and macOS jobs as `MASSIMO_GITHUB_TOKEN`, for the release checks against the API's rate limit and the release files through the API |
@@ -1568,7 +1574,8 @@ that section, then a sentence naming the flavour and how to install and verify;
 a tag with no body (an old `channel:` line does not count) gets the sentence alone.
 A tag whose commit `git describe` does not name is refused.
 `build`, and `apt-build`, which holds the apt key, restore no Actions cache
-(`setup-go`'s `cache: false`):
+(`setup-go`'s `cache: false`), and `fdroid-sign`, which holds the F-Droid key,
+installs no package and restores no cache of any kind:
 a cache another run wrote would otherwise reach the release's binaries.
 CodeQL's alert 6, cache poisoning by the nightly build's checkout of the commit
 `meta` picked, was dismissed as a false positive:
@@ -1645,6 +1652,53 @@ for which ci.yml's and nightly.yml's Release grant `attestations`.
 The signed manifest names no app file: boxes do not install the app.
 Without a key's secrets or its certificate a step warns and the release carries no app;
 the owner makes the keys (`app/README.md`).
+
+For a version tag the project's own F-Droid repository is made in two jobs (AP
+MobileApp, Block 23; packaging/README.md, "The F-Droid repository"),
+the first without a key and the second without fdroidserver:
+`fdroid-index` ("Index the F-Droid repository") installs fdroidserver from
+`packaging/fdroid/requirements.txt` with its hashes into a virtual environment
+and runs `packaging/fdroid/publish.sh`,
+which takes the APKs of the releases that D176-E's rule keeps,
+checks each against its release's signed `SHA256SUMS`,
+and writes the unsigned index; it has no environment and no secret,
+and hands the repository on as the artifact `fdroid-index` (one day).
+It follows `app-publish` with `needs`
+and `if: !cancelled() && needs.app-publish.result == 'success'`,
+and does not start beside the signing jobs under their approval:
+a job without an environment that waited inside for one of `signing`
+(`packaging/wait-for-job.sh`) would poll from the start of the run,
+before anyone has approved it.
+Its failure fails no release (`continue-on-error`): nothing depends on it
+but the next job and the site.
+`fdroid-sign` ("Sign the F-Droid repository") is in `signing` with
+`MASSIMO_FDROID_KEYSTORE` (section 5),
+starts beside `sign` under the one approval and waits inside for "Index the
+F-Droid repository" (`packaging/wait-for-job.sh`, 3600 s, `actions: read`);
+where that job did not succeed, or its artifact is not to be downloaded
+(the download is `continue-on-error`, whatever the wait says of a job that is),
+it warns and signs nothing.
+`packaging/fdroid/sign.sh` refuses a keystore whose certificate is
+not `app/android/signing/fdroid-cert.pem`,
+fetches every release's `SHA256SUMS` again and verifies it with the release key,
+holds the index to the APK list, and signs `entry.jar` and `index-v1.jar`;
+a refusal fails the job.
+It also holds the index's timestamps to 7 days into the past and 1 hour into the future.
+The job takes an index that is at most about an hour old,
+since it waits for "Index the F-Droid repository" for 3600 s at most;
+the one late case is the signing job run again alone,
+which takes the same artifact (kept one day):
+within the day it signs the same index again,
+after it the download fails and the job ends green with the warning
+and signs nothing, and the whole release workflow is run again, both jobs,
+to get an index.
+The signed index goes onto the release as `massimo-fdroid-index.tar.gz`
+(`gh release upload --clobber`, `contents: write`),
+and the repository to `site` as the artifact `fdroid`, one day:
+the job's output `built`, which `site` reads, is set by its last step,
+after the index is attached and the repository uploaded.
+Without the key's two secrets or without the certificate it warns and signs nothing,
+as `app-sign` does.
 
 A push to `main` whose suite passed becomes the `devel` build:
 the same `make build-release`,
@@ -1784,10 +1838,11 @@ and once the apt key is set the `apt-build` job rebuilds the apt repository from
 the newest ten releases of every channel (`packaging/apt/publish.sh`,
 one suite per channel) and hands it to the job `site` as the artifact `apt`.
 A release asks for the owner's approval once (D57-A, 2026-11-11).
-`sign`, `apt-build` and publish.yml's job each hold a key of `signing`,
+`sign`, `apt-build`, `fdroid-sign` and publish.yml's job each hold a key of `signing`,
 and one review lets every job of the run waiting on it then run,
-so the three start together.
-The other two wait for "Sign and publish" to succeed,
+so they start together.
+The others wait for "Sign and publish" to succeed (`fdroid-sign`,
+for "Index the F-Droid repository", which itself follows `app-publish`),
 and stop when it ended otherwise (`packaging/wait-for-job.sh`);
 reading the run's jobs takes `actions: read`,
 which ci.yml's and nightly.yml's `release` jobs grant.
@@ -1802,7 +1857,7 @@ but by a custom deployment protection rule,
 a GitHub App the project would host.
 `site` (site.yml, `packaging/site/build.sh`; packaging/README.md, "The site")
 runs at every run of release.yml,
-after `sign`, `apt-build` and the rolling build:
+after `sign`, `apt-build`, the F-Droid jobs and the rolling build:
 it puts the pages of `packaging/site/` at the root and the docs of every
 channel under `docs/`, and deploys it to the project's GitHub Pages,
 <https://massimo.metaworx.ch> by the custom domain of the repository's Pages settings
@@ -1823,6 +1878,58 @@ a run that releases nothing takes the newest release's index,
 downloads the pool by `pool.tsv` and checks every package by its sum,
 and deploys nothing where no release carries one yet,
 since a site without `apt/` would take the repository offline.
+The F-Droid repository goes the same way,
+with the other outcome where none is there:
+a release hands the site the repository `fdroid-sign` has just signed as the
+artifact `fdroid` (`fdroid-artifact` of site.yml,
+empty where that job signed nothing or failed), and every other run,
+and a release whose F-Droid jobs failed,
+takes the index of the numbered release whose index was made last,
+`massimo-fdroid-index.tar.gz`,
+downloads each APK by its `apks.tsv` and checks it by its sum
+(`--fdroid-index newest`).
+`site` waits for both F-Droid jobs and runs whatever they answer,
+so that an F-Droid job that fails as a job stops no deploy of the apt repository
+or the docs: the site takes the newest index there is.
+A fault that `build.sh` finds in the repository is not such a failure.
+`build.sh` tells the two kinds of "no index" apart by listing the releases'
+assets: while none carries an index,
+the site is built without `fdroid/repo/` and deployed as before,
+since nothing is online to take offline; once one does,
+an index that cannot be had or does not check out is exit 1,
+and nothing is deployed, the apt repository and the docs with it:
+that is meant, since a deploy replaces the whole site
+and the repository must not go offline unseen.
+What `build.sh` checks (packaging/README.md, "The F-Droid repository"):
+both jars by `jarsigner -verify` and by `keytool`, whose one signer, read from
+what Java verified, is the certificate `app/android/signing/fdroid-cert.pem`,
+which must exist,
+each jar as one plain archive (no second archive in a comment, no bytes
+before the first entry, no zip64),
+the JSON file in each jar against the one beside it
+and nothing in the jar but one signature, named in capitals,
+`index-v2.json` against the sum and the size `entry.json` names,
+the files of a directory as those of the tarball, against what `sign.sh` writes,
+every image against the signed index (the sum it names, or one of the two kinds
+of image `fdroid update` makes besides, the launcher icon of a listed version
+being a PNG of at most 2 MiB),
+`apks.tsv` against the signed index (the same APKs, each once, the same sums,
+each at the one address of its release's app, fetched over https),
+and each APK against the sum the signed index names.
+The jars are read with `jarsigner` and `keytool`, which the JDK has,
+in English whatever the locale:
+a site that holds the repository fails without them,
+so `site.yml` puts the runner's JDK 17 on the `PATH` as the F-Droid jobs do.
+The page `/fdroid/` and the home's link to it are built only where the site has
+the repository, which needs the certificate.
+The page's QR code, `packaging/site/fdroid-qr.svg`, is committed with the certificate,
+and `packaging/fdroid/test.sh`, which CI's Debian package job runs, fails
+where the certificate is committed without it.
+
+The repository's code is on `maint/0.18` first, and `main`'s site build
+does not know it: a deploy from `main` (the devel build, the nightly build)
+would put a site without `fdroid/repo/` online once a release carries an index.
+The upward merge of `maint/0.18` into `main` therefore comes before the next 0.18 tag.
 
 ## 7. Runner Constraints
 

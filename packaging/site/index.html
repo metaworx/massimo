@@ -26,7 +26,8 @@
 <p><strong>A binary is only as trustworthy as the place it came from.</strong>
 Massimo runs as a service on your network and controls your heating,
 so take it from the project's <a href="https://github.com/metaworx/massimo/releases">releases</a>,
-its apt repository or its Homebrew tap, and never from a copy elsewhere:
+its apt repository, its F-Droid repository or its Homebrew tap,
+and never from a copy elsewhere:
 a mirror, a forum post or a prepared image may carry a changed binary,
 and no check of the project's can tell.
 <code>SHA256SUMS</code> proves that a download arrived as the release has it,
@@ -37,6 +38,11 @@ Once a binary runs,
 <code>massimo update</code> checks every later release against the release key compiled into it,
 and apt against the repository's key,
 so what is left to trust is the first install.
+The F-Droid repository's first install is the adding of the repository:
+the fingerprint F-Droid's app shows for it must be the SHA-256
+of the certificate <code>app/android/signing/fdroid-cert.pem</code>,
+which the page <code>/fdroid/</code> of the site shows too.
+Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
 <a href="https://github.com/metaworx/massimo#from-source">From source</a>.</p>
 <!-- END GENERATED PARTIAL docs/fragments/_trust.md -->
@@ -62,6 +68,11 @@ sudo apt update &amp;&amp; sudo apt install massimo
 <pre><code>brew install metaworx/massimo/massimo-alpha
 brew services start massimo-alpha</code></pre>
 <p>Homebrew builds the release from source. The settings are in <code>$(brew --prefix)/etc/massimo/env</code>, and <code>brew upgrade massimo-alpha</code> updates it. Details: <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#homebrew">Homebrew</a>.</p>
+
+<!-- BEGIN FDROID - the link to the page /fdroid/: build.sh and site.py leave this block out where the site has no such page -->
+<h3>Android: the F-Droid repository</h3>
+<p>The Android app installs and updates through F-Droid's app from the project's own repository, <code>https://massimo.metaworx.ch/fdroid/repo</code>. The page <a href="https://massimo.metaworx.ch/fdroid/">F-Droid repository</a> says how to add it and which fingerprint to compare.</p>
+<!-- END FDROID -->
 
 <h3>Windows: the service</h3>
 <p>Download <code>massimo-windows-amd64.exe</code> from the <a href="https://github.com/metaworx/massimo/releases">releases page</a>. Then, in PowerShell opened with "Run as administrator", in that folder, with a settings file <code>.env</code> next to it (an empty one will do, see <a href="https://massimo.metaworx.ch/#settings">The first settings</a>):</p>
