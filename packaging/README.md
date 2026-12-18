@@ -34,12 +34,17 @@ on a Mac LaunchDaemons (see "macOS").
   the Debian package `make packages` builds (see "Debian package").
 - `apt/`:
   the apt repository the release workflow publishes (see "The apt repository").
+- `fdroid/`:
+  the F-Droid repository the release workflow publishes, its scripts, their
+  requirements and their test (see "The F-Droid repository").
 - `homebrew/`:
   the Homebrew formula's template and renderer (see "Homebrew").
 - `site/`:
   the pages of the project's site, <https://massimo.metaworx.ch>,
-  the home with the install routes and the privacy policy,
-  which the apt repository's publishing puts beside it (see "The apt repository").
+  the home with the install routes, the privacy policy and the page of the
+  F-Droid repository,
+  which the apt repository's publishing puts beside it (see "The apt repository"
+  and "The F-Droid repository").
 
 Every service starts `serve` with `-env <settings file>`,
 so a line there reaches it without a change to its command line.
@@ -774,6 +779,286 @@ sudo sed -i 's#https://metaworx.github.io/massimo/apt#https://massimo.metaworx.c
 
 The file keeps its name, and the keyring package and the key stay as they are.
 
+## The F-Droid repository
+
+The Android app installs and updates through F-Droid's app from the project's
+own repository, <https://massimo.metaworx.ch/fdroid/repo> (AP MobileApp,
+Block 23), as the apt repository serves the Debian package.
+Someone types `massimo.metaworx.ch` into F-Droid's app, compares the
+fingerprint it shows with the one on the page <https://massimo.metaworx.ch/fdroid/>,
+and gets the app and every later release.
+The page shows the address, the fingerprint of the repository's certificate,
+the `fdroid.link` link and its QR code, how to turn on beta versions,
+and how to check the app's signer.
+
+**What it holds.**
+The app, `ch.metaworx.massimo`, as the APKs of the numbered releases
+(`v<x>.<y>.<z>` and its alphas, betas and release candidates; a release without
+`massimo-android.apk` is passed over, and so are the rolling releases).
+Which of them (D176-E, `choose-versions.sh`, a function of the tags alone):
+the newest version of every minor of the current major and the newest version
+of every other major, since Android installs no older version over a newer one
+and a phone with an old Android finds the newest version it can run;
+the current major is the newest stable release's, or the highest while no
+release is stable, so that the first alpha of a new major does not make it the
+current one and the stable line keeps its minors;
+a pre-release older than the newest stable release is left out,
+since F-Droid marks as unstable only what is above the suggested version
+and would offer such a one as stable; and the newest stable release stays
+whatever the rule says, since it is the suggested version.
+The suggested version is the newest stable release's, and none is named while
+there is none: F-Droid then marks nothing unstable and everyone gets the
+newest alpha.
+From the first stable release on, F-Droid's app offers an alpha, a beta or a
+release candidate above it to a user who turned on beta versions only,
+for the app or for all; it has the one channel, so they cannot be kept apart.
+The page says so before that release comes out.
+The script fails above 200 MB of APKs (`--max-size-mb`),
+for a person to decide what goes.
+A rolling repository for the nightly and devel builds is a later block's.
+
+**How it is made**, by three scripts of `packaging/fdroid/`, so that no key runs
+beside a Python package:
+
+- `publish.sh`, without a key (modelled on `packaging/apt/publish.sh`):
+  lists the releases through `gh`, takes each chosen release's APK and its
+  `SHA256SUMS` with the signature, and checks the signature against the release
+  key, the APK's sum, its package, its one signer against
+  `app/android/signing/app-cert.pem` and its v3 signature,
+  and runs `fdroid update --nosign` with the repository certificate's public
+  key.
+  fdroidserver (AGPL-3.0, a tool of the build alone) and the Python packages
+  under it are installed into a virtual environment from
+  `requirements.txt`, pinned by version and hash;
+  the app's name and texts in English and German are kept once in
+  `app/android/fastlane/metadata/android/`, in Fastlane's layout,
+  where `publish.sh` reads them (`--metadata` names another directory).
+  It writes `repo/`, unsigned, and `apks.tsv`.
+- `sign.sh`, with the key and without fdroidserver, which takes nothing on
+  trust that the first job made:
+  it refuses a keystore whose certificate is not the committed one before it
+  makes anything;
+  it lists the releases itself, chooses among them by the rule above, and
+  requires `apks.tsv` to name exactly the chosen ones, each by the one address
+  a release's app has
+  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`),
+  so that the first job cannot leave the newest out or keep one the rule drops;
+  it fetches every chosen release's `SHA256SUMS` and verifies it with the
+  release key, and holds each APK to the sum there, to the package, to the
+  app's one signer and to its v3 signature;
+  it reads each APK's versionCode and versionName, which the index must carry;
+  and it holds the index to all of that with `check-index.py`:
+  the one package and exactly those APKs, each with its sum and the app's
+  signer, only the fields of a version that an APK alone gives, the newest
+  stable release as the suggested version, no mirror, no other address, no
+  request to install or uninstall, no link among the files, and timestamps at
+  most 7 days in the past and 1 hour in the future.
+  It passes on the three index files, the APKs of the list, and the icons and
+  graphics (PNG or JPEG), and nothing else the first job left in its directory.
+  It signs `entry.jar` with `apksigner` (the JAR signature alone, for Android 6
+  and 7) and `index-v1.jar` with `jarsigner` (SHA1withRSA with SHA1 digests,
+  which the old clients of that index read), and reads both back: each jar
+  holds its JSON file as it was checked and nothing else, and has one signer,
+  the committed certificate.
+  The keystore's password is kept out of the environment and reaches only the
+  three programs that sign or read the key: `keytool`, `apksigner sign` and
+  `jarsigner`.
+  A bad package in the first job can spoil a text and cannot slip an app in.
+- `choose-versions.sh`, the rule above.
+
+`test.sh` (`make fdroid-test`) runs them with throwaway keys,
+APKs made and signed in the test and a `gh` of its own: the table of tags, the
+repository and its index, what each script refuses (an APK of another signer, a
+wrong sum, another package, a foreign key, an index that is not the releases',
+a timestamp outside its window, the size limit), the signed result read back,
+the index asset, and the site built from it (below) with a `curl` of its own,
+and what that build refuses (a jar that does not verify or holds more than its
+JSON file, an index or a list that is not the signed index's, a file in the
+tarball that `sign.sh` does not write, an APK address off GitHub).
+It also fails where `app/android/signing/fdroid-cert.pem` is committed without
+`packaging/site/fdroid-qr.svg` (below).
+CI runs it once, on trixie, in the Debian package job.
+
+**The jobs** of `release.yml`, for a version tag:
+
+1. "Index the F-Droid repository", after "Publish the Android app"
+   (`needs`, since a job without an environment that waited inside for a job
+   of the `signing` environment would start polling before anyone has approved
+   it): no environment and no secret, `publish.sh` with fdroidserver.
+   Its repository goes to the next job as an artifact.
+   Nothing depends on it but the next job and the site:
+   a failure holds back no binary, no apt and no app, and fails no release
+   (`continue-on-error`).
+   That is about the job: a fault that the site's build finds in a repository
+   is another matter (below).
+2. "Sign the F-Droid repository", in the `signing` environment, started beside
+   "Sign and publish" under the one approval and waiting inside for the first
+   (`packaging/wait-for-job.sh`): `sign.sh` with the key, no fdroidserver and
+   no cache of any kind.
+   It attaches `massimo-fdroid-index.tar.gz` to the release and hands the
+   signed repository to the site as the artifact `fdroid`;
+   its output `built`, by which the site knows to ask for that artifact, is set
+   by its last step, after the index is attached and the artifact uploaded.
+   Without the key's two secrets or without
+   `app/android/signing/fdroid-cert.pem` it warns and signs nothing,
+   as the app's signing job does, and so where the first job did not succeed
+   or its artifact is not to be had (the download is `continue-on-error`, and
+   its failure gives the same warning);
+   a refusal of `sign.sh` fails the job.
+   The job takes an index that is at most about an hour old:
+   the first job runs after the app is published, and this one waits for it
+   for 3600 s at most.
+   `sign.sh` takes timestamps at most 7 days in the past and 1 hour in the
+   future, which leaves room for the one late case, the signing job run again
+   alone: it takes the same artifact, which is kept one day, and within that
+   day signs the same index again; after it the download fails, and the job
+   ends green with the warning and signs nothing.
+   To get an index then, run the whole release workflow again, both jobs.
+
+The site (`site.yml`) waits for both and is built whatever they answer:
+from the artifact where there is one, else from the index made last (below).
+A failed F-Droid job stops no deploy of the apt repository or the docs.
+A fault that `build.sh` finds in a repository once a release carries an index
+stops all of it: the build ends in exit 1 and nothing is deployed (below).
+
+**The key** is an RSA key of 4096 bits in a PKCS#12 keystore, alias `fdroid`,
+that the owner makes and keeps in two places, as `app/README.md`,
+"The signing keys", has it for the app's.
+The secrets `MASSIMO_FDROID_KEYSTORE` (the keystore in base64) and
+`MASSIMO_FDROID_KEYSTORE_PASSWORD` are in the `signing` environment;
+its certificate, which is public, is committed as
+`app/android/signing/fdroid-cert.pem`, and `sign.sh` signs only with a key
+that has it.
+The owner's steps, once, are that section's commands with the alias `fdroid`
+and the secrets above (the commands are `keytool -genkeypair` and
+`keytool -exportcert`, then the keystore and its password into `signing`):
+`app/README.md` has them written out for this key too.
+The QR code of the page is drawn from the certificate's fingerprint (below):
+it is committed together with the certificate, in the same commit, and
+`packaging/fdroid/test.sh` fails where the certificate is committed without it.
+The repository's code is on `maint/0.18` first, and `main`'s site build does
+not know it: once a release carries an index, a site built from `main` would be
+deployed without `/fdroid/repo/`.
+So the upward merge of `maint/0.18` into `main` comes before the next 0.18 tag.
+
+The repository's fingerprint, the one the page shows and F-Droid's app asks
+a user to compare, is the SHA-256 of that certificate's DER form;
+`packaging/site/build.sh` computes it from the committed file at every build:
+`openssl x509 -in app/android/signing/fdroid-cert.pem -outform DER | sha256sum`.
+
+**The index asset.**
+Each release also carries the signed index as `massimo-fdroid-index.tar.gz`,
+so that the site can be rebuilt from `main` without the key,
+which only the release tags reach:
+`fdroid/repo/` as signed (`entry.json` and `entry.jar`, `index-v1.json` and
+`index-v1.jar`, `index-v2.json`, the icons), without the APKs,
+and `fdroid/apks.tsv`, one line per APK, tab-separated:
+its path under `repo/`, its SHA-256,
+and the download URL of the release file it is.
+`sign.sh --index-asset <file>` writes it.
+
+**On the site** (see "The site"): `packaging/site/build.sh` takes the repository
+the release's run has just signed (`--fdroid`), or the index asset of the
+numbered release whose index was made last (`--fdroid-index newest`),
+and puts the repository at `fdroid/repo/`.
+The index asset's own time counts and not the highest version:
+F-Droid's app leaves aside an index that is not newer than the one it has seen.
+What the build checks, with no key, before it serves anything:
+
+- the certificate exists, and `jarsigner` and `keytool` (the JDK's, JDK 17 or
+  later; the site's job puts the runner's on the `PATH`) are there to read the
+  jars: without any of them the build fails and says so;
+- `entry.jar` and `index-v1.jar` verify with `jarsigner -verify` (by the JDK's
+  own rules for `entry.jar`, which is signed with SHA-256; with the one rule that
+  disables SHA1 lifted for `index-v1.jar`, which is signed with SHA1 for the old
+  clients), and the one signer that `keytool` reads from what Java verified is
+  that certificate;
+- each of the two jars is one plain archive: it begins with a local file
+  header, ends with the 22 bytes of its end-of-archive record with no comment
+  after them, its central directory ends where that record begins and starts
+  where the record says, and it uses no zip64; a second archive in the comment
+  of the record, bytes before the first entry or a comment refuse it, since
+  Java (which verified the signature) and Python (which reads the file) find
+  the archive in a file by different rules and could be shown different ones;
+- each of the two jars holds its JSON file, byte for byte equal to the one
+  beside it, and nothing else but one signature, which is `META-INF/MANIFEST.MF`,
+  one `<N>.SF` and its block `<N>.RSA`, `.DSA` or `.EC`, named in capitals:
+  a block with no signature file beside it, a second one, or a member under
+  `META-INF/` in another case refuses, since Java pairs the files of a signature
+  without regard to case;
+- `index-v2.json` is the file the signed `entry.json` names, by SHA-256 and
+  size;
+- the APK sums are the signed `index-v2.json`'s, by file name: `apks.tsv` names
+  the same APKs, each once, with the same sums, and the APKs of a directory
+  (`--fdroid`) are those the index names and no others;
+- a repository directory (`--fdroid`) is held to the same names as an index
+  asset: the five index files and the images (PNG and JPEG under `icons*/` and
+  `ch.metaworx.massimo/`), as plain files;
+  the APKs of a directory are at its top and nowhere else, and the asset adds
+  `apks.tsv` and holds no APK;
+  a page, a status file or an APK in a subdirectory refuses;
+- every image is the signed index's: `index-v2.json` gives the SHA-256 and the
+  size of each image it refers to, and an image of that name has them;
+  of the others only what `fdroid update` makes besides is let through, and by
+  no sum the index has: the launcher icon of a version in `icons/` and in each
+  `icons-<density>/` as `<package>.<versionCode>.png`, where the index lists
+  that version (the file is a PNG, by its first eight bytes, of at most 2 MiB),
+  and a copy under the package's directory of an image the
+  index names, by its bytes (the plain name beside the one with the hash in
+  it); any other image refuses the repository.
+  The images the index names and the directory lacks are not asked for:
+  `sign.sh` passes on no file whose name has a `=` in it, as the names
+  `fdroid update` makes from a hash have;
+- each APK is fetched, over https alone, from
+  `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
+  with this repository and a numbered version tag, and has the sum the signed
+  index names.
+
+Anything that does not check out fails the build.
+A deploy replaces the whole site, so once a release carries an index
+a build that cannot get it, or finds that it does not check out, deploys
+nothing: that is `build.sh`'s exit 1, and the apt repository and the docs are not
+deployed either (a failed F-Droid job is another case: the site takes the newest
+index, and the apt repository and the docs are deployed).
+While no release carries an index, the site is built without `fdroid/repo/` and
+deployed as before, since there is nothing to take offline.
+Deleting the asset from every release would take the repository offline at
+the next deploy: nothing tells that from a repository never made.
+The page `/fdroid/` (`packaging/site/fdroid.html`, English and German) and the
+home's link to it are part of the site where it has the repository, which needs
+the certificate (the page shows its fingerprint) and the QR code (below).
+
+**The QR code** of the link is a committed SVG, `packaging/site/fdroid-qr.svg`,
+drawn once with `main`'s `internal/qrcode` from the `fdroid.link` link the
+page shows, since the address and the key do not change;
+`build.sh` includes it where the page is built and fails clearly where it is
+missing.
+The link carries the certificate's fingerprint, so the QR code is committed in
+the same commit as `app/android/signing/fdroid-cert.pem`;
+`packaging/fdroid/test.sh`, which the Debian package job runs, fails where the
+certificate is committed and the QR code is not, so that CI says so before a
+release's site build does.
+Its read-back test comes with the upward merge to `main`.
+
+**What a thief of the key could do:** offer another app, or an old version of
+ours, to whoever uses the repository; not an update of the installed app,
+whose signature Android checks.
+The answer is a new repository key, which every user adds by hand.
+So **the address and the key are for good**:
+both are in the clients of everyone who added the repository.
+
+The files of `packaging/fdroid/`:
+
+| File | What |
+|---|---|
+| `publish.sh` | the repository without a key: the releases' APKs checked, `fdroid update --nosign` |
+| `sign.sh` | the checks again, `entry.jar` and `index-v1.jar` signed with the key, the index asset |
+| `choose-versions.sh` | which releases it holds, from the tags |
+| `check-index.py` | the index held to the APK list (standard library only) |
+| `lib.sh` | the checks of a release's app that `publish.sh` and `sign.sh` share |
+| `requirements.in`, `requirements.txt` | fdroidserver, and with its hashes what it needs |
+| `test.sh` | the test: `make fdroid-test` |
+
 ## The site
 
 The project's site, <https://massimo.metaworx.ch>,
@@ -804,6 +1089,24 @@ It holds:
   A build that finds none deploys nothing,
   since a deploy replaces the whole site and one without `apt/` would take
   the repository offline (`build.sh` exits 3, and the job ends green).
+- `fdroid/repo/`, the F-Droid repository (see "The F-Droid repository"): the one a
+  release's run has just signed, or, in every other run, the `massimo-fdroid-index.tar.gz`
+  of the numbered release whose index was made last, its APKs downloaded by `apks.tsv`
+  and every one checked by the sum of the signed index, the jars verified and held to
+  the certificate, and `fdroid/`, its page, with the fingerprint of
+  `app/android/signing/fdroid-cert.pem` computed at the build.
+  While no release carries an index the site has neither (the build is not an error);
+  once one does, a build that cannot get it, or finds that it does not check out,
+  deploys nothing: `build.sh` ends in exit 1, and the apt repository and the docs are not
+  deployed either.
+  A failed F-Droid job is another case: the site then takes the newest index.
+  The code of the repository is on `maint/0.18` first, and `main`'s `build.sh` does
+  not know it, so a site built from `main` would be deployed without `/fdroid/repo/`
+  once a release carries an index: the upward merge of `maint/0.18` into `main` comes
+  before the next 0.18 tag.
+  Runs of the site are not serialised across refs: a nightly run that listed the
+  releases just before a release attached its index can deploy after that release's
+  site, and the older index is then on the site until the next deploy, which fixes it.
 - At the root, `index.html`,
   the landing page of the most stable channel (below), and the pages of `site/`:
   `privacy.html`, the privacy policy of the project and its apps,
