@@ -27,7 +27,7 @@
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ServerRestoreReport } from "../api";
-import { Notice, ResultLine } from "../shared/badge";
+import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { Modal } from "../shared/dialog";
 import { Field, Switch } from "../shared/field";
 import { FileButton } from "../shared/file";
@@ -329,10 +329,10 @@ function RestartLine() {
   const r = rs.result;
   if (!r) return null;
   if (!r.restart?.started) {
-    return <p id="sb-restore-restart" class="small cubes-msg bad" role="status">{t("serverbackup.restore.restartBlocked", { blocked: blockedText(r.restart) })}</p>;
+    return <StateLine id="sb-restore-restart" text={t("serverbackup.restore.restartBlocked", { blocked: blockedText(r.restart) })} ok={false} cls="small cubes-msg" role="status" />;
   }
   const said = restoreRestart.text;
-  return <p id="sb-restore-restart" class={"small cubes-msg" + (restoreRestart.on ? "" : restoreRestart.ok ? " ok" : " bad")} role="status">{said ? said() : ""}</p>;
+  return <StateLine id="sb-restore-restart" text={said ? said() : ""} ok={restoreRestart.on ? undefined : restoreRestart.ok} cls="small cubes-msg" role="status" kept />;
 }
 
 /** DoneStep is the restore's outcome: what it restored, an error after the store changed, secrets to enter again, the gap, the restart and the Cube restore's links. */

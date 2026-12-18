@@ -27,7 +27,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Identity, LoginProvider, User } from "../api";
 import { addIdentity, changeIdentity, loadIdentities, removeIdentity, type Run } from "./account";
-import { Age } from "./badge";
+import { Age, StateLine } from "./badge";
 import { hid } from "./cls";
 import { Dots } from "./dots";
 import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
@@ -364,7 +364,7 @@ export function Identities({ u, off, open, reads, providers, run, say, title, en
       <GroupTitle title={title} end={help ? helps.button : end} titleRef={heading} />
       {help && helps.text}
       <ul class="user-identities">
-        {error && <li class="muted small bad">{error}</li>}
+        {error && <StateLine as="li" text={error} ok={false} cls="muted small" />}
         {list && !list.length && <li class="muted small">{none}</li>}
         {(list || []).map((i) => <Row key={i.id} u={u} i={i} name={name} providers={providers} run={run} say={say} changes={changes} link={link} title={home} />)}
       </ul>

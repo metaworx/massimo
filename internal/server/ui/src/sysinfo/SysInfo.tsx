@@ -24,7 +24,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import type { ConfigView, StoreInfo, SystemInfo } from "../api";
-import { Age, Notice } from "../shared/badge";
+import { Age, Notice, StateLine } from "../shared/badge";
 import { Copy, CopyPair } from "../shared/copy";
 import { Fold } from "../shared/fold";
 import { CountList, KvList } from "../shared/kv";
@@ -288,7 +288,7 @@ function Facts() {
 function StoreBody({ s, error }: { s: StoreInfo | null; error: string }) {
   return (
     <div id="store-info-body">
-      {error && <p class="small cubes-msg bad">{t("maint.cannotAsk", { error })}</p>}
+      {error && <StateLine text={t("maint.cannotAsk", { error })} ok={false} cls="small cubes-msg" />}
       {s && (
         <>
           <KvList facts={[

@@ -31,7 +31,7 @@
 
 import type { Ref } from "preact";
 import type { ServerBackup, ServerBackupCopy, ServerBackupTargetState } from "../api";
-import { Badge, ResultLine } from "../shared/badge";
+import { Badge, ResultLine, StateLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
@@ -158,7 +158,7 @@ function CopyRow({ b, target, c, alone, last, localThere }: {
             </p>
           )}
           {when && <p class="muted small sb-copy-when">{when}</p>}
-          {(error || next) && <p class="small sb-copy-error">{[error, next].filter(Boolean).join(" · ")}</p>}
+          {(error || next) && <StateLine text={[error, next].filter(Boolean).join(" · ")} cls="small sb-copy-error" />}
         </div>
         {server && !!(canPush || canPull || canVerify || c) && <hr class="menu-sep" />}
         {canPush && <MenuItem cls="sb-push" label={t("serverbackup.push")} disabled={busy.busy}
@@ -289,9 +289,8 @@ function BackupRow({ b, targets }: { b: ServerBackup; targets: ServerBackupTarge
       summary={<FoldHead name={b.time ? fmtWhen(b.time) : ""} after={after} badges={badges} menu={<BackupMenu b={b} there={there.length} ask={ask} />} />}>
       {facts(b).map((x, i) => <p key={i} class="muted small sb-fact">{x}</p>)}
       {b.state === "failed" && (
-        <p class="small sb-backup-error">
-          {[refusalText(b), b.next_try ? t("serverbackup.nextTry", { when: fmtWhen(b.next_try) }) : ""].filter(Boolean).join(" · ")}
-        </p>
+        <StateLine kept cls="small sb-backup-error"
+          text={[refusalText(b), b.next_try ? t("serverbackup.nextTry", { when: fmtWhen(b.next_try) }) : ""].filter(Boolean).join(" · ")} />
       )}
       {b.state !== "failed" && (
         <ul class="sb-copies" aria-label={t("serverbackup.copies")}>
