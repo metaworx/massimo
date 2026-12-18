@@ -131,10 +131,12 @@ ASKED_AT_ONCE = """async (way) => {
 def test_the_field_has_the_focus_as_the_box_is_drawn_not_a_frame_later(page, way, field):
     """The box gives its field the focus in the drawing that opens it (a
     layout effect), not a frame later: at the open the field has it, and
-    the focus put at once on another node of the box (a click there, as
-    the modal dialog allows no node of the body to take it) stays through
-    the frames that follow (GUIDELINES/project/_CONTRACT.md: a part gives
-    the focus in the user's handler or in a layout effect)."""
+    the focus put at once on another node of the box (as a click there
+    would; the page under the box is inert, so none of its nodes can take
+    the focus, only the box's own and a node an extension added to the
+    body) stays through the frames that follow
+    (GUIDELINES/project/_CONTRACT.md: a part gives the focus in the user's
+    handler or in a layout effect)."""
     try:
         at = page.evaluate(ASKED_AT_ONCE, way)
         assert at == field, f"the field has the focus as the box opens: {at!r}"
