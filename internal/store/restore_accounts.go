@@ -266,7 +266,9 @@ type restoreRole struct {
 }
 
 // roleFor is this store's role of the key, a role that is missing added
-// without capabilities and listed.
+// without capabilities and listed. A guest-flagged one comes with the empty
+// set, so none holds what a guest role may not (D59-A, D60-B; there is
+// nothing to strip).
 func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, ids *[]string) (restoreRole, error) {
 	var here restoreRole
 	err := r.tx.QueryRowContext(ctx, `SELECT id, name FROM main.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&here.id, &here.name)

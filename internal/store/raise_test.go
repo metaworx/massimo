@@ -40,6 +40,31 @@ var losses0024 = map[string]map[string]string{
 	"commands":     {"deleted_at": "L8"},
 }
 
+// giveBackGuestConfigure puts configure back into the built-in guest of the
+// file in dir, which a store taken up through 0305 and down again lacks:
+// 0305 takes it from the guest roles (D59-A, D60-B) and its down part does
+// not give it back (a guest with fewer capabilities, whose users are
+// disabled). Only where the built-in guest of the file in from, the one
+// compared with, held it: any other file is left as it is.
+func giveBackGuestConfigure(t *testing.T, from, dir string) {
+	t.Helper()
+	var held int
+	if err := rawDB(t, from).QueryRow(`SELECT count(*) FROM role_capabilities c JOIN roles r ON r.id = c.role_id WHERE r.key = 'guest' AND r.builtin = 1 AND c.capability = 'configure'`).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if held == 0 {
+		return
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT OR IGNORE INTO role_capabilities (role_id, capability) SELECT id, 'configure' FROM roles WHERE key = 'guest' AND builtin = 1`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // binaryMinReader is the min_reader of the binary's last migration,
 // which a file it made or migrated has.
 func binaryMinReader(t *testing.T) int {
@@ -341,6 +366,7 @@ func TestReleasedStoresDownAgain(t *testing.T) {
 			if d.To != stop {
 				t.Fatalf("downgraded to %d, want %d: %+v", d.To, stop, d)
 			}
+			giveBackGuestConfigure(t, below, down)
 			sameFile(t, below, down, losses0024)
 		})
 	}
@@ -566,6 +592,7 @@ func TestRaiseOfAFilledStore(t *testing.T) {
 	// This build's record of the keys is the box's own and stays in a
 	// file an older build reads, which ignores it.
 	dropRecord(t, dir)
+	giveBackGuestConfigure(t, filled, dir)
 	sameFile(t, filled, dir, losses0024)
 	var updated string
 	if err := rawDB(t, dir).QueryRow(`SELECT updated_at FROM cube_options`).Scan(&updated); err != nil || updated == "2026-11-10T09:00:12.000Z" {

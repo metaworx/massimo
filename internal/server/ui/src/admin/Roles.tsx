@@ -67,11 +67,13 @@ function openRole(key: string): void {
  * its key in its tooltip, one disabled for every role marked, one that a
  * capability of chosen includes held on with why (restart with update or
  * reboot) and never added to chosen; lock keeps every one as it is (the
- * owner's set).
+ * owner's set). A guest role (guest) cannot hold a capability outside the
+ * server's guest set (D59-A, D60-B): its switch shows off and cannot be
+ * changed, with why in its tooltip.
  */
-function capChoices(chosen: string[], lock = false): Choice[] {
-  return roles.caps.map((c) => [c.key, capLabel(c.key), false, {
-    title: c.key,
+function capChoices(chosen: string[], lock = false, guest = false): Choice[] {
+  return roles.caps.map((c) => [c.key, capLabel(c.key), guest && !roles.guestCaps.includes(c.key), {
+    title: guest && !roles.guestCaps.includes(c.key) ? c.key + ": " + t("roles.guestCannot") : c.key,
     lock,
     held: lock ? undefined : includedHint(c.key, chosen),
     badge: c.disabled || c.second_factor ? (
@@ -89,8 +91,8 @@ function capChoices(chosen: string[], lock = false): Choice[] {
  * or reboot, capChoices' held), so that the fold's summary counts what the
  * grid shows, following the draft (AP Dropdowns v1.3, Block 9).
  */
-function capCount(chosen: string[]): number {
-  return roles.caps.filter((c) => chosen.includes(c.key) || includedHint(c.key, chosen)).length;
+function capCount(chosen: string[], guest = false): number {
+  return roles.caps.filter((c) => !(guest && !roles.guestCaps.includes(c.key)) && (chosen.includes(c.key) || includedHint(c.key, chosen))).length;
 }
 
 const trim = (v: string) => v.trim();
@@ -134,7 +136,8 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();
-  if (!owner && set.changed) body.capabilities = set.value;
+  // a guest role never sends what it cannot hold (a store from before the rule may still hold it in its rows), or its save would be refused for good
+  if (!owner && set.changed) body.capabilities = r.guest ? set.value.filter((c) => roles.guestCaps.includes(c)) : set.value;
   // the owner's name is no field to change, and so has no translations
   const labels = useLabels(form, owner ? null : { path: rolePath(r.key), cap: "roles", reload: loadRoles });
   const sends = Object.keys(body).length > 0;
@@ -168,11 +171,12 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
       <NameField labels={labels} label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
       {owner && <p class="muted small role-owner-note">{t("roles.ownerNote")}</p>}
       <Foldable cls="role-caps-fold" open={ui.capsOpen} onToggle={(o) => { ui.capsOpen = o; }}
-        summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value))}>
+        summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value, r.guest))}>
         <div class="role-caps">
-          <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
+          <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner, r.guest)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
             set={set.set} />
           <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
+          {r.guest && <p class="muted small role-guest-note">{t("roles.guestNote")}</p>}
         </div>
       </Foldable>
       <FormFooter submit={owner ? undefined : t("action.save")} submitRef={submitRef} look={form.look} reset={owner ? undefined : form.reset} off={!changed || labels.invalid} held={held} />

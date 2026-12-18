@@ -19,7 +19,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (card_dots, INTEGRATION_USERS, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
-                     named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, scroll_width, show_view, sign_in, sign_out, stub_integration_users, wait_until)
+                     named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, stub_integration_users, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
@@ -272,6 +272,83 @@ def test_capabilities_is_a_closed_fold_with_its_count(page, case):
     assert page.locator("#caps-list .cap-row").count() > 0 and page.locator("#caps-list .foldable").count() == 0, "Capabilities for every role stays a list"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     form.locator(".form-cancel").click()
+    show_view(page, "tiles")
+
+
+def test_a_guest_role_shows_the_capabilities_it_cannot_hold_off(page, case):
+    """A role with the guest flag (the built-in guest) holds only the
+    capabilities the server lists as a guest's (AP Apartments v1.4, D59-A,
+    D60-B): each other switch shows off and cannot be changed, with why in
+    its tooltip, and the summary counts only the ones that show on; another
+    role's switches are as they were."""
+    show_view(page, "system")
+    assert wait_until(page, "document.querySelectorAll('.role-panel').length >= 6", 5), "the roles are listed"
+    held = api_call("GET", "api/v1/roles")
+    guest = next(r for r in held["roles"] if r["key"] == "guest")
+    assert guest["guest"] and "configure" not in held["guest_capabilities"] and "configure" not in guest["capabilities"], f"the server's guest set: {held['guest_capabilities']}"
+    sel = ".role-panel[data-key='guest']"
+    panel = open_system_panel(page, sel)
+    open_fold(page, sel + CAPS)
+    why = page.evaluate("() => t('roles.guestCannot')")
+    for cap in held["capabilities"]:
+        key = cap["key"]
+        box = panel.locator(f".cap-grid .switch[title='{key}'] input, .cap-grid .switch[title^='{key}:'] input").first
+        if key in held["guest_capabilities"]:
+            assert box.is_enabled(), f"{key}: a guest role may hold it"
+            assert box.is_checked() == (key in guest["capabilities"]), f"{key}: shown as the role holds it"
+        else:
+            assert box.is_disabled() and not box.is_checked(), f"{key}: off and unchangeable"
+            assert why in (panel.locator(f".cap-grid .switch[title^='{key}:']").first.get_attribute("title") or ""), f"{key}: the tooltip says why"
+    assert summary_of(page, panel.locator(".role-caps-fold")) == page.evaluate("(n) => tn('roles.capsSummary', n)", len(guest["capabilities"])), "the summary counts what shows on"
+    note = panel.locator(".role-guest-note")
+    assert note.is_visible() and note.inner_text().strip() == page.evaluate("() => t('roles.guestNote')"), "a visible note says why, not the tooltip alone"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    close_fold(page, sel + CAPS)
+    operator = open_system_panel(page, ".role-panel[data-key='operator']")
+    open_fold(page, ".role-panel[data-key='operator']" + CAPS)
+    configure = operator.locator(".cap-grid .switch[title='configure'] input")
+    assert configure.is_enabled() and configure.is_checked(), "operator keeps configure, changeable"
+    assert operator.locator(".role-guest-note").count() == 0, "no note on another role"
+    close_fold(page, ".role-panel[data-key='operator']" + CAPS)
+    show_view(page, "tiles")
+
+
+def test_a_guest_role_never_sends_what_it_cannot_hold(page, case):
+    """A store already at 305 before the rule has configure in the rows of
+    the built-in guest: the roles list is answered so (by a stub), and a save
+    of the guest role sends its set without it, so that it is not refused
+    for good."""
+    sent = []
+
+    def handle(route):
+        req = route.request
+        if req.method == "GET" and req.url.endswith("/api/v1/roles"):
+            res = route.fetch()
+            body = res.json()
+            for r in body["roles"]:
+                if r["key"] == "guest":
+                    r["capabilities"] = sorted(set(r["capabilities"]) | {"configure"})
+            route.fulfill(response=res, body=json.dumps(body))
+        elif req.method == "PUT" and req.url.endswith("/api/v1/roles/guest"):
+            sent.append(req.post_data_json)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"key": "guest", "builtin": True, "disabled": False, "guest": True, "capabilities": ["read"], "users": 0,
+                                                                                         "second_factor": False, "without_second_factor": 0, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}))
+        else:
+            route.continue_()
+
+    routed = safe_route(page, "**/api/v1/roles**", handle)
+    try:
+        show_view(page, "system")
+        sel = ".role-panel[data-key='guest']"
+        panel = open_system_panel(page, sel)
+        open_fold(page, sel + CAPS)
+        panel.locator(".cap-grid .switch[title='setpoint'] input").evaluate("(i) => i.click()")
+        with page.expect_response(lambda res: res.request.method == "PUT" and res.url.endswith("/api/v1/roles/guest")):
+            panel.locator("form button[type=submit]").click()
+        assert sent, "the save was sent"
+        assert sent[0]["capabilities"] == ["read"], f"the set sent: {sent[0]}"
+    finally:
+        page.unroute("**/api/v1/roles**", routed)
     show_view(page, "tiles")
 
 

@@ -262,7 +262,7 @@ func TestScopedPrincipal(t *testing.T) {
 	empty := []string{}
 	rows := []row{
 		{"a role that is no guest's, with no stay: unscoped", "wide", func(store.User) {}, nil, sorted(append(slices.Clone(scopeWide), "restart")...)},
-		{"the guest role with no stay: the empty set, not unscoped", store.RoleGuest, func(store.User) {}, empty, sorted("read", "setpoint", "configure")},
+		{"the guest role with no stay: the empty set, not unscoped", store.RoleGuest, func(store.User) {}, empty, sorted("read", "setpoint")},
 		{"a stay holding now", "wide", func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, keptWide},
 		{"an open end", "wide", func(u store.User) { r.stay(t, "villa", u.Name, -1, nil) }, villa, keptWide},
 		{"a stay to come only: scoped, empty", "wide", func(u store.User) { r.stay(t, "casa", u.Name, 2, fh(3)) }, empty, keptWide},
@@ -276,7 +276,7 @@ func TestScopedPrincipal(t *testing.T) {
 			r.stay(t, "villa", u.Name, -1, fh(1))
 		}, sorted(append(slices.Clone(casa), villa...)...), keptWide},
 		{"a stay ending exactly now is past", "wide", func(u store.User) { r.stay(t, "casa", u.Name, -2, fh(0)) }, empty, keptWide},
-		{"the guest role in an apartment", store.RoleGuest, func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, sorted("read", "setpoint", "configure")},
+		{"the guest role in an apartment", store.RoleGuest, func(u store.User) { r.stay(t, "casa", u.Name, -1, fh(1)) }, casa, sorted("read", "setpoint")},
 	}
 	for i, c := range rows {
 		t.Run(c.name, func(t *testing.T) {

@@ -31,9 +31,12 @@ type roleView struct {
 	Name string `json:"name,omitempty"`
 	// StoredName is the name the role holds itself, which PUT …/roles/{key}
 	// writes and its form edits; empty for none.
-	StoredName   string   `json:"stored_name,omitempty"`
-	Builtin      bool     `json:"builtin"`
-	Disabled     bool     `json:"disabled"`
+	StoredName string `json:"stored_name,omitempty"`
+	Builtin    bool   `json:"builtin"`
+	Disabled   bool   `json:"disabled"`
+	// Guest is the guest flag (D42-A): a guest role holds only the
+	// capabilities of GuestCapabilities (D59-A, D60-B); read only here.
+	Guest        bool     `json:"guest"`
 	Capabilities []string `json:"capabilities"`
 	Users        int      `json:"users"`
 	// SecondFactor says that the role needs a second factor: it holds a
@@ -61,7 +64,7 @@ func (s *Server) viewRoles(ctx context.Context, st *store.Store, roles ...store.
 		if err != nil {
 			return nil, userFail(err)
 		}
-		out = append(out, roleView{Key: r.Key, Name: labelsOf(ctx).role(r.Key, r.Name, r.Builtin), StoredName: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
+		out = append(out, roleView{Key: r.Key, Name: labelsOf(ctx).role(r.Key, r.Name, r.Builtin), StoredName: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Guest: r.Guest, Capabilities: caps, Users: r.Users,
 			SecondFactor: needs, WithoutSecondFactor: without[r.Key], CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
@@ -154,7 +157,7 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roles": out, "capabilities": caps})
+	writeJSON(w, http.StatusOK, map[string]any{"roles": out, "capabilities": caps, "guest_capabilities": store.GuestCapabilities()})
 	return nil
 }
 
@@ -228,6 +231,15 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 			return userFail(err)
 		}
 		if found {
+			// refused before anything is asked, so that no password or proof is
+			// spent on a request that fails (D59-A, D60-B); the store checks again
+			if was.Guest {
+				for _, c := range *req.Capabilities {
+					if c = strings.TrimSpace(c); c != "" && !store.GuestMay(c) {
+						return userFail(&store.GuestCapabilityError{Capability: c})
+					}
+				}
+			}
 			if err := mayGive(was); err != nil {
 				return err
 			}

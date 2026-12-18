@@ -37,7 +37,7 @@ export function rolePath(key: string, rest = ""): string {
 /** readRoles reads the roles and the capabilities; a role the list no longer gives forgets its form. */
 async function readRoles(): Promise<void> {
   const n = session();
-  const res = (await api<{ roles?: Role[]; capabilities?: Capability[] }>("GET", "api/v1/roles")) || {};
+  const res = (await api<{ roles?: Role[]; capabilities?: Capability[]; guest_capabilities?: string[] }>("GET", "api/v1/roles")) || {};
   if (!stillSession(n)) return; // signed out meanwhile: nothing of it is the next user's
   const list = res.roles || [];
   const now = new Set(list.map((r) => r.key));
@@ -48,6 +48,7 @@ async function readRoles(): Promise<void> {
   }
   roles.list = list;
   roles.caps = res.capabilities || [];
+  roles.guestCaps = res.guest_capabilities || [];
   roles.loaded = true;
 }
 

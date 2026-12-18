@@ -21,6 +21,11 @@
 -- among them (the server's principalFor), so none of their tokens is
 -- touched here: they work again when the user is turned on.
 --
+-- The capabilities 305 took from the guest roles (configure from the
+-- built-in guest) are not given back: a binary for 304 gets a guest with
+-- fewer capabilities, which is the safe side, and every user of a guest role
+-- is disabled above anyway.
+--
 -- It then drops the table, the three columns and the guest flag, taking the
 -- file back to 304. Lost: which users were bound, which were flagged scoped,
 -- which roles were guest roles and the makers' copies; and every user

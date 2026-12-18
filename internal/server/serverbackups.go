@@ -1640,7 +1640,9 @@ func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool,
 		return false, err
 	}
 	if sc != nil {
-		set = keepScoped(set)
+		if set, err = s.keepScopedFor(ctx, set, u); err != nil {
+			return false, err
+		}
 	}
 	for _, c := range caps {
 		if !set[c] && !included(set, offSet, c) {

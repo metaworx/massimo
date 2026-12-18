@@ -176,6 +176,8 @@ var (
 var (
 	codeCapabilityUnknown = errorCode("capability_unknown", "unknown capability %q", "capability")
 	codeRoleNameLong      = errorCode("role_name_long", "name: at most %d bytes", "max")
+	// a guest role holds the guest set alone (store.GuestCapabilities)
+	codeGuestCapability = errorCode("guest_capability", "a guest role cannot hold the capability %q", "capability")
 )
 
 // The sign-in providers and the accounts linked at them

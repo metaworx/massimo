@@ -1035,7 +1035,9 @@ func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, 
 	// are the chain's (below), has had it dropped already.
 	held.scope = p.scope
 	if p.integration == nil && p.user.IntegrationID == 0 && p.scope != nil {
-		held.caps = keepScoped(held.caps)
+		if held.caps, err = s.keepScopedFor(ctx, held.caps, p.user); err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
+		}
 	}
 	if err := s.limit(ctx, held); err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)

@@ -398,8 +398,8 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications,
+`guest` is `operator` without the lock, `configure`, backups, discovery,
+preferences and notifications (so it holds `read` and `setpoint`),
 `viewer` reads, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
@@ -488,6 +488,18 @@ whatever the role is given:
 `GET /api/v1/me` lists them in `capabilities`.
 Notifications follow the same set:
 a scoped user is told no kind that needs a dropped capability.
+A role with the guest flag (the built-in `guest`) holds only `read`,
+`setpoint`, `lock`, `preferences`, `notifications` and `guests`
+(`guest_capabilities` in `GET /api/v1/roles`;
+a role's `guest` is its flag, read only):
+a guest reaches its rooms through its apartment's routes alone,
+and `configure` there sets the room's config and week programme,
+which outlive a guest's stay.
+`PUT /api/v1/roles/{key}` refuses any other capability
+on such a role (`400 guest_capability`, naming it),
+the server drops it from a guest role's principal whatever the role holds,
+and the upgrade took `configure` from the built-in `guest`.
+A scoped user whose role is no guest role keeps `configure`.
 A scoped holder of `guests` gives only roles it outranks by what it keeps.
 A scoped user's second factor is still asked of its role's whole set,
 since its scope can end;
@@ -1404,6 +1416,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `capability_unknown` | 400, 404 | `capability` | no capability of that name: in a role's set `400`, as the path's `404` |
 | `role_name_long` | 400 | `max` | the role's name is longer than `max` bytes |
+| `guest_capability` | 400 | `capability` | a role with the guest flag cannot hold the capability: only `read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests` |
 | `role_not_found` | 404, 400 | – | no role of the key: as the path's `404`, given to a user or as a provider's `auto_role` `400` |
 | `role_exists` | 409 | – | a role of the key exists |
 | `role_in_use` | 409 | – | the role still has users |
@@ -4187,11 +4200,13 @@ and every capability with whether it is disabled, for a roles editor:
 ```json
 {
   "roles": [
-    {"key": "owner", "name": "Owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
+    {"key": "owner", "name": "Owner", "builtin": true, "disabled": false, "guest": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
     {"key": "operator", "name": "Operator", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
+    {"key": "guest", "name": "Guest", "builtin": true, "disabled": false, "guest": true, "capabilities": ["read", "setpoint"], "users": 0, …},
     {"key": "night", "name": "Night shift", "stored_name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
-  "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …]
+  "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …],
+  "guest_capabilities": ["guests", "lock", "notifications", "preferences", "read", "setpoint"]
 }
 ```
 
@@ -4201,6 +4216,9 @@ the key is 1 to 32 of letters, digits, `_` and `-`,
 starting with a letter, kept in lower case; `201` with the role,
 `409` for a key in use, `400` for a bad key or an unknown capability.
 `PUT /api/v1/roles/{key}` changes `name` and `capabilities` (the whole set);
+a role's `guest` is its guest flag, read only, and a role that has it holds
+only `guest_capabilities`: any other is `400 guest_capability`, answered
+before the password is asked;
 `DELETE /api/v1/roles/{key}` removes a created role that no user has
 (`409` while one does, `403` for a default role).
 A role's `name` is the one the caller reads (see "Labels"): its label in the

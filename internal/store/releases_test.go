@@ -49,6 +49,7 @@ func TestMigratesReleasedStores(t *testing.T) {
 			dir := t.TempDir()
 			before, version := loadDump(t, dump, Path(dir))
 			valuesBefore := dumpValues(t, Path(dir))
+			pairsBefore := capabilityPairs(t, Path(dir))
 			putKey(t, dir) // a dump holds users, whose key file is not part of it
 			// A tag's own dump, which make release commits before the
 			// release commit, is at the binary's schema: opened as it is.
@@ -86,9 +87,24 @@ func TestMigratesReleasedStores(t *testing.T) {
 					}
 				}
 			}
+			// 0305 takes configure from the built-in guest (D59-A, D60-B): the one
+			// (role, capability) pair that may be lost, in a column or a row of
+			// role_capabilities
+			lost, pairsAfter := 0, capabilityPairs(t, Path(dir))
+			for pair := range pairsBefore {
+				if !pairsAfter[pair] {
+					lost++
+					if pair != guestLost {
+						t.Errorf("role_capabilities: %s is lost, only %s may be", pair, guestLost)
+					}
+				}
+			}
 			valuesAfter := columnValues(t, s.db)
 			for column, n := range valuesBefore {
 				moved, ok := columnAfter(column)
+				if strings.HasPrefix(column, "role_capabilities.") {
+					n -= lost
+				}
 				switch {
 				case !ok:
 				case valuesAfter[moved] < n:
@@ -102,6 +118,7 @@ func TestMigratesReleasedStores(t *testing.T) {
 				switch {
 				case table == "events" && after[table] != n:
 					t.Errorf("events: %d rows of the log after the migration, %d before", after[table], n)
+				case table == "role_capabilities" && after[table] >= n-lost:
 				case after[table] < n:
 					t.Errorf("%s: %d rows after the migration, %d before", table, after[table], n)
 				}
@@ -215,7 +232,7 @@ type columnFate struct {
 // whose values a migration moves elsewhere, drops or empties on purpose
 // (AP MaintBranch v1.0, D4-A): every other column holds at least as many
 // values that are not NULL after the migration as before. A table
-// renamed as a whole is in renamedTables. All are 0024's, the raise of
+// renamed as a whole is in renamedTables. All but the capabilities 0305 takes from the guest roles (guestLost) are 0024's, the raise of
 // AP StoreRaise v1.2, whose decisions (D2-A, …) and losses (L4, L7, L8,
 // as losses0024 and 0024_raise.down.sql name them) the reasons cite.
 var columnFates = map[string]columnFate{
@@ -374,5 +391,31 @@ func schemaOf(t *testing.T, db *sql.DB) []string {
 		out = append(out, fmt.Sprintf("%v %v on %v", r[0], r[1], r[2]))
 	}
 	sort.Strings(out)
+	return out
+}
+
+// guestLost is the one (role, capability) pair migration 0305 takes from a
+// released store: the built-in guest's configure (D59-A, D60-B).
+const guestLost = "guest/configure"
+
+// capabilityPairs are the role/capability pairs of the file at path.
+func capabilityPairs(t *testing.T, path string) map[string]bool {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT r.key, c.capability FROM role_capabilities c JOIN roles r ON r.id = c.role_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var role, c string
+		rows.Scan(&role, &c)
+		out[role+"/"+c] = true
+	}
 	return out
 }

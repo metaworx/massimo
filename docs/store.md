@@ -1896,7 +1896,9 @@ adds `roles.guest`, `users.bound_by_maker`,
 `users` and `user_bounds`; section 6, "The scope of a user"),
 and sets two kinds of rows,
 the guest flag of the built-in `guest` role and `users.scoped` of every user
-that holds a stay row.
+that holds a stay row,
+and takes from every guest role the capabilities it may not hold
+(D59-A, D60-B; section 6): the built-in `guest` loses `configure`.
 It raises `min_reader` to 305:
 a binary for 202 to 304 knows no scope,
 and reading the file it would give every guest and every scoped user
@@ -1930,6 +1932,9 @@ It touches no session or key:
 a disabled user is refused at every request,
 and by the event stream at each keep-alive, whatever token it holds,
 and the tokens work again where the user is turned on.
+The capabilities 305 took from the guest roles are not given back:
+a binary for 304 gets a guest with fewer capabilities,
+and its users are disabled anyway.
 It then drops the table and the three columns, taking the file back to 304;
 it loses which users were bound, which were flagged scoped,
 which roles were guest roles and the makers' copies,
@@ -2183,7 +2188,7 @@ The default roles, as seeded.
 | `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
-| `configure` | ✓ | ✓ | ✓ | | ✓ |
+| `configure` | ✓ | ✓ | | | ✓ |
 | `rename` | ✓ | | | | ✓ |
 | `structure` | ✓ | | | | ✓ |
 | `pair` | ✓ | | | | ✓ |
@@ -2198,6 +2203,30 @@ The default roles, as seeded.
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments` | | | | | |
+
+**A guest role holds a fixed set.**
+A role with the guest flag (`roles.guest`, D42-A) holds only `read`,
+`setpoint`, `lock`, `preferences`, `notifications` and `guests`
+(AP Apartments v1.4, D59-A and D60-B;
+`store.GuestCapabilities`, the one list, from which the server's `scopeKept`
+is built with `configure`).
+A guest reaches its rooms only through its apartment's routes,
+and `configure` there sets a room's config and week programme,
+which outlive a guest's stay.
+`AddRole` and `UpdateRole` refuse a guest-flagged role that holds anything else
+with `ErrGuestCapability` (a `*GuestCapabilityError` naming the first one in
+the sorted set; what a capability includes is of no matter, the includer being
+refused itself), and the guest flag on a role that holds one.
+Migration 0305 takes every other capability from every guest role,
+the built-in guest's `configure`.
+A restore (full) takes them from every guest-flagged role the backup brings,
+logs one line and never fails on it;
+a restricted restore adds a missing role without capabilities.
+The server drops them again from a principal whose role has the flag,
+whatever its rows hold (a hand edit).
+A scoped user whose role is not a guest role keeps `configure`
+(a resident with a stay sets its room's temperatures and week programme
+through its apartment).
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
 the server's restart (migration 0006, 2026-11-07),
@@ -2218,8 +2247,10 @@ nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery,
-preferences and notifications;
+`guest` is `operator` without the lock, `configure`, backups, discovery,
+preferences and notifications (a guest role holds only
+`read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests`;
+see "A guest role holds a fixed set", below);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,

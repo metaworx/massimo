@@ -268,7 +268,13 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 		return nil, refused
 	}
 	if sc != nil {
-		caps = keepScoped(caps)
+		users := []store.User{own}
+		if acting.ID != own.ID {
+			users = append(users, acting)
+		}
+		if caps, err = s.keepScopedFor(ctx, caps, users...); err != nil {
+			return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, err.Error()}
+		}
 	}
 	q := &principal{mode: p.mode, user: acting, token: p.token, caps: caps, off: off, integration: integ, actsFor: id, scope: sc}
 	return q, nil

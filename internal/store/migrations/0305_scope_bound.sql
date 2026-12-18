@@ -14,6 +14,12 @@
 --                         holds no capability guests (Q3). owner and
 --                         integration never carry it: the CHECK refuses it
 --                         whatever writes the row, a restore among them.
+--                         A guest role holds only read, setpoint, lock,
+--                         preferences, guests and notifications (D59-A,
+--                         D60-B): this migration takes every other
+--                         capability from every guest role, so that the
+--                         built-in guest loses configure. The store refuses
+--                         them on a guest role from now on (roles.go).
 --   users.bound_by_maker  set where the user was made by a user whose scope
 --                         was not nil at that moment (P4): its scope is then
 --                         bounded by the maker's.
@@ -41,6 +47,15 @@
 ALTER TABLE roles ADD COLUMN guest INTEGER NOT NULL DEFAULT 0 CHECK (guest = 0 OR key NOT IN ('owner', 'integration'));  -- 1: a user of this role is always scoped (D42-A)
 
 UPDATE roles SET guest = 1 WHERE key = 'guest' AND builtin = 1;
+
+-- A guest role holds only the guest set (D59-A, D60-B; store.GuestCapabilities):
+-- every other capability goes from every guest role. Only the built-in guest
+-- is flagged here, so it loses configure. The role's version stays as the
+-- flag's seeding left it, so that the default role does not read as one the
+-- owner changed (OpenSetup).
+DELETE FROM role_capabilities
+    WHERE role_id IN (SELECT id FROM roles WHERE guest = 1)
+        AND capability NOT IN ('read', 'setpoint', 'lock', 'preferences', 'guests', 'notifications');
 
 ALTER TABLE users ADD COLUMN bound_by_maker INTEGER NOT NULL DEFAULT 0;  -- 1: made by a scoped user; its scope is bounded by the maker's (P4)
 

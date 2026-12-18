@@ -3169,7 +3169,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [roles, capabilities]
+                required: [roles, capabilities, guest_capabilities]
                 properties:
                   roles:
                     type: array
@@ -3177,6 +3177,10 @@ paths:
                   capabilities:
                     type: array
                     items: {$ref: "#/components/schemas/Capability"}
+                  guest_capabilities:
+                    type: array
+                    description: The only capabilities a role with the guest flag may hold
+                    items: {type: string}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -3214,7 +3218,10 @@ paths:
       description: |
         Absent fields stay. owner cannot be changed (403). A capability
         added is one the caller has now, else 403 capability_required or
-        capability_needs_2fa; capabilities taken away need none.
+        capability_needs_2fa; capabilities taken away need none. A role
+        with the guest flag (the built-in guest) holds only the guest
+        capabilities (GET /api/v1/roles guest_capabilities), else 400
+        guest_capability naming the capability.
       parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -8163,7 +8170,7 @@ components:
         scoped: {type: boolean, description: "false clears the sticky scoped flag (D56-A): the same holder, the same ask; true is 400 user_flags_clear_only. Where it ends the user's scope, the users it made hold the copy of its last scope"}
     Role:
       type: object
-      required: [key, builtin, disabled, users, second_factor, without_second_factor, created_at, updated_at]
+      required: [key, builtin, disabled, guest, users, second_factor, without_second_factor, created_at, updated_at]
       properties:
         key: {type: string}
         name:
@@ -8177,6 +8184,12 @@ components:
         stored_name: {type: string, description: "The name the role holds itself, which PUT writes; absent for none"}
         builtin: {type: boolean, description: "One of the six default roles, which keep their keys"}
         disabled: {type: boolean}
+        guest:
+          type: boolean
+          description: >-
+            The guest flag: a user of the role is always scoped, and the role
+            holds only the capabilities of guest_capabilities in the roles
+            list (no configure); the built-in guest has it. Read only here
         capabilities:
           type: array
           description: The role's set, sorted; every capability for owner

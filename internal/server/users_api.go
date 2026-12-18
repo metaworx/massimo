@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -152,6 +153,10 @@ func userFail(err error) error {
 	// The store's "store: " says where the error came from, not what is
 	// wrong; a client shows the rest as it is.
 	text := strings.TrimPrefix(err.Error(), "store: ")
+	var guestCap *store.GuestCapabilityError
+	if errors.As(err, &guestCap) {
+		return refuseSaying(http.StatusBadRequest, fmt.Sprintf("a guest role cannot hold the capability %q", guestCap.Capability), codeGuestCapability, guestCap.Capability)
+	}
 	switch {
 	case errors.Is(err, store.ErrBadName):
 		// the name's rule, which the page's check of a new name words alike
@@ -320,6 +325,7 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 	// holder of guests does not hold in the scope are none it can give. The
 	// two drops meet here, as they do in principalFor, the scope's first.
 	var limitedTo map[string]bool
+	kept := scopeKept
 	if p.limited || p.scoped() {
 		limitedTo = map[string]bool{}
 		mine := capabilities
@@ -327,10 +333,13 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			mine = nil
 			if r, ok, err := st.Role(ctx, own); err == nil && ok {
 				mine = r.Capabilities
+				if r.Guest {
+					kept = store.GuestCapabilities() // D59-A: a guest role's set is never wider
+				}
 			}
 		}
 		for _, c := range mine {
-			if p.scoped() && !slices.Contains(scopeKept, c) {
+			if p.scoped() && !slices.Contains(kept, c) {
 				continue
 			}
 			if !p.marked[c] {
@@ -379,13 +388,13 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			mine, theirs := set(own), set(role)
 			if p.scoped() && mine != nil {
 				// what the scope leaves of the role's own set
-				kept := map[string]bool{}
+				left := map[string]bool{}
 				for c := range mine {
-					if slices.Contains(scopeKept, c) {
-						kept[c] = true
+					if slices.Contains(kept, c) {
+						left[c] = true
 					}
 				}
-				mine = kept
+				mine = left
 			}
 			if own != store.RoleOwner && (role == store.RoleOwner || mine == nil || theirs == nil || !allIn(slices.Collect(maps.Keys(theirs)), mine)) {
 				return ""

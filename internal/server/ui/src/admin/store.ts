@@ -24,7 +24,7 @@ import { live, liveMap } from "../shared/live";
 export const users = live({ list: [] as User[], loaded: false, failed: false });
 
 /** The roles and the capabilities (GET /api/v1/roles), for the roles' list, the role choice and a provider's role; null where they may not be read. */
-export const roles = live({ list: null as Role[] | null, caps: [] as Capability[], loaded: false });
+export const roles = live({ list: null as Role[] | null, caps: [] as Capability[], guestCaps: [] as string[], loaded: false });
 
 /** The sign-in providers (GET /api/v1/providers), for the providers' list; loaded says that a load went through. */
 export const providers = live({ list: [] as Provider[], loaded: false });
@@ -101,6 +101,7 @@ export function forgetAdmin(): void {
   users.failed = false;
   roles.list = null;
   roles.caps = [];
+  roles.guestCaps = [];
   roles.loaded = false;
   providers.list = [];
   providers.loaded = false;

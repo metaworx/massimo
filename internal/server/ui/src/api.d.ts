@@ -299,6 +299,12 @@ export interface Role {
   /** One of the six default roles, which keep their keys */
   builtin: boolean;
   disabled: boolean;
+  /**
+   * The guest flag: a user of the role is always scoped, and the role holds
+   * only the capabilities of guest_capabilities in the roles list (no
+   * configure); the built-in guest has it. Read only here
+   */
+  guest: boolean;
   /** The role's set, sorted; every capability for owner */
   capabilities?: string[];
   /** Users with this role */

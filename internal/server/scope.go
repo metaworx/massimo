@@ -39,7 +39,12 @@ import (
 // those capabilities; they do not exist yet. Nothing in includes has a
 // holder in this list, so a kept capability never brings a dropped one
 // back (TestScopeKeptIncludesNothingDropped).
-var scopeKept = []string{"read", "setpoint", "lock", "configure", "preferences", "guests", "notifications"}
+//
+// It is the guest set (store.GuestCapabilities, the one list: what a guest
+// role may hold, D59-A, D60-B) and `configure`, which a scoped resident
+// whose role is not a guest role keeps: it sets its room's temperatures
+// and week programme through its apartment.
+var scopeKept = append(store.GuestCapabilities(), "configure")
 
 // scoped reports whether the principal is limited to a scope.
 func (p *principal) scoped() bool { return p != nil && p.scope != nil }
@@ -48,6 +53,27 @@ func (p *principal) scoped() bool { return p != nil && p.scope != nil }
 // left: set itself is not changed.
 func keepScoped(set map[string]bool) map[string]bool {
 	return intersect(set, scopeKept)
+}
+
+// keepScopedFor is keepScoped for a user that is scoped, where the users
+// are those whose role the call takes its capabilities from: a user whose
+// role is a guest role (roles.guest, D42-A) keeps no more than the guest set
+// (store.GuestCapabilities), whatever the role's rows hold, since a row
+// written around the store (a hand edit, an old dev store) may hold what the
+// store refuses (D59-A, D60-B). A role that cannot be read is a guest role:
+// it fails closed.
+func (s *Server) keepScopedFor(ctx context.Context, set map[string]bool, users ...store.User) (map[string]bool, error) {
+	set = keepScoped(set)
+	for _, u := range users {
+		r, ok, err := s.opts.Store.Role(ctx, u.Role)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || r.Guest {
+			set = intersect(set, store.GuestCapabilities())
+		}
+	}
+	return set, nil
 }
 
 // scopeOf reads the scope of the user the principal acts as at now: nil
@@ -69,7 +95,9 @@ func (s *Server) applyScope(ctx context.Context, p *principal, u store.User, now
 	}
 	p.scope = sc
 	if sc != nil {
-		p.caps = keepScoped(p.caps)
+		if p.caps, err = s.keepScopedFor(ctx, p.caps, u); err != nil {
+			return err
+		}
 	}
 	return nil
 }

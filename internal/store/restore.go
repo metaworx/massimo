@@ -883,6 +883,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.keepScoped(ctx); err != nil {
 		return err
 	}
+	if err := r.stripGuestCapabilities(ctx); err != nil {
+		return err
+	}
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
@@ -1402,6 +1405,30 @@ func (r *restorer) keepScoped(ctx context.Context) error {
 		AND (uuid IN (SELECT uuid FROM temp.restore_scoped)
 			OR uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL))`)
 	return err
+}
+
+// stripGuestCapabilities takes from every guest-flagged role the
+// capabilities a guest role may not hold (D59-A, D60-B): a backup from a
+// build before the rule has them, the built-in guest's configure among them.
+// A restore never fails on it; it logs one line with the count.
+func (r *restorer) stripGuestCapabilities(ctx context.Context) error {
+	if !r.scopes[ScopeUsers] {
+		return nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(guestCapabilities)), ", ")
+	args := make([]any, len(guestCapabilities))
+	for i, c := range guestCapabilities {
+		args[i] = c
+	}
+	n, err := r.exec(ctx, `DELETE FROM main.role_capabilities WHERE capability NOT IN (`+marks+`)
+		AND role_id IN (SELECT id FROM main.roles WHERE guest = 1)`, args...)
+	if err != nil {
+		return err
+	}
+	if n > 0 && !r.sel.DryRun {
+		r.s.log.Warn("store: restore: capabilities a guest role may not hold were taken from the restored guest roles", "capabilities", n)
+	}
+	return nil
 }
 
 // fromBackup selects the rows of a table that the restore took from the
