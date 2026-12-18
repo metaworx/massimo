@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1083,7 +1084,16 @@ trap 'echo >"$FAKE_ADB/trapped"; read -r -t 20 -u 7 || true; exit 143' TERM
 		if !lockHeld(t, lock) || !lockHeld(t, dirs.checkout) {
 			t.Errorf("%s: a lock was let go while the shell's trap still ran", tc.sig)
 		}
-		if err := os.WriteFile(filepath.Join(dirs.fakes, "fifo"), []byte("\n"), 0o600); err != nil {
+		// O_NONBLOCK: a write-only open of a FIFO that nothing has open for
+		// reading would block until the test's timeout, and fails with ENXIO
+		// here, as where the shell died in its trap.
+		fifo, err := os.OpenFile(filepath.Join(dirs.fakes, "fifo"), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatalf("%s: the trap's fifo has no reader, the shell is gone: %v", tc.sig, err)
+		}
+		_, err = fifo.WriteString("\n")
+		fifo.Close()
+		if err != nil {
 			t.Fatalf("%s: letting the trap go on: %v", tc.sig, err)
 		}
 		var exit *exec.ExitError
