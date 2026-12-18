@@ -498,9 +498,10 @@ func TestHookTimeoutEndsTheChildren(t *testing.T) {
 	case <-time.After(testkit.Scale(hookWaitDelay + 3*time.Second)):
 		t.Fatalf("runHook still running %s after its time was up", time.Since(start).Round(time.Millisecond))
 	}
-	// Ended by the group's kill, runHook returns at once; waiting for the
-	// output the child holds, it would take the product's hookWaitDelay,
-	// which no scale moves, so that is what the time is compared with.
+	// Built by hand, not through Scale: hookWaitDelay is the product's own wait
+	// for the output a child holds, so no scale moves it. Ended by the group's
+	// kill, runHook returns at once; waiting for the output, it would take
+	// hookWaitDelay, so that is what the time is compared with.
 	if took := time.Since(start); err == nil || took >= hookWaitDelay {
 		t.Fatalf("runHook returned %v after %s, want an error within the time", err, took)
 	}

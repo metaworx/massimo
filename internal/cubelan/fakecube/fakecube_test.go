@@ -511,6 +511,9 @@ func TestInclusionTimeIsTheLowByte(t *testing.T) {
 	if n := c.read(); n.Type != 'N' || n.Data != "" {
 		t.Fatalf("n:0101 brought %s, want the empty N line", n)
 	}
+	// Built by hand, not through Scale: the lower bound is the fake's own
+	// one-second inclusion for n:0101, which no scale moves, so a slow runner
+	// can only make took longer.
 	if took := time.Since(start); took < 900*time.Millisecond || took > testkit.Scale(3*time.Second) {
 		t.Fatalf("the inclusion ended after %s", took)
 	}

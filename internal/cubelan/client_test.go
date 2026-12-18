@@ -547,6 +547,9 @@ func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 	if _, err := c.Send(ctx, del); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a lower bound against the fake's
+	// ReplyGap of 100 ms between the three A lines, so a slow runner can only
+	// make took longer.
 	if took := time.Since(start); took < 180*time.Millisecond {
 		t.Fatalf("Send of a t: for three devices returned after %s, before the Cube's third A", took)
 	}
