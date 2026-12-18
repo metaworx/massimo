@@ -292,6 +292,8 @@ func TestBoxIssuesWait(t *testing.T) {
 	select {
 	case who := <-done:
 		t.Fatalf("%s did not wait for the lock", who)
+	// Built by hand, not through Never: safefile.Lock polls every 100 ms with
+	// no hook, so no end exists while the test holds the lock.
 	case <-time.After(300 * time.Millisecond):
 	}
 	unlock()

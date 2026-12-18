@@ -828,6 +828,9 @@ func slowBinary(t *testing.T, gh *fakeGitHub, tag, name string, body []byte, pie
 			select {
 			case <-r.Context().Done():
 				return
+			// Built by hand, not through Scale: the pause between the pieces of
+			// a body is the caller's input; the callers pass Scale where their
+			// wait is scaled, and a literal where both sides are.
 			case <-time.After(pause):
 			}
 		}
