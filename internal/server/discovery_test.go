@@ -781,8 +781,13 @@ func TestALostCubeIsSearchedForWhileLost(t *testing.T) {
 	m.movedTo3(moved)
 	// Back, it is no longer searched for.
 	testkit.Eventually(t, "the last run to end", func() bool { return noRunGoing(m.s) })
-	time.Sleep(600 * time.Millisecond) // a run asked for before it was back
+	// Built by hand, not through Scale: the server's own timer, the discovery
+	// loop's last tick (AddressRetry 200 ms plus a run of 200 ms) armed before
+	// the Cube was back; a hook would be a product change.
+	time.Sleep(600 * time.Millisecond)
 	settled := m.requests()
+	// Built by hand, not through Never: once the Cube is back the loop sleeps
+	// with next = -1, so no end exists.
 	time.Sleep(500 * time.Millisecond)
 	if n := m.requests(); n != settled {
 		t.Errorf("%d searches after the cube was back", n-settled)
@@ -820,7 +825,9 @@ func TestALostFixedCubeWithoutAnIntervalIsNotSearchedFor(t *testing.T) {
 	_, fc, connected, logs, requests := fixedCube(t, 0)
 	fc.Close()
 	testkit.Eventually(t, "the cube lost", func() bool { return !connected() }, awayWait)
-	time.Sleep(500 * time.Millisecond) // five AddressRetry
+	// Built by hand, not through Never: five AddressRetry pass with no search
+	// and no warning, and no sure end exists on a slow runner.
+	time.Sleep(500 * time.Millisecond)
 	if n, w := requests(), logs.Count(0, testkit.Msg(elsewhereMsg)); n != 0 || w != 0 {
 		t.Fatalf("%d searches, %d warnings, want none", n, w)
 	}

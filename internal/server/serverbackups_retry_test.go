@@ -118,6 +118,8 @@ func TestServerBackupLoopDoesNotSpin(t *testing.T) {
 		t.Fatalf("the retry not kept: %+v", b)
 	}
 	n := r.s.sb.armed.Load()
+	// Built by hand, not through Scale: the 500 ms is what the test checks, a
+	// rate of timers on the real clock.
 	time.Sleep(500 * time.Millisecond)
 	if d := r.s.sb.armed.Load() - n; d > 1 {
 		t.Fatalf("the loop spins: %d timers in 500 ms", d)
