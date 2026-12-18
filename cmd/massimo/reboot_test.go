@@ -85,12 +85,17 @@ func TestRebootRequester(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "reboot-request")
 	taken := make(chan string, 1)
 	go func() {
-		for deadline := time.Now().Add(testkit.Scale(5 * time.Second)); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			if b, err := os.ReadFile(path); err == nil {
-				os.Remove(path)
-				taken <- string(b)
-				return
-			}
+		// A goroutine cannot t.Fatal: it says what it took, "" where it
+		// took nothing, and the test fails on that.
+		var b []byte
+		if testkit.Within(5*time.Second, func() bool {
+			var err error
+			b, err = os.ReadFile(path)
+			return err == nil
+		}, testkit.Every(5*time.Millisecond)) {
+			os.Remove(path)
+			taken <- string(b)
+			return
 		}
 		taken <- ""
 	}()
