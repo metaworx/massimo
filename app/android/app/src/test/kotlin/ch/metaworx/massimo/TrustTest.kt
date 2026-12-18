@@ -603,11 +603,14 @@ class TrustTest {
         assertEquals("", asked.node)
         assertEquals(target.base, asked.movedTo)
         assertFalse(asked.tls!!.trusted)
+        assertNull("a redirect not followed carries no eye", asked.passwordReveal)
+        assertFalse(asked.toJson().has("password_reveal"))
         assertEquals("what the user's trust takes", target.origin, proven.candidate(target.fp)!!.follow)
         assertEquals(emptyList<String>(), notes.got)
 
         val followed = probe(from, pin.copy(followed = mapOf(target.origin to target.fp)), prober(proven))
         assertTrue(followed.error, followed.ok)
+        assertEquals("the target's own answer, which has no field", true, followed.passwordReveal)
         assertEquals("the saved address stays", listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
         // a server not saved yet holds nothing to compare: any address's check
         assertTrue(probe(from, Pin(fp = from.fp)).ok)

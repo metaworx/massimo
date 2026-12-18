@@ -18,8 +18,8 @@
  * (Block 11), the server settings' tabs and Connection's form as
  * MassimoParts.connection (src/connection.tsx, Block 8), the password's
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
- * (Block 5), and the list's ☰ as MassimoParts.menu (src/listmenu.tsx,
- * Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
+ * (Block 5), the dialog's eye as MassimoParts.reveal(on) (Block 18), and
+ * the list's ☰ as MassimoParts.menu (src/listmenu.tsx, Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
  * (src/serverhead.tsx, Blocks 12 and 14), and the messages at the page's
  * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
@@ -38,6 +38,7 @@ import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
+import { reveal } from "./shared/password";
 import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
@@ -258,6 +259,10 @@ register("confirm", confirm);
 register("takeOn", takeOn);
 register("facts", facts);
 register("askPassword", askPassword);
+// whether the password dialog offers its eye, which the page sets at each opening from the probe's answer (connect.js askPassword; AP AppPages v1.4, Block 18)
+register("reveal", (on: boolean) => {
+  if (reveal.peek() !== on) reveal.value = on;
+});
 register("pageLinks", mountPageLinks);
 register("open", openPopups);
 register("closeTop", closeTopPopup);

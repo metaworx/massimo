@@ -31,7 +31,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
@@ -3758,9 +3758,14 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     against the real server through the bridge's proofStart and
     proofFinish, no request carrying the password, and keeps again with
     the proof, once, and the login is kept. A provider's sign-in, which
-    the dialog cannot answer at once, keeps nothing, said so."""
+    the dialog cannot answer at once, keeps nothing, said so. The
+    dialog has its eye where the server's /healthz says so
+    (password_reveal; AP AppPages v1.4, Block 18), taken from the
+    address the password goes to: on, it shows and reveals the password;
+    off, or not probed, none; and where the two addresses answer
+    differently, the one used counts."""
     user = "operator"
-    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}},
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1, "password_reveal": True}},
               "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": "password"}}]}
     page = open_connect(new_context, guard, watch, config)
     bodies = []
@@ -3776,6 +3781,14 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert ask.locator("button[type=submit]").is_disabled(), "Confirm off while the field is empty"
     named_buttons(page, "the password asked in its dialog")
     assert_axe(page, "the password asked in its dialog")
+    # the eye, where the server's /healthz says so: it shows the password and hides it again
+    eye = eye_of(page, "password-ask-input")
+    assert eye.count() == 1, "the eye, the server's setting being on"
+    page.locator("#password-ask-input").fill("typed-here")
+    eye.click()
+    assert page.locator("#password-ask-input").get_attribute("type") == "text", "the eye shows the password"
+    eye.click()
+    assert page.locator("#password-ask-input").get_attribute("type") == "password", "and hides it again"
     ask.locator("button.form-cancel").click()
     assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
     line = panel.locator(".server-msg")
@@ -3785,8 +3798,8 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
     assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
 
-    # a wrong password: said in the dialog, which keeps it in the field, masked and selected (AP AppPages v1.4, Block 16; the
-    # connect page has no eye yet); the right one typed over it in the same dialog, a second proof within the one ask
+    # a wrong password: said in the dialog, which keeps it in the field, masked and selected (AP AppPages v1.4, Block 16), with the
+    # eye; the right one typed over it in the same dialog, a second proof within the one ask
     watch.expected += [("/api/v1/login/finish", 401)]
     panel.locator(".server-store-login").click()
     assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
@@ -3794,7 +3807,7 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     ask.locator("button[type=submit]").click()
     assert wait_until(page, "document.querySelector('dialog.password-ask .password-ask-error').textContent !== ''", 5), "the wrong password said"
     assert page.evaluate(ASK_OPEN), "the dialog stays"
-    assert_password_kept(page, "not-the-password", "a wrong password", eye=False)
+    assert_password_kept(page, "not-the-password", "a wrong password")
     answer_ask(page, user, OPERATOR_PASSWORD)
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     keeps = bridge_calls(page, "keep")
@@ -3806,6 +3819,44 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
     assert kept.inner_text().startswith(page_text(page, "connect.loginKeptKey", name=user, id=62)), f"the login kept: {kept.inner_text()!r}"
+
+    # the server's setting off: none; the address the password goes to counts alone
+    def eyes(answers, servers=None):
+        """Whether the dialog Store login opens has its eye, on a page whose probe found answers; the dialog is cancelled."""
+        other = open_connect(new_context, guard, watch, dict(config, answers=answers, servers=servers or config["servers"]))
+        wait_state(other, "Home", STATE[case.lang]["lan"] if HOME_TLS in answers else STATE[case.lang]["remote"])
+        start_store_login(other, case, settings_of(other, "Home", "login"))
+        other.locator("#password-ask-input").wait_for()
+        has = eye_of(other, "password-ask-input").count()
+        other.locator("dialog.password-ask button.form-cancel").click()
+        assert wait_until(other, "!" + ASK_OPEN, 3), "Cancel closes it"
+        other.close()
+        return has
+
+    mine = {"node": NODE1, "fingerprint": FP1}
+    assert eyes({HOME_TLS: dict(mine, password_reveal=False)}) == 0, "off: no eye"
+    both = [server("s1", "Home", NODE1, lan=HOME_TLS, remote=HOME_REMOTE, session=user)]
+    assert eyes({HOME_TLS: dict(mine, password_reveal=False), HOME_REMOTE: dict(mine, password_reveal=True)}, both) == 0, \
+        "the LAN address answering, the password goes there: its own value counts"
+    assert eyes({HOME_REMOTE: dict(mine, password_reveal=True)}, both) == 1, "the other address alone answering: its own value, on"
+    assert eyes({HOME_TLS: dict(mine, password_reveal=True), HOME_REMOTE: dict(mine, password_reveal=False)}, both) == 1, "the first address's value, on"
+
+    # the eye follows the probe's answer of the address the password goes to alone: never another address's, never one still being asked
+    def asked_eye(probe, url, what):
+        """Whether the dialog askPassword opens at url has its eye, with the probe of s1 set to probe (JSON); the dialog is cancelled."""
+        page.evaluate("() => { conn.probes['s1'] = " + probe + "; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
+        assert wait_until(page, ASK_OPEN, 5), f"{what}: the dialog shows"
+        page.locator("#password-ask-input").wait_for()
+        has = eye_of(page, "password-ask-input").count()
+        page.locator("dialog.password-ask button.form-cancel").click()
+        assert wait_until(page, "!" + ASK_OPEN, 3), f"{what}: Cancel closes it"
+        return has
+
+    on = json.dumps({"state": "remote", "send": HOME_REMOTE, "reveal": True})
+    assert asked_eye(on, HOME_REMOTE, "the address probed") == 1, "the probe's address, on: the eye"
+    assert asked_eye(on, HOME_TLS, "another address") == 0, "another address of the server than the one probed: no eye"
+    probing = json.dumps({"state": "probing", "was": "lan", "last": {"state": "lan", "url": HOME_TLS, "send": HOME_TLS, "reveal": True}})
+    assert asked_eye(probing, HOME_TLS, "a probe running") == 0, "a server not probed now, the answer before stale: no eye"
 
     # a provider's sign-in: the dialog says how, and keeps nothing
     provider = open_connect(new_context, guard, watch, dict(config, storeLogin=[{"asked": {"user": user, "way": "provider"}}]))
@@ -3957,6 +4008,7 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
             back.locator("dialog.password-ask button[type=submit]").click()
     back.locator("#password-ask-input").wait_for()
     assert back.evaluate(ASK_OPEN), "the dialog stays, at the password again"
+    # no eye: store_config's answers give no password_reveal, which the fake bridge reads as the setting off
     assert_password_kept(back, FACTOR_PASSWORD, "back from the code's step", eye=False)
 
 
