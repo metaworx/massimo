@@ -561,7 +561,7 @@ func (s *Server) postStay(w http.ResponseWriter, r *http.Request) error {
 }
 
 // putStay handles PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}:
-// the stay's dates replaced.
+// the stay's dates replaced; it asks for the password where it grows.
 func (s *Server) putStay(w http.ResponseWriter, r *http.Request) error {
 	return s.stayWrite(w, r, r.PathValue("stay"))
 }
@@ -599,21 +599,36 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 	if err != nil {
 		return err
 	}
+	// the row a change replaces, which an end-only stay's start and the ask
+	// read; none for a new stay, and none that is not the user's in this
+	// apartment (the store answers it)
+	var old *store.Stay
+	if id != "" {
+		rows, err := st.StaysOf(r.Context(), u.UUID)
+		if err != nil {
+			return userFail(err)
+		}
+		for i, row := range rows {
+			if row.ID == id && stayIn(row.Stay, ref, mk) {
+				old = &rows[i].Stay
+			}
+		}
+	}
 	if mk != nil {
 		// an end-only stay starts at its row's creation, which a change keeps
 		created := st.Now()
-		if id != "" {
-			rows, err := st.StaysOf(r.Context(), u.UUID)
-			if err != nil {
-				return userFail(err)
-			}
-			for _, row := range rows {
-				if row.ID == id && row.ApartmentUUID == mk.apt.UUID {
-					created = row.CreatedAt
-				}
-			}
+		if old != nil {
+			created = old.CreatedAt
 		}
 		if err := mk.within(r.Context(), st, p, starts, ends, created); err != nil {
+			return err
+		}
+	}
+	// A stay gives access, so it asks for the password (D58-A), after the
+	// refusals above and before anything is written, as PUT /api/v1/users
+	// asks after its own: a new stay always, a change only where it grows.
+	if old == nil || stayGrows(*old, starts, ends) {
+		if err := s.asks(r, askGive); err != nil {
 			return err
 		}
 	}
@@ -641,6 +656,31 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 	}
 	writeJSON(w, status, viewStay(stay, st.Now()))
 	return nil
+}
+
+// stayIn reports whether row is a stay of the apartment ref, a key or a
+// uid, which a scoped maker has resolved to its scope's apartment.
+func stayIn(row store.Stay, ref string, mk *makerStay) bool {
+	if mk != nil {
+		return row.ApartmentUUID == mk.apt.UUID
+	}
+	ref = strings.ToLower(strings.TrimSpace(ref))
+	return row.ApartmentUUID == ref || row.ApartmentKey == ref
+}
+
+// stayGrows reports whether replacing the dates of old with starts and
+// ends, local texts, makes the stay cover an instant it did not: an
+// earlier start, a later end, an end removed, or a start removed that
+// leaves it starting earlier (AP Apartments v1.4, D58-A). The two windows
+// are the stay's own (Stay.Window), by its zone, an end-only stay
+// starting at its row's creation; a change that only shrinks or keeps
+// asks nothing.
+func stayGrows(old store.Stay, starts, ends string) bool {
+	next := old
+	next.StartsLocal, next.EndsLocal = starts, ends
+	oldLo, oldHi := old.Window()
+	newLo, newHi := next.Window()
+	return newLo.Before(oldLo) || newHi.After(oldHi)
 }
 
 // deleteStay handles DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}:

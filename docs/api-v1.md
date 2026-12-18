@@ -673,8 +673,8 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/fetch` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
-| `POST /api/v1/apartments/{id}/users/{name}/stays` | – | always |
-| `PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
+| `POST /api/v1/apartments/{id}/users/{name}/stays` | always | – |
+| `PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}` | an earlier start, a later end, an end or a start removed | a stay that shrinks or does not change |
 | `DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
 
 - **A session** is not asked within 5 minutes after a password was entered on it:
@@ -3875,6 +3875,24 @@ and is the only way to a removed user, whose stays are listed lost:
   which deletes it. The answer is `{"ok": true, "deleted": …, "id": …}`.
   A current stay that began at this very instant is deleted,
   since ending it would leave none.
+
+**The password (AP Apartments, D58-A).**
+A stay gives access,
+so the stay routes ask for the password as giving access does elsewhere
+("The password asked again"):
+`POST` always, `PUT` only where the stay grows, and `DELETE` never.
+A stay grows where its new range, by the apartment's zone as instants,
+is not inside the old one:
+an earlier start, a later end, an end removed,
+or a start removed that makes it start earlier
+(an end-only stay starts at its row's creation,
+as the scoped maker's check reads it).
+A stay that only shrinks or does not change asks nothing,
+as `PUT /api/v1/users/{name}` asks only "an end later, or removed".
+The ask comes after the capability, the guard below
+and the refusals of the request (`stay_outside_yours` among them),
+and before anything is written;
+the store's own refusals (`stay_overlap`, `stay_past`) come after it.
 
 **The guard (AP Apartments,
 Q5-A).** Until the access control of Block 12 lands, a stay would give a
