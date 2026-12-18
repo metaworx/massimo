@@ -159,7 +159,7 @@ func TestWaitExitReturnsOnceTheProcessExited(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(q)
-	if err := waitExit(h, pid, 10*time.Second); err != nil {
+	if err := waitExit(h, pid, testkit.Scale(10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var code uint32

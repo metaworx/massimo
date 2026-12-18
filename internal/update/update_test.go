@@ -870,7 +870,7 @@ func TestDownloadGivesUpAStall(t *testing.T) {
 	gh := newFakeGitHub(t)
 	body := bytes.Repeat([]byte("massimo"), 4096)
 	gh.add(t, priv, "v1.0.0", "main", map[string][]byte{"massimo-linux-amd64": body}, nil)
-	slowBinary(t, gh, "v1.0.0", "massimo-linux-amd64", body, 2, 10*time.Second)
+	slowBinary(t, gh, "v1.0.0", "massimo-linux-amd64", body, 2, testkit.Scale(10*time.Second))
 	c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub, Idle: 200 * time.Millisecond}
 	r, err := c.ByTag(context.Background(), "v1.0.0")
 	if err != nil {

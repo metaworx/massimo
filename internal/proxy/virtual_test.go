@@ -61,7 +61,7 @@ func setupVirtual(t *testing.T) (*fakecube.Server, *cube.Reader, net.Conn, []cub
 	}
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
-	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second, Virtual: virtualsOfRooms})
+	p := New(Options{Client: c, Queue: q, ReplyTimeout: testkit.Scale(5 * time.Second), Virtual: virtualsOfRooms})
 	t.Cleanup(func() { cancel(); fc.Close() })
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
