@@ -204,6 +204,36 @@ at the server's check of the proxy's certificate:
 the check starts when System Info is opened through the proxy
 and repeats at most once a day.
 
+### The link that adds the server to the app
+
+The link of System info's **Add to the Android app**, of `massimo link`
+and of `GET /api/v1/app-link` names the address the phone reaches the server at.
+Where `MASSIMO_PUBLIC_URL` is not set and the proxy's certificate files
+are given, the link takes that address from them:
+where the certificates' DNS names (the Subject Alternative Names)
+are exactly one host name in all the files,
+it carries `https://<that name>`, on the default port,
+as if `MASSIMO_PUBLIC_URL` had it.
+No wildcard name counts, nor an address, nor the certificate's Common Name,
+and a file that does not read is passed over.
+The files are read each time the link is read,
+so that a renewed certificate is followed.
+Several names, none or a wildcard alone give no address from the files:
+then `MASSIMO_PUBLIC_URL` is to be set,
+and System info says which of the two it is
+where the certificates are why there is no address.
+`MASSIMO_PUBLIC_URL`, where it is set, always wins.
+The address from the certificates is the host's root, `https://<host>/`,
+on port 443:
+the box never learns a path prefix the proxy serves it under,
+so a proxy that serves it under one (`location /massimo/`, below)
+sets `MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/`.
+A proxy that serves it on another port sets `MASSIMO_PUBLIC_URL` too:
+the address a proxied request names is never taken for the link.
+This changes the link alone:
+the signed answer, the announcement's `url`
+and the origins the server vouches for stay as they are.
+
 ## nginx
 
 ```nginx
@@ -215,6 +245,8 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     location = /massimo { return 301 /massimo/; }
+    # Under a prefix, set MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/
+    # for the app's link; the proxy's certificate names the host's root alone.
     location /massimo/ {                 # or "location / {" on a name of its own
         proxy_pass http://127.0.0.1:8099/;
         proxy_http_version 1.1;

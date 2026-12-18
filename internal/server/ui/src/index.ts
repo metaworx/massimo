@@ -73,7 +73,7 @@ import { newSession, session, stillSession } from "./shared/session";
 import { fmtShortTime, speedHost } from "./shared/time";
 import { type ToastPart, toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
-import { stayHost } from "./shared/toaststore";
+import { shownHost, stayHost } from "./shared/toaststore";
 import { mountTooltip } from "./shared/tooltip";
 
 /** The parts the plain code calls, by region. */
@@ -193,6 +193,7 @@ helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts
 // the reading speed and "Messages stay until closed" are the settings in effect (app.js)
 speedHost(() => state.settings.readingSpeed);
 stayHost(() => state.settings.toastStay);
+shownHost(() => state.settings.toastShown);
 // The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
 // the apps' connect page passes its own with each ask.
 setWebHost({

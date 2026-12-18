@@ -250,7 +250,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
 | `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
-| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server") |
+| `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
 Moves into the store, editable in the UI and through the API afterwards:

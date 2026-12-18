@@ -8,6 +8,6 @@
 // The pages are add.html with add.js and app-host.css, privacy.html, CNAME
 // and .nojekyll; build.sh makes them, with /.well-known/assetlinks.json
 // from the signing certificates, into the folder the host's publishing
-// workflow (publish.yml.in, a template: that workflow lives in the host's own
-// repository) deploys.
+// workflow deploys (.github/workflows/publish.yml of the host's own repository,
+// metaworx/massimo-app-host).
 package apphost

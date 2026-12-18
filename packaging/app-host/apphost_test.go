@@ -55,6 +55,7 @@ var published = []string{
 	"add.html",
 	"add.js",
 	"app-host.css",
+	"index.html",
 	"privacy.html",
 }
 
@@ -505,7 +506,7 @@ func TestOnlyTheHostsFilesArePublished(t *testing.T) {
 		t.Errorf(".nojekyll holds %q", b)
 	}
 	// the files are the directory's, byte for byte
-	for _, f := range []string{"add.html", "add.js", "app-host.css", "privacy.html", "CNAME"} {
+	for _, f := range []string{"index.html", "add.html", "add.js", "app-host.css", "privacy.html", "CNAME"} {
 		if read(t, out, f) != read(t, f) {
 			t.Errorf("%s was changed on its way", f)
 		}
@@ -660,7 +661,7 @@ func TestPrivacyNote(t *testing.T) {
 		t.Errorf("the dates differ: %v and %v", en[1:], de[1:])
 	}
 	// the page's own account is true to what it is: the same words as the page's
-	for _, f := range []string{"privacy.html", "add.html"} {
+	for _, f := range []string{"privacy.html", "add.html", "index.html"} {
 		page := read(t, f)
 		for _, m := range tag.FindAllStringSubmatch(page, -1) {
 			if strings.EqualFold(m[1], "img") || strings.EqualFold(m[1], "iframe") {
@@ -673,48 +674,46 @@ func TestPrivacyNote(t *testing.T) {
 	}
 }
 
-// TestPublishTemplate keeps the host repository's workflow, which lives
-// outside this repository, to the plan: started by hand alone, no secret,
-// pinned actions as site.yml pins them, the hidden files uploaded.
-func TestPublishTemplate(t *testing.T) {
-	tmpl := read(t, "publish.yml.in")
-	for _, bad := range []string{"secrets.", "pull_request", "push:", "schedule:", "pull_request_target", "workflow_run", "contents: write", "deploy_key", "ssh-key"} {
-		if strings.Contains(tmpl, bad) {
-			t.Errorf("the template has %s", bad)
+// TestIndexPage keeps the home of the host to what it is: a page that says
+// what the app is and where to get it, in both languages, with no script and
+// nothing loaded; a source that is not published is "planned" and has no
+// link, so that no address of a listing that does not exist is written down.
+func TestIndexPage(t *testing.T) {
+	page := read(t, "index.html")
+	if strings.Contains(page, "<script") {
+		t.Error("the home page runs a script")
+	}
+	csp := regexp.MustCompile(`http-equiv="Content-Security-Policy" content="([^"]*)"`).FindStringSubmatch(page)
+	if csp == nil || strings.Contains(csp[1], "script-src") || !strings.Contains(csp[1], "default-src 'none'") {
+		t.Errorf("the home page's policy is %v, want default-src 'none' and no script-src", csp)
+	}
+	for _, want := range []string{`<section id="en">`, `<section id="de" lang="de">`, `name="referrer" content="no-referrer"`,
+		"several servers", "biometrics", "push notifications", "mehrere Server", "Biometrie", "Push-Benachrichtigungen"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the home page lacks %q", want)
 		}
 	}
-	for _, want := range []string{
-		"\non:\n  workflow_dispatch:\n",
-		"repository: metaworx/massimo\n",
-		"ref: main\n",
-		"persist-credentials: false",
-		"include-hidden-files: true",
-		"packaging/app-host/build.sh --out site",
-		"permissions:\n  contents: read\n",
-		"environment:\n      name: github-pages",
-		"cat site/.well-known/assetlinks.json",
-		"\"$GITHUB_STEP_SUMMARY\"",
-	} {
-		if !strings.Contains(tmpl, want) {
-			t.Errorf("the template lacks %q", want)
+	if strings.Contains(page, "noindex") {
+		t.Error("the home page is kept out of search engines")
+	}
+	// each source, once in each language, as planned and without a link
+	for _, src := range []string{"Google Play", "F-Droid", "own F-Droid repository", "eigene F-Droid-Repository"} {
+		if !strings.Contains(page, src) {
+			t.Errorf("the home page does not name %s", src)
 		}
 	}
-	// the one input reaches the shell through the environment alone
-	if n := strings.Count(tmpl, "${{ inputs."); n != 1 || !regexp.MustCompile(`(?m)^\s+PLAY_FINGERPRINT: \$\{\{ inputs\.play_fingerprint \}\}$`).MatchString(tmpl) {
-		t.Errorf("the template uses its input %d times, want once, as PLAY_FINGERPRINT in env", n)
+	if n := strings.Count(page, ": planned.") + strings.Count(page, ": geplant."); n != 6 {
+		t.Errorf("%d sources are marked planned, want the three in each language", n)
 	}
-	uses := regexp.MustCompile(`(?m)^\s+- uses: (\S+)@([0-9a-f]{40}) # (\S+)$`)
-	siteUses := map[string]string{}
-	for _, m := range uses.FindAllStringSubmatch(read(t, "..", "..", ".github", "workflows", "site.yml"), -1) {
-		siteUses[m[1]] = m[2] + " " + m[3]
-	}
-	for _, m := range uses.FindAllStringSubmatch(tmpl, -1) {
-		if want, ok := siteUses[m[1]]; !ok || want != m[2]+" "+m[3] {
-			t.Errorf("%s is pinned %s %s, where site.yml has %q", m[1], m[2], m[3], want)
+	// only these addresses are linked; a listing's address is added with its release
+	allowed := []string{"https://github.com/metaworx/massimo/releases", "https://massimo.metaworx.ch/", "https://github.com/metaworx/massimo", "/privacy.html", "/app-host.css", "#en", "#de"}
+	for _, m := range regexp.MustCompile(`(?i)\b(?:href|src)="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		if !slices.Contains(allowed, m[1]) {
+			t.Errorf("the home page links %s", m[1])
 		}
 	}
-	if n, all := len(uses.FindAllString(tmpl, -1)), strings.Count(tmpl, "uses:"); n != all || n != 3 {
-		t.Errorf("%d of %d actions are pinned by a full commit, want the three", n, all)
+	if !strings.Contains(read(t, "add.html"), `<a href="/">`) {
+		t.Error("/add does not link to the home page for the app")
 	}
 }
 

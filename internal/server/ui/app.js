@@ -27,7 +27,7 @@ const state = {
   eventsOpen: false,
   aptEvents: null, // the apartment's stream, beside the Cube's where an apartment is chosen (connectAptEvents)
   aptEventsOpen: false,
-  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium" },
+  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
   details: {}, // device detail by rf address, fetched on demand
@@ -231,7 +231,7 @@ function clockOffSent(resp, data, sent) {
 // the capability preferences also keeps on the server, so that it follows
 // the user to every browser (login.js, loadPreferences); a setting can be
 // kept for this device only instead, in massimo.device, which then wins.
-const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed"];
+const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed", "toastShown"];
 
 // SETTING_LABELS name each setting's row, for its "only on this device"
 // switch.
@@ -248,6 +248,7 @@ const SETTING_LABELS = {
   iconFactor: "appearance.iconFactor",
   toastStay: "settings.toastStay",
   readingSpeed: "settings.readingSpeed",
+  toastShown: "settings.toastShown",
 };
 
 // SETTING_STORE writes a value as massimo.<key> has always held it; the
@@ -265,6 +266,7 @@ const SETTING_STORE = {
   iconFactor: (v) => (v === "keys" ? null : v),
   toastStay: (v) => (v ? "1" : null),
   readingSpeed: (v) => (v === "medium" ? null : v),
+  toastShown: (v) => (v === 40 ? null : String(v)),
 };
 
 // validSetting is a value of a setting when it is one, else undefined.
@@ -296,6 +298,10 @@ function validSetting(key, v) {
       return typeof v === "boolean" ? v : undefined;
     case "readingSpeed":
       return v === "fast" || v === "medium" || v === "slow" ? v : undefined;
+    case "toastShown": {
+      const n = parseInt(v, 10);
+      return n === 25 || n === 40 || n === 60 ? n : undefined;
+    }
   }
   return undefined;
 }
@@ -303,12 +309,12 @@ function validSetting(key, v) {
 // storedSettings are the user's values as the browser keeps them, the
 // defaults where it keeps none.
 function storedSettings() {
-  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium" };
+  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 };
   const poll = validSetting("poll", readStored("massimo.poll"));
   if (poll !== undefined) s.poll = poll;
   s.expert = readStored("massimo.expert") === "1";
   s.toastStay = readStored("massimo.toastStay") === "1";
-  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "readingSpeed"]) {
+  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "readingSpeed", "toastShown"]) {
     const v = validSetting(k, readStored("massimo." + k));
     if (v !== undefined) s[k] = v;
   }

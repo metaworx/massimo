@@ -1411,7 +1411,9 @@ and no fingerprint is compared.
 It reads the store and the settings `serve` runs with
 (docs/api-v1.md, "The link");
 a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
-for the link to carry that address.
+for the link to carry that address,
+or, where it is not set, gives its certificate files in `MASSIMO_PROXY_CERTS`,
+which name exactly one host.
 System info in the web UI and the app's Server info show the same.
 
 ```bash

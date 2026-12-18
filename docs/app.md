@@ -145,9 +145,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
   a certificate not trusted, a failure as an error;
-  they stack, an error staying until closed
+  they show as a few previews over a pile that counts them by kind,
+  an error staying until closed
   and the others going once read, at the default reading speed, medium,
-  since the app's page has no settings of its own;
+  since the app's page has no settings of its own,
+  and over a box that is open, such as the fingerprint sheet,
+  where the column stands in the box (docs/ui.md, "Toasts");
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.
@@ -862,8 +865,9 @@ An unknown `type` is ignored by the page.
   `packaging/app-host/` (packaging/README.md, "The app's host"):
   the page shows the link's name and addresses as text, sends nothing,
   and has a button that opens the release app with the link's data.
-  They are published by the host's own repository, once the owner has made it,
-  the DNS record and Google Play's signing fingerprint;
+  They are published by a workflow of the host's own repository,
+  `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
+  and Google Play's signing fingerprint is given;
   until the host serves `assetlinks.json`, the `https://` link does not open
   the app by itself, and a link is pasted into the Add form.
 

@@ -1931,6 +1931,12 @@ export interface AppLink {
   qr: string;
   /** The addresses the link holds, in its order */
   addresses: string[];
+  /**
+   * Where link is empty because the proxy's certificate files
+   * (MASSIMO_PROXY_CERTS) give no address, and MASSIMO_PUBLIC_URL is not set,
+   * why: they name several hosts, or only a wildcard; absent otherwise
+   */
+  why?: "proxy_cert_several" | "proxy_cert_wildcard";
 }
 
 /** What System info shows, GET /api/v1/system */
