@@ -82,6 +82,8 @@ object Origins {
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
     internal val serverCalls = setOf(
         "hello", "token", "setToken", "login.status", "login.keep", "login.fingerprint", "login.off", "proof", "connect", "openServerSettings", "openAppSettings",
+        // contract version 12: the codes the server took from this phone (AP AppPages v1.4, Block 17, D31-D)
+        "codeTaken", "codeWasTaken",
     )
 
     private val ipv4 = Regex("""^(\d+)\.(\d+)\.\d+\.\d+$""")

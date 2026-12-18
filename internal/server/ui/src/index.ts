@@ -59,6 +59,7 @@ import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
 import { loadIdentities, userPath } from "./shared/account";
 import { setWebHost } from "./shared/host";
+import { takenCodes } from "./shared/taken";
 import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import type { Passed, Step } from "./shared/second";
@@ -187,6 +188,9 @@ helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts
 speedHost(() => state.settings.readingSpeed);
 stayHost(() => state.settings.toastStay);
 shownHost(() => state.settings.toastShown);
+// The TOTP codes the server took from this page a moment ago (AP AppPages v1.4, Block 17, D31-D): the page's memory, lost at a reload,
+// and in the app the bridge's, which a connect page's Store login shares; an app before the calls leaves the page its own.
+const takenHere = takenCodes();
 // The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
 // the apps' connect page passes its own with each ask.
 setWebHost({
@@ -197,6 +201,29 @@ setWebHost({
   skew: () => serverSkew,
   signedOut: () => !me.peek(),
   inApp: () => !!appBridge(),
+  codeTaken: async (code) => {
+    const b = appBridge();
+    if (b?.codeTaken) {
+      try {
+        await b.codeTaken(code);
+        return;
+      } catch {
+        // the app's record is out of reach: this page's own serves
+      }
+    }
+    takenHere.took(code);
+  },
+  codeWasTaken: async (code) => {
+    const b = appBridge();
+    if (b?.codeWasTaken) {
+      try {
+        return (await b.codeWasTaken(code)) === true;
+      } catch {
+        // as above
+      }
+    }
+    return takenHere.wasTaken(code);
+  },
   endSession: (token) => endSession(token),
   passwordAt: (pending, password) => passwordAtStep<Passed | Step>(pending, password),
   loadMe: () => {
