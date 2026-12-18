@@ -27,6 +27,8 @@ func TestSingleClientDialTimesOutOnLinux(t *testing.T) {
 	}
 
 	go func() {
+		// Built by hand, not through Scale: a pace against the kernel's SYN
+		// retransmit, which a scaled sleep would push the close past.
 		time.Sleep(300 * time.Millisecond)
 		first.conn.Close()
 	}()

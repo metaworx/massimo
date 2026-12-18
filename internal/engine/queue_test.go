@@ -318,9 +318,10 @@ func TestQueueObserverHearsEnqueuedFirst(t *testing.T) {
 	first := q.Enqueue(Command{ID: "a", Lines: []cube.Message{line}})
 	second := make(chan *Ticket, 1)
 	go func() { second <- q.Enqueue(Command{ID: "b", Lines: []cube.Message{line}}) }()
-	// Long enough for a and its gap: a queue that can see b takes it now.
-	// (The observer must not block; this one does, to show the order.)
-	// No end to wait for: a queue that cannot see b idles, silent.
+	// Built by hand, not through Never: no end exists, a queue that cannot see
+	// b idles, silent. The time is long enough for a and its gap: a queue that
+	// can see b takes it now. (The observer must not block; this one does, to
+	// show the order.)
 	time.Sleep(300 * time.Millisecond)
 	close(rec.release)
 	if res := first.Wait(ctx); res.Err != nil {

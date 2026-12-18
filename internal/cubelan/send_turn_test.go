@@ -71,7 +71,8 @@ func TestSendWaitsForTheCommandInFlight(t *testing.T) {
 	first := sendAsync(ctx, c, cube.CmdGetNTP)
 	lines.Await(t, from, "the first f: read", cubewatch.Type('f'))
 	second := sendAsync(ctx, c, cube.CmdGetNTP)
-	// No end to wait for: a Send waiting its turn writes nothing.
+	// Built by hand, not through Never: no end exists, a Send waiting its turn
+	// writes nothing.
 	time.Sleep(100 * time.Millisecond)
 	select {
 	case s := <-second:
@@ -105,6 +106,8 @@ func TestWaitingSendEndsWithItsContext(t *testing.T) {
 	from := lines.Mark()
 	first := sendAsync(ctx, c, cube.CmdGetNTP)
 	lines.Await(t, from, "the first f: read", cubewatch.Type('f'))
+	// Built by hand, not through Scale: the Send waiting its turn ends with
+	// this context, which the product waits out.
 	wctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -139,6 +142,9 @@ func TestWaitingSendEndsWhenTheConnectionDrops(t *testing.T) {
 	first := sendAsync(ctx, c, cube.CmdGetNTP)
 	lines.Await(t, from, "the first f: read", cubewatch.Type('f'))
 	second := sendAsync(ctx, c, cube.Message{Type: 'c', Data: "0a010d"})
+	// Built by hand, not through Eventually: the second Send reaches its wait
+	// for the turn where the test sees no count, log or hook, and a Send after
+	// the Drop fails the same way.
 	time.Sleep(50 * time.Millisecond)
 	srv.Drop()
 	for _, w := range []struct {
@@ -166,10 +172,11 @@ func TestPollSkipsABusyLine(t *testing.T) {
 	from := lines.Mark()
 	held := sendAsync(ctx, c, cube.CmdGetNTP)
 	lines.Await(t, from, "the f: read", cubewatch.Type('f'))
-	// A poll that took the turn first is held as well, and ends with the
-	// reply timeout; the polls after the f: are the ones that matter. No
-	// end to wait for: a poll that finds the line busy writes nothing.
+	// A poll that took the turn first is held as well, and ends with the reply
+	// timeout; the polls after the f: are the ones that matter.
 	polls, warned := lines.Mark(), logs.Mark()
+	// Built by hand, not through Never: no end exists, a poll that finds the
+	// line busy writes nothing.
 	time.Sleep(300 * time.Millisecond)
 	if n := lines.Count(polls, cubewatch.Type('l')); n != 0 {
 		t.Errorf("%d polls written while a command waited for its reply", n)
