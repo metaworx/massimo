@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.32.0)
+# Massimo — Project Contract (v1.33.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -248,6 +248,12 @@ the ones an agent trips over most come first:
   and `docs/testing.md` ("The kit"),
   and the guards (`tools/ui-test/idioms/`, `tools/helpers/`) refuse a copy
   and a name a list lacks.
+  Before the first line of a test, its author reads `docs/testing.md`
+  as far as "The kit by pattern"
+  and looks the helper up by what the test needs ("Which helper do I need?"),
+  not by a name guessed for it;
+  a worktree whose `GUIDELINES/shared` is empty
+  reads the shared rules from the main checkout.
   A flaky test's fix that is a pattern becomes a documented kit helper
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
@@ -370,6 +376,14 @@ the ones an agent trips over most come first:
   completions and fixes for x.y then target `maint/<x.y>`,
   every x.y release is cut there,
   and `main` opens for the next line.
+  A fix is evaluated against every line that still releases (owner, 2026-12-18):
+  it goes to the lowest line whose code has the fault,
+  as a pull request into that `maint/<x.y>`,
+  and is merged upward, line by line, into `main`;
+  it is never merged to `main` first and then backported.
+  What only `main` has is fixed on `main`.
+  The pull request says which lines were checked.
+  A fix of a test alone goes to a line only where that line's old test has the pattern.
   The session that merged into `maint/<x.y>`, or cut a release there,
   merges it upward into `main` with a `merge:` commit and pushes that
   straight away (AP MaintBranch, D1-A);
