@@ -756,6 +756,8 @@
   "applink.qrAlt": "Kod QR linku, który dodaje ten serwer do aplikacji",
   "applink.copy": "Kopiuj link",
   "applink.none": "Serwer nie ma adresu, pod którym telefon mógłby się z nim połączyć: ustaw MASSIMO_PUBLIC_URL albo pozwól mu nasłuchiwać w sieci.",
+  "applink.noneSeveral": "Serwer nie ma adresu, pod którym telefon mógłby się z nim połączyć, bo certyfikat proxy wymienia kilka hostów: ustaw MASSIMO_PUBLIC_URL albo pozwól mu nasłuchiwać w sieci.",
+  "applink.noneWildcard": "Serwer nie ma adresu, pod którym telefon mógłby się z nim połączyć, bo certyfikat proxy ma tylko nazwę z symbolem wieloznacznym (wildcard): ustaw MASSIMO_PUBLIC_URL albo pozwól mu nasłuchiwać w sieci.",
   "applink.loading": "Wczytywanie linku…",
   "applink.failed": "Nie udało się wczytać linku: {error}",
   "applink.link": "Link",

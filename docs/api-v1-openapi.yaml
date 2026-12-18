@@ -7855,6 +7855,10 @@ components:
         link: {type: string, description: "The app's page with the server in the fragment; empty where the server has no address a phone could reach it at, or no store", example: "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&name=massimo"}
         qr: {type: string, description: "The link's QR code, a data URL of a PNG; empty where link is"}
         addresses: {type: array, items: {type: string}, description: "The addresses the link holds, in its order", example: ["https://heating.example.invalid/"]}
+        why:
+          type: string
+          enum: [proxy_cert_several, proxy_cert_wildcard]
+          description: "Where link is empty because the proxy's certificate files (MASSIMO_PROXY_CERTS) give no address, and MASSIMO_PUBLIC_URL is not set, why: they name several hosts, or only a wildcard; absent otherwise"
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system

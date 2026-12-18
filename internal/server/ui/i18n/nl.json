@@ -748,6 +748,8 @@
   "applink.qrAlt": "QR-code van de link die deze server aan de app toevoegt",
   "applink.copy": "Link kopiëren",
   "applink.none": "De server heeft geen adres waarop een telefoon hem kan bereiken: stel MASSIMO_PUBLIC_URL in, of laat hem op het netwerk luisteren.",
+  "applink.noneSeveral": "De server heeft geen adres waarop een telefoon hem kan bereiken, omdat het certificaat van de proxy meerdere hosts noemt: stel MASSIMO_PUBLIC_URL in, of laat hem op het netwerk luisteren.",
+  "applink.noneWildcard": "De server heeft geen adres waarop een telefoon hem kan bereiken, omdat het certificaat van de proxy alleen een jokernaam (wildcard) heeft: stel MASSIMO_PUBLIC_URL in, of laat hem op het netwerk luisteren.",
   "applink.loading": "De link wordt geladen…",
   "applink.failed": "De link kon niet worden geladen: {error}",
   "applink.link": "Link",
