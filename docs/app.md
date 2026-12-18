@@ -151,6 +151,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   since the app's page has no settings of its own,
   and over a box that is open, such as the fingerprint sheet,
   where the column stands in the box (docs/ui.md, "Toasts");
+  a tap or the keyboard opens the pile to show every message,
+  a swipe to the right closes a card,
+  and "Clear all" asks which kinds to clear (docs/ui.md, "The open pile");
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.

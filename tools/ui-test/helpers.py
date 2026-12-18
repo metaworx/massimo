@@ -3595,7 +3595,8 @@ def open_house(page):
 
 
 # A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
-# for the length of its move), in the order of the page, the oldest first; the rest is by its cell's data-state.
+# for the length of its move), in the order of the page, the oldest first (a pile's front card is where the open pile
+# has its foot, whatever its age: the cells' order in the page is not their order on the screen); the rest is by its cell's data-state.
 TOAST = "#toasts .toast-card:not(.leaving)"
 
 
@@ -3644,13 +3645,72 @@ def toast_look(page):
     card, the cards held, the oldest held preview, whether something moves and
     whether time counts, the column's height, "hide previews" (its place and
     whether it is off), whether the bar shows and whether less motion is asked
-    for (`less`, as the store follows the system's setting)."""
+    for (`less`, as the store follows the system's setting), and whether the pile
+    is open (`open`); each card too whether the app took it back while the pile
+    was open (`resolved`, which stays until the pile closes) and whether it is
+    flashing (`flash`: the second after a tap or the keyboard opened the pile by it)."""
     return page.evaluate("MassimoParts.toast.inspect()")
 
 
 def toast_card(page, text):
     """The look (toast_look) of the card whose text starts with text, None where there is none."""
     return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
+
+
+def motion(page, setting):
+    """The system's setting for motion, "reduce" or "no-preference", and the page's store has taken it (`less` of toast_look): the page hears of the
+    change by an event of the browser, in a frame of its own, which the paused clock does not run, so that what a test reads right after
+    emulate_media may be what it was before. Where the setting is what it was, no event comes and the store has it already."""
+    page.emulate_media(reduced_motion=setting)
+    assert wait_until(page, f"MassimoParts.toast.inspect().less === {'true' if setting == 'reduce' else 'false'}", 5), \
+        f"the page's store follows the setting {setting}: {toast_look(page)['less']}"
+
+
+def toast_open(page, want=True, seconds=5):
+    """Waits until the store says the pile of the messages is open (closed, with want False) and the column is drawn and placed there
+    (toasts_placed: its transitions and animations over, the card's flash of a second included), for seconds (scaled) at most, and returns
+    whether it was. The clock may be paused: the store's word is read, no time is waited for."""
+    return wait_until(page, f"MassimoParts.toast.inspect().open === {json.dumps(want)}", seconds) and toasts_placed(page, seconds)
+
+
+def toast_box(page, text):
+    """The box of the card whose text starts with text, once the column is placed (toasts_placed), None where there is none."""
+    assert toasts_placed(page, arrivals_wait=True), f"the column is placed before the box of {text!r} is read"
+    return page.locator(TOAST).filter(has_text=text).bounding_box()
+
+
+def click_in(page, box, fx=0.5, fy=0.5):
+    """A mouse click at fx, fy (shares of its width and height) of box, a bounding box: for what a locator's click would wait for the page's frames to
+    settle, which a paused clock does not run. Returns the point (x, y)."""
+    x, y = box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
+    page.mouse.click(x, y)
+    return x, y
+
+
+def touch_drag(page, x, y, dx=0, dy=0, steps=6, hold_ms=0, lift=True):
+    """A finger put down at x, y and dragged by dx, dy in steps moves, through the browser's own touch events (Input.dispatchTouchEvent): the
+    pointer events and the gestures follow as for a finger. hold_ms is run on the paused clock before the first move (a hold); with lift False
+    the finger stays down, and the call returns what lifts it (touch_lift). Returns None where lifted."""
+    cdp = page.context.new_cdp_session(page)
+
+    def at(kind, px, py):
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": px, "y": py, "id": 1}]})
+    at("touchStart", x, y)
+    if hold_ms:
+        page.clock.run_for(hold_ms)
+    for i in range(1, steps + 1):
+        at("touchMove", x + dx * i / steps, y + dy * i / steps)
+    if not lift:
+        return cdp
+    at("touchEnd", x + dx, y + dy)
+    cdp.detach()
+    return None
+
+
+def touch_lift(held):
+    """Lifts the finger that touch_drag left down (lift False): held is what it returned."""
+    held.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    held.detach()
 
 
 def toast_calm(page, seconds=3):
@@ -3669,6 +3729,31 @@ def toast_calm(page, seconds=3):
             return animations_done(page, "#toasts", seconds, but=".toast-clock")
         page.clock.run_for(100)
     return False
+
+
+def toast_stay(page, text, kind="error"):
+    """A message that stays until closed."""
+    show_toast(page, text, kind=kind, timeout=0)
+
+
+def toast_settle(page):
+    """Every message drawn and placed, and calm (the clock paused: it is run on until nothing moves)."""
+    assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 3), "no message waits"
+    assert toast_calm(page), "calm: nothing moves, nothing guarded"
+
+
+def toast_pile(page, *kinds, prefix="P", fold=True, end=""):
+    """Messages that stay, one of each of kinds, the first the pile's front card, the others previews over it, or with fold (more than one) put
+    into the pile by "hide previews"; each text is the prefix, its number, the kind and end; returns the texts in the order of the pile."""
+    texts = [f"{prefix}{i} {kind}{end}" for i, kind in enumerate(kinds)]
+    for text, kind in zip(texts, kinds):
+        toast_stay(page, text, kind)
+    toast_settle(page)
+    if fold and len(kinds) > 1:
+        page.locator(".toast-hide").click()
+        page.mouse.move(0, 0)
+        toast_settle(page)
+    return texts
 
 
 def toast_counted(page, text, limit_ms=20000, step=100):

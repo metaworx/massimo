@@ -952,6 +952,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `after_pages`:
   the fixture that takes a user or a Cube off the server once the test's pages are closed.
   ("Data removed under the page")
+- `column`:
+  the fixture of the page with its clock paused and the pointer off the column
+  of messages, for the tests of the messages at the foot.
 
 **helpers.py, small helpers of many tests**
 
@@ -988,15 +991,45 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `toast_cards`:
   the messages at the foot with a text in them, as a locator;
   those that are leaving are not among them.
+- `toast_stay`:
+  raises a message that stays until it is closed.
+- `toast_settle`:
+  waits until every message is drawn and placed and the column is calm,
+  on a page whose clock is paused (`toast_calm`).
+- `toast_pile`:
+  raises one message of each kind given, the first the pile's front card,
+  and puts the others into the pile by "hide previews" (or leaves them as
+  previews with `fold` false); returns the texts in the order of the pile.
 - `toast_look`:
-  what the column of messages holds, as the store tells it
-  (`MassimoParts.toast.inspect()`): each card's state
-  (waiting, preview, in the pile hidden or in front), the time it has counted,
-  whether it is guarded or shielded, whether something moves,
-  and whether less motion is asked for
-  (`less`, as the store follows the system's setting).
+  what the column of messages holds,
+  as the store tells it (`MassimoParts.toast.inspect()`):
+  each card's state (waiting, preview, in the pile hidden or in front),
+  the time it has counted, whether it is guarded or shielded,
+  whether something moves, whether less motion is asked for (`less`,
+  as the store follows the system's setting),
+  and whether the pile is open (`open`);
+  each card too whether the app took it back while the pile was open
+  (`resolved`) and whether it flashes (`flash`).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
+- `motion`:
+  emulates the system's setting for motion and waits until the store follows it
+  (see "A setting the page follows by an event").
+- `toast_open`:
+  waits until the store says the pile is open (or closed, with `want` false)
+  and the column is drawn and placed there, the card's flash included;
+  it reads the store, so the clock may be paused.
+- `toast_box`:
+  the box of the card whose text starts with a text,
+  once the column is placed (`toasts_placed`).
+- `click_in`:
+  a mouse click at a share of a box's width and height,
+  where a locator's click would wait for frames that a paused clock does not run.
+- `touch_drag`, `touch_lift`:
+  a finger put down, dragged and lifted through the browser's own touch events
+  (`Input.dispatchTouchEvent`), as a mouse drag would select text instead;
+  a hold is run on the paused clock before the first move,
+  and with `lift` false the finger stays down until `touch_lift`.
 - `toast_calm`:
   runs the paused clock on until nothing of the column moves
   and no card is guarded or shielded,
@@ -1598,12 +1631,12 @@ Block 7):
   until the test lets it go),
   and shows that the card is neither at rest nor placed meanwhile
   and that axe finds nothing once it is let go.
-- **A setting the page follows by an event**
-  (`motion` of `test_toast_column.py`, `LATE_MEDIA`, AP UiCleanup, Block 10):
+- **A setting the page follows by an event** (`motion` of `helpers.py`,
+  `LATE_MEDIA` of `test_toast_column.py`, AP UiCleanup, Block 10):
   the page follows the system's setting for motion
-  (`matchMedia('(prefers-reduced-motion: reduce)')` of the messages' store)
-  by the browser's `change` event,
-  which comes in a frame of its own, not on Playwright's paused clock.
+  (`matchMedia('(prefers-reduced-motion: reduce)')` of the messages' store) by
+  the browser's `change` event, which comes in a frame of its own,
+  not on Playwright's paused clock.
   A test that read the page right after `page.emulate_media`
   and `page.clock.run_for(100)` read what it was before when the frame came late:
   `test_the_line_goes_in_quarters_with_less_motion_followed_live` failed on it in CI,
@@ -1620,7 +1653,44 @@ Block 7):
   The other places of the suite that emulate a media setting wait for what they check already:
   `test_appearance.py` for the page's `blink-on` class,
   `test_second_factor.py` through `settled`,
-  and `test_dots.py` reads a style that the CSS takes from the media query at once.
+  and `test_dots.py` reads a style that the CSS takes from the media query at
+  once.
+- **A finger and a smooth scroll on a paused clock** (`touch_drag`,
+  `touch_lift`, `toast_open`, `click_in`, `motion` of `helpers.py`,
+  `test_toast_pile.py`, AP UiCleanup, Block 11):
+  a mouse drag selects text and never swipes,
+  so a swipe is sent as the browser's own touch events
+  (`Input.dispatchTouchEvent`),
+  which the page takes as a finger's (pointer events with `pointerType` touch);
+  the page's gestures read the time by `performance.now()`,
+  which the paused clock holds,
+  so that a hold of half a second is `page.clock.run_for` before the first move
+  and takes no real time.
+  A scroll the page asks for smooth runs in the browser's own time,
+  not on the page's clock,
+  and a read the moment after the press is a place on its way:
+  a test that reads where the scroll ends emulates less motion first (`motion`),
+  which makes the column's scroll at once, and waits for what it checks;
+  one test lets the scroll run,
+  and waits until the column stands where the instant one ended.
+  The open pile's own animations (the card's flash, its ring,
+  its move in the column) end before a box is read (`toast_open`, `toast_box`:
+  `toasts_placed`),
+  and a click at a place that a locator would wait on frames for is `click_in`.
+  A finger put down on a card again while it springs back from a swipe
+  (its `translate` has a transition) may miss it,
+  so a test waits for `toasts_placed` between two swipes.
+  A finger's scroll is read once three looks 100 ms apart agree (`settled`),
+  not by a pause, and a test that says a finger scrolls nothing drags on the
+  part of the page it names with the page scrolled away from its top,
+  so that both ways of the finger could move it.
+  Preact moves keyed nodes by `moveBefore` where the browser has it,
+  which keeps the focus, and the test browser has it;
+  a test of the path of a browser without it deletes
+  `Element.prototype.moveBefore` by an init script
+  (`own_page(..., init=...)`).
+  Timers the page set (the wheel's bounce lets go after 150 ms)
+  run when the test runs the clock on, never by themselves.
 - **A style read after a change** (`animations_done` of `helpers.py`,
   AP Dropdowns v1.3, Block 8):
   a style that a CSS transition leads to, read the moment after the change,
