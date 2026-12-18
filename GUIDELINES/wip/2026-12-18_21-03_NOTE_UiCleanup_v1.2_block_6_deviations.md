@@ -1,11 +1,11 @@
 # NOTE UiCleanup v1.2: block 6 deviations
 
 What Block 6 does that the plan does not say, or says otherwise,
-what it asks the owner,
+what the owner decided about it,
 what it did not check,
 and what to know when it is merged beside Blocks 5 and 7.
 
-## Waiting for the owner
+## Decided by the owner
 
 - **The × can wrap alone onto one more line at 390 px.**
   The × is Block 3's: inline after the text, 24 px wide with a 4 px margin, no height of its own.
@@ -20,17 +20,35 @@ and what to know when it is merged beside Blocks 5 and 7.
   The fix would reserve the × beside the text
   (padding on `.result-closable`, the × placed at the top right),
   which also moves it away from a short text.
-  Recommendation: keep it as it is until a real phone shows it in a dialog that matters.
-- **Three dialog errors have no colour.**
-  `.password-ask-error`, `.second-error` and `.unlock-error` carry the class `bad`
-  but no rule colours them, so they were and stay in the text's colour,
+  The owner confirmed: keep it as it is until a real phone shows a problem.
+- **The error lines have the error colour.**
+  `.password-ask-error`, `.second-error` and `.unlock-error` carried the class `bad`
+  but no rule coloured them, so they stood in the text's colour,
   where `.sb-restore-dialog p.bad`, `.repair-result.bad` and `.cubes-msg.bad` are red.
-  Block 6 keeps the look and adds no colour.
-  One rule per class, in the colour the others use, would make them red.
-  Recommendation: add it, in a block of its own or with Block 7's states and hints.
+  The owner confirmed the rule, and it is built:
+  the commit `fix(ui): The errors of dialogs and forms are in the error colour (UiCleanup Block 6)`
+  gives each class a `.bad` rule in `--bad`, the token the other lines use,
+  so that the light and the dark theme and the colour schemes follow it.
+  The same gap was found in six more lines, each given its rule:
+  `login-code-error`, `login-keep-failed-text`, `keep-open-msg`, `new-box-msg`,
+  `restore-result` (a Cube's restore that was not seen to its end) and `repair-name-note`.
+  Two lines that carry `bad` keep their own colours:
+  the new box's refusal (`new-box-refused`), which stands in a notice with the notice's pair of colours,
+  and the update question's answer (`update-ask-said`), which is the warning's amber.
+  `assert_error_colour` of the test kit reads each line's colour
+  against an ordinary result line's error in the same page, in light and in dark,
+  and axe finds nothing in either in the password's dialog, the sign-in card
+  (its second step and its one-time code) and the unlock dialog;
+  it is called where each flow shows its error.
 
 ## Where the work went differently
 
+- Main's AppPages Block 17 says a code the server took a moment ago was used,
+  in the code's form, where it said it was wrong.
+  That line is said through `useStep`, so it has the × and the focus back in the field like the wrong code's;
+  the two new cases of `test_second_factor.py` that say it check this,
+  one of them for the line said late, once the app's bridge has answered.
+  Nothing else that main brought since draws an error by hand.
 - Two lines that explain a pending choice get a × as the plan's table says:
   `login-keep-failed-text` (the app could not keep the login)
   and `repair-refused` ("Not now: ..." in the place of Run…).
