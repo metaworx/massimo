@@ -479,6 +479,12 @@ func (s *Server) mayRegister(r *http.Request, st *store.Store, name string) erro
 	if err != nil {
 		return userFail(err)
 	}
+	a := s.accessOf(r.Context(), p, name)
+	if ok && a.hides(u) {
+		// a user a scoped maker did not make is none for it: a name it may
+		// add, as for one that is not there (AP Apartments v1.4, D55-A)
+		ok = false
+	}
 	if ok {
 		// An integration's user, in every mode, an open server's included.
 		if err := noWayIn(u); err != nil {
@@ -491,7 +497,6 @@ func (s *Server) mayRegister(r *http.Request, st *store.Store, name string) erro
 		}
 		return nil
 	}
-	a := s.accessOf(r.Context(), p, name)
 	switch {
 	case ok && (a.maySetPassword(u) || a.self):
 		return nil

@@ -20,4 +20,7 @@ var (
 	codeScopeNotEnforced        = errorCode("scope_not_enforced", "stays are not given yet: the server does not enforce an apartment's scope")
 	codeOwnerUnscoped           = errorCode("owner_unscoped", "an owner is never scoped: it takes no stay")
 	codeIntegrationUserUnscoped = errorCode("integration_user_unscoped", "an integration's user takes the scope of its linked user: give the stay to that user")
+	codeScopeChainTooDeep       = errorCode("scope_chain_too_deep", "the chain of who made whom is too long or broken (at most %d)", "limit")
+	codeStayOutsideYours        = errorCode("stay_outside_yours", "a stay is given to a user you made, in an apartment of yours, and within your own stay there")
+	codeUserFlagsClearOnly      = errorCode("user_flags_clear_only", "bound_by_maker and scoped are cleared with false, never set, and never at a user's creation")
 )

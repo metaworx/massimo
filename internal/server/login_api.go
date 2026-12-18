@@ -80,6 +80,12 @@ type userView struct {
 	// linked to this one.
 	Integration *userIntegration `json:"integration,omitempty"`
 	Links       []userLink       `json:"links,omitempty"`
+	// BoundByMaker says that the user was made by a scoped user, whose scope
+	// bounds its own (P4); Scoped that the user held a stay, and stays scoped
+	// where none remains (D56-A). An unscoped holder of users clears either
+	// with false (PUT /api/v1/users/{name}); AP Apartments v1.4, Block 9.
+	BoundByMaker bool `json:"bound_by_maker"`
+	Scoped       bool `json:"scoped"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,
@@ -298,7 +304,7 @@ func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
 		changedAt = optTime(u.PasswordChangedAt)
 	}
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt), BoundByMaker: u.BoundByMaker, Scoped: u.Scoped}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it

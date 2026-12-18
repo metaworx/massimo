@@ -1494,6 +1494,11 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 	if capability == "users" && (p.has("guests") || p.has("passwords") || p.has("integrations") || selfOf(p, r.PathValue("name"))) {
 		return true
 	}
+	if capability == "guests" && p.has("apartments") && isStayRoute(r) {
+		// The stay routes are a scoped maker's too, which holds guests, and
+		// stay an unscoped holder of apartments's (stay_maker.go).
+		return true
+	}
 	if capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}" && p.has("structure") {
 		// A move: the handler asks for structure with room_id and rename with name.
 		return true
@@ -1504,6 +1509,13 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 		return true
 	}
 	return false
+}
+
+// isStayRoute says that r is one of the three stay routes (apartments_api.go),
+// which a scoped maker holds with guests and an unscoped holder of
+// apartments (allowed) as before.
+func isStayRoute(r *http.Request) bool {
+	return strings.Contains(r.Pattern, "/apartments/{id}/users/{name}/stays")
 }
 
 // authorize checks a request to an /api route registered with a
@@ -1671,6 +1683,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			instead = []string{"guests", "passwords", "integrations"}
 		case capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}":
 			instead = []string{"structure"}
+		case capability == "guests" && isStayRoute(r) && !p.scoped():
+			// the stay routes were apartments' before a maker held them
+			capability, instead = "apartments", []string{"guests"}
 		}
 		refuseMissing(w, p, capability, instead...)
 		return p, false // the audit names who was refused

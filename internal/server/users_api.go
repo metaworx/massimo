@@ -57,6 +57,11 @@ type userRequest struct {
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
+	// BoundByMaker and Scoped are cleared by false, and by an unscoped
+	// holder of users alone (PUT only; AP Apartments v1.4, Block 9, P4,
+	// D56-A); true is refused.
+	BoundByMaker *bool `json:"bound_by_maker"`
+	Scoped       *bool `json:"scoped"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -432,7 +437,32 @@ func (a access) ranks(role string) bool {
 // through an integration manages its own integration's guests alone and
 // no holder of guests of no integration an integration's.
 func (a access) guestOf(u store.User) bool {
-	return a.guests && u.Role == store.RoleGuest && u.IntegrationID == a.integration
+	return a.guests && u.Role == store.RoleGuest && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
+}
+
+// makerOnly says that the principal's guests reaches the users it made alone:
+// it is scoped (AP Apartments v1.4, Block 9, D36-A, D55-A). An unscoped
+// holder of guests reaches every guest as before. A call through an
+// integration is the acting user's.
+func (a access) makerOnly() bool {
+	return a.guests && a.p.scoped()
+}
+
+// made says that the principal's user made u: u was invited by it. A user
+// of no maker, an integration's and a provider's among them, is made by
+// nobody.
+func (a access) made(u store.User) bool {
+	return a.p.named() && u.InvitedBy != 0 && u.InvitedBy == a.p.user.ID
+}
+
+// hides says that u is no user for the principal: it is a scoped holder of
+// guests, u is not one it made, and the name is not its own. The users
+// routes then answer exactly as for a user that does not exist (404
+// user_unknown, one body for both), so that no answer tells it whose account
+// a name is: only that it is taken is known, as POST /users answers 409
+// user_exists.
+func (a access) hides(u store.User) bool {
+	return a.makerOnly() && !a.made(u) && !a.self
 }
 
 // integrationsOf says whether integrations reaches user u (AP
@@ -749,7 +779,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	n := st.Namer()
 	n.Seed(users...)
 	for _, u := range users {
-		self := selfOf(p, u.Name)
+		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
 			v := s.viewUserOf(r, st, n, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
@@ -777,6 +807,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	p := principalOf(r)
+	if req.BoundByMaker != nil || req.Scoped != nil {
+		return refuse(http.StatusBadRequest, codeUserFlagsClearOnly)
+	}
 	u := store.User{Name: req.Name}
 	if req.DisplayName != nil {
 		u.DisplayName = strings.TrimSpace(*req.DisplayName)
@@ -829,6 +862,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
 		}
 		// A user made by a scoped one is scoped (P4), and an owner never is.
+		// Defense in depth: the rank rule above refuses the role owner to a
+		// scoped maker first (403 role_owner_only), as the owner role is none
+		// it outranks.
 		if u.Role == store.RoleOwner && p.scoped() {
 			return refuse(http.StatusBadRequest, codeOwnerUnscoped)
 		}
@@ -896,6 +932,18 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	if errors.Is(err, store.ErrNoRole) {
 		return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 	}
+	if by != 0 {
+		// The maker's own chain is as long as a scope follows, or cannot be
+		// followed (a cycle, a maker's row that is missing): a user made now
+		// would be born with the empty set. A maker that is gone makes no one,
+		// and is answered as a scope that cannot be read of a user that is gone.
+		if errors.Is(err, store.ErrScopeChainTooDeep) {
+			return refuse(http.StatusBadRequest, codeScopeChainTooDeep, store.MaxScopeDepth)
+		}
+		if errors.Is(err, store.ErrNoUser) {
+			return scopeFailure(err)
+		}
+	}
 	if err != nil {
 		return passwordFail(err)
 	}
@@ -950,6 +998,9 @@ func (s *Server) targetUser(r *http.Request, st *store.Store, selfOK bool, need 
 		return store.User{}, access{}, refuse(http.StatusNotFound, codeUserUnknown, name)
 	}
 	a := s.accessOf(r.Context(), principalOf(r), u.Name)
+	if a.hides(u) {
+		return store.User{}, access{}, refuse(http.StatusNotFound, codeUserUnknown, name)
+	}
 	n := needManage
 	if len(need) > 0 {
 		n = need[0]
@@ -1020,6 +1071,20 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// Without mayManage a principal changes its own name and password,
 	// or with passwords another's password alone.
 	manage := a.mayManage(u)
+	if req.BoundByMaker != nil || req.Scoped != nil {
+		// Only an unscoped holder of users that outranks the user frees it of
+		// its bound or its flag, and only by false: a bound or a flag is
+		// never set by hand (AP Apartments v1.4, Block 9, P4, D56-A).
+		if !a.all || p.scoped() || !manage {
+			return a.manageFail(u, "users")
+		}
+		if req.BoundByMaker != nil && *req.BoundByMaker || req.Scoped != nil && *req.Scoped {
+			return refuse(http.StatusBadRequest, codeUserFlagsClearOnly)
+		}
+	}
+	// A clear of a flag the user does not have is no change: it asks nothing,
+	// writes no audit line and wakes no stream.
+	clears := req.BoundByMaker != nil && u.BoundByMaker || req.Scoped != nil && u.Scoped
 	if !manage && (req.Role != nil || req.Disabled != nil || len(req.ExpiresAt) > 0 || req.DisplayName != nil && !a.self) {
 		return a.manageFail(u, "users")
 	}
@@ -1141,11 +1206,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// or record and a role beyond its own are the switch's (askManage,
 	// Block 12, D26-A, D45-A), unless the request gives more as well.
 	givesTo := func(u store.User) bool {
-		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
+		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u) || clears
 	}
 	gives := givesTo(u)
 	kindFor := func(u store.User) askKind {
-		if !a.self && !more(u) {
+		if !a.self && !more(u) && !clears {
 			return askManage
 		}
 		return askGive
@@ -1272,6 +1337,24 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		s.tookOwnCode(r, own)
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
+		s.streamNudge.nudge()
+	}
+	if clears {
+		// A scope widens: the user's own streams, and its makers', look again
+		// at once. Each is one write, and the copy a flag's end makes for the
+		// users it bounds is written with it (store.ClearScoped).
+		if req.BoundByMaker != nil && u.BoundByMaker {
+			if u, err = st.ClearBound(ctx, u.Name, by); err != nil {
+				return userFail(err)
+			}
+			auditChange(r, "bound_by_maker", true, false)
+		}
+		if req.Scoped != nil && u.Scoped {
+			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
+				return userFail(err)
+			}
+			auditChange(r, "scoped", true, false)
+		}
 		s.streamNudge.nudge()
 	}
 	if setsPassword {

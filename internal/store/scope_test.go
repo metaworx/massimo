@@ -851,3 +851,66 @@ func TestScopeAcrossADaylightSavingChange(t *testing.T) {
 	b.clock.Add(90 * time.Minute) // 02:00 UTC: the end
 	wantRooms(t, b, "bob at the end", b.scope(t, "bob"), "{}")
 }
+
+// ClearBound frees a user of its maker's bound: the flag and the copy go in
+// one write, and no copy is made in its place (AP Apartments v1.4, Block 9,
+// part 9e).
+func TestScopeClearBoundFreesTheUser(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newScopeBox(t)
+	b.stay(t, "casa", "mia", lh(0), "")
+	b.make(t, "dave", RoleManager, "mia")
+	wantRooms(t, b, "dave bound", b.scope(t, "dave"), "{1}")
+	if !b.user(t, "dave").BoundByMaker {
+		t.Fatal("dave was made by a scoped maker and is not bound")
+	}
+	// the maker goes: dave holds a copy of its scope
+	if err := b.s.DeleteUser(ctx, "mia", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.bounds(t, "dave"); len(got) != 1 {
+		t.Fatalf("copy: %v", got)
+	}
+	u, err := b.s.ClearBound(ctx, "dave", 0)
+	if err != nil || u.BoundByMaker {
+		t.Fatalf("clear: %+v %v", u, err)
+	}
+	if got := b.bounds(t, "dave"); len(got) != 0 {
+		t.Errorf("the copy stays after the bound is cleared: %v", got)
+	}
+	if sc := b.scope(t, "dave"); sc != nil {
+		t.Errorf("dave, freed: %+v", sc)
+	}
+	// again is no change, and an unknown user is ErrNoUser
+	if _, err := b.s.ClearBound(ctx, "dave", 0); err != nil {
+		t.Errorf("again: %v", err)
+	}
+	if _, err := b.s.ClearBound(ctx, "nobody", 0); !errors.Is(err, ErrNoUser) {
+		t.Errorf("unknown: %v", err)
+	}
+}
+
+// ClearBound that ends a maker's scope writes the copy of its last scope for
+// the users it bounds, as ClearScoped does (Q1): xman, made by a scoped
+// maker and with no stay, is unscoped when freed, and yman, made by xman,
+// keeps the rooms xman had.
+func TestScopeClearBoundCopiesForTheUsersItBounds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newScopeBox(t)
+	b.stay(t, "casa", "mia", lh(0), "")
+	b.make(t, "xman", RoleManager, "mia")
+	b.make(t, "yman", RoleManager, "xman")
+	wantRooms(t, b, "yman bound twice", b.scope(t, "yman"), "{1}")
+	if _, err := b.s.ClearBound(ctx, "xman", 0); err != nil {
+		t.Fatal(err)
+	}
+	if sc := b.scope(t, "xman"); sc != nil {
+		t.Errorf("xman, freed: %+v", sc)
+	}
+	if got := b.bounds(t, "yman"); len(got) != 1 || got[0] != b.rooms[0].UUID {
+		t.Errorf("yman's copy: %v", got)
+	}
+	wantRooms(t, b, "yman after the copy", b.scope(t, "yman"), "{1}")
+}

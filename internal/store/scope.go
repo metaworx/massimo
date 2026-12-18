@@ -585,6 +585,49 @@ func (s *Store) keepBounds(ctx context.Context, tx *sql.Tx, id int64, change fun
 	return s.copyBounds(ctx, tx, users, before)
 }
 
+// ClearBound clears users.bound_by_maker of the user and deletes its copy of a
+// maker's scope (user_bounds), in one transaction (P4, Q1): the user is bound
+// by no maker any more, so its own scope alone applies, and it is unscoped
+// where it has none. Where that ends the user's scope, the users it bounds get
+// the copy of its last one, as ClearScoped has it (keepBounds). The server
+// reserves it for an unscoped holder of users. A user that is not bound is no
+// change.
+func (s *Store) ClearBound(ctx context.Context, name string, by int64) (User, error) {
+	if err := s.writable(); err != nil {
+		return User{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, fmt.Errorf("store: user %s: %w", name, err)
+	}
+	defer tx.Rollback()
+	u, ok, err := s.user(ctx, tx, name)
+	if err != nil {
+		return User{}, err
+	}
+	if !ok {
+		return User{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if u.BoundByMaker {
+		err = s.keepBounds(ctx, tx, u.ID, func() error {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET bound_by_maker = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+				s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `DELETE FROM user_bounds WHERE user_id = ?`, u.ID)
+			return err
+		})
+		if err != nil {
+			return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
+	out, _, err := s.User(ctx, u.Name)
+	return out, err
+}
+
 // ClearScoped clears the sticky flag of the user (D56-A): its own scope then
 // applies again only where its role carries the guest flag or it holds a
 // stay row. It is the one way the flag goes. The server reserves it for an

@@ -356,10 +356,12 @@ type askRoute struct {
 // askRoutes is every write route registered with users, passwords,
 // guests, roles, roles.disable, capabilities, auth, integrations,
 // settings, backup.server or owner, and every write route of the users
-// and their identities, in the order of docs/api-v1.md's table.
+// and their identities, in the order of docs/api-v1.md's table. The stay
+// routes are under guests since a scoped maker gives stays (AP Apartments
+// v1.4, Block 9e); they ask nothing, as Block 4 has it.
 var askRoutes = []askRoute{
 	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
-	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
 	{"POST /api/v1/users/{name}/second-factor", "always", "–"},
@@ -422,4 +424,7 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/setup/backup/fetch", "–", "always: the open server alone"},
 	{"POST /api/v1/setup/backup/plan", "–", "always: the open server alone"},
 	{"POST /api/v1/setup/backup/restore", "–", "always: the open server alone"},
+	{"POST /api/v1/apartments/{id}/users/{name}/stays", "–", "always"},
+	{"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "–", "always"},
+	{"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "–", "always"},
 }

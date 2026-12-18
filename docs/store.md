@@ -3640,7 +3640,10 @@ which is a scope that grants no room.
   a removed apartment and a restore never clear it,
   so none unscopes a user by accident.
   `Store.ClearScoped` is the one way,
-  which the server reserves for an unscoped holder of `users` in a later part.
+  which the server reserves for an unscoped holder of `users`
+  (`PUT /api/v1/users/{name}` with `"scoped": false`, part 9e).
+  `Store.ClearBound` clears `bound_by_maker` and the copy the same way
+  (`"bound_by_maker": false`).
   Where the flag, a row and the guest flag are all gone, the user is unscoped.
   The migration flags every user that holds a stay row.
   **A restore** replaces the stay rows (scope `apartments`) and the flag (scope
@@ -3657,7 +3660,7 @@ which is a scope that grants no room.
   `user_bounds` for every user it bounds (`invited_by` is the maker
   and `bound_by_maker` is set, not removed):
   the rows of each are replaced by the scope's room uuids.
-  The writes are `DeleteUser` and `ClearScoped`,
+  The writes are `DeleteUser`, `ClearScoped` and `ClearBound`,
   and `EndStay` where it deletes a stay row (`keepBounds`),
   each writing only where the user had a scope before and has none after.
   So **a stay that ends with the clock writes nothing**;

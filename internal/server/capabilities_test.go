@@ -307,6 +307,14 @@ func TestRolesAgainstRoutes(t *testing.T) {
 					missing = "apartments"
 				}
 			}
+			if strings.Contains(r.path, "/users/{name}/stays") {
+				// the stay routes are guests' for a scoped maker, and an unscoped
+				// caller needs apartments, as before a maker held them (9e)
+				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
+				if role == store.RoleGuest {
+					want, missing = false, "guests" // scoped: it holds guests or not
+				}
+			}
 			if r.capability == capOwner {
 				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
 				if want != !refused {

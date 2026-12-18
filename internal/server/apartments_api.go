@@ -10,7 +10,9 @@ package server
 // are read in the apartment's zone (D51-E): its own, else the server's
 // setting server.time_zone. Every route needs the
 // capability apartments, which only the owner holds by default and no
-// integration may:
+// integration may; the three stay routes are registered with guests, which a
+// scoped maker holds (stay_maker.go), and give an unscoped holder of
+// apartments as before:
 //
 //	GET, POST    /api/v1/apartments
 //	GET, PUT, DELETE  /api/v1/apartments/{id}                       {id}: the key or the uuid
@@ -504,13 +506,22 @@ func (s *Server) stayUser(r *http.Request, st *store.Store, ending bool) (store.
 	if !ok {
 		return store.User{}, refuse(http.StatusNotFound, codeUserNotFound)
 	}
-	switch {
-	case u.IntegrationID != 0:
-		return store.User{}, refuse(http.StatusBadRequest, codeIntegrationUserUnscoped)
-	case u.Role == store.RoleOwner:
-		return store.User{}, refuse(http.StatusBadRequest, codeOwnerUnscoped)
+	if err := stayRefused(u); err != nil {
+		return store.User{}, err
 	}
 	return u, nil
+}
+
+// stayRefused is the refusal of a user that takes no stay: an integration's,
+// which takes its linked user's scope, and an owner, who is never scoped.
+func stayRefused(u store.User) error {
+	switch {
+	case u.IntegrationID != 0:
+		return refuse(http.StatusBadRequest, codeIntegrationUserUnscoped)
+	case u.Role == store.RoleOwner:
+		return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+	}
+	return nil
 }
 
 // uuidShape is the form of a uid in a path.
@@ -556,6 +567,9 @@ func (s *Server) putStay(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) error {
+	if err := stayCapability(principalOf(r)); err != nil {
+		return err
+	}
 	if err := s.stayGuard(); err != nil {
 		return err
 	}
@@ -564,8 +578,17 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 		return err
 	}
 	ref := r.PathValue("id")
-	u, err := s.stayUser(r, st, false)
+	p := principalOf(r)
+	mk, err := s.stayMaker(r, st, ref)
 	if err != nil {
+		return err
+	}
+	var u store.User
+	if mk != nil {
+		if u = mk.user; stayRefused(u) != nil {
+			return stayRefused(u)
+		}
+	} else if u, err = s.stayUser(r, st, false); err != nil {
 		return err
 	}
 	var req stayRequest
@@ -576,7 +599,25 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 	if err != nil {
 		return err
 	}
-	by := principalOf(r).userID()
+	if mk != nil {
+		// an end-only stay starts at its row's creation, which a change keeps
+		created := st.Now()
+		if id != "" {
+			rows, err := st.StaysOf(r.Context(), u.UUID)
+			if err != nil {
+				return userFail(err)
+			}
+			for _, row := range rows {
+				if row.ID == id && row.ApartmentUUID == mk.apt.UUID {
+					created = row.CreatedAt
+				}
+			}
+		}
+		if err := mk.within(r.Context(), st, p, starts, ends, created); err != nil {
+			return err
+		}
+	}
+	by := p.userID()
 	var stay store.Stay
 	if id == "" {
 		stay, err = st.AddStay(r.Context(), ref, u.UUID, starts, ends, by)
@@ -592,6 +633,7 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 	auditTarget(r, "apartment:"+stay.ApartmentKey)
 	auditSubject(r, staySubject(stay.ApartmentKey, u.Name, stay))
 	s.proxyAlert(r.Context(), proxyAlertStay) // a stay may make the first user of an apartment
+	s.streamNudge.nudge()                     // the user's streams look at their scope again at once
 	s.log.Info("stay saved", "apartment", stay.ApartmentKey, "user", u.Name, "stay", stay.ID, "remote", s.clientIP(r))
 	status := http.StatusOK
 	if id == "" {
@@ -605,6 +647,9 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 // a current stay is ended at now, a coming one deleted, a past one refused
 // (409 stay_past) unless purge=true, which deletes it.
 func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
+	if err := stayCapability(principalOf(r)); err != nil {
+		return err
+	}
 	if err := s.stayGuard(); err != nil {
 		return err
 	}
@@ -613,8 +658,17 @@ func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ref, id := r.PathValue("id"), r.PathValue("stay")
-	u, err := s.stayUser(r, st, true)
+	p := principalOf(r)
+	mk, err := s.stayMaker(r, st, ref)
 	if err != nil {
+		return err
+	}
+	var u store.User
+	if mk != nil {
+		if u = mk.user; stayRefused(u) != nil {
+			return stayRefused(u)
+		}
+	} else if u, err = s.stayUser(r, st, true); err != nil {
 		return err
 	}
 	purge := false
@@ -624,6 +678,10 @@ func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
 		purge = true
 	default:
 		return fail(http.StatusBadRequest, "purge is true or false")
+	}
+	if purge && mk != nil {
+		// a purge takes a past stay out of the record: apartments' alone
+		return refuseCapability(p, "apartments", refuse(http.StatusForbidden, codeCapabilityRequired, "apartments"))
 	}
 	stay, deleted, err := st.EndStay(r.Context(), ref, u.UUID, id, purge, principalOf(r).userID())
 	if err != nil {
@@ -635,6 +693,7 @@ func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "apartment:"+stay.ApartmentKey)
 	auditSubject(r, staySubject(stay.ApartmentKey, u.Name, stay))
 	s.proxyAlert(r.Context(), proxyAlertStay) // the last stay may have ended
+	s.streamNudge.nudge()                     // the user's streams look at their scope again at once
 	s.log.Info("stay ended", "apartment", stay.ApartmentKey, "user", u.Name, "stay", stay.ID, "deleted", deleted, "remote", s.clientIP(r))
 	out := map[string]any{"ok": true, "deleted": deleted, "id": stay.ID}
 	if !deleted {

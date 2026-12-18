@@ -325,7 +325,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
@@ -340,7 +340,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
-| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
+| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -610,7 +610,7 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
-| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
@@ -673,6 +673,9 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/fetch` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
+| `POST /api/v1/apartments/{id}/users/{name}/stays` | – | always |
+| `PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
+| `DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
 
 - **A session** is not asked within 5 minutes after a password was entered on it:
   a sign-in by a password (OPAQUE included) or through a provider marks the
@@ -1421,8 +1424,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
 | `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
 | `scope_not_enforced` | 501 | – | a stay route, while the guard stands: nothing is written |
-| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped; the role `owner` given to a user that is scoped, or to a new user by a scoped one |
+| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped; the role `owner` given by `PUT /api/v1/users/{name}` to a user that is scoped |
 | `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
+| `stay_outside_yours` | 400 | – | a scoped maker gives a stay for a user it did not make (or no user has), in an apartment outside its scope, or beyond its own stay there |
+| `scope_chain_too_deep` | 400 | `limit` | a scoped maker whose own chain of makers is `limit` (8) users long, or cannot be followed (a cycle, a missing maker), makes a user |
+| `user_flags_clear_only` | 400 | – | `bound_by_maker` or `scoped` is set to `true`, or either is sent to `POST /api/v1/users` |
 
 A start that is not before its end,
 an end that is not after now and a key that breaks the rule are `400` with no code of their own.
@@ -2717,6 +2723,67 @@ it is absent for a user without a password
 and for a password set before the server kept the date.
 The move of a password to `auth_version` 2 at a sign-in ("The sign-in by
 OPAQUE") leaves it, the password being the same.
+`bound_by_maker` says that the user was made by a scoped user,
+whose scope bounds its own (P4),
+and `scoped` that the user has held a stay and stays scoped where none remains (D56-A):
+both are always present, `false` for a user that is neither.
+Only an unscoped holder of `users` that outranks the user clears either,
+by `PUT` with `"bound_by_maker": false` and/or `"scoped": false`
+(AP Apartments v1.4, Block 9, part 9e):
+
+- `bound_by_maker` cleared takes the copy of its maker's last scope with it
+  (docs/store.md section 6), in one write;
+  the user's own scope alone applies then, and it is unscoped where it has none;
+  where that ends its scope, the users it made hold the copy of its last one (Q1);
+- `scoped` cleared ends the user's scope where it has no stay row
+  and its role is no guest role;
+  where that ends its scope, the users it made hold the copy of its last one,
+  as where it was removed;
+- a clear of a flag the user does not have is no change:
+  it asks no password, writes no audit line and wakes no stream;
+- `true` is `400 user_flags_clear_only`, as is either field in a `POST`:
+  a bound or a flag is never set by hand, the server sets them;
+- a scoped caller, one without `users` and one that does not outrank the user
+  is `403` as for any change of the user (`capability_required`, `role_beyond_yours`);
+- the change asks for the password, as a role beyond the user's does,
+  since it widens what the user reaches ("The password asked again");
+  it is audited with `bound_by_maker` and `scoped` from `true` to `false`
+  in its change line (`user.update`),
+  and the running streams look at their scope again at once.
+
+No route re-parents a bound user or gives it another maker.
+
+**A scoped maker (AP Apartments v1.4, Block 9, part 9e; D36-A, D55-A).**
+A scoped holder of `guests` manages the users it made alone,
+those whose `invited_by` is its user (through an integration, the user it acts as):
+
+- `GET /api/v1/users` lists those users and no other, not even its own;
+- every `/api/v1/users/{name}/…` route it passes
+  (the user's keys, its password, its second factor, its one-time code and its identities)
+  answers for such a user only;
+  for any other user it answers `404 user_unknown` with the body of a name that does not exist,
+  so that no answer tells it whose account that is,
+  and `POST …/register` takes such a name as one it may add;
+  only that a name is taken is known to it, as `POST /api/v1/users` answers
+  `409 user_exists` for a taken name;
+- it may give a one-time code to a user it made
+  (`POST …/{name}/second-factor/code`)
+  and reset its second factor (`DELETE …/{name}/second-factor`),
+  and to no other user,
+  within the rank rule and a session that is not limited, as an unscoped manager does;
+- it makes users through `POST /api/v1/users`, the role `guest` alone;
+  a user made while it is scoped is bound by it (`bound_by_maker`),
+  and the role `owner` is `403 role_owner_only`, the rank rule refusing first;
+- a maker whose own chain of makers is 8 users long makes none:
+  `400 scope_chain_too_deep` with `limit` 8,
+  since the user would be born with the empty set;
+  a chain that cannot be followed (a cycle) is the same;
+  a maker that is removed makes none either
+  (`401 token_wrong`, as a scope that cannot be read of a user that is gone).
+
+An unscoped holder of `guests` still reaches every guest, as before.
+Which routes a scoped principal reaches at all is Block 10's table;
+the narrowing here is the handlers' own, which that table's `maker` mode names.
 
 `POST /api/v1/users` creates one:
 
@@ -3817,6 +3884,32 @@ the rest of the routes work. Behind the guard they also refuse
 an owner (`400 owner_unscoped`: an owner is never scoped) and an integration's user
 (`400 integration_user_unscoped`: it takes its linked user's scope;
 give the stay to that user).
+
+**A scoped maker's stays (Block 9, part 9e).** The three stay routes are
+registered with `guests`, which a scoped maker holds,
+and pass an unscoped holder of `apartments` as before
+(a caller that is not scoped and holds neither is `403 capability_required` for `apartments`,
+a scoped one without `guests` for `guests`;
+an unscoped holder of `guests` alone is `403` for `apartments`).
+A scoped holder of `guests` gives, changes and ends stays
+only for a user it made, in an apartment of its scope,
+and within its own stay there:
+the stay's stretch, an open end open,
+must lie inside the stays the maker holds in that apartment
+(joined where they touch;
+where the maker is bound by its own maker, cut by that maker's stays too;
+a maker whose own maker was removed has no window, the copy holding rooms and no times).
+An end-only stay starts at its row's creation, which a change keeps.
+Anything else is `400 stay_outside_yours`:
+another apartment, a stay that begins before or ends after its own,
+a user it did not make, and a name no user has, all alike.
+An owner is still `400 owner_unscoped` and an integration's user
+`400 integration_user_unscoped` for a user it made;
+`purge=true` stays `apartments`' (`403 capability_required`).
+Each write nudges the streams,
+so that the user's own stream looks at its scope again at once.
+Until Block 12 removes the guard every one of these answers `501 scope_not_enforced`
+first, whoever may call them, and writes nothing.
 
 Each change is an audit row and a line of the log's configuration
 (`apartment.add`, `apartment.update`, `apartment.remove`, `apartment.room_add`,

@@ -269,6 +269,19 @@ export interface UserChange {
    * purpose proof, in place of current_password
    */
   proof?: string;
+  /**
+   * false clears the bound its maker's scope puts on the user, with the copy of
+   * that scope (user_bounds), in one write: an unscoped holder of users that
+   * outranks the user only, asked for the password; true is 400
+   * user_flags_clear_only, as it is in a POST
+   */
+  bound_by_maker?: boolean;
+  /**
+   * false clears the sticky scoped flag (D56-A): the same holder, the same ask;
+   * true is 400 user_flags_clear_only. Where it ends the user's scope, the
+   * users it made hold the copy of its last scope
+   */
+  scoped?: boolean;
 }
 
 export interface Role {
@@ -1023,6 +1036,16 @@ export interface User {
   updated_at: string;
   /** @format date-time */
   last_login_at?: string;
+  /**
+   * The user was made by a scoped user, whose scope bounds its own (P4); an
+   * unscoped holder of users clears it with PUT
+   */
+  bound_by_maker: boolean;
+  /**
+   * The user has held a stay and stays scoped where none remains (D56-A); an
+   * unscoped holder of users clears it with PUT
+   */
+  scoped: boolean;
   /**
    * In the users routes' answers: what the caller may do with the user, change
    * it beyond its own name and password (manage) or set its password
