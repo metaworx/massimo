@@ -445,7 +445,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
-| Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d`, also through a variable assigned from `time.Since(start)` or `time.Now().Sub(start)`, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
+| Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` or `time.Now().Sub(start) > d`, also through a variable assigned from either, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -1819,9 +1819,10 @@ every build tag, a benchmark's function apart, for:
 - a `context.WithTimeout` or `context.WithDeadline`,
   and their `WithTimeoutCause` and `WithDeadlineCause`;
 - a connection's `SetReadDeadline`, `SetWriteDeadline` or `SetDeadline`;
-- an elapsed-time guard `time.Since(start) > d` (also `<`, `>=`, `<=`),
-  and the same of a variable the function assigns from `time.Since(start)`
-  or `time.Now().Sub(start)` (`took := time.Since(start)`, then `took > d`),
+- an elapsed-time guard `time.Since(start) > d` (also `<`, `>=`, `<=`)
+  or `time.Now().Sub(start) > d`,
+  and the same of a variable the function assigns from either
+  (`took := time.Since(start)`, then `took > d`),
   where `start` is a variable: the age of a time the product set,
   `time.Since(row.At)`, is no wait.
 
@@ -1873,8 +1874,7 @@ the kit's waits by what each waits for, and the form of the comment.
   **a field of a struct that has one scaled field** (`p.short` beside `p.long`):
   each is read as scaled where the scale is in it.
 - **An elapsed time that a function returns** (`took := s.stop(t)`),
-  **`time.Now().Sub(start)` compared at once**, and **a method value**
-  (`sleep := time.Sleep`).
+  and **a method value** (`sleep := time.Sleep`).
 - **A helper that is any function of the module**:
   the guard reads that the name is declared, so a bare `String` passes.
 - **A `testkit.Within` whose answer is dropped**:
