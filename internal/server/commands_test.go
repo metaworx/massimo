@@ -318,7 +318,9 @@ func TestStepObserverDoesNotWaitOnTheStore(t *testing.T) {
 	took := time.Since(start)
 	conn.ExecContext(t.Context(), "ROLLBACK")
 	conn.Close()
-	if took > 500*time.Millisecond {
+	// The store's own wait for a lock is 5 s, which a call that did wait
+	// would take; 500 ms scaled stays under it up to scale 9.
+	if took > testkit.Scale(500*time.Millisecond) {
 		t.Fatalf("the observer waited %s on the store's lock", took)
 	}
 	var c store.Command

@@ -106,7 +106,7 @@ func TestBackupAutomatic(t *testing.T) {
 		_, l = historyOf(t, ts.URL)
 		return len(l.Backups) == 3
 	})
-	if took := time.Since(began); took > 5*time.Second {
+	if took := time.Since(began); took > testkit.Scale(5*time.Second) {
 		t.Fatalf("the latest backup came after %v", took)
 	}
 }
