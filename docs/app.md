@@ -333,7 +333,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   a sequence number: `true` ends the Back (the ☰, a question or a dialog
   closed, or a held box found, which stays open; the page's `closeTop` is the
   web page's own, so a server of an older version answers `false`);
-  any other answer, or none within 400 ms, goes on to the step.
+  any other answer, or none within 1 s, goes on to the step.
   The step goes back in the WebView's history where the page before the
   current one is of the server's origin (a page of ☰ pushes its own entry);
   where it is the list, or there is none, the Back would leave the server: the

@@ -129,8 +129,11 @@ class ServerBack {
         /** BACK_AGAIN_MS is how long a leaving Back waits for its second: a short toast's length. */
         const val BACK_AGAIN_MS = 2000L
 
-        /** BACK_ASK_MS is how long the app waits for the page's answer before it goes on. */
-        const val BACK_ASK_MS = 400L
+        /**
+         * BACK_ASK_MS is how long the app waits for the page's answer before it goes on: 1 s (AP AppPages v1.4,
+         * Block 15, D33), as a page that closed its ☰ answered in 114 to 550 ms on the emulator.
+         */
+        const val BACK_ASK_MS = 1000L
 
         /** TRAP is the number of true answers in a row after which the next Back skips the ask. */
         const val TRAP = 3
