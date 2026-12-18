@@ -154,8 +154,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.
-  An address typed that is not one is said under the field,
-  and a server's open settings keep their own line;
+  An address typed that is not one is said under the field, a hint
+  with neither × nor end that the next try takes back,
+  and a server's open settings and App settings keep their own line, an
+  error with a × that stays until it is closed, until a save of App settings
+  that works takes it back, or until the settings are left (the web UI's
+  result line, `MassimoParts.result`, docs/ui.md, "Signs, texts and buttons");
 - **a server's settings**, which take the focus themselves,
   not the name's field, for the keyboard's sake:
   a head with the server's name and a labelled ✕,
@@ -341,7 +345,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"**, a card with Start, Stop and the status,
-  where the app has the server built in (`core`).
+  where the app has the server built in (`core`); the status, like the
+  search's state under "On this network", is a line of a state in the colours
+  of its own classes, neither green nor red, with no × and no end
+  (`plain`, docs/ui.md, "Signs, texts and buttons").
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.

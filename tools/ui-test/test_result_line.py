@@ -9,12 +9,20 @@ it; a closed line stays closed when the page draws again, a new outcome
 of the same words is a new line, said again, and × gives the focus back
 to the control that caused the line where that is in its card, else to
 the card's title. The writes are stubbed: nothing is changed on the
-server."""
+server.
+
+The lines the plain scripts write (AP UiCleanup, Block 5): showResult of
+components.js hands its element to the part (MassimoParts.result), which
+draws the same line in it: the page's message line, the Cubes' lines under
+the list and the Cube's panel, and the line under the devices without a
+room; a success has a × and goes by itself, an error a × and stays, and
+"cannot load" is a state, with neither."""
 import json
 
 import pytest
 
-from helpers import AUTO_TILE, has_focus, hold, pause_clock, reading_ms, released, safe_route, show_view, unhold, wait_held, wait_until
+from helpers import (AUTO_TILE, UNLISTED_DEVICE, answered, choose_dots, has_focus, hold, own_page, pause_clock, reading_ms, released, safe_route, show_view, sign_off, unhold,
+                     unlisted_row, wait_held, wait_until)
 
 SETPOINT = "**/api/v1/cubes/*/rooms/*/setpoint"
 SETTINGS = "**/api/v1/settings"
@@ -29,8 +37,8 @@ def a_tile(page):
 
 
 def stays(page, line):
-    """The automatic time of the line's text, in ms."""
-    return reading_ms(page.locator(line + " .result-text").text_content())
+    """The automatic time of the line's text, in whole ms."""
+    return int(reading_ms(page.locator(line + " .result-text").text_content()))
 
 
 def drawn(page, line):
@@ -336,3 +344,273 @@ def test_a_rows_close_gives_the_focus_back_to_its_list(page, case):
     finally:
         page.unroute(SETTINGS)
         show_view(page, "tiles")
+
+
+# --- the lines the plain scripts write -------------------------------------
+
+MESSAGE = "#message"
+UNLISTED = "#unlisted-msg"
+ROOM_DELETE = "**/api/v1/cubes/*/rooms/*"
+UNLISTED_DELETE = "**/api/v1/cubes/*/devices/*"
+TAKEN = {"status": 200, "content_type": "application/json", "body": "{}"}
+
+
+def deletes_a_room(page, held, sent):
+    """The first room's deletion started as its tile's question does (deleteRoom of rooms.js), held until the test answers
+    it and waited for until the page has sent it; the room as {id, name}."""
+    room = page.evaluate("() => { const r = state.rooms[0]; return { id: r.id, name: r.name }; }")
+    before = len(held)  # counted before the page sends it: the route may hold it as the evaluate returns
+    page.evaluate("(id) => { deleteRoom(state.rooms.find((r) => r.id === id)); }", room["id"])
+    assert wait_held(page, held, n=before + 1), "the deletion sent"
+    return room
+
+
+def listed(page, line):
+    """Whether the plain page counts the element among the failures it can take back (failedLines of components.js)."""
+    return page.evaluate("(sel) => failedLines.has(document.querySelector(sel))", line)
+
+
+@pytest.mark.clock
+def test_a_deleted_rooms_line_goes_by_itself(page, case):
+    """A room deleted says so on the page's message line, green, with a ×,
+    24 px to press, and the line goes after the time reading its text
+    takes: not before, not later."""
+    held, sent = [], []
+    hold(page, ROOM_DELETE, "DELETE", held, sent)
+    try:
+        pause_clock(page)
+        room = deletes_a_room(page, held, sent)
+        released(page, held[0], **TAKEN)
+        assert has_class(page, MESSAGE, "ok"), "deleted, in green"
+        want = page.evaluate("([n]) => t('room.deleted', { name: n })", [room["name"]])
+        assert page.locator(MESSAGE).inner_text() == want, f"the room named: {page.locator(MESSAGE).inner_text()!r}"
+        close = page.locator(MESSAGE + " .result-x")
+        assert close.is_visible() and close.get_attribute("aria-label") == page.evaluate("t('action.close')"), "a × named Close"
+        box = close.bounding_box()
+        assert box["width"] >= 24 and box["height"] >= 24, f"24 px to press: {box}"
+        assert not listed(page, MESSAGE), "a success is no failure to take back"
+        page.clock.run_for(stays(page, MESSAGE) - 200)
+        assert drawn(page, MESSAGE), f"still there just under {stays(page, MESSAGE)} ms on"
+        page.clock.run_for(400)
+        assert gone(page, MESSAGE), f"gone {stays(page, MESSAGE)} ms on"
+    finally:
+        page.clock.resume()
+        unhold(page, ROOM_DELETE, held)
+
+
+@pytest.mark.clock
+def test_a_failed_deletion_stays_and_closes(page, case, watch):
+    """A room whose deletion is refused says so, red, with a ×, and stays
+    past the longest automatic time; its × closes it and takes it off the
+    failures the page can take back; the same refusal again is a new line."""
+    watch.expected.append(("/rooms/%s" % page.evaluate("state.rooms[0].id"), 503))
+    refusal = {"status": 503, "content_type": "application/json", "body": json.dumps({"error": "the Cube is away"})}
+    held, sent = [], []
+    hold(page, ROOM_DELETE, "DELETE", held, sent)
+    try:
+        pause_clock(page)
+        room = deletes_a_room(page, held, sent)
+        released(page, held[0], **refusal)
+        assert has_class(page, MESSAGE, "bad"), "the refusal, in red"
+        said = page.locator(MESSAGE).inner_text()
+        start = page.evaluate("([n]) => t('room.deleteFailed', { name: n, error: '' })", [room["name"]])
+        assert said.startswith(start) and "the Cube is away" in said, f"the room and the reason: {said!r}"
+        assert page.locator(MESSAGE + " .result-x").is_visible(), "with a ×"
+        assert listed(page, MESSAGE), "a failure the page can take back"
+        page.clock.run_for(31000)
+        assert drawn(page, MESSAGE) and page.locator(MESSAGE).inner_text() == said, "an error stays"
+        page.locator(MESSAGE + " .result-x").click()
+        assert gone(page, MESSAGE), "closed by its ×"
+        assert not listed(page, MESSAGE), "a closed line leaves the failures"
+        deletes_a_room(page, held, sent)
+        released(page, held[1], **refusal)
+        assert wait_until(page, "!document.querySelector(%s).classList.contains('hidden')" % json.dumps(MESSAGE), 5), "the same refusal, a new line"
+        assert page.locator(MESSAGE).inner_text() == said, "of the same words"
+    finally:
+        page.clock.resume()
+        unhold(page, ROOM_DELETE, held)
+
+
+@pytest.mark.clock
+def test_cannot_load_has_no_close_and_a_read_that_works_takes_it_back(page, case, watch):
+    """A read that fails says so on the message line, red: a state, without
+    a × and without an end. A read that works takes it back; an error with
+    a × stays through it, and goes by its ×."""
+    watch.expected.append(("/api/v1/cubes", 503))
+    held, sent = [], []
+    pause_clock(page)  # the page's own poll sends no read of the Cubes beside the test's
+    hold(page, "**/api/v1/cubes", "GET", held, sent)
+    try:
+        page.evaluate("() => { refresh(); }")
+        assert wait_held(page, held), "the read of the Cubes sent"
+        released(page, held[0], status=503, content_type="application/json", body='{"error": "the server is away"}')
+        assert has_class(page, MESSAGE, "bad"), "the failed read, in red"
+        start = page.evaluate("t('msg.cannotLoad', { error: '' })").strip()
+        said = page.locator(MESSAGE).inner_text()
+        assert said.startswith(start), f"cannot load: {said!r}"
+        assert page.locator(MESSAGE + " .result-x").count() == 0 and not page.evaluate(
+            "document.querySelector(%s).classList.contains('result-closable')" % json.dumps(MESSAGE)), "a state has no ×"
+        page.clock.run_for(31000)
+        assert drawn(page, MESSAGE) and page.locator(MESSAGE).inner_text() == said, "and no end"
+    finally:
+        page.clock.resume()
+        unhold(page, "**/api/v1/cubes", held)
+    page.evaluate("async () => { await refresh(); }")
+    assert gone(page, MESSAGE), "a read that works takes it back"
+    page.evaluate("() => { showMessage('Marking failed: disk full', false); }")
+    assert has_class(page, MESSAGE, "bad") and page.locator(MESSAGE + " .result-x").is_visible(), "an error, with its ×"
+    page.evaluate("async () => { await refresh(); }")
+    assert drawn(page, MESSAGE), "a read that works leaves an error: it stays until closed"
+    page.locator(MESSAGE + " .result-x").click()
+    assert gone(page, MESSAGE), "closed by its ×"
+
+
+def test_the_not_sent_lines_alone_are_taken_back(page, case):
+    """What the page told a user who is gone (forgetNotSent of app.js):
+    the lines that say a write was not sent, on the message line and the
+    Cubes' line, go; another error stays; a line closed before is not
+    taken back twice."""
+    other = "#cubes-msg"
+    page.evaluate("""() => {
+      showResult($('message'), notSentText(), false);
+      showResult($('cubes-msg'), 'Another failure', false);
+    }""")
+    assert has_class(page, MESSAGE, "bad") and has_class(page, other, "bad"), "both said"
+    assert listed(page, MESSAGE) and listed(page, other), "both failures the page can take back"
+    page.evaluate("() => { forgetNotSent(); }")
+    assert gone(page, MESSAGE), "the not-sent line taken back"
+    assert not listed(page, MESSAGE), "and off the list"
+    assert drawn(page, other) and page.locator(other).inner_text() == "Another failure", "the other error stays"
+    page.evaluate("() => { showMessage(notSentText(), false); }")
+    assert has_class(page, MESSAGE, "bad"), "said again"
+    page.locator(MESSAGE + " .result-x").click()
+    assert gone(page, MESSAGE) and not listed(page, MESSAGE), "closed, it leaves the list"
+    page.evaluate("() => { forgetNotSent(); }")
+    assert drawn(page, other), "taken back once: the other still stands"
+
+
+@pytest.mark.clock
+def test_the_devices_without_a_rooms_line_has_a_close_and_goes_by_itself(page, case):
+    """The line under the devices without a room: a device removed says so,
+    green, with a × and the automatic time."""
+    row = unlisted_row(page)
+    held, sent = [], []
+    hold(page, UNLISTED_DELETE, "DELETE", held, sent)
+    try:
+        pause_clock(page)
+        choose_dots(row, ".remove-device")
+        row.locator(".confirm-yes").click()
+        assert wait_held(page, held), "the removal sent"
+        released(page, held[0], **TAKEN)
+        assert has_class(page, UNLISTED, "ok"), "removed, in green"
+        assert page.locator(UNLISTED + " .result-x").is_visible(), "with a ×"
+        page.clock.run_for(stays(page, UNLISTED) - 200)
+        assert drawn(page, UNLISTED), "just under its time"
+        page.clock.run_for(400)
+        assert gone(page, UNLISTED), "gone after it"
+    finally:
+        page.clock.resume()
+        unhold(page, UNLISTED_DELETE, held)
+
+
+@pytest.mark.clock
+def test_a_refused_removal_under_the_devices_without_a_room_stays(page, case, watch):
+    """A removal the Cube refuses is said under the devices without a room,
+    red, with a ×, and stays; its × closes it."""
+    row = unlisted_row(page)
+    watch.expected.append(("/devices/%s" % UNLISTED_DEVICE["serial"], 503))
+    held, sent = [], []
+    hold(page, UNLISTED_DELETE, "DELETE", held, sent)
+    try:
+        pause_clock(page)
+        choose_dots(row, ".remove-device")
+        row.locator(".confirm-yes").click()
+        assert wait_held(page, held), "the removal sent"
+        released(page, held[0], status=503, content_type="application/json", body='{"error": "the Cube is away"}')
+        assert has_class(page, UNLISTED, "bad"), "refused, in red"
+        said = page.locator(UNLISTED).inner_text()
+        assert page.locator(UNLISTED + " .result-x").is_visible(), "with a ×"
+        page.clock.run_for(31000)
+        assert drawn(page, UNLISTED) and page.locator(UNLISTED).inner_text() == said, "an error stays"
+        page.locator(UNLISTED + " .result-x").click()
+        assert gone(page, UNLISTED), "closed by its ×"
+    finally:
+        page.clock.resume()
+        unhold(page, UNLISTED_DELETE, held)
+
+
+# --- what the lines of the plain scripts leave --------------------------------
+
+LEFT = {
+    "sign-out": (("#message", False), ("#cubes-msg", True), ("#cube-page-msg", False), ("#unlisted-msg", True)),
+    "expired": (("#message", True), ("#cubes-msg", False), ("#cube-page-msg", True), ("#unlisted-msg", False)),
+}
+
+
+def says(page, line):
+    """What the line shows, its text alone (its × has none)."""
+    return page.evaluate("(s) => document.querySelector(s).textContent", line)
+
+
+@pytest.mark.parametrize("way", ["sign-out", "expired"])
+def test_the_next_user_sees_none_of_the_lines_of_the_one_before(new_context, case, watch, guard, way):
+    """What the lines of the page's own scripts said, an error and a success
+    on the message line and the Cubes' lines, is of the user who is gone: a
+    sign-out and a session ended that another user's sign-in follows take
+    them all back, so that the next user sees none, and no success's time,
+    which runs only while its line is seen, is left for the next user to
+    watch run out. Fails on the page before: it took back the lines saying
+    a write was not sent alone."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    lines = LEFT[way]
+    page.evaluate("(lines) => { for (const [sel, ok] of lines) showResult(document.querySelector(sel), 'Room Kitchen: said before', ok); }",
+                  [list(one) for one in lines])
+    for sel, ok in lines:
+        assert drawn(page, sel) and says(page, sel) == "Room Kitchen: said before", f"{sel} says it"
+        assert has_class(page, sel, "ok" if ok else "bad"), f"{sel} in {'green' if ok else 'red'}"
+    sign_off(page, way)
+    for sel, _ in lines:
+        assert gone(page, sel), f"{sel} taken back with the user who left"
+        assert says(page, sel) == "", f"{sel} says nothing of it"
+    assert not page.evaluate("(lines) => lines.some((s) => shownLines.has(document.querySelector(s)))", [sel for sel, _ in lines]), \
+        "the page lists none of them as shown"
+
+
+def test_a_cube_chosen_takes_the_message_line_back_a_read_does_not(page, case):
+    """What the message line says is about the Cube it was about: choosing
+    a Cube (selectCube) takes it back, as it did when the page read the
+    rooms of the next Cube; a read that works, which a reconnect of the
+    stream and a resync make (refresh), leaves an error that is still
+    there until its × takes it away."""
+    page.evaluate("() => { showMessage('Marking failed: disk full', false); }")
+    assert drawn(page, MESSAGE), "an error said"
+    page.evaluate("async () => { await refresh(); }")
+    assert drawn(page, MESSAGE) and says(page, MESSAGE) == "Marking failed: disk full", "a read that works leaves it"
+    page.evaluate("() => { selectCube(state.serial); }")
+    assert gone(page, MESSAGE), "a Cube chosen takes it back"
+    assert not listed(page, MESSAGE), "and the page lists it no more"
+    answered(page)
+
+
+def test_a_line_in_no_card_gives_the_focus_to_its_control_else_to_the_first_heading(page, case):
+    """The message line sits in no card: × gives the focus to the control
+    that caused the line where that is on the page and drawn, else to the
+    page's first heading shown, and never lets it fall to the page's body
+    with the × that goes."""
+    page.evaluate("""() => {
+      for (const [id, hide] of [["cause-shown", false], ["cause-hidden", true]]) {
+        const b = document.createElement("button");
+        b.id = id;
+        b.type = "button";
+        b.textContent = id;
+        if (hide) b.style.display = "none";
+        document.querySelector("main").append(b);
+      }
+    }""")
+    for cause, want in (("cause-shown", "#cause-shown"), ("cause-hidden", "main :is(h1, h2, h3)")):
+        page.evaluate("(id) => { showResult(document.getElementById('message'), 'Not done: ' + id, false, false, document.getElementById(id)); }", cause)
+        page.locator(MESSAGE + " .result-x").click()
+        assert gone(page, MESSAGE), f"closed ({cause})"
+        assert wait_until(page, "document.activeElement && document.activeElement.matches(%s)" % json.dumps(want), 5), \
+            f"the focus on {want} after the line of {cause}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 80)')}"
+        assert page.evaluate("document.activeElement !== document.body"), "not on the body"

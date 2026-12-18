@@ -1375,7 +1375,16 @@ hence `failed_checks_forgotten`.
   a key it revoked not marked but named in a toast;
   a server's settings name the kept login's key by its id;
   behind the password dialog the page's content, the toast in it, is inert
-  (AP Dropdowns, Block 20). axe-core
+  (AP Dropdowns, Block 20);
+  the lines of the page's own script are result lines (AP UiCleanup, Block 5):
+  a refused save of App settings has a × and stays until it is closed,
+  a save that works and leaving App settings take it back,
+  the line under the address that is not one has neither × nor end,
+  a server's refused Store login has its ×,
+  the search's state and the status of the server on the phone are neutral
+  lines of a state (neither green nor red, no × and no end, taken back where
+  there is nothing to say), and a server's settings let go of their line as
+  they close or give way to another's. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
 - `test_notifications.py`, 👤 → Notifications:

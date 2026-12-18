@@ -129,6 +129,7 @@ def test_cube_refresh_in_the_menu(page, case, watch):
         want = page.evaluate("t('cubes.refreshed', {serial: 'KEQ0000100'})")
         assert wait_until(page, "document.getElementById('cube-page-msg').textContent === %s" % json.dumps(want), 5), "read again"
         assert "ok" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in green"
+        assert page.locator("#cube-page-msg .result-x").is_visible(), "a success has a ×, and goes by itself"
         assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(PAGE_PANEL + " .cube-refresh-btn"), 5), "back"
         assert busy_state(page, dots)[1:] == [False, None], "⋯ no longer turns"
         choose_dots(panel, ".cube-refresh-btn", own=True)
@@ -137,6 +138,7 @@ def test_cube_refresh_in_the_menu(page, case, watch):
         want = page.evaluate("t('cubes.failed', {serial: 'KEQ0000100', error: %s})" % json.dumps(NOT_REACHED % "KEQ0000100"))
         assert wait_until(page, "document.getElementById('cube-page-msg').textContent === %s" % json.dumps(want), 5), "the error"
         assert "bad" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in red"
+        assert page.locator("#cube-page-msg .result-x").is_visible(), "an error has a × and stays"
         named_buttons(page, "Cube settings")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the button"
     finally:

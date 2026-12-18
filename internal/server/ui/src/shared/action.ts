@@ -62,7 +62,7 @@ export function actionRunner({ where, set, reload, bound }: {
 }): ActionRunner {
   const show = (res: Outcome | null) => {
     const el = where ? where() : null;
-    if (el) showResult(el, res ? res.text : "", res ? res.ok : undefined);
+    if (el) showResult(el, res ? res.text : "", res ? res.ok : undefined, res?.state, res?.from);
     if (set) set(res);
   };
   const say = (text: string, ok?: boolean, state?: boolean) => show(text ? { text, ok: !!ok, state } : null);
