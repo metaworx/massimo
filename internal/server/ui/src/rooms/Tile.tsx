@@ -340,8 +340,8 @@ export function Tile({ room }: { room: PageRoom }) {
           <SetValue room={room} ui={ui} shown={shown} preset={preset} greyed={greyed} />
         </div>
         <div class="stepper needs-setpoint">
-          <button type="button" class="step step-plus" aria-label={t("temp.more")} title={t("temp.moreTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, STEP) })}>⌃</button>
-          <button type="button" class="step step-minus" aria-label={t("temp.less")} title={t("temp.lessTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, -STEP) })}>⌄</button>
+          <IconButton glyph="⌃" cls="step step-plus" label={t("temp.more")} title={t("temp.moreTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, STEP) })} />
+          <IconButton glyph="⌄" cls="step step-minus" label={t("temp.less")} title={t("temp.lessTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, -STEP) })} />
         </div>
       </div>
       <Members room={room} ui={ui} />

@@ -10,8 +10,38 @@
  * Moved from users.js with System settings → Users (AP UiParts, Block
  * 10); apiUntil, the API's form of a holiday's end, is model/room.ts'. An API time as date and time, fmtWhen, moved from backup.js
  * with Backup and restore; the notifications' card reads it too. An API
- * time as a date alone, fmtDate.
+ * time as a date alone, fmtDate. And how long a message stays: the time
+ * reading it takes (autoMs, AP UiCleanup, D68-J), for a result line and a
+ * message at the page's foot alike, at the speed the user chose.
  */
+
+import { CHARS_PER_SECOND, READING_LEAST_MS, READING_MOST_MS } from "./toastconst";
+
+/** How fast a user reads, My settings' "Reading speed". */
+export type ReadingSpeed = keyof typeof CHARS_PER_SECOND;
+
+/** The user's reading speed, medium until the web page says where to read it (speedHost): the apps' connect page has no settings. */
+let speed: () => ReadingSpeed = () => "medium";
+
+/** speedHost registers where the user's reading speed is read (the web page's index.ts). */
+export function speedHost(read: () => ReadingSpeed): void {
+  speed = read;
+}
+
+/**
+ * autoMs is how long reading text takes, in ms: its characters divided by
+ * the reading speed, in proportion, at least 2 s and at most 15 s. The
+ * speed is read now: a change of it touches what is timed afterwards.
+ */
+export function autoMs(text: string): number {
+  const ms = ([...text].length * 1000) / CHARS_PER_SECOND[speed()];
+  return Math.min(READING_MOST_MS, Math.max(READING_LEAST_MS, ms));
+}
+
+/** msOf is how many milliseconds a text stays for timeout: -1 its reading time (autoMs), 0 no end, else timeout. */
+export function msOf(timeout: number, text: string): number {
+  return timeout === -1 ? autoMs(text) : timeout;
+}
 
 /** localOf is an API time as a DateTime's value, "" for none (localDateTimeValue of app.js). */
 export function localOf(iso: string | null | undefined): string {

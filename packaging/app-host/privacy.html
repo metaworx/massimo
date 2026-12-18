@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Massimo's app links: privacy</title>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="/app-host.css">
+</head>
+<body>
+<!-- The privacy note of the app's host, app.massimo.metaworx.ch
+     (packaging/README.md, "The app's host"), English then German; it runs no
+     script. The project's own policy, for the server software, the apps and
+     the project's site, is the one at massimo.metaworx.ch/privacy.html.
+     A change states its date in both languages. -->
+<header>
+<h1>Massimo's app links: privacy · Datenschutz</h1>
+<p><a href="#en">English</a> · <a href="#de">Deutsch</a></p>
+</header>
+<main>
+<section id="en">
+<h2>Privacy note</h2>
+<p>For app.massimo.metaworx.ch, the address of the links that open the Massimo app. As of 17 December 2026.</p>
+
+<h3>In short</h3>
+<p>The page of such a link reads the link's data in your browser and sends it nowhere. This host sets no cookies, runs no analytics and loads nothing from any other host.</p>
+
+<h3>What the page does</h3>
+<p>A link that adds a server to the app, <code>https://app.massimo.metaworx.ch/add#…</code>, carries the server's node id, the fingerprint of its CA's key, its name and its addresses after the <code>#</code>. A browser does not send that part to the host: it stays on your phone or computer. The page's script, which is its own and the only one, reads it there, shows you the name, the addresses and the whole link as text, and builds the button that hands it to the Massimo app on your phone. It makes no request, stores nothing and sets nothing. The app asks you before it adds anything.</p>
+<p>On Android, a tap on such a link can open the app without the page: the system checks the file <code>/.well-known/assetlinks.json</code> of this host, which names the app and its signing certificates and holds nothing of yours.</p>
+
+<h3>The host</h3>
+<p>This host is a GitHub Pages site. GitHub records the IP address of every visit for security and operation; the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">GitHub General Privacy Statement</a> applies. We see no data about its visitors, and the page sends no referrer.</p>
+
+<h3>Who is responsible, and more</h3>
+<p>Martin Rüegg, metaworx: <a href="mailto:massimo@metaworx.ch">massimo@metaworx.ch</a>. The project's <a href="https://massimo.metaworx.ch/privacy.html" rel="noreferrer">privacy policy</a> covers the rest: the server software, the apps, the project's site, your rights and how to write to us.</p>
+
+<h3>Changes</h3>
+<p>A change to this note is published on this page, with its date at the top; its history is in the <a href="https://github.com/metaworx/massimo/commits/main/packaging/app-host/privacy.html" rel="noreferrer">repository</a>.</p>
+</section>
+
+<section id="de" lang="de">
+<h2>Datenschutzhinweis</h2>
+<p>Für app.massimo.metaworx.ch, die Adresse der Links, die die Massimo-App öffnen. Stand: 17. Dezember 2026.</p>
+
+<h3>Kurz gesagt</h3>
+<p>Die Seite eines solchen Links liest dessen Daten in Ihrem Browser und sendet sie nirgendwohin. Dieser Host setzt keine Cookies, verwendet keine Analyse und lädt nichts von einem anderen Host.</p>
+
+<h3>Was die Seite tut</h3>
+<p>Ein Link, der der App einen Server hinzufügt, <code>https://app.massimo.metaworx.ch/add#…</code>, trägt die Knoten-ID des Servers, den Fingerabdruck des Schlüssels seiner CA, seinen Namen und seine Adressen hinter dem <code>#</code>. Ein Browser sendet diesen Teil nicht an den Host: Er bleibt auf Ihrem Telefon oder Computer. Das Skript der Seite, das ihr eigenes und das einzige ist, liest ihn dort, zeigt Ihnen den Namen, die Adressen und den ganzen Link als Text und baut die Schaltfläche, die ihn der Massimo-App auf Ihrem Telefon übergibt. Es stellt keine Anfrage, speichert nichts und setzt nichts. Die App fragt Sie, bevor sie etwas hinzufügt.</p>
+<p>Unter Android kann ein Tippen auf einen solchen Link die App auch ohne die Seite öffnen: Das System prüft die Datei <code>/.well-known/assetlinks.json</code> dieses Hosts, die die App und ihre Signaturzertifikate nennt und nichts von Ihnen enthält.</p>
+
+<h3>Der Host</h3>
+<p>Dieser Host ist eine GitHub-Pages-Website. GitHub erfasst bei jedem Aufruf die IP-Adresse, für Sicherheit und Betrieb; es gilt das <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">GitHub General Privacy Statement</a>. Wir sehen keine Daten über seine Besucher, und die Seite sendet keinen Referrer.</p>
+
+<h3>Verantwortlich, und mehr</h3>
+<p>Martin Rüegg, metaworx: <a href="mailto:massimo@metaworx.ch">massimo@metaworx.ch</a>. Die <a href="https://massimo.metaworx.ch/privacy.html" rel="noreferrer">Datenschutzerklärung</a> des Projekts deckt den Rest ab: die Server-Software, die Apps, die Website des Projekts, Ihre Rechte und wie Sie uns schreiben.</p>
+
+<h3>Änderungen</h3>
+<p>Eine Änderung dieses Hinweises wird auf dieser Seite veröffentlicht, mit ihrem Datum oben; ihre Geschichte steht im <a href="https://github.com/metaworx/massimo/commits/main/packaging/app-host/privacy.html" rel="noreferrer">Repository</a>.</p>
+</section>
+</main>
+<footer>
+<p><a href="https://massimo.metaworx.ch/" rel="noreferrer">Massimo</a> · <a href="https://github.com/metaworx/massimo" rel="noreferrer">Source on GitHub</a></p>
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_trademark.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+<p>&quot;MAX!&quot; and &quot;eQ-3&quot; are trademarks of eQ-3 AG.
+This project is not affiliated with or endorsed by eQ-3.</p>
+<!-- END GENERATED PARTIAL docs/fragments/_trademark.md -->
+</footer>
+</body>
+</html>

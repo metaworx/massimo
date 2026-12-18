@@ -563,6 +563,29 @@ func Counts(snap *cubelan.Snapshot, h Hidden) (rooms, devices int) {
 	return len(h.VisibleRooms(md)), devices
 }
 
+// Answers splits the visible listed devices, the ones Counts counts, by
+// whether the Cube holds a valid state for them: answering ones have one;
+// silent ones have none, are out of date, or carry a link error. The
+// room's virtual wall thermostats are the server's own, not in the Cube's
+// list, and so in neither count.
+func Answers(snap *cubelan.Snapshot, h Hidden) (answering, silent int) {
+	md := snap.Metadata()
+	if md == nil {
+		return 0, 0
+	}
+	for _, d := range md.Devices {
+		if h[d.RFAddress] {
+			continue
+		}
+		if st, _ := snap.State(d.RFAddress); st.Valid && !st.OutOfDate && !st.LinkError {
+			answering++
+		} else {
+			silent++
+		}
+	}
+	return answering, silent
+}
+
 // Pending is the number of radiograms the Cube has sent and no device
 // has acknowledged yet (memory slots in use); their effect is not in the
 // device states yet. It comes from the budget when one was observed,

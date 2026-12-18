@@ -217,7 +217,7 @@ export function Problems({ entries, label, ok, lead, always, head, onClick, onOp
   const well = !kinds.length && !extra.length;
   if (well && !always) return ok ? <OkPill label={ok} /> : null;
   return (
-    <Dropdown cls="problems" summaryCls="problems-sum" listCls="problems-list" label={label} onClick={onClick} onOpen={onOpen} onClose={onClose} summary={
+    <Dropdown cls="problems" summaryCls="problems-sum" listCls="problems-list" label={label} icon={!extra.length} onClick={onClick} onOpen={onOpen} onClose={onClose} summary={
       <>
         {lead}
         <KindIcons entries={entries} />

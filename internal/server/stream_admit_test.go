@@ -52,7 +52,13 @@ func (r *rig) lateTicket(ticket, what string) {
 // openStreamAt is openStreamWith with the query given, "" for none.
 func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/KEQ0000100/events"+query, nil)
+	return openCubeStream(t, ts, "KEQ0000100", query, token, headers)
+}
+
+// openCubeStream is openStreamAt of the Cube of the serial sn.
+func openCubeStream(t *testing.T, ts *httptest.Server, sn, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
+	t.Helper()
+	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/"+sn+"/events"+query, nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

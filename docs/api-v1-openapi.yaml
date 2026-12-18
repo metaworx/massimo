@@ -4364,9 +4364,11 @@ paths:
         tz_summer), the time the server's clock as the line goes, in
         seconds since 2000-01-01 00:00 UTC, 8 hex digits. On the test Cube
         the Cube answered A: and then sent the new time to its devices by
-        radio on its own (docs/cube-protocol.md). That costs about 8 points
-        of the duty cycle per device the Cube shows (estimate_pct, the
-        Cube's clock_estimate_pct). The queue holds the line for its normal
+        radio on its own (docs/cube-protocol.md). That is expected to cost 1
+        point of the duty cycle per device the Cube holds a valid state for
+        and 3 per device it does not (no valid state, out of date, or a link
+        error; estimate_pct, the Cube's clock_estimate_pct; AP ClockWakeup
+        v1.3, D19-D). The queue holds the line for its normal
         holds alone, a duty cycle at its limit of 95 % or above and too few
         free memory slots, not until the duty cycle has room for the
         estimate: a client shows the estimate next to the Cube's
@@ -7793,17 +7795,20 @@ components:
       description: >-
         The Cube's clock set (POST …/clock): whether the Cube answered the
         line with A:, the line and the time it carries, the devices the
-        estimate counts and the estimate, and the budget the Cube last
+        estimate counts, how many answer and how many are silent, and the
+        estimate, and the budget the Cube last
         reported, an A: carrying none
       type: object
-      required: [ok, accepted, line, time, devices, estimate_pct]
+      required: [ok, accepted, line, time, devices, devices_answering, devices_silent, estimate_pct]
       properties:
         ok: {type: boolean}
         accepted: {type: boolean, description: "Whether the Cube answered the line with A:"}
         line: {type: string, description: "The line sent, such as v:Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg,327cf7b8"}
         time: {type: string, format: date-time, description: "The server's time the line carries, as it was sent"}
         devices: {type: integer, description: "The devices the Cube shows, which the estimate counts"}
-        estimate_pct: {type: integer, description: "What the Cube's sending of the time to its devices is expected to cost of its duty cycle, in points: about 8 per device"}
+        devices_answering: {type: integer, description: "Of devices, the ones the Cube holds a valid state for: 1 point each in the estimate"}
+        devices_silent: {type: integer, description: "Of devices, the ones with no valid state, out of date or with a link error: 3 points each in the estimate"}
+        estimate_pct: {type: integer, description: "What the Cube's sending of the time to its devices is expected to cost of its duty cycle, in points: 1 per device that answers, 3 per silent one (AP ClockWakeup v1.3, D19-D)"}
         budget: {$ref: "#/components/schemas/Budget"}
     RestorePlan:
       type: object
@@ -7953,6 +7958,10 @@ components:
         addresses: {type: array, items: {type: string}, description: "The addresses the link holds, in its order", example: ["https://heating.example.invalid/"]}
         lan: {type: array, items: {type: string}, description: "The https:// addresses the box itself is reached at in the home network: those MASSIMO_LAN_ADDRESSES names, else those the server finds itself; empty without a store", example: ["https://192.0.2.7:62910/"]}
         proxy_lan: {type: array, items: {type: string}, description: "The https:// address of the reverse proxy in the home network, as MASSIMO_PROXY_LAN_ADDRESS names it; the link does not hold it", example: ["https://192.0.2.3/"]}
+        why:
+          type: string
+          enum: [proxy_cert_several, proxy_cert_wildcard]
+          description: "Where link is empty because the proxy's certificate files (MASSIMO_PROXY_CERTS) give no address, and MASSIMO_PUBLIC_URL is not set, why: they name several hosts, or only a wildcard; absent otherwise"
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system
@@ -8348,7 +8357,7 @@ components:
         key: {type: string, format: byte, description: "For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64."}
     Cube:
       type: object
-      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
+      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_devices_answering, clock_devices_silent, clock_room_pct]
       properties:
         serial: {type: string}
         name: {type: string, description: "User-friendly name from the store (seeded from MASSIMO_CUBE_<SN>_NAME), when set"}
@@ -8402,7 +8411,9 @@ components:
             server_time: {type: string, example: "2026-11-03 19:45:00", description: The server's clock at that greeting in the Cube's time zone}
             since: {type: string, format: date-time, description: "The first greeting of the run that found it off, or the stored warning's"}
             logged: {type: string, format: date-time, description: When the log's cube_clock warning was given}
-        clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: about 8 per device it shows"}
+        clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: 1 per device that answers, 3 per silent one (AP ClockWakeup v1.3, D19-D)"}
+        clock_devices_answering: {type: integer, description: "The devices the Cube shows that it holds a valid state for: 1 point each in clock_estimate_pct"}
+        clock_devices_silent: {type: integer, description: "The devices the Cube shows with no valid state, out of date or with a link error: 3 points each in clock_estimate_pct"}
         clock_room_pct: {type: integer, description: "The room the Cube's duty cycle leaves below the queue's limit, at which radio commands wait (95 %), in points, by the budget it last reported: what a client shows next to clock_estimate_pct, since POST …/clock does not wait for that room (AP ClockWakeup v1.2, D16-A)"}
         problems:
           type: array

@@ -72,7 +72,7 @@ class CodesTest : EmulatorTest() {
         page.click(row(id) + " .server-login-off")
         confirm()
         page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
-        page.waitFor("!!document.getElementById('toast') && !document.getElementById('toast').classList.contains('hidden')", "Forget login's toast")
+        page.waitFor(page.message("t('connect.loginOffPending', { name: ${q(A)} })"), "Forget login's toast")
         val mark = h.mark()
         up(id, t)
         // the key's code first, which ends the key's session with it; the session's then matches nothing
@@ -193,7 +193,7 @@ class CodesTest : EmulatorTest() {
         signIn(t, A, keep = false)
         page.waitFor("location.hash.startsWith('#profile')", "My profile")
         val said = page.run("return t('profile.keyRevokedAtSignIn', { id: $key });", "the toast's text") as String
-        page.waitFor("!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent.includes(${q(said)})", "the toast naming the key")
+        page.waitFor(page.message(q(said)), "the toast naming the key")
         assertEquals("the key marked", "0", page.eval("document.querySelectorAll('#profile-tokens li.token-marked').length", "the marks"))
         assertTrue("the key revoked at the sign-in", h.since(0).any { it.action == "token.revoke" && it.target == "token:$key" && it.result == "ok" })
     }
@@ -219,7 +219,7 @@ class CodesTest : EmulatorTest() {
         signIn(t, A, keep = false)
         val said = page.run("return t('profile.keyRevokedAtSignIn', { id: $key });", "the toast's text") as String
         Prompt.none(NO_MORE_MS)
-        assertEquals("no toast of a key revoked at the sign-in", "false", page.eval("document.getElementById('toast').textContent.includes(${q(said)})", "the toast"))
+        assertEquals("no toast of a key revoked at the sign-in", "false", page.eval(page.message(q(said)), "the toast"))
     }
 
     // token is the session the page of the server shown holds.

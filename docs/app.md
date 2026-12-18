@@ -140,12 +140,20 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a tapped or scanned one opens the app at the same question,
   "Add this server?", with the name and the addresses as the link gives them
   ("The link that adds a server");
-- **the toast** at the page's foot, the web UI's (`showToast`),
+- **the messages** at the page's foot, the web UI's (`showToast`, docs/ui.md,
+  "Toasts"; `MassimoParts.toast` of the apps' bundle),
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
-  a certificate not trusted, a failure in red;
-  a newer outcome takes the place of the one shown,
-  and a probe that finds a server takes back the toast saying it does not answer.
+  a certificate not trusted, a failure as an error;
+  they show as a few previews over a pile that counts them by kind,
+  an error staying until closed
+  and the others going once read, at the default reading speed, medium,
+  since the app's page has no settings of its own,
+  and over a box that is open, such as the fingerprint sheet,
+  where the column stands in the box (docs/ui.md, "Toasts");
+  one says that a server does not answer for each server,
+  put again in its place when asked again,
+  and a probe that finds the server takes it back.
   An address typed that is not one is said under the field,
   and a server's open settings keep their own line;
 - **a server's settings**, which take the focus themselves,
@@ -423,6 +431,11 @@ fails, the form says `connect.takeOn.failed` with the error under the field;
 on.
 Drawn again with another `node` the form keeps what is typed;
 `MassimoParts.takeOn(host, null)` takes it away.
+
+Another entry, `toast`, is the messages at the page's foot (`shared/toast.ts`;
+AP UiCleanup): the list is drawn into the page's `#toasts`,
+and the script reaches it through `showToast` of `components.js`
+(docs/ui.md, "Toasts").
 
 Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
 Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a
@@ -846,6 +859,17 @@ An unknown `type` is ignored by the page.
   From a server's page, a link of the app's host goes to Android by a tap alone,
   never by the page's script or a redirect,
   and a `massimo:` address never goes on.
+
+  The host's page `/add`, which a browser or a phone without the app shows,
+  its privacy note and `/.well-known/assetlinks.json` are built in
+  `packaging/app-host/` (packaging/README.md, "The app's host"):
+  the page shows the link's name and addresses as text, sends nothing,
+  and has a button that opens the release app with the link's data.
+  They are published by a workflow of the host's own repository,
+  `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
+  and Google Play's signing fingerprint is given;
+  until the host serves `assetlinks.json`, the `https://` link does not open
+  the app by itself, and a link is pasted into the Add form.
 
   A pasted `https://` address that holds no data is probed as a server's address;
   where nothing answers, `followLink` asks it where it moved.

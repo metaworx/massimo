@@ -492,7 +492,7 @@ async function forgetSession(synced) {
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   dropHandover(); // header.js: the handover token of the session that ended
   MassimoParts.rooms.closeHouse();
-  hideToast(); // components.js: nothing a toast says of the user who left stays
+  clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
   MassimoParts.pages.showView("tiles", "replace");

@@ -6,14 +6,15 @@
  *
  * An icon, a sign and a mark as parts, drawn once and updated in place
  * (an icon as iconEl of components.js draws one); and a button that is an
- * icon alone (iconButton). A mark is an element of
+ * icon alone (IconButton, which iconButton of components.js is the plain
+ * scripts' twin of). A mark is an element of
  * its own (use.mark), which is what blinks; it is made again only where
  * its state changes, and then starts its blinking where the mark of its
  * key first came (keepBlink), so that a mark that stays keeps its phase
  * by itself.
  */
 
-import type { ButtonHTMLAttributes } from "preact";
+import type { ButtonHTMLAttributes, Ref } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useIcons } from "./look";
 
@@ -88,24 +89,44 @@ export function CountIcon({ symbol, n, cls }: { symbol: string; n: number; cls: 
 }
 
 /**
+ * tipAttrs are the attributes of an icon-only element's tooltip (the page's
+ * own, tooltip.tsx, in place of the browser's title): data-tip, which says
+ * title where the element has one, else its name (label), and, where the
+ * title says more than the name, aria-description, which keeps it for a
+ * screen reader as the title did. IconButton and a menu's icon summary
+ * (Dropdown's icon) take them, and so does a hand-built element that
+ * IconButton cannot be (a button drawn by the style sheet alone).
+ */
+export function tipAttrs(label: string, title?: string): { "data-tip": string | undefined; "aria-description": string | undefined } {
+  const tip = title || label;
+  return { "data-tip": tip || undefined, "aria-description": tip === label ? undefined : tip };
+}
+
+/**
  * IconButton is a button that shows an icon alone (iconButton of
  * components.js): label names it for a screen reader and, without title,
- * is its tooltip; cls is its class, iconCls the icon's ("ni" by default,
- * "hi" for help's line drawing), mark draws the symbol as a mark (Icon);
- * the other properties are the button's (an id, aria-expanded,
+ * is its tooltip; title is the tooltip where it says more than the name, and
+ * then a screen reader has it as the button's description (tipAttrs). The
+ * tooltip is the page's own (tooltip.tsx), not the browser's title. cls is
+ * its class, iconCls the icon's ("ni" by default, "hi" for help's line
+ * drawing), mark draws the symbol as a mark (Icon); glyph, in place of a
+ * symbol, is a character of the text that the button is drawn as (a ×, a −,
+ * a ⌃); buttonRef is the button's ref (a function component takes none of
+ * its own); the other properties are the button's (an id, aria-expanded,
  * aria-controls, data- attributes, the handlers).
  */
-export function IconButton({ symbol, label, title, cls, iconCls, mark, ...rest }: {
-  symbol: string;
+export function IconButton({ symbol, glyph, label, title, cls, iconCls, mark, buttonRef, ...rest }: {
   label: string;
   title?: string;
   cls?: string;
   iconCls?: string;
   mark?: boolean;
-} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "class" | "title" | "children" | "type">) {
+  buttonRef?: Ref<HTMLButtonElement>;
+} & ({ symbol: string; glyph?: undefined } | { symbol?: undefined; glyph: string })
+  & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "class" | "title" | "children" | "type">) {
   return (
-    <button type="button" class={cls} aria-label={label} title={title || label} {...rest}>
-      <Icon symbol={symbol} cls={iconCls || "ni"} mark={mark} />
+    <button ref={buttonRef} type="button" class={cls} aria-label={label} {...tipAttrs(label, title)} {...rest}>
+      {symbol ? <Icon symbol={symbol} cls={iconCls || "ni"} mark={mark} /> : glyph}
     </button>
   );
 }

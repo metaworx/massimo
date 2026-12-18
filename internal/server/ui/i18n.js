@@ -105,8 +105,49 @@ function t(key, params) {
   let s = table[key];
   if (s === undefined) s = (I18N.en || {})[key];
   if (s === undefined) s = key;
-  if (params) s = s.replace(/\{(\w+)\}/g, (m, k) => (params[k] === undefined ? m : String(params[k])));
-  return s;
+  return fillParams(s, params);
+}
+
+// fillParams fills the {name} placeholders of text from params.
+function fillParams(text, params) {
+  if (!params) return text;
+  return text.replace(/\{(\w+)\}/g, (m, k) => (params[k] === undefined ? m : String(params[k])));
+}
+
+// TEXT_TAGS are the tags a translated text may carry for a message at the
+// page's foot (AP UiCleanup, D113-B): <b>, <i>, <code> and <br>, without
+// attributes.
+const TEXT_TAGS = /<(\/?)(b|i|code)>|<br\/?>/g;
+
+// tTags is t() for such a text, its tags read from the translated text
+// before the {name} placeholders are filled from params, so that a name is
+// never read for a tag. It returns the text in parts, which showToast
+// takes: strings, {tag, parts} and {tag: "br"}. Anything else shows as
+// written, a tag without its pair too.
+function tTags(key, params) {
+  const s = t(key); // without params: the placeholders stay
+  const open = [{ parts: [] }]; // the tags open, the whole text first
+  const add = (part) => open[open.length - 1].parts.push(part);
+  let last = 0;
+  for (const m of s.matchAll(TEXT_TAGS)) {
+    add(fillParams(s.slice(last, m.index), params));
+    last = m.index + m[0].length;
+    const [written, closing, tag] = m;
+    if (!tag) add({ tag: "br" });
+    else if (!closing) open.push({ tag, written, parts: [] });
+    else if (open[open.length - 1].tag === tag) {
+      const { parts } = open.pop();
+      add({ tag, parts });
+    } else add(written);
+  }
+  add(fillParams(s.slice(last), params));
+  // a tag never closed shows as written, what follows it in its place
+  while (open.length > 1) {
+    const { written, parts } = open.pop();
+    add(written);
+    for (const p of parts) add(p);
+  }
+  return open[0].parts.filter((p) => p !== "");
 }
 
 // tNodes is t with elements among params, for a link inside a

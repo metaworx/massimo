@@ -49,7 +49,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { app, serverOf } from "./app";
 import { Copy } from "./copy";
 import { Field } from "./field";
-import { Icon } from "./icon";
+import { Icon, IconButton } from "./icon";
 import { useLang } from "./lang";
 import { page } from "./pages";
 import { ConfirmBox } from "./question";
@@ -821,16 +821,12 @@ export function PasswordInput(props: One & {
         } : undefined} onChange={typed ? (ev) => typed(ev.currentTarget.value) : undefined} />
       {suggest && (
         // the focus on the dice, in the press's handler, where a browser gives a click on a button none (Safari)
-        <button type="button" class="pw-dice" aria-label={dice} title={dice} aria-controls={id} disabled={disabled}
-          onClick={(ev) => { ev.currentTarget.focus(); suggest.press(); }}>
-          <Icon symbol="icon-dice" cls="ni" />
-        </button>
+        <IconButton symbol="icon-dice" cls="pw-dice" label={dice} aria-controls={id} disabled={disabled}
+          onClick={(ev) => { ev.currentTarget.focus(); suggest.press(); }} />
       )}
       {on && (
-        <button type="button" class="pw-eye" aria-label={label} title={label} aria-pressed={visible ? "true" : "false"} aria-controls={controls ? id + " " + controls : id}
-          disabled={disabled} onMouseDown={(ev) => ev.preventDefault()} onClick={toggle}>
-          <Icon symbol={visible ? "icon-eye" : "icon-eye-off"} cls="ni" />
-        </button>
+        <IconButton symbol={visible ? "icon-eye" : "icon-eye-off"} cls="pw-eye" label={label} aria-pressed={visible ? "true" : "false"}
+          aria-controls={controls ? id + " " + controls : id} disabled={disabled} onMouseDown={(ev) => ev.preventDefault()} onClick={toggle} />
       )}
     </span>
   );

@@ -1,0 +1,9 @@
+# The axe-core runs of the UI suite's test files, Axe() made in a test
+# file (idioms_test.go; AP UiCleanup, Block 10): a test file and its count
+# a line. axe reads the colour a card at the page's foot has at that
+# moment, and a card that fades in, or has its buttons dimmed for a second
+# after it came or moved, has another: its text fails the contrast, now
+# and then, on a loaded runner. A test runs axe with axe_results of
+# helpers.py, which waits until the messages are at rest and holds their
+# times meanwhile (docs/ui-testing.md, section 1). A count may fall and may
+# not rise, as in the other lists. None is left.

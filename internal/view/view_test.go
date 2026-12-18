@@ -289,3 +289,65 @@ func TestPresetTemperatures(t *testing.T) {
 		}
 	}
 }
+
+// Answers counts a device the Cube holds a valid state for as answering,
+// and one with no state, out of date or with a link error as silent; a
+// hidden device is in neither, and the virtual wall thermostats, which the
+// server computes and the Cube does not list, are not counted (AP
+// ClockWakeup v1.3, D19-D).
+func TestAnswers(t *testing.T) {
+	t.Parallel()
+	entry := func(f1, f2 byte) cube.Message {
+		return cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString([]byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, f1, f2, 0x00, 42, 0, 0, 0})}
+	}
+	base := snapshot(t)
+	_, all := Counts(base, nil)
+	for _, c := range []struct {
+		name      string
+		line      *cube.Message
+		answering int
+	}{
+		{"none reported", nil, 0},
+		{"reported", &reportedLine, 1},
+		{"out of date", new(entry(0x02, 0x01)), 0},
+		{"a link error", new(entry(0x12, 0x41)), 0},
+		{"no state", new(entry(0x00, 0x00)), 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var snap *cubelan.Snapshot
+			if c.line == nil {
+				snap = snapshot(t)
+			} else {
+				snap = snapshot(t, *c.line)
+			}
+			answering, silent := Answers(snap, nil)
+			if answering != c.answering || silent != all-c.answering {
+				t.Fatalf("%d answering and %d silent, want %d and %d", answering, silent, c.answering, all-c.answering)
+			}
+		})
+	}
+	t.Run("hidden", func(t *testing.T) {
+		t.Parallel()
+		snap := snapshot(t, reportedLine)
+		h := NewHidden([]cube.RFAddress{silentDevice}, snap.Metadata(), false)
+		if answering, silent := Answers(snap, h); answering != 0 || silent != all-1 {
+			t.Fatalf("%d answering and %d silent, want 0 and %d", answering, silent, all-1)
+		}
+	})
+	t.Run("virtual wall thermostats", func(t *testing.T) {
+		t.Parallel()
+		snap := snapshot(t, reportedLine)
+		answering, silent := Answers(snap, nil)
+		listed := DevicesOf(snap, nil, Staleness{}, KindDefault, nil)
+		virtual := 0
+		for _, d := range listed {
+			if d.Virtual {
+				virtual++
+			}
+		}
+		if virtual == 0 || answering+silent != all || len(listed) != all+virtual {
+			t.Fatalf("%d answering and %d silent of %d listed devices with %d virtual: want %d", answering, silent, len(listed), virtual, all)
+		}
+	})
+}

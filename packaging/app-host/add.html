@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Massimo: add a server</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- Nothing may be requested but this page's own script and style: the
+     policy refuses every other kind of request, a fetch among them
+     (packaging/README.md, "The app's host"). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="/app-host.css">
+</head>
+<body>
+<!-- The page that adds a server to the Android app (AP ServerTrust,
+     Block 10). The server's data is in the fragment of the address, which
+     a browser does not send to the host; add.js reads it in this page
+     alone, shows it as text and builds the button's link from it. Every
+     text is here twice, English and German, and add.js shows one. -->
+<header>
+<h1><span lang="en">Add a server to Massimo</span><span lang="de">Server zu Massimo hinzufügen</span></h1>
+</header>
+<main>
+<section id="server" hidden>
+<p lang="en">This link adds a server to the Massimo app. The app asks you before it adds anything. Add it only if the link comes from your own Massimo.</p>
+<p lang="de">Dieser Link fügt der Massimo-App einen Server hinzu. Die App fragt Sie, bevor sie etwas hinzufügt. Fügen Sie ihn nur hinzu, wenn der Link von Ihrem eigenen Massimo stammt.</p>
+<h2 id="name"></h2>
+<p lang="en">Addresses, as the link names them:</p>
+<p lang="de">Adressen, wie der Link sie nennt:</p>
+<ul id="addresses"></ul>
+<p id="open-line" hidden><a id="open" class="button" rel="noreferrer"><span lang="en">Open in the Massimo app</span><span lang="de">In der Massimo-App öffnen</span></a></p>
+<p id="not-android" hidden lang="en">The button works on an Android phone. Open this page there, or paste the link below into the app's Add form.</p>
+<p id="not-android-de" hidden lang="de">Die Schaltfläche funktioniert auf einem Android-Telefon. Öffnen Sie diese Seite dort, oder fügen Sie den Link unten in das Formular «Hinzufügen» der App ein.</p>
+<p lang="en"><label for="link">The link, to paste into the app if the button does nothing:</label></p>
+<p lang="de"><label for="link">Der Link, zum Einfügen in die App, falls die Schaltfläche nichts tut:</label></p>
+<p><textarea id="link" readonly rows="4" spellcheck="false"></textarea></p>
+</section>
+
+<section id="problem" hidden>
+<p id="problem-none" hidden lang="en">This address holds no server. Open the link a Massimo server gave you: in System info, in its Server info, or printed by <code>massimo link</code>.</p>
+<p id="problem-none-de" hidden lang="de">Diese Adresse enthält keinen Server. Öffnen Sie den Link, den Ihnen ein Massimo-Server gegeben hat: in der Systeminfo, in seiner Serverinfo oder von <code>massimo link</code> ausgegeben.</p>
+<p id="problem-bad" hidden lang="en">This is not a link of a Massimo server: its data cannot be read.</p>
+<p id="problem-bad-de" hidden lang="de">Dies ist kein Link eines Massimo-Servers: Seine Daten lassen sich nicht lesen.</p>
+<p id="problem-newer" hidden lang="en">This link is of a newer form than this page knows. Update the Massimo app, and paste the link into its Add form.</p>
+<p id="problem-newer-de" hidden lang="de">Dieser Link hat eine neuere Form, als diese Seite kennt. Aktualisieren Sie die Massimo-App und fügen Sie den Link in ihr Formular «Hinzufügen» ein.</p>
+</section>
+
+<noscript>
+<p lang="en">This page needs its script to read the link. The script sends nothing anywhere. Paste the whole link into the Add form of the Massimo app instead.</p>
+<p lang="de">Diese Seite braucht ihr Skript, um den Link zu lesen. Das Skript sendet nichts irgendwohin. Fügen Sie stattdessen den ganzen Link in das Formular «Hinzufügen» der Massimo-App ein.</p>
+</noscript>
+
+<section id="install">
+<h2><span lang="en">The app</span><span lang="de">Die App</span></h2>
+<p lang="en">This is the link of the Massimo app for Android. If the app is not on your phone yet, <a href="/">see what it is and where to get it</a>.</p>
+<p lang="de">Dies ist der Link der Massimo-App für Android. Ist die App noch nicht auf Ihrem Telefon, <a href="/">lesen Sie, was sie ist und wo Sie sie bekommen</a>.</p>
+</section>
+</main>
+<footer>
+<p><a href="/privacy.html"><span lang="en">Privacy</span><span lang="de">Datenschutz</span></a></p>
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_trademark.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+<p>&quot;MAX!&quot; and &quot;eQ-3&quot; are trademarks of eQ-3 AG.
+This project is not affiliated with or endorsed by eQ-3.</p>
+<!-- END GENERATED PARTIAL docs/fragments/_trademark.md -->
+</footer>
+<script src="/add.js"></script>
+</body>
+</html>

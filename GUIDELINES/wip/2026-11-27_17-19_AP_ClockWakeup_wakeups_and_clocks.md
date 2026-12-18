@@ -1,10 +1,11 @@
-# AP ClockWakeup v1.2: Wakeups and clocks
+# AP ClockWakeup v1.3: Wakeups and clocks
 
 ## TL;DR
 
 Wakeups on demand, the Cube's clock checked and set, and every device's clock
 estimated from what it reports, with a warning and an error when it is off.
-Blocks 2, 3 and 5 are merged (#602); a follow-up changes Block 3's hold.
+Blocks 2, 3 and 5 are merged (#602, #608, #615, #646); a follow-up changes
+Block 3's estimate (D19).
 
 - a room's or a device's wakeup → only before the queue's configuration
   writes → a button: room menu, device's Repair…, every type (D15)
@@ -13,6 +14,8 @@ Blocks 2, 3 and 5 are merged (#602); a follow-up changes Block 3's hold.
   time, which the Cube pushes to its devices (Block 1)
 - "Set the clocks" → held until its cost fits, from 12 devices never
   → normal holds alone, the estimate against the room left (D16)
+- its estimate → 8 points per device, 3 to 8 times the cost measured
+  → 1 per device that answers, 3 per silent one (D19)
 - a device's clock → never known (no line carries it)
   → estimated at its switch points in auto mode; warning from 15 min,
   error from 30 min (D8, D9); shown as a battery level is (D10);
@@ -23,7 +26,8 @@ Blocks 2, 3 and 5 are merged (#602); a follow-up changes Block 3's hold.
 
 1. Test on the test Cube: done, `docs/cube-protocol.md` (#594)
 2. Wakeups on demand: merged (#602), the room menu and the device's Repair…
-3. The Cube's clock: merged (#602); its hold changes by D16-A, a follow-up
+3. The Cube's clock: merged (#602, #615, #646); its estimate changes by
+   D19-D, a follow-up
 4. Time to a device: dropped (D12-A)
 5. A device's clock: merged (#602, #608); real data waits (D14-A)
 
@@ -83,7 +87,8 @@ The owner, 2026-12-09, `PLAN+ as recommended`:
 - **D12-A. Block 4, the time to one device:** dropped. The Cube passes no
   client's 0x03 on, and its own push after a `v:` reaches the devices;
   "Set the clocks" (Block 3) is the remedy for every device's clock.
-- **D13-A. The push's cost (its hold replaced by D16-A):** "Set the clocks"
+- **D13-A. The push's cost (its hold replaced by D16-A, its 8 points per
+  device by D19-D):** "Set the clocks"
   shows an estimate of about 8 points of the duty cycle per device of the
   Cube, the one measurement so far, and the queue holds it until the duty
   cycle leaves room for it; its first use on one of the owner's Cubes gives
@@ -112,17 +117,39 @@ The owner, 2026-12-10, `All A`:
 - **D17-A. #608's CHANGELOG entry:** it stays under Fixed, since the bug is
   in released versions, 0.17 and 0.18.
 
+The owner, 2026-12-10, by clicking "Set the clocks" on the Cube's page:
+
+- **D18-A. Who sends Block 3's first use:** the owner, signed in as an
+  owner-role user. The token in the test Cube's service settings is a
+  manager's, without `cubes`, and widening a token kept in a file was not
+  wanted (D18-B).
+
+The owner, 2026-12-17, `D19-D`, then `PLAN++`:
+
+- **D19-D. What the estimate counts:** 1 point of the duty cycle per device
+  the Cube holds a valid state for, 3 per device it does not (no valid state,
+  out of date, or a link error); the confirmation names both counts. Seven
+  readings on the test Cube (below) put a device that answers at about
+  1 point and a silent one at about 2½ to 3; 8 per device (D13-A) was 3 to
+  8 times the cost, and from the room test the cost does not grow with the
+  devices alone. D19-D comes within 1 point below and 6 above every reading.
+  It replaces D13-A's 8 per device. Not taken: A, 8 per device that reports;
+  B, 8 per known device; C, 15, or 2 per known device from 8 devices on.
+
 ### What is still open
 
-- Block 3's change by D16-A, the follow-up pull request against `main`.
-- Block 3's first use on one of the owner's Cubes, on the owner's word:
-  the duty cycle before and after, per device, into `docs/cube-protocol.md`.
-- D14-A's check of Block 5 on a Cube with devices in auto mode.
-- D15-A's checks on hardware: "Wake up" on a wall thermostat, a window
-  contact and an eco button, on the owner's word.
-- The open question in `docs/cube-protocol.md`: whether the radiator
-  thermostats in a room with a wall thermostat follow its time or switch by
-  their own clocks.
+- Block 3's estimate by D19-D, the follow-up pull request against `main`,
+  with the readings in `docs/cube-protocol.md`.
+- Waiting, on the owner's word (2026-12-17):
+  - D14-A's check of Block 5 on a Cube with devices in auto mode.
+  - D15-A's checks on hardware: "Wake up" on a wall thermostat, a window
+    contact and an eco button.
+  - The open question in `docs/cube-protocol.md`: whether the radiator
+    thermostats in a room with a wall thermostat follow its time or switch
+    by their own clocks.
+  - A silent device's cost while the Cube still holds its state: the
+    batteries out of one radiator thermostat, no restart, "Set the clocks".
+- The room test's second reading in three rooms, +0, is not explained.
 
 ## Analysis
 
@@ -177,6 +204,40 @@ So a Cube that reaches NTP corrects itself within minutes; a lasting
 difference at a greeting says it does not. A `v:` with the server's time sets
 the Cube and, through its push, its devices.
 
+### "Set the clocks" on the test Cube, as measured
+
+Block 3's first uses, 2026-12-10 and 11, on the test Cube (firmware 1.1.3)
+through the test service's API, the owner clicking (D18-A); a watcher read
+the duty cycle before, 20 s after, and 1 to 10 minutes after each click.
+With Block 1's reading:
+
+| when | devices known | answering | rooms they are in | cost |
+|---|---|---|---|---|
+| 11-27, Block 1 | 6 to 7 | 2 | 1 | +15 |
+| 12-10, 02:06 | 7 | 2 | not recorded | +14 |
+| 12-10, 22:54 | 6 | 6 | 6 | +6 |
+| 12-11, 00:41 and 01:28 | 6 | 6 | 6 | +6, +6 |
+| 12-11, 02:42 and 03:17 | 6 | 6 | 3 (4, 1, 1) | +4, +0 |
+
+- The cost rose within 20 s and then held; nothing came later.
+- A device that answers costs about 1 point; each silent device known to the
+  Cube about 2½ to 3, close to a wakeup's 3. The owner's model, 2026-12-10.
+- The room test (the owner's, 2026-12-11): with the same 6 devices in 3 rooms
+  instead of 6, the cost fell to +4 and then +0, so it does not grow with the
+  devices alone; per room it would have been 3 both times. Two readings do
+  not settle a rule, and the +0 is not explained.
+- A Cube's restart costs the same on its own: +6 within 5 minutes with all
+  6 devices answering, in both layouts, and +38 within 8 minutes on 12-10,
+  when several devices had been silent. Massimo already counts a restart as
+  an event that can change a device's clock (Block 5).
+- The duty cycle fell by itself: 49 to 3 % within 45 minutes on 12-10, and
+  by the restart's 6 points about an hour after the restart on 12-11.
+- What went over the air is not known without a receiver; these are the
+  Cube's own duty-cycle figures.
+
+The estimate therefore counts what the Cube knows of each device (D19-D):
+1 point per device it holds a valid state for, 3 per other device.
+
 ### The time sent to one device
 
 - Radiogram 0x03 TimeInformation is the Cube's own push after its restart;
@@ -228,7 +289,8 @@ the Cube and, through its push, its devices.
   `RoomID`) and its duty hold (`MaxDutyPct`, `waitForBudget`, and
   `DutyCost`, whose hold D16-A takes from "Set the clocks").
 - "Set the clocks" and its estimate (`internal/server/cube_clock.go`,
-  `clockEstimate`, `clockTimeout`).
+  `clockEstimate`, `clockPointsPerDevice`, `clockTimeout`); a device's
+  `reported`, `out_of_date` and link error in its view.
 - The Cube page's actions (`internal/server/ui/src/cubes/`); a device's
   Repair… menu, rows and tiles, and the room menu
   (`internal/server/ui/src/rooms/`).
@@ -246,9 +308,11 @@ the Cube and, through its push, its devices.
 
 Each block is built by an Opus sub-agent without a commit, read by the
 session, and committed signed; Blocks 2, 3 and 5 were one pull request
-against `main` (#602), and Block 3's change by D16-A is a follow-up pull
-request against `main`. Verification is local for what a block touches;
-the whole suites are CI's.
+against `main` (#602), and Block 3's changes by D16-A (#615) and D19-D are
+follow-up pull requests against `main`, the latter with this revision and
+built by a Sonnet sub-agent, which commits signed and opens the pull
+request. Verification is local for what a block touches; the whole suites
+are CI's.
 
 ### Block 1: Test on the test Cube
 
@@ -281,8 +345,8 @@ files in the four cases.
 
 ### Block 3: The Cube's clock
 
-Merged in #602, with the hold D13-A had; the follow-up below changes it by
-D16-A.
+Merged in #602, with the hold D13-A had; its change by D16-A merged in #615;
+the follow-up by D19-D below changes its estimate.
 
 - At each greeting the server compares the H line's time with its own clock
   in the Cube's time zone and warns in the log where they differ by more than
@@ -292,27 +356,45 @@ D16-A.
   server's time and the Cube's own time-zone rules, through the queue,
   which holds it only for its normal holds, a duty cycle at 95 % or more
   and too few memory slots (D16-A); the answer is the Cube's acceptance,
-  the estimate, about 8 points per visible device of the Cube (D13-A),
-  and the budget, and a refresh reads the clock back. The log records the
-  push to the devices, which Block 5 counts as an event that can change
-  their clocks.
+  the estimate, 1 point per device the Cube holds a valid state for and
+  3 per other device (D19-D), and the budget, and a refresh reads the clock
+  back. The log records the push to the devices, which Block 5 counts as an
+  event that can change their clocks.
 - "Set the clocks" on the Cube page beside Refresh, for `cubes`: its
   confirmation says that the Cube and its devices take the server's time,
   and shows the estimate next to the room left below 95 %; the person
   decides (D16-A).
 - `CmdSetTime`'s comment says it is verified (2026-11-27).
-- Its first use on one of the owner's Cubes, on the owner's word:
-  the duty cycle before and after, per device, into `docs/cube-protocol.md`.
+- Its first uses, 2026-12-10 and 11, on the test Cube (D18-A): the readings
+  in the Analysis, "Set the clocks" on the test Cube.
 - Tests: the exact line against the fake Cube, the hold, `403` without
   `cubes`; docs (`docs/api-v1.md`, OpenAPI, `docs/store.md`, `docs/ui.md`);
   an `Added` CHANGELOG fragment.
-- The follow-up by D16-A, a pull request against `main`: the `v:` no longer
-  waits for room for its estimate, which `waitForBudget` caps at 95 points,
-  so that from 12 devices on it held the whole queue for the request's
-  2 minutes and then failed; the confirmation shows the estimate against
-  the room left; its tests: a `v:` whose estimate exceeds the room left
-  goes out, one at a duty cycle of 95 % waits; the docs and the CHANGELOG
-  fragment where they describe the hold.
+- The follow-up by D16-A, merged in #615: the `v:` no longer waits for room
+  for its estimate, which `waitForBudget` capped at 95 points, so that from
+  12 devices on it held the whole queue for the request's 2 minutes and then
+  failed; the confirmation shows the estimate against the room left.
+- A flaky test of the clock check, fixed in #646: a count the tests wait for
+  counts a step once its events are out (`stepCount`, `docs/testing.md`).
+- The follow-up by D19-D, a pull request against `main` with this revision:
+  - `clockEstimate` counts from the Cube's devices, virtual wall thermostats
+    left out: 1 point per device the Cube holds a valid state for, 3 per
+    device it does not, out of date or with a link error included; the
+    flat 8 per device and its cap go.
+  - The Cube's view carries both counts beside `clock_estimate_pct`, and the
+    clock route's answer and its log line name them.
+  - The confirmation names both counts, "6 devices answer (1 point each),
+    0 don't (3 points each)", and the room left; six languages.
+  - Tests: the estimate for devices that answer, have no state, are out of
+    date or have a link error, a virtual wall thermostat not counted; the
+    view's counts; the UI test of the confirmation.
+  - Docs: `docs/api-v1.md` and OpenAPI for the new fields, `docs/ui.md`,
+    the unreleased CHANGELOG fragment where it says 8 per device;
+    `docs/cube-protocol.md`: the readings and the room test, a restart's own
+    cost, the duty cycle falling by itself, and the removal of a radiator
+    thermostat in installation mode (2026-12-10: the Cube answered `A:` to
+    `t:` and `m:`, the next greeting no longer listed it, and the device
+    came out unpaired).
 
 **Verification:** as Block 2, and `go test ./internal/protocol/cube`.
 
@@ -366,14 +448,18 @@ tile and the Cube's problems in the four cases.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +ClockWakeup v1.2`
+- The plan: `chore(aps): +ClockWakeup v1.3`
 - Block 1 (#594):
   `docs(cube-protocol): A Cube's clock is set over the LAN, a device's time is not`
 - Block 2 (#602): `feat(api): A room or a device can be woken up on demand`
 - Block 3 (#602):
   `feat(api): The Cube's clock is checked, and set with its devices'`
-- Block 3's follow-up (D16-A):
+- Block 3's follow-up (D16-A, #615):
   `fix(api): "Set the clocks" waits for the queue's holds alone, its cost shown`
+- Block 3's flaky test (#646):
+  `fix(api): A count the tests wait for counts a step once its events are out`
+- Block 3's follow-up (D19-D):
+  `fix(api): "Set the clocks" estimates a point per device that answers, three per silent one`
 - Block 5 (#602):
   `feat(api): A device's clock is estimated at its switch points`
 - Block 5's finding (#608):
@@ -391,3 +477,8 @@ tile and the Cube's problems in the four cases.
   (#602), and #608, the fix of what Block 5's test found; Block 3's hold
   changed by D16-A, in a follow-up pull request against `main`; what is
   still open listed.
+- v1.3 (2026-12-17): by `D19-D` and `PLAN++`: D18-A recorded, D19-D;
+  Block 3's follow-up by D16-A merged (#615) and its flaky test fixed
+  (#646); Block 3's first uses and the owner's room test measured on the
+  test Cube; Block 3's estimate changed by D19-D, a follow-up pull request
+  against `main`; the checks on hardware wait (the owner, 2026-12-17).

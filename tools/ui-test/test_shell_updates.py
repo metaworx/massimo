@@ -691,7 +691,7 @@ def test_no_read_of_my_profile_while_signing_out(new_context, case, watch, guard
 # attribute or "text" read of it, and the key of its text.
 FIRST_NAMES = (
     ("#view-tiles", "aria-label", "nav.rooms"),
-    ("#view-tiles", "title", "nav.roomsTitle"),
+    ("#view-tiles", "data-tip", "nav.roomsTitle"),
     ("#top-btn", "aria-label", "page.toTop"),
     ("#menu-log .menu-item-label", "text", "nav.logTitle"),
     ("#menu-cube .menu-item-label", "text", "nav.cubeTitle"),
@@ -702,7 +702,7 @@ FIRST_NAMES = (
     ("#menu-servers .menu-item-label", "text", "app.selectServer"),
     ("#system .page-switch", "aria-label", "page.switch"),
     ("#system .sec-menu > summary", "aria-label", "page.sections"),
-    ("#system .sec-menu > summary", "title", "page.sectionsTitle"),
+    ("#system .sec-menu > summary", "data-tip", "page.sectionsTitle"),
 )
 
 

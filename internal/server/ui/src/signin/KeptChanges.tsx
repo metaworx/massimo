@@ -27,6 +27,7 @@ const CHOICES: Record<string, Record<string, string>> = {
   iconWindow: { sash: "appearance.iconWindowSash", paned: "appearance.iconWindowPaned" },
   iconRadio: { wifi: "appearance.iconRadioWifi", tower: "appearance.iconRadioTower" },
   iconFactor: { keys: "appearance.iconFactorKeys", shield: "appearance.iconFactorShield", phone: "appearance.iconFactorPhone" },
+  readingSpeed: { fast: "settings.readingSpeed.fast", medium: "settings.readingSpeed.medium", slow: "settings.readingSpeed.slow" },
 };
 
 /** settingText is a setting's value as My settings shows it. */
@@ -36,7 +37,10 @@ function settingText(key: string, v: unknown): string {
     case "poll":
       return s + " " + t("settings.seconds");
     case "expert":
+    case "toastStay":
       return t(v ? "kept.on" : "kept.off");
+    case "toastShown":
+      return t("settings.toastShownPct", { pct: s });
     case "lang":
       return s === "auto" ? t("lang.auto") : LANGUAGE_NAMES[s] || s;
     case "scheme":

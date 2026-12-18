@@ -16,10 +16,10 @@ import { can } from "../shared/me";
 /**
  * discoverCubes asks the server to search the LAN for Cubes (about two
  * seconds), the Cube choice's entry saying so meanwhile, then reloads the
- * list and says what it found in the page's toast (showToast of
- * components.js): Cubes found with Show, which opens them in System
- * settings for a role with cubes, as their entries in the list do; a
- * failure in red, for longer.
+ * list and says what it found in a message at the page's foot (showToast
+ * of components.js): Cubes found with Show, which opens them in System
+ * settings for a role with cubes, as their entries in the list do, a
+ * question, which stays until answered or closed; a failure an error.
  */
 export async function discoverCubes(): Promise<void> {
   if (discovery.running) return;
@@ -32,10 +32,10 @@ export async function discoverCubes(): Promise<void> {
     if (!stillSession(sn)) return;
     const n = ((res && res.found) || []).filter((c) => !isConfigured(c)).length;
     const show = n && can("cubes") ? { label: t("discover.show"), run: showFound } : null;
-    showToast(n ? tn("discover.found", n) : t("discover.none"), { ms: 8000, action: show });
+    showToast(n ? tn("discover.found", n) : t("discover.none"), { kind: "info", buttons: show ? [show] : [] });
   } catch (e) {
     if (!stillSession(sn)) return;
-    showToast(t("discover.failed", { error: (e as Error).message }), { ms: 15000, tone: "bad" });
+    showToast(t("discover.failed", { error: (e as Error).message }), { kind: "error" });
   } finally {
     discovery.running = false;
   }

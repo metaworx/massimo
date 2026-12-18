@@ -218,10 +218,7 @@ class ListTest : EmulatorTest() {
             "back at the list, the server not reachable",
         )
         val said = page.run("return t('connect.unreachable', { name: ${q(A)} });", "the toast's text") as String
-        page.waitFor(
-            "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent.includes(${q(said)})",
-            "the toast saying it does not answer",
-        )
+        page.waitFor(page.message(q(said)), "the toast saying it does not answer")
         assertEquals("the handover left in the address", "\"\"", page.eval("location.hash", "the address's fragment"))
     }
 
@@ -253,7 +250,7 @@ class ListTest : EmulatorTest() {
         list()
         assertEquals("no handover of a server that does not answer", "\"\"", page.eval("location.hash", "the address's fragment"))
         SystemClock.sleep(NO_TOAST_MS)
-        assertEquals("a toast of a server that does not answer", "true", page.eval("document.getElementById('toast').classList.contains('hidden')", "the toast"))
+        assertEquals("a toast of a server that does not answer", "0", page.eval("document.querySelectorAll('#toasts .toast-card').length", "the toasts"))
     }
 
     // told waits until the page has told the app that something is open ([open] true) or nothing is, which its back callback follows.

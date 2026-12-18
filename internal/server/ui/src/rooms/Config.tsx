@@ -32,6 +32,7 @@ import type { Draft } from "../shared/field";
 import { ResultLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
 import { FormFooter, TextField, numberNorm, useDraft } from "../shared/field";
+import { IconButton } from "../shared/icon";
 import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
 import { Tabs } from "../shared/tabs";
@@ -291,7 +292,7 @@ function Body({ room }: { room: PageRoom }) {
     // the result was the tab's that gave way; not that of a write under way, which took it away (the room's last device removed or moved) and is still to be read
     if (!cs.sending) cs.result = null;
   }, [cs, tab]);
-  const close = <button type="button" class="tab close" aria-label={t("cfg.close")} title={t("cfg.closeTitle")} onClick={() => closeConfig(room)}>×</button>;
+  const close = <IconButton glyph="×" cls="tab close" label={t("cfg.close")} title={t("cfg.closeTitle")} onClick={() => closeConfig(room)} />;
   return (
     <>
       {tab ? (
