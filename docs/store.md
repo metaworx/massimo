@@ -1889,25 +1889,52 @@ and no row it reads or writes is wrong for it.
 The column is in the restore scope `cubes` with the rest of the row.
 The down part, `0304_cubes_proxy_enabled.down.sql`, drops the column,
 taking the file back to 303; it loses the Cubes' switches.
-`0305_scope_bound.sql`, the sixth of AP Apartments' block (Block 9, part 9a),
+`0305_scope_bound.sql`,
+the sixth of AP Apartments' block (Block 9, part 9a, D57-A),
 adds `roles.guest`, `users.bound_by_maker`,
 `users.scoped` and the table `user_bounds` (section 5, `roles`,
-`users` and `user_bounds`; section 6, "The scope of a user"), additively,
-keeping `min_reader` 202 by the rule above:
-it only adds columns with a default and a table, and it sets two kinds of rows,
+`users` and `user_bounds`; section 6, "The scope of a user"),
+and sets two kinds of rows,
 the guest flag of the built-in `guest` role and `users.scoped` of every user
-that holds a stay row, which a reader in its range ignores.
-A binary for 202 to 304 reads the file and knows no scope:
-it gives each user its role's whole reach, as it did before the apartments,
-so a rollback is no downgrade;
-a raise of `min_reader` would keep nothing out that a rollback lets in.
-The guest flag's `CHECK` refuses a write that sets it on `owner` or `integration`,
-a restore's among them.
+that holds a stay row.
+It raises `min_reader` to 305:
+a binary for 202 to 304 knows no scope,
+and reading the file it would give every guest and every scoped user
+its role's whole reach.
+A binary for 304 or earlier refuses the file,
+naming `massimo store downgrade -to <its version>`,
+and the rollback of `massimo update` runs that itself;
+the store copies the file to `massimo.db.before-305` first.
+The guest flag's `CHECK` refuses a write, a restore's among them,
+that sets it on `owner` or `integration`.
 The new table is in the restore scope `users` ("Restore by scope", section 7).
 The down part, `0305_scope_bound.down.sql`,
-drops the table and the three columns, taking the file back to 304;
+must not reach more than 305 did:
+it disables every user that 305 scopes, before it drops what says who is scoped,
+and an owner turns each back on by hand,
+after which that user has its role's whole reach in 0.19 or older.
+A user is scoped as the scope of a user is (section 6, "The scope of a user"):
+where its role carries the guest flag (the built-in `guest` included),
+where `users.scoped` or `users.bound_by_maker` is set,
+or where it holds a stay row that is not deleted,
+of any date and any apartment, the removed ones included.
+A stay row that was deleted (a coming stay ended, or a purge) scopes no one,
+so a user whose rows were all deleted and whose flag was cleared is not disabled:
+it reaches its role's house in 0.20 too.
+A removed user, which no binary lets in, is left as it is.
+A user of the role `owner` is never disabled,
+a scoped one being a data anomaly (a restore's):
+it holds every capability in 0.19 as in 0.20,
+and the file must keep an enabled owner.
+It touches no session or key:
+a disabled user is refused at every request,
+and by the event stream at each keep-alive, whatever token it holds,
+and the tokens work again where the user is turned on.
+It then drops the table and the three columns, taking the file back to 304;
 it loses which users were bound, which were flagged scoped,
-which roles were guest roles and the makers' copies, and only those.
+which roles were guest roles and the makers' copies,
+and every scoped user is disabled,
+the guests that existed before the upgrade among them.
 
 Rules:
 

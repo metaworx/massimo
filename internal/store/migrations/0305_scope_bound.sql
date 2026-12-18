@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 202
+-- min_reader: 305
 --
 -- The scope bound (AP Apartments v1.4, Block 9, part 9a; D42-A, D56-A, P4,
 -- Q1 and Q3; docs/store.md section 5): what the store keeps for a user's
@@ -31,11 +31,13 @@
 --                         absent copy is the empty set. In restore scope
 --                         users, with the users it names.
 --
--- Additive: it adds columns with defaults and a table, and drops nothing. A
--- binary for 202 to 304 reads the file and ignores them; it knows no scope,
--- so it gives every user its role's whole reach, as it did before the
--- apartments. A raise of min_reader would keep out nothing a rollback lets
--- in: the down part drops the columns and the table.
+-- It raises min_reader (D57-A): a binary for 202 to 304 knows no scope, and
+-- reading this file it would give every guest and every scoped user its
+-- role's whole house. It refuses the file instead, naming massimo store
+-- downgrade -to <its version>, which the rollback of massimo update runs
+-- itself; the down part disables every user this release scopes, but an owner, so that a
+-- rollback fails closed. The store copies the file to massimo.db.before-305
+-- first, as it does for every raise.
 ALTER TABLE roles ADD COLUMN guest INTEGER NOT NULL DEFAULT 0 CHECK (guest = 0 OR key NOT IN ('owner', 'integration'));  -- 1: a user of this role is always scoped (D42-A)
 
 UPDATE roles SET guest = 1 WHERE key = 'guest' AND builtin = 1;
