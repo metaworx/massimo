@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net"
 	"reflect"
 	"strings"
@@ -299,7 +300,8 @@ func TestProxyDiscoverySilentWhileCubeLost(t *testing.T) {
 	c := cubelan.New(cubelan.Options{Addr: addr, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
-	p := New(Options{Client: c})
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	p := New(Options{Client: c, Logger: logger})
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -314,22 +316,35 @@ func TestProxyDiscoverySilentWhileCubeLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	answered := func(wait time.Duration) bool {
+	ask := func() {
 		t.Helper()
 		if _, err := client.WriteTo(append([]byte("eQ3Max*\x00**********"), 'I'), pc.LocalAddr()); err != nil {
 			t.Fatal(err)
 		}
+	}
+	read := func(wait time.Duration) bool {
 		buf := make([]byte, 256)
 		client.SetReadDeadline(time.Now().Add(wait))
 		n, _, err := client.ReadFrom(buf)
 		return err == nil && n > 0
+	}
+	answered := func(wait time.Duration) bool {
+		t.Helper()
+		ask()
+		return read(wait)
 	}
 	if !answered(testkit.Scale(5 * time.Second)) {
 		t.Fatal("not answered while the cube is connected")
 	}
 	fc.Pause()
 	testkit.Eventually(t, "the loss", c.Lost)
-	if answered(300 * time.Millisecond) {
+	// The proxy logs that it did not answer, which ends the check: nothing
+	// is sent after that line, and an answer sent before it would be in the
+	// socket by now, so a short read finds none (it can only prove less).
+	asked := logs.Mark()
+	ask()
+	logs.Await(t, asked, "the refusal of the request while the cube is lost", testkit.Msg("proxy: discovery request not answered, the cube is lost"))
+	if read(5 * time.Millisecond) {
 		t.Fatal("answered while the cube is lost")
 	}
 	if err := fc.Resume(); err != nil {

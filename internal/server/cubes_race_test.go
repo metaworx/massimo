@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
@@ -185,7 +184,7 @@ func TestLearnedSerialServedAlready(t *testing.T) {
 		t.Fatalf("runtimes %p %p", byAddr, bySerial)
 	}
 	fc.Serve(held)
-	testkit.Within(5*time.Second, func() bool {
+	testkit.Eventually(t, "the runtime by address stopped once it learned the serial", func() bool {
 		return byAddr.cubeSerial() != "" && lookup(strings.ToLower(addr)) == nil
 	})
 	if got := lookup("keq0000100"); got != bySerial {

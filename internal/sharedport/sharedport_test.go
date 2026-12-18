@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // shared opens a shared socket on the loopback, at port "0" or one given.
@@ -94,10 +96,13 @@ func TestDualStackLeavesUnicastToIPv4(t *testing.T) {
 			}
 		}
 		send.Close()
-		if got := count(v4); got != n {
+		// Each datagram is in one socket's queue once its send returned, so
+		// that the IPv4 socket's twentieth is the end of the check: what is
+		// not in it by then is in the other, or is no more to come.
+		if got := count(v4, n); got != n {
 			t.Errorf("dual-stack first %v: the IPv4 socket got %d of %d", dualFirst, got, n)
 		}
-		if got := count(dual); got != 0 {
+		if got := count(dual, 0); got != 0 {
 			t.Errorf("dual-stack first %v: the dual-stack socket got %d", dualFirst, got)
 		}
 		dual.Close()
@@ -110,12 +115,22 @@ func port(pc net.PacketConn) string {
 	return strconv.Itoa(pc.LocalAddr().(*net.UDPAddr).Port)
 }
 
-// count reads what pc has until it is quiet for 200 ms.
-func count(pc net.PacketConn) int {
+// count reads what pc gets: up to want datagrams, each read given the
+// kit's wait, and then what is already queued in it, which a datagram that
+// came as well would be.
+func count(pc net.PacketConn, want int) int {
 	n := 0
 	buf := make([]byte, 16)
+	for n < want {
+		pc.SetReadDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+		if _, _, err := pc.ReadFrom(buf); err != nil {
+			return n
+		}
+		n++
+	}
 	for {
-		pc.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		// A short read finds a datagram already queued, and can only prove less.
+		pc.SetReadDeadline(time.Now().Add(5 * time.Millisecond))
 		if _, _, err := pc.ReadFrom(buf); err != nil {
 			return n
 		}
