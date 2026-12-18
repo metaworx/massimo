@@ -114,18 +114,25 @@ func query(t *testing.T, id uint16, name string, typ dnsmessage.Type) []byte {
 	return msg
 }
 
-// ask sends msg from a port of its own to the responder on the loopback
-// and returns the answer, or nil when none comes within wait.
-func ask(t *testing.T, port int, msg []byte, wait time.Duration) *dnsmessage.Message {
+// send sends msg from a socket of its own to the responder on the loopback
+// and returns the socket, which the test closes.
+func send(t *testing.T, port int, msg []byte) net.PacketConn {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pc.Close()
 	if _, err := pc.WriteTo(msg, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}); err != nil {
+		pc.Close()
 		t.Fatal(err)
 	}
+	return pc
+}
+
+// receive returns the answer that reaches pc within wait, or nil when none
+// does.
+func receive(t *testing.T, pc net.PacketConn, wait time.Duration) *dnsmessage.Message {
+	t.Helper()
 	pc.SetReadDeadline(time.Now().Add(wait))
 	buf := make([]byte, 9000)
 	n, _, err := pc.ReadFrom(buf)
@@ -137,6 +144,15 @@ func ask(t *testing.T, port int, msg []byte, wait time.Duration) *dnsmessage.Mes
 		t.Fatal(err)
 	}
 	return &m
+}
+
+// ask sends msg from a port of its own to the responder on the loopback
+// and returns the answer, or nil when none comes within wait.
+func ask(t *testing.T, port int, msg []byte, wait time.Duration) *dnsmessage.Message {
+	t.Helper()
+	pc := send(t, port, msg)
+	defer pc.Close()
+	return receive(t, pc, wait)
 }
 
 // byType are a message's records of one type, the answers' and the
@@ -188,11 +204,19 @@ func TestAnnounceAnswersQuery(t *testing.T) {
 		}
 	}
 
+	// A query for another service is sent first, then one that is answered:
+	// the responder reads its queries one at a time, in the order they came
+	// (a loopback datagram is queued once its send returns), so that once
+	// it has answered the second it has looked at the first, and an answer
+	// to it would be in its asker's socket by now.
+	otherSock := send(t, port, query(t, 2, "_http._tcp.local.", dnsmessage.TypePTR))
+	defer otherSock.Close()
 	host := ask(t, port, query(t, 1, "MASSIMO-00000001.local.", dnsmessage.TypeA), testkit.Scale(5*time.Second))
 	if host == nil || len(host.Answers) != 1 || host.Answers[0].Header.Type != dnsmessage.TypeA {
 		t.Fatalf("host name: %+v", host)
 	}
-	if other := ask(t, port, query(t, 2, "_http._tcp.local.", dnsmessage.TypePTR), 300*time.Millisecond); other != nil {
+	// A short read: it finds an answer already there, and can only prove less.
+	if other := receive(t, otherSock, 5*time.Millisecond); other != nil {
 		t.Fatalf("answered for another service: %+v", other)
 	}
 }

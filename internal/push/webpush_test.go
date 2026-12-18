@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/push/pushtest"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 func b64(t *testing.T, s string) []byte {
@@ -265,12 +266,28 @@ func TestDeliverRemovesFailingSubscription(t *testing.T) {
 // A delivery the server's stop cuts off counts nothing.
 func TestDeliverStopped(t *testing.T) {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	st := &subs{rows: []store.PushSubscription{row(pushtest.New(t, &key.PublicKey, 503), "/stop", 9, 7)}}
+	svc := pushtest.New(t, &key.PublicKey, 503)
+	st := &subs{rows: []store.PushSubscription{row(svc, "/stop", 9, 7)}}
 	w, _ := webPush(st, key)
 	w.Retry = []time.Duration{time.Hour}
 	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(50*time.Millisecond, cancel)
-	w.Deliver(ctx, 7, windowOpen)
+	defer cancel()
+	delivered := make(chan struct{})
+	go func() {
+		w.Deliver(ctx, 7, windowOpen)
+		close(delivered)
+	}()
+	// The stop comes once the service has the first attempt, whose 503
+	// sends Deliver into its hour of waiting; a stop that came as the
+	// answer was read would end the test the same, so this proves less
+	// than a stop in the wait, never more.
+	testkit.Eventually(t, "the service to take the first attempt", func() bool { return len(svc.Received()) > 0 })
+	cancel()
+	select {
+	case <-delivered:
+	case <-time.After(testkit.Scale(5 * time.Second)):
+		t.Fatal("Deliver did not return once its context ended")
+	}
 	if len(st.results) != 0 || len(st.removed) != 0 {
 		t.Fatalf("results %v, removed %v", st.results, st.removed)
 	}
