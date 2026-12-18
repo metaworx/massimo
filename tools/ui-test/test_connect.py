@@ -3960,6 +3960,73 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     assert_password_kept(back, FACTOR_PASSWORD, "back from the code's step", eye=False)
 
 
+def test_connect_store_login_says_a_code_taken_is_used(new_context, case, watch, guard, after_pages):
+    """AP AppPages v1.4, Block 17 (F6, D31-D): the bridge relays Store
+    login's code (proofSecond) and keeps the code the server took; the
+    same code sent again within its step, in a second Store login, is
+    refused by the server and comes back with `used`, which the dialog
+    says as used a moment ago, one try spent; a wrong code sent twice is
+    said wrong both times, never used. The fake bridge stands for the
+    app's TakenCodes."""
+    name = f"sf-taken-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    code = totp_code(secret, 1)  # the current code is spent by the user's upgrade (opaque_factor_user)
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    page.locator("#password-ask-code").fill(code)
+    ask.locator("button[type=submit]").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+
+    # the dialog asked again for the same server, as a second Store login asks (askPassword of connect.js), with the code the server
+    # took a moment ago
+    page.evaluate("([id, url, params]) => { askPassword(id, url, params); }", ["s1", HOME_TLS, {"user": name, "way": "password"}])
+    assert wait_until(page, ASK_OPEN, 5), "the password asked again"
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    field = page.locator("#password-ask-code")
+    field.fill(code)
+    ask.locator("button[type=submit]").click()
+    used = page_text(page, "second.used", tries=2)
+    assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(used)}", 5), \
+        f"used a moment ago, said: {ask.locator('.second-error').text_content()!r}"
+    assert page.evaluate(ASK_OPEN) and field.input_value() == "", "the dialog stays, its field emptied"
+
+    # a code the server refused is no code it took: wrong, whatever else was said before
+    field.fill(wrong_totp(secret))
+    ask.locator("button[type=submit]").click()
+    wrong = page_text(page, "second.wrong", tries=1)
+    assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(wrong)}", 5), \
+        f"wrong, said: {ask.locator('.second-error').text_content()!r}"
+
+
+def test_connect_store_login_says_a_wrong_code_sent_twice_is_wrong(new_context, case, watch, guard, after_pages):
+    """A wrong code sent twice at Store login is said wrong both times,
+    never used (AP AppPages v1.4, Block 17, D31-A's line)."""
+    name = f"sf-wrongtwice-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    field = page.locator("#password-ask-code")
+    wrong_code = wrong_totp(secret)
+    for tries in (2, 1):
+        field.fill(wrong_code)
+        ask.locator("button[type=submit]").click()
+        wrong = page_text(page, "second.wrong", tries=tries)
+        assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(wrong)}", 5), \
+            f"wrong, said: {ask.locator('.second-error').text_content()!r}"
+        assert not page.locator("dialog.password-ask .second-error", has_text=page_text(page, "second.used", tries=tries)).count()
+
+
 def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, guard, after_pages):
     """Store login for a user without a password (AP AppPages v1.1, Block
     5; D15-B): the dialog asks for the user's current one-time code, with

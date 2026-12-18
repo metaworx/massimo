@@ -378,8 +378,14 @@ the ways to sign in hidden and the providers' buttons off:
 one field, a phone offering the app's code for it,
 which takes a recovery code too while any is left, the text saying how many,
 then **Back** and **Sign in**.
-A wrong code is said with the tries left and the field emptied;
-the third, or a step older than five minutes,
+A wrong code is said with the tries left and the field emptied:
+"Wrong code, or one used already", for any code but one this device had the
+server take in the last 90 seconds;
+that one (a TOTP code, never a recovery code, kept in the page's memory,
+in the app in the app's, and never written)
+is said used a moment ago, to wait for the next code
+(AP AppPages v1.4, Block 17, D31-D);
+the third wrong code, or a step older than five minutes,
 returns to the form and says to sign in again.
 **Back** returns to the password, which is kept.
 Where the browser's clock and the server's differ by more than 30 seconds,

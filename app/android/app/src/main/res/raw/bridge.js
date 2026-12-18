@@ -133,6 +133,10 @@
     api.connect = () => call("connect");
     api.openServerSettings = () => call("openServerSettings");
     api.openAppSettings = () => call("openAppSettings");
+    // the TOTP codes this server took from this phone, kept by the app in memory for 90 s (version 12): codeTaken(code) after a
+    // request the server took, codeWasTaken(code) after a refusal 2fa_wrong, which answers true for a code taken a moment ago
+    api.codeTaken = (code) => call("codeTaken", String(code));
+    api.codeWasTaken = (code) => call("codeWasTaken", String(code));
   }
   Object.defineProperty(window, "massimo", { value: Object.freeze(api), enumerable: true });
 
