@@ -15,7 +15,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until, remove_user,
+from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, frames, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until, remove_user,
                      revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -101,6 +101,34 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
     finally:
         revoke_keys(prefix)
     show_view(page, "tiles")
+
+
+ASKED_AT_ONCE = """async (way) => {
+  const ask = MassimoParts.askPassword({ user: 'owner', way });
+  for (let i = 0; i < 500 && !document.querySelector('dialog.password-ask[open]'); i++) await new Promise((r) => setTimeout(r, 1));
+  const at = document.activeElement && document.activeElement.id;
+  document.querySelector('dialog.password-ask .form-cancel').focus();
+  return at;
+}"""
+
+
+@pytest.mark.parametrize("way,field", [("password", "password-ask-input"), ("first", "password-ask-new")])
+def test_the_field_has_the_focus_as_the_box_is_drawn_not_a_frame_later(page, way, field):
+    """The box gives its field the focus in the drawing that opens it (a
+    layout effect), not a frame later: at the open the field has it, and
+    the focus put at once on another node of the box (a click there, as
+    the modal dialog allows no node of the body to take it) stays through
+    the frames that follow (GUIDELINES/project/_CONTRACT.md: a part gives
+    the focus in the user's handler or in a layout effect)."""
+    try:
+        at = page.evaluate(ASKED_AT_ONCE, way)
+        assert at == field, f"the field has the focus as the box opens: {at!r}"
+        frames(page)
+        assert page.evaluate("document.activeElement && document.activeElement.classList.contains('form-cancel')"), \
+            "the focus stays on the node it was put on, no effect of the box takes it back"
+    finally:
+        page.locator("dialog.password-ask .form-cancel").click()
+        wait_until(page, "!" + ASK_OPEN, 5)
 
 
 def test_an_old_password_with_the_sign_in_off_is_said(page, case, watch):

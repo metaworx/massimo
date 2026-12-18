@@ -21,7 +21,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { loadIdentities, userPath } from "./account";
 import { Modal } from "./dialog";
 import { FormFooter } from "./field";
@@ -106,7 +106,8 @@ function WithPassword({ a }: { a: Asking }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  // the focus given in the drawing that shows the field, not a frame later (a layout effect)
+  useLayoutEffect(() => {
     input.current?.focus();
   }, []);
   const submit = async (ev: Event) => {
@@ -152,7 +153,7 @@ function FirstPassword({ a }: { a: Asking }) {
   const setPw = useRef("");
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     newRef.current?.focus();
   }, []);
   const submit = async (ev: Event) => {
