@@ -127,7 +127,7 @@ ASKED_AT_ONCE = """async (way) => {
 }"""
 
 
-@pytest.mark.parametrize("way,field", [("password", "password-ask-input"), ("first", "password-ask-new")])
+@pytest.mark.parametrize("way,field", [("password", "password-ask-input"), ("first", "password-ask-new"), ("code", "password-ask-one-time")])
 def test_the_field_has_the_focus_as_the_box_is_drawn_not_a_frame_later(page, way, field):
     """The box gives its field the focus in the drawing that opens it (a
     layout effect), not a frame later: at the open the field has it, and

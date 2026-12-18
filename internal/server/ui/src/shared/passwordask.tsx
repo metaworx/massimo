@@ -382,7 +382,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<{ proof?: string; setup_code: string; setup_code_expires_at?: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     input.current?.focus();
   }, []);
   // whether the user has a factor, which the form then asks the code of too; the host may have to read it first
