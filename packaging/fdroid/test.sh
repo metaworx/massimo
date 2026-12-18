@@ -169,19 +169,29 @@ apkdir=$work/apks
 mkdir "$apkdir"
 # The signer is app (the committed certificate's key), other, both (a v2
 # signature of those two keys) or v2only (the app's, with no v3 signature).
-mkapk() { # <package> <versionCode> <versionName> <signer: app|other|both|v2only> [<padding in KiB>]
-	local pkg=$1 code=$2 name=$3 signer=$4 pad=${5:-0} out
-	out=$apkdir/$signer-$pkg-$code-$pad.apk
+mkapk() { # <package> <versionCode> <versionName> <signer: app|other|both|v2only> [<padding in KiB> [icon]]
+	local pkg=$1 code=$2 name=$3 signer=$4 pad=${5:-0} icon=${6:-} out iconattr="" res=""
+	out=$apkdir/$signer-$pkg-$code-$pad${icon:+-icon}.apk
 	[ ! -f "$out" ] || { echo "$out"; return; }
+	if [ -n "$icon" ]; then
+		# A launcher icon, as the app's APK has: fdroid update takes it out in
+		# every density, besides the images of the metadata.
+		iconattr='android:icon="@mipmap/ic"'
+		mkdir -p "$apkdir/res/mipmap-mdpi"
+		cp "$root/internal/server/ui/brand/tile-192.png" "$apkdir/res/mipmap-mdpi/ic.png"
+		"$bt/aapt2" compile "$apkdir/res/mipmap-mdpi/ic.png" -o "$apkdir/res.zip"
+		res=$apkdir/res.zip
+	fi
 	cat >"$apkdir/AndroidManifest.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg"
     android:versionCode="$code" android:versionName="$name">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
-    <application android:label="Massimo" />
+    <application android:label="Massimo" $iconattr />
 </manifest>
 EOF
-	"$bt/aapt2" link --manifest "$apkdir/AndroidManifest.xml" -I "$android_jar" -o "$apkdir/unsigned.apk"
+	"$bt/aapt2" link --manifest "$apkdir/AndroidManifest.xml" -I "$android_jar" -o "$apkdir/unsigned.apk" ${res:+"$res"}
+	rm -f "$apkdir/res.zip"
 	if [ "$pad" -gt 0 ]; then
 		python3 -I - "$apkdir/unsigned.apk" "$pad" <<'PY'
 import os
@@ -1479,6 +1489,45 @@ site_refused "an APK in the directory that the index does not list" "which the s
 repo_copy "$work/dir-apks"
 rm "$work/dir-apks/ch.metaworx.massimo_$code.apk"
 site_refused "an APK the index lists that the directory lacks" "which the F-Droid repository does not hold" --fdroid "$work/dir-apks"
+# The directory holds what the tarball may hold, the same files by the same
+# names, and its APKs at the top: a page, a directory of status files, an APK
+# in a subdirectory, each is refused, though nothing in the index names it.
+repo_copy "$work/layout"
+echo x >"$work/layout/index.html"
+site_refused "a repository directory with a page of its own" "does not write into a repository" --fdroid "$work/layout"
+repo_copy "$work/layout"
+mkdir "$work/layout/status"
+echo x >"$work/layout/status/running.json"
+site_refused "a repository directory with status files" "does not write into a repository" --fdroid "$work/layout"
+repo_copy "$work/layout"
+mkdir "$work/layout/sub"
+cp "$(app_apk v0.18.0-alpha.2)" "$work/layout/sub/ch.metaworx.massimo_1.apk"
+site_refused "a repository directory with an APK in a subdirectory" "does not write into a repository" --fdroid "$work/layout"
+repo_copy "$work/layout"
+echo x >"$work/layout/icons/notes.html"
+site_refused "a repository directory with a web page among the icons" "does not write into a repository" --fdroid "$work/layout"
+# The images are the signed index's: an image the index names has the bytes and
+# the size it gives, and an image it does not name is refused, whatever its
+# name, apart from the two kinds that fdroid update makes beside the named ones.
+repo_copy "$work/images"
+printf 'other bytes' >"$work/images/icons/icon.png"
+site_refused "an image with other bytes under the name the index gives it" "is not the image the signed index names" --fdroid "$work/images"
+repo_copy "$work/images"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/images/icons/other.png"
+site_refused "an image the index does not name" "is an image that the signed index does not name" --fdroid "$work/images"
+repo_copy "$work/images"
+mkdir -p "$work/images/ch.metaworx.massimo/en-US"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/images/ch.metaworx.massimo/en-US/featureGraphic.png"
+site_refused "an image of the package's directory that is no copy of one the index names" "is an image that the signed index does not name" \
+	--fdroid "$work/images"
+repo_copy "$work/images"
+mkdir -p "$work/images/icons-160"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/images/icons-160/ch.metaworx.massimo.1.png"
+site_refused "an icon of a versionCode that no version of the index has" "is an image that the signed index does not name" --fdroid "$work/images"
+edit_asset "$asset" "$work/image-bytes.tar.gz" "printf 'other bytes' >fdroid/repo/icons/icon.png"
+site_refused "an index tarball whose icon has other bytes" "is not the image the signed index names" --fdroid-index "$work/image-bytes.tar.gz"
+edit_asset "$asset" "$work/image-extra.tar.gz" "cp '$root/internal/server/ui/brand/tile-512.png' fdroid/repo/icons/other.png"
+site_refused "an index tarball with an image the index does not name" "is an image that the signed index does not name" --fdroid-index "$work/image-extra.tar.gz"
 # What the tarball may hold: what sign.sh writes into one, and no more.
 edit_asset "$asset" "$work/extra-file.tar.gz" 'echo x >fdroid/repo/notes.txt'
 site_refused "an index with a file of the repository that sign.sh does not write" "does not write into an index" --fdroid-index "$work/extra-file.tar.gz"
@@ -1526,18 +1575,44 @@ build_site "$work/site-f" --fdroid-index "$work/no-newline.tar.gz" >"$work/site-
 	fail "an apks.tsv whose last line has no newline was refused"
 }
 diff -r "$signed/fdroid/repo" "$work/site-f/fdroid/repo" >/dev/null || fail "the repository built from an apks.tsv without its last newline is not the signed one"
-# What sign.sh writes besides the index files, the icons and graphics, is let through.
-rm -rf "${work:?}/in-icons"
-cp -R "$pub" "$work/in-icons"
-mkdir -p "$work/in-icons/repo/icons-120" "$work/in-icons/repo/ch.metaworx.massimo/en-US/phoneScreenshots"
-cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/icons-120/ch.metaworx.massimo.png"
-cp "$root/internal/server/ui/brand/tile-192.png" "$work/in-icons/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png"
-sign "$work/in-icons" "$work/signed-icons" --index-asset "$work/icons-index.tar.gz" >/dev/null
-build_site "$work/site-icons" --fdroid-index "$work/icons-index.tar.gz" >"$work/site-icons.out" 2>&1 || {
-	cat "$work/site-icons.out" >&2
-	fail "an index with the icons sign.sh writes was refused"
+# A repository made as the project's will be, which a good one is not to be
+# refused for: the APK has a launcher icon, which fdroid update takes out in
+# every density into icons/ and icons-<density>/, where no sum of the index names
+# them; and the app's metadata has images, whose copies fdroid update names by
+# their hash (which sign.sh does not pass on: the "=" of the name is not among
+# its characters) and by their plain name, which it does. It goes the whole
+# way, publish.sh and sign.sh, and the site is built from the directory and
+# from the tarball.
+iconic=$(new_stub iconic)
+add_release "$iconic" v0.18.0-alpha.3 "$(mkapk ch.metaworx.massimo "$code" "$name" app 0 icon)"
+meta_images=$work/meta-images
+cp -R "$root/fastlane/metadata/android" "$meta_images"
+mkdir -p "$meta_images/en-US/images/phoneScreenshots"
+cp "$root/internal/server/ui/brand/tile-192.png" "$meta_images/en-US/images/icon.png"
+cp "$root/internal/server/ui/brand/tile-512.png" "$meta_images/en-US/images/featureGraphic.png"
+cp "$root/internal/server/ui/brand/tile-512.png" "$meta_images/en-US/images/phoneScreenshots/1.png"
+STUB_DIR=$iconic publish "$work/pub-images" --metadata "$meta_images" >/dev/null
+STUB_DIR=$iconic sign "$work/pub-images" "$work/signed-images" --index-asset "$work/images-index.tar.gz" >/dev/null
+for f in "icons/ch.metaworx.massimo.$code.png" "icons-160/ch.metaworx.massimo.$code.png" ch.metaworx.massimo/en-US/icon.png \
+	ch.metaworx.massimo/en-US/featureGraphic.png ch.metaworx.massimo/en-US/phoneScreenshots/1.png icons/icon.png; do
+	[ -s "$work/signed-images/fdroid/repo/$f" ] || fail "the repository with images has no $f: the test says nothing"
+done
+STUB_DIR=$iconic build_site "$work/site-images" --fdroid "$work/signed-images/fdroid/repo" >"$work/site-images.out" 2>&1 || {
+	cat "$work/site-images.out" >&2
+	fail "a repository with launcher icons and the metadata's images was refused"
 }
-diff -r "$work/signed-icons/fdroid/repo" "$work/site-icons/fdroid/repo" >/dev/null || fail "the repository built from an index with icons is not the signed one"
+diff -r "$work/signed-images/fdroid/repo" "$work/site-images/fdroid/repo" >/dev/null || fail "the site's repository with images is not the signed one"
+STUB_DIR=$iconic build_site "$work/site-images-b" --fdroid-index "$work/images-index.tar.gz" >"$work/site-images-b.out" 2>&1 || {
+	cat "$work/site-images-b.out" >&2
+	fail "an index with launcher icons and the metadata's images was refused"
+}
+diff -r "$work/signed-images/fdroid/repo" "$work/site-images-b/fdroid/repo" >/dev/null || fail "the repository built from an index with images is not the signed one"
+# ... and the images of it that the index names are held to its sums, as the main one's are.
+repo_copy_of() { rm -rf "${2:?}"; mkdir "$2"; cp -R "$1/." "$2/"; }
+repo_copy_of "$work/signed-images/fdroid/repo" "$work/images-bad"
+printf 'other bytes' >"$work/images-bad/ch.metaworx.massimo/en-US/phoneScreenshots/1.png"
+STUB_DIR=$iconic site_refused "a screenshot with other bytes under the name the index gives it" "is not the image the signed index names" \
+	--fdroid "$work/images-bad"
 # Where jarsigner is not on the PATH the jars cannot be verified, and the build says so.
 mkdir "$work/nojdk"
 for t in bash env basename cat cp cut dirname find grep gzip mkdir mktemp mv openssl python3 rm sed sha256sum sort tar wc; do

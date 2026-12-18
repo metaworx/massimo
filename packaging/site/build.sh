@@ -33,7 +33,8 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --no-rolling         no rolling suites
   --no-apt             no apt repository: the pages and docs alone, never to be deployed
   --fdroid <dir>       the signed F-Droid repository as sign.sh made it (its fdroid/repo, the APKs in it),
-                       checked, and copied as it is to fdroid/repo/
+                       checked as an index's tarball is (the files sign.sh writes, the jars, the signed index
+                       against every APK and image), and copied as it is to fdroid/repo/
   --fdroid-index <f>   the signed index of a release (massimo-fdroid-index.tar.gz), checked, its APKs
                        fetched by apks.tsv, which must name the APKs of the signed index one for one,
                        and every one checked by the sum the index names; "newest" takes it from the version tag's
@@ -303,16 +304,98 @@ for name in sorted(apks):
 PY
 }
 
+# check_images says, and fails, where an image of a repository is not one the
+# signed index stands for. index-v2.json (which entry.json, and so the jar,
+# vouches for) names each image it refers to with its SHA-256 and size: an
+# image of that name must be that file. The files that no sum names are the
+# ones fdroid update makes besides, and these, and no others, are let through:
+# the launcher icon of each version's APK, in icons/ and in each icons-<density>/
+# as <package>.<versionCode>.png, for the clients of the old index, where the
+# versionCode is one of a version the index lists (no sum exists for these, so
+# the bytes are not held); and a copy of an image of the index under the
+# package's own directory, as fdroid update leaves the plain name beside the
+# one with the hash in it, by its bytes. An image the index does not name and
+# these do not cover refuses the repository, as does one whose bytes differ.
+# The images the index names and the directory lacks are not asked for: sign.sh
+# does not pass on the names fdroid update makes with "=" in them.
+check_images() { # <repository directory>
+	python3 -I - "$1" "$FD_PACKAGE" <<'PY'
+import hashlib
+import json
+import os
+import re
+import sys
+
+repo, package = sys.argv[1:3]
+
+
+def fail(message):
+    print("build.sh: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+with open(repo + "/index-v2.json", encoding="utf-8") as f:
+    index = json.load(f)
+listed = {}
+codes = set()
+
+
+def walk(o):
+    if isinstance(o, dict):
+        name, total, size = o.get("name"), o.get("sha256"), o.get("size")
+        if isinstance(name, str) and name.startswith("/") and not name.endswith(".apk") and isinstance(total, str) and re.fullmatch(r"[0-9a-f]{64}", total) and isinstance(size, int):
+            if listed.setdefault(name, (total, size)) != (total, size):
+                fail("index-v2.json names %s with two different sums" % name)
+        for v in o.values():
+            walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            walk(v)
+
+
+walk(index)
+for p in index.get("packages", {}).values():
+    for v in p.get("versions", {}).values():
+        code = v.get("manifest", {}).get("versionCode")
+        if isinstance(code, int):
+            codes.add(code)
+sums = {total for total, _ in listed.values()}
+own = re.compile(r"icons(-[0-9]+)?/" + re.escape(package) + r"\.([0-9]+)\.png")
+for top, dirs, files in os.walk(repo):
+    if top == repo:
+        continue
+    for f in files:
+        path = os.path.join(top, f)
+        rel = os.path.relpath(path, repo).replace(os.sep, "/")
+        with open(path, "rb") as g:
+            raw = g.read()
+        total = hashlib.sha256(raw).hexdigest()
+        want = listed.get("/" + rel)
+        if want is not None:
+            if want != (total, len(raw)):
+                fail("%s is not the image the signed index names (its SHA-256 or its size differs)" % rel)
+            continue
+        m = own.fullmatch(rel)
+        if m and int(m.group(2)) in codes:
+            continue
+        if rel.startswith(package + "/") and total in sums:
+            continue
+        fail("%s is an image that the signed index does not name" % rel)
+PY
+}
+
 # check_fdroid says, and fails, where a directory is not an F-Droid
-# repository the site can serve: the five index files, nothing but files, the
-# repository's certificate, which must exist, and both jars checked against
-# it: jarsigner verifies each signature, keytool reads the jar's one signer
-# from what Java verified and it is the certificate, and the jar holds the JSON
-# file beside it, byte for byte, and nothing else but one signature; then
-# index-v2.json is the file entry.json names, by sum and size. With the second
-# argument, "apks", the directory holds the APKs too: one or more, each the sum
-# the index names, and no other. It leaves the APKs the index lists, a name and
-# a SHA-256 on a line, in $work/index-apks.tsv.
+# repository the site can serve: the five index files, nothing but files and
+# the files sign.sh writes into a repository (fdroid_layout), the repository's
+# certificate, which must exist, and both jars checked against it: jarsigner
+# verifies each signature, keytool reads the jar's one signer from what Java
+# verified and it is the certificate, and the jar holds the JSON file beside
+# it, byte for byte, and nothing else; then index-v2.json is the file
+# entry.json names, by sum and size, and every image is one the signed index
+# names (check_images). With the second argument, "apks", the directory holds
+# the APKs too: one or more, each the sum the index names, and no other. It
+# leaves the APKs the index lists, a name and a SHA-256 on a line, in
+# $work/index-apks.tsv.
 check_fdroid() { # <repository directory> [apks]
 	local dir=$1 with_apks=${2:-} f want got apk name lift
 	local -A index_sum=() seen=()
@@ -346,6 +429,7 @@ check_fdroid() { # <repository directory> [apks]
 			return 1
 		}
 	done
+	fdroid_layout dir "$dir" ${with_apks:+apks} || return 1
 	for f in entry index-v1; do
 		lift=""
 		if [ "$f" = index-v1 ]; then
@@ -366,6 +450,7 @@ check_fdroid() { # <repository directory> [apks]
 		}
 	done
 	index_apks "$dir" >"$work/index-apks.tsv" || return 1
+	check_images "$dir" || return 1
 	[ -n "$with_apks" ] || return 0
 	while IFS=$'\t' read -r name total; do
 		index_sum[$name]=$total
@@ -390,29 +475,32 @@ check_fdroid() { # <repository directory> [apks]
 	done
 }
 
-# fdroid_members says whether an index tarball holds nothing but what sign.sh
-# writes into one, and says what it holds otherwise: the directory fdroid/
-# with apks.tsv and repo/, in repo/ the five index files and the icons and
-# graphics (PNG and JPEG under icons*/ and ch.metaworx.massimo/) in the
-# directories sign.sh copies them from; plain files and directories alone, and
-# no APK, which apks.tsv lists. It is run before anything is extracted.
-fdroid_members() { # <index tarball>
-	python3 -I - "$1" <<'PY'
+# fdroid_layout says whether an index tarball, or a repository directory, holds
+# nothing but what sign.sh writes, and says what it holds otherwise. Of a
+# tarball (tar <file>), which it reads before anything is extracted: the
+# directory fdroid/ with apks.tsv and repo/, and in repo/ what a directory
+# holds, plain files and directories alone, and no APK, which apks.tsv lists.
+# Of a directory (dir <directory> [apks]): the five index files and the images
+# (PNG and JPEG under icons*/ and the package's directory, in the directories
+# sign.sh copies them from), and with "apks" the APKs, plain files at the top
+# and nowhere else.
+fdroid_layout() { # tar <index tarball> | dir <repository directory> [apks]
+	python3 -I - "$@" "$FD_PACKAGE" <<'PY'
+import os
 import re
 import sys
 import tarfile
 
-index = sys.argv[1]
-SUB = r"(icons(-[0-9]+)?|ch\.metaworx\.massimo)"
-DIRS = [re.compile(p) for p in (r"fdroid", r"fdroid/repo", r"fdroid/repo/" + SUB + r"(/[A-Za-z0-9._-]+)*")]
-FILES = [
-    re.compile(p)
-    for p in (
-        r"fdroid/apks\.tsv",
-        r"fdroid/repo/(entry\.json|entry\.jar|index-v1\.json|index-v1\.jar|index-v2\.json)",
-        r"fdroid/repo/" + SUB + r"/[A-Za-z0-9._/-]+\.(png|jpg|jpeg)",
-    )
+mode, path = sys.argv[1:3]
+package = sys.argv[-1]
+apks_ok = mode == "dir" and len(sys.argv) > 4 and sys.argv[3] == "apks"
+SUB = r"(icons(-[0-9]+)?|" + re.escape(package) + ")"
+REPO_DIRS = re.compile(SUB + r"(/[A-Za-z0-9._-]+)*")
+REPO_FILES = [
+    re.compile(r"entry\.json|entry\.jar|index-v1\.json|index-v1\.jar|index-v2\.json"),
+    re.compile(SUB + r"/[A-Za-z0-9._/-]+\.(png|jpg|jpeg)"),
 ]
+APK = re.compile(r"[A-Za-z0-9._-]+\.apk")
 
 
 def fail(message):
@@ -420,19 +508,41 @@ def fail(message):
     sys.exit(1)
 
 
-try:
-    with tarfile.open(index, "r:gz") as t:
-        members = t.getmembers()
-except (OSError, tarfile.TarError) as e:
-    fail("%s is no tarball: %s" % (index, e))
-for m in members:
-    if not (m.isfile() or m.isdir()):
-        fail("%s holds something that is no file (%s)" % (index, m.name))
-    if m.name.endswith(".apk"):
-        fail("%s holds APKs, which it only lists (%s)" % (index, m.name))
-    patterns = FILES if m.isfile() else DIRS
-    if ".." in m.name or not any(p.fullmatch(m.name) for p in patterns):
-        fail("%s holds %s, which sign.sh does not write into an index" % (index, m.name))
+def allowed(rel, is_dir):
+    """Whether sign.sh writes rel (relative to the repository) as a file or a directory."""
+    if ".." in rel.split("/"):
+        return False
+    if is_dir:
+        return REPO_DIRS.fullmatch(rel) is not None
+    if apks_ok and APK.fullmatch(rel):
+        return True
+    return any(p.fullmatch(rel) for p in REPO_FILES)
+
+
+if mode == "tar":
+    try:
+        with tarfile.open(path, "r:gz") as t:
+            members = t.getmembers()
+    except (OSError, tarfile.TarError) as e:
+        fail("%s is no tarball: %s" % (path, e))
+    for m in members:
+        if not (m.isfile() or m.isdir()):
+            fail("%s holds something that is no file (%s)" % (path, m.name))
+        if m.name.endswith(".apk"):
+            fail("%s holds APKs, which it only lists (%s)" % (path, m.name))
+        if m.name in ("fdroid", "fdroid/repo") and m.isdir() or m.name == "fdroid/apks.tsv" and m.isfile():
+            continue
+        if not m.name.startswith("fdroid/repo/") or not allowed(m.name[len("fdroid/repo/"):], m.isdir()):
+            fail("%s holds %s, which sign.sh does not write into an index" % (path, m.name))
+else:
+    for top, dirs, files in os.walk(path):
+        for name in dirs + files:
+            full = os.path.join(top, name)
+            rel = os.path.relpath(full, path).replace(os.sep, "/")
+            if os.path.islink(full) or not (os.path.isfile(full) or os.path.isdir(full)):
+                fail("the F-Droid repository holds something that is no file (%s)" % rel)
+            if not allowed(rel, os.path.isdir(full)):
+                fail("the F-Droid repository holds %s, which sign.sh does not write into a repository" % rel)
 PY
 }
 
@@ -449,7 +559,7 @@ unpack_fdroid() { # <index tarball> <dir>
 	local index=$1 dir=$2 path sum url tag n=0 name
 	local -A index_sum=() listed=()
 	mkdir -p "$dir"
-	fdroid_members "$index" || return 1
+	fdroid_layout tar "$index" || return 1
 	tar -C "$dir" -xzf "$index" || return 1
 	if [ ! -s "$dir/fdroid/apks.tsv" ] || [ ! -d "$dir/fdroid/repo" ]; then
 		echo "build.sh: $index has no fdroid/apks.tsv and fdroid/repo" >&2
