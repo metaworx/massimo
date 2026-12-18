@@ -7785,7 +7785,8 @@ The addresses are the server's own, never a request's `Host`:
 or, where it is not set and the proxy's certificate files
 (`MASSIMO_PROXY_CERTS`, "The signed answer") name exactly one host
 in the DNS names of their Subject Alternative Names, no wildcard among them,
-`https://` and that host, on the default port,
+`https://` and that host as the host's root, on port 443 unless the proxy
+was seen at that host over `https` on another port (that port alone),
 read each time the link is, so that a renewed certificate is followed;
 then, unless the server listens on a loopback address alone,
 the host names of its public certificate at the port it listens on,
@@ -7799,7 +7800,9 @@ where it listens on every address.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
-or gives the proxy's certificate files, which name one host.
+or gives the proxy's certificate files, which name one host:
+that address is the host's root, so that a proxy that serves the server
+under a path prefix sets `MASSIMO_PUBLIC_URL` with the prefix.
 This changes the link alone, not the signed answer,
 the announcement's `url` or the origins the server vouches for.
 The address a proxied request names is never taken:

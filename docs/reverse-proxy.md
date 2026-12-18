@@ -220,6 +220,15 @@ then `MASSIMO_PUBLIC_URL` is to be set,
 and System info says which of the two it is
 where the certificates are why there is no address.
 `MASSIMO_PUBLIC_URL`, where it is set, always wins.
+The address from the certificates is the host's root, `https://<host>/`,
+on port 443:
+the box never learns a path prefix the proxy serves it under,
+so a proxy that serves it under one (`location /massimo/`, below)
+sets `MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/`.
+Another port is followed once the box has seen a request through the proxy
+at the certificate's host over `https`, and only its port is taken;
+until then, and for a proxy the box has seen no request through,
+set `MASSIMO_PUBLIC_URL` as well.
 This changes the link alone:
 the signed answer, the announcement's `url`
 and the origins the server vouches for stay as they are.
@@ -235,6 +244,8 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     location = /massimo { return 301 /massimo/; }
+    # Under a prefix, set MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/
+    # for the app's link; the proxy's certificate names the host's root alone.
     location /massimo/ {                 # or "location / {" on a name of its own
         proxy_pass http://127.0.0.1:8099/;
         proxy_http_version 1.1;

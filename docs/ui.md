@@ -3035,7 +3035,10 @@ It holds `MASSIMO_PUBLIC_URL` and the server's own names and addresses,
 never the address a proxied request names:
 a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it,
 or, where it is not set, gives the proxy's certificate files
-(`MASSIMO_PROXY_CERTS`), which name exactly one host
+(`MASSIMO_PROXY_CERTS`), which name exactly one host;
+that address is the host's root, on port 443,
+and a proxy that serves under a path prefix
+or on another port sets `MASSIMO_PUBLIC_URL`
 (docs/reverse-proxy.md, "The link that adds the server to the app").
 Where the server has no address a phone could reach it at,
 the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network,
