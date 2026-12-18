@@ -182,7 +182,7 @@ function RefreshNow() {
   const cubes = state.cubes;
   const said = refreshNow.said;
   return (
-    <div class="action-row refresh-now needs-restart">
+    <div class="action-row refresh-now needs-restart needs-cube-route">
       <div>
         <p class="action-title">{t("maint.refreshNowTitle")}</p>
         <p class="muted small">{t("maint.refreshNowText")}</p>

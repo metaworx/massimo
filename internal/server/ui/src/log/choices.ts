@@ -19,7 +19,8 @@
 import type { Device } from "../api";
 import type { SelectOption } from "../shared/field";
 import { LOG_KIND_SOURCE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES, LOG_SOURCES } from "./kinds";
-import { logState } from "./state";
+import { cubelessOf } from "../shared/me";
+import { logAll, logState } from "./state";
 import { logDeviceKey, logDevicesOf, logKind, logRoomsOf } from "./text";
 
 /** cubesKey names the Cubes and their names as the choices were filled for them (logState.cubesSeen). */
@@ -29,7 +30,7 @@ export function cubesKey(): string {
 
 /** devGroups are the devices of the device choice: under All Cubes every Cube's, a group each, else the header's Cube's. */
 function devGroups(): { group: string; devs: Device[] }[] {
-  return logState.cubes === "all"
+  return logAll()
     ? state.cubes.map((c) => ({ group: c.name || c.serial, devs: logDevicesOf(logRoomsOf(c.serial)) }))
     : [{ group: t("log.devicesGroup"), devs: logDevicesOf(logRoomsOf(state.serial)) }]; // the header's Cube's, not an apartment's rooms the page shows
 }
@@ -43,7 +44,7 @@ function devGroups(): { group: string; devs: Device[] }[] {
  */
 export function settleChoices(): boolean {
   logState.cubesSeen = cubesKey();
-  const all = logState.cubes === "all";
+  const all = logAll();
   const devs = devGroups().flatMap((g) => g.devs);
   const byRF = !all && devs.find((d) => d.rf_address === logState.device && d.serial);
   let changed = false;
@@ -75,9 +76,9 @@ export function cubeOptions(): SelectOption[] {
   ];
 }
 
-/** cubesHidden says whether the Cubes choice is left out: one Cube and This Cube chosen. */
+/** cubesHidden says whether the Cubes choice is left out: one Cube and This Cube chosen, and always for a user the page reads no Cube route for (cubelessOf). */
 export function cubesHidden(): boolean {
-  return state.cubes.length < 2 && logState.cubes !== "all";
+  return cubelessOf() || (state.cubes.length < 2 && logState.cubes !== "all");
 }
 
 /** kindOptions are every kind the server sends, a group per source. */

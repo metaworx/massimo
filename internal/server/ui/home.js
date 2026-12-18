@@ -26,7 +26,7 @@ function otherNetworkEls(c, address) {
 function renderHomeNotice() {
   const cube = state.cubes.find((c) => c.serial === state.serial);
   // an apartment's rooms carry their own greyed rule: the Cube chosen last, which the notice would name, is not what is shown
-  $("home-notice").classList.toggle("hidden", !!state.apt || !!(cube && cube.connected));
+  $("home-notice").classList.toggle("hidden", !!state.apt || cubeless() || !!(cube && cube.connected));
   MassimoParts.header.render();
 }
 

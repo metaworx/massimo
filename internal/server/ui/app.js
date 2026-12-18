@@ -1143,8 +1143,21 @@ function applySettings() {
 // loadCubes reads the Cubes; false where the answer came after the
 // session ended (above), else true.
 async function loadCubes() {
+  if (cubeless()) return forgetCubes();
+  if (!state.me) {
+    // who is in is not known (its first read failed): no Cube route is read until it is, for it may be a user bounded by a stay (AP
+    // Apartments v1.5, Block 10, part 10a); the read is tried again
+    retryMe();
+    return false;
+  }
   const n = MassimoParts.session();
-  const all = (await api("GET", "api/v1/cubes")) || [];
+  let all;
+  try {
+    all = (await api("GET", "api/v1/cubes")) || [];
+  } catch (e) {
+    if (e && e.status === 404 && MassimoParts.stillSession(n)) rereadScope().catch(() => {}); // a user bounded since the last read of who is in is refused the route
+    throw e;
+  }
   if (!MassimoParts.stillSession(n)) return false; // the user before's
   state.cubes = all.filter(isConfigured);
   state.found = all.filter((c) => !isConfigured(c));
@@ -1152,7 +1165,9 @@ async function loadCubes() {
   MassimoParts.cubes.polled(); // the panels follow the list, a Cube gone forgets its forms
   state.lastPoll = new Date();
   if (!state.serial || !state.cubes.some((c) => c.serial === state.serial)) {
-    state.serial = state.cubes.length ? state.cubes[0].serial : null;
+    // the Cube stored last, where it is served (the page's last user may have been bounded, which chose none), else the first
+    const stored = readStored("massimo.serial");
+    state.serial = state.cubes.some((c) => c.serial === stored) ? stored : state.cubes.length ? state.cubes[0].serial : null;
   }
   renderHomeNotice(); // the header with it (home.js)
   MassimoParts.log.cubesPolled(); // the Cubes choice, and under All Cubes a new Cube's rooms
@@ -1162,6 +1177,42 @@ async function loadCubes() {
     if (!MassimoParts.stillSession(n)) return false;
     renderHeader(cube);
   }
+  return true;
+}
+
+// retryMe reads who is in again after a first read that failed, by the scope timer's backoff (2 s, doubling to 5 minutes), and where it
+// answers starts the data and the streams, which loadCubes did not (it read no Cube route without who is in). One retry runs at a time.
+let meRetry = null; // { n, timer } of the retry waiting
+let meRetryWait = 0;
+function retryMe() {
+  const n = MassimoParts.session();
+  if (meRetry && meRetry.n === n) return;
+  meRetryWait = Math.min(meRetryWait ? meRetryWait * 2 : SCOPE_BACKOFF_FIRST_MS, SCOPE_BACKOFF_MAX_MS);
+  const retry = { n, timer: null };
+  meRetry = retry;
+  retry.timer = setTimeout(async () => {
+    if (meRetry === retry) meRetry = null;
+    if (!MassimoParts.stillSession(n) || state.me) return;
+    await loadMe(false).catch(() => {});
+    if (!MassimoParts.stillSession(n)) return;
+    if (!state.me) return retryMe();
+    meRetryWait = 0;
+    await loadPreferences().catch(() => {}); // the user's settings, which the start's read of them lacked
+    if (!MassimoParts.stillSession(n)) return;
+    settleApartment(); // the apartment chosen, from who is in now
+    refresh().then((fresh) => fresh && connectEvents());
+  }, meRetryWait);
+}
+
+// forgetCubes is loadCubes for a user the page reads no Cube route for (cubeless): no Cube is served to it, none chosen, nothing asked.
+// The Cube stored last (massimo.serial) stays for the next user who may have it.
+function forgetCubes() {
+  state.cubes = [];
+  state.found = [];
+  state.serial = null;
+  state.lastPoll = new Date();
+  renderHomeNotice(); // the header with it (home.js)
+  MassimoParts.log.cubesPolled();
   return true;
 }
 
@@ -1206,6 +1257,7 @@ function loadTimeZone(serial) {
 // server has no configuration of a Cube that is not connected, which says
 // nothing about its rules: the next load of the Cubes asks again.
 async function readTimeZone(serial) {
+  if (cubeless()) return;
   const n = MassimoParts.session();
   let detail;
   try {
@@ -1266,12 +1318,12 @@ function leavesApartment(e) {
 function settleApartment() {
   const own = scopeApartments();
   if (own) {
-    const uid = state.apt ? state.apt.uid : readStored("massimo.apt");
+    state.serial = null; // no Cube is read or chosen for it (cubeless); what was stored for the page's last user stays stored
+    const uid = state.apt ? state.apt.uid : readStored(SCOPED_APT);
     const a = (hasCap("read") && (own.find((x) => x.uid === uid) || (own.length === 1 ? own[0] : null))) || null;
     state.apt = a ? { uid: a.uid, name: a.name || a.key } : null;
     if (a) {
-      store("massimo.apt", a.uid);
-      store("massimo.aptName", state.apt.name);
+      storeApartment(a.uid, state.apt.name);
     }
     MassimoParts.header.loadApartments().catch(() => {});
     return;
@@ -1283,10 +1335,41 @@ function settleApartment() {
   if (state.apt) MassimoParts.header.loadApartments().catch(() => {}); // the name from the list, at the start, a sign-in and a sign-out's sign-in alike
 }
 
+// A user bounded by a stay keeps its apartment choice under a key of its own, never under the one a holder of apartments keeps (massimo.apt):
+// the next user on this page, who may be another, restores its own Cube or apartment and never lands in a guest's (AP Apartments v1.5, Block 10,
+// part 10a). Where a user is not bounded, nothing is written under the scoped key, and a sign-out takes both away (forgetSession, login.js).
+const SCOPED_APT = "massimo.scopedApt";
+const SCOPED_APT_NAME = "massimo.scopedAptName";
+
+// storeApartment keeps the apartment chosen and its name for a reload, under the keys of who is in (above).
+function storeApartment(uid, name) {
+  if (cubeless()) {
+    store(SCOPED_APT, uid);
+    store(SCOPED_APT_NAME, name);
+  } else {
+    store("massimo.apt", uid);
+    store("massimo.aptName", name);
+  }
+}
+
+// forgetApartmentChoice takes the stored choice of an apartment away under both keys.
+function forgetApartmentChoice() {
+  for (const k of ["massimo.apt", "massimo.aptName", SCOPED_APT, SCOPED_APT_NAME]) store(k, null);
+}
+
 // scopeApartments is the apartments of who is in where a stay or a maker bounds them (me.scope.apartments: uid, key, name, zone, rooms),
 // empty where no stay holds now; null where who is in is not bounded.
 function scopeApartments() {
   return state.me && state.me.mode === "users" && state.me.scope ? state.me.scope.apartments : null;
+}
+
+// cubeless says whether the page reads no Cube route for who is in (AP Apartments v1.5, Block 10, part 10a): where a stay or its maker bounds the
+// user (me.scope is not null), it asks for nothing under api/v1/cubes (the list and its poll, a Cube's time zone, its rooms, its ticket
+// and its stream), for api/v1/system or for api/v1/app-link, and reads the log through api/v1/log; the apartment's view and its stream are
+// what it has. The rule's one home: ui/src/shared/me.ts cubelessOf is its twin for the parts, and each place that would read a Cube route
+// asks one of them first.
+function cubeless() {
+  return scopeApartments() !== null;
 }
 
 // ownsApartment says whether who is in may be shown the apartment: one of its own where it is bounded, else with apartments and read.
@@ -1320,10 +1403,12 @@ function scopeDelay(until, now, skew, backoff) {
 // who is in again when it fires (rereadScope), and has the user's stays read where it holds some (ui/src/stays/). No timer runs for who
 // is not bounded or has no change coming, and none after a sign-out; there is no poll of who is in beside it. A new instant resets the
 // backoff (scopeDelay).
+let cubelessSeen = null; // whether the page read no Cube route at the last read of who is in; null before one and after a sign-out
 function followScope() {
   if (scopeTimer) clearTimeout(scopeTimer);
   scopeTimer = null;
   if (MassimoParts.stays) MassimoParts.stays.follow();
+  cubeModeFollows();
   const until = state.me && state.me.scope ? Date.parse(state.me.scope_until || "") : NaN;
   if (isNaN(until)) {
     scopeUntil = NaN;
@@ -1341,6 +1426,24 @@ function followScope() {
     if (Date.now() + serverSkew < until) followScope(); // a delay cut to setTimeout's most
     else rereadScope().catch(() => {});
   }, d.delay);
+}
+
+// cubeModeFollows acts where a read of who is in turned the user bounded or unbounded while the page ran (a stay given or ended, a role
+// changed): bounded, the Cube's stream closes and no Cube is kept; unbounded, the data and the streams are read as a start does. The
+// first read after a sign-out only notes the mode, as the sign-in's own start follows.
+function cubeModeFollows() {
+  const less = !!state.me && cubeless();
+  const was = cubelessSeen;
+  cubelessSeen = state.me ? less : null;
+  if (was === null || was === cubelessSeen || !state.me) return;
+  if (less) {
+    closeCubeEvents();
+    forgetCubes();
+    MassimoParts.cubes.polled();
+    loadRooms().catch(() => {});
+  } else {
+    refresh().then((fresh) => fresh && connectEvents());
+  }
 }
 
 // rereadScope reads who is in again, for the timer of the scope and for the end of a stream (the server ends the streams of a user whose
@@ -1372,7 +1475,7 @@ function rereadScope() {
 function setApartmentName(name) {
   if (!state.apt || state.apt.name === name) return;
   state.apt = { uid: state.apt.uid, name };
-  store("massimo.aptName", name);
+  store(cubeless() ? SCOPED_APT_NAME : "massimo.aptName", name);
 }
 
 // viewOf names what the page shows the rooms of: the apartment chosen, else the Cube.
@@ -1486,8 +1589,7 @@ function selectCube(serial) {
   state.serial = serial;
   state.apt = null;
   store("massimo.serial", serial);
-  store("massimo.apt", null);
-  store("massimo.aptName", null);
+  forgetApartmentChoice();
   renderHomeNotice(); // the Cube's own notice shows again
   state.details = {};
   for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
@@ -1506,8 +1608,7 @@ function selectApartment(uid, name) {
   if (!name) MassimoParts.header.loadApartments().catch(() => {});
   closeAptEvents(); // the old view's events are not the new one's; the Cube's stream goes on, it serves what follows the Cube
   state.apt = { uid, name };
-  store("massimo.apt", uid);
-  store("massimo.aptName", name);
+  storeApartment(uid, name);
   renderHomeNotice(); // the Cube's notice is not the apartment's
   state.details = {};
   for (const ui of Object.values(state.ui)) if (ui.awaitTimer) clearTimeout(ui.awaitTimer); // rooms.js awaitMembers
@@ -1525,8 +1626,7 @@ function selectApartment(uid, name) {
 async function apartmentGone(read = true) {
   closeAptEvents();
   state.apt = null;
-  store("massimo.apt", null);
-  store("massimo.aptName", null);
+  forgetApartmentChoice();
   const n = MassimoParts.session();
   if (read) await loadMe(false).catch(() => {});
   await MassimoParts.header.loadApartments().catch(() => {});
@@ -1694,6 +1794,7 @@ async function connectEvents() {
 async function connectCubeEvents() {
   if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
   closeCubeEvents();
+  if (cubeless()) return; // the apartment's stream is the only one a user the page reads no Cube route for has
   const gen = cubeStream.gen;
   // A ticket opens the stream of the Cube it was asked for alone: where
   // another Cube is shown once it comes, chosen meanwhile or the one asked
@@ -1709,6 +1810,7 @@ async function connectCubeEvents() {
       try {
         ticket = (await api("POST", "api/v1/cubes/" + encodeURIComponent(serial) + "/events/ticket")).ticket;
       } catch (e) {
+        if (e && e.status === 404) rereadScope().catch(() => {}); // a user bounded since the last read of who is in
         if (gen === cubeStream.gen) retryEvents(gen);
         return;
       }
@@ -1743,7 +1845,7 @@ async function connectCubeEvents() {
     es.close();
     state.events = null;
     state.eventsOpen = false;
-    if (scopeApartments()) rereadScope().catch(() => {}); // as the apartment's stream: a bounded user's scope may have changed
+    rereadScope().catch(() => {}); // the server ends the streams of a user whose scope changed: who is in is read again, whoever it is
     loadCubes().catch(() => {});
     retryEvents(gen);
   };
@@ -1998,8 +2100,8 @@ async function init() {
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card
   refresh().then((fresh) => {
     if (!fresh) return; // another user signed in meanwhile: their sign-in started the data (login.js afterLogin)
-    store("massimo.serial", state.serial);
-    if (MassimoParts.pages.isShown("log") && !hadSerial) MassimoParts.log.load(); // it had no Cube to load from yet
+    if (!cubeless()) store("massimo.serial", state.serial);
+    if (MassimoParts.pages.isShown("log") && !hadSerial && !cubeless()) MassimoParts.log.load(); // it had no Cube to load from yet (the log opened reads /log once for a user bounded)
     connectEvents();
   });
 }

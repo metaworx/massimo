@@ -28,7 +28,7 @@ import { burstReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
 import { session, stillSession } from "../shared/session";
 import { isShown } from "../shared/pages";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 
 /** What the page shows, as the last loads that went through gave it. */
 export const data = live({
@@ -58,7 +58,7 @@ export const appLink = live({ view: null as AppLink | null, error: "", loading: 
  * dropped, and a failure says why in the fold.
  */
 export async function loadAppLink(): Promise<void> {
-  if (appLink.loading) return;
+  if (appLink.loading || cubelessOf()) return;
   const n = session();
   appLink.loading = true;
   try {
@@ -198,6 +198,7 @@ function startClock(v: SystemInfo): void {
  * are.
  */
 export async function loadSystemInfo(follow = true): Promise<void> {
+  if (cubelessOf()) return; // System info is not shown to a user the page reads no Cube route for, and nothing of it is read
   const n = session();
   let v: SystemInfo;
   try {

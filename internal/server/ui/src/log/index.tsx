@@ -51,7 +51,12 @@ effect(() => {
 // in was known gets its who choice once it is, and another user's
 // sign-in reads the choice for them (logWhoChanged).
 effect(() => {
-  if (me.value) untracked(() => logWhoChanged()); // nobody known: nothing to read for
+  if (me.value) {
+    untracked(() => {
+      logWhoChanged(); // nobody known: nothing to read for
+      logPollSet(); // the poll follows who is in: a user bounded polls /log, as under All Cubes (AP Apartments v1.5, Block 10, part 10a)
+    });
+  }
 });
 
 // The log's address of its own: read from an address of the log, written

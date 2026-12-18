@@ -17,16 +17,18 @@ whose scope_until is a few seconds off, once, and the stay ended in the
 store, which the page finds when the timer has read who is in."""
 import json
 import os
+import re
 import sqlite3
 import time
 import urllib.request
+from urllib.parse import urlsplit
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from conftest import CUBE, URL, api_call, api_open
-from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, page_text,
-                     safe_route, sent_requests, settled, show_view, wait_until)
+from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, open_main_menu,
+                     page_text, pause_clock, safe_route, sent_requests, settled, show_view, sign_in, sign_out, wait_until)
 
 JSON = "application/json"
 GUEST_PASSWORD = "quiet-harbour-attempt"
@@ -104,7 +106,7 @@ class Set:
 
     def page(self, new_context, guard, watch, **args):
         """The guest's page, its start over."""
-        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="started", **args)
+        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
 
 
 def apartments_asked(page):
@@ -121,11 +123,12 @@ def test_a_guest_with_one_current_stay_lands_in_its_apartment(new_context, guard
     s = Set(case, after_pages)
     s.stay(0)
     other = s.uid(1)
-    page = s.page(new_context, guard, watch, init=f"localStorage.setItem('massimo.apt', {other!r}); localStorage.setItem('massimo.aptName', 'Stay1');")
+    page = s.page(new_context, guard, watch, init=f"localStorage.setItem('massimo.scopedApt', {other!r}); localStorage.setItem('massimo.scopedAptName', 'Stay1');")
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid", 10), "the guest lands in its apartment"
     assert page.evaluate("state.apt.name") == "Stay0", "named as me.scope names it"
     apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
-    assert page.evaluate("localStorage.getItem('massimo.apt')") == s.uid(0), "the apartment shown is the one kept"
+    assert page.evaluate("localStorage.getItem('massimo.scopedApt')") == s.uid(0), "the apartment shown is the one kept, under the bounded user's own key"
+    assert page.evaluate("localStorage.getItem('massimo.apt')") is None, "and not under the key a holder of apartments restores"
     assert page.locator("#stay-home *").count() == 0, "nothing to choose, nothing to say"
     assert not page.evaluate("state.rooms.some((r) => r.devices.some((d) => d.serial && !d.virtual))"), "no device on the page names its serial"
     watch.expected.append(("/rooms", 404))  # the other apartment's refusal is the test's
@@ -354,3 +357,236 @@ def test_a_holder_of_apartments_is_unchanged(page, case, after_pages):
     assert page.evaluate("document.body.classList.contains('no-stays')"), "no My stays"
     show_view(page, "me")
     assert not page.locator("#stays").is_visible(), "the card is not shown"
+
+
+# --- the page reads no Cube route for a scoped user (AP Apartments v1.5, Block 10, part 10a) ---
+
+CUBE_ROUTE = re.compile(r"/api/v1/(cubes|system|app-link)(/|$)")
+
+
+def cube_calls(page):
+    """The page's requests, since it was opened, to a route a user bounded by a stay may not be asked for: the Cubes and everything under
+    them (a Cube's ticket, its time zone, its rooms, its log), System info's facts and the app's link."""
+    return [(m, u) for m, u in page.requests if CUBE_ROUTE.search(urlsplit(u).path)]
+
+
+def allowed_paths(name):
+    """The paths of the API a user bounded by a stay may call once Block 10 has closed the rest (part 10e; AP Apartments v1.5, Block 10's
+    table), by mode: open (/healthz), public (the sign-in's), self (who is in, its settings, its push, sign-out), maker (the users: its own
+    name's routes stay allowed until part 10c moves them to /me/profile, which then removes them from this list), apartment (an apartment's
+    routes by its uid) and filtered (the log and its alerts, a command by its id)."""
+    return [re.compile(x) for x in (
+        r"/healthz",
+        r"/api/v1/(login|key-statements|server-proof|tokens/revoke)(/.*)?",
+        r"/api/v1/(me|logout)(/.*)?", r"/api/v1/push/vapid",
+        rf"/api/v1/users(/{re.escape(name)}(/.*)?)?",
+        r"/api/v1/apartments/[^/]+(/.*)?",
+        r"/api/v1/log", r"/api/v1/log/alerts(/[^/]+/settle)?", r"/api/v1/commands/[^/]+",
+    )]
+
+
+def paths_allowed(page, name):
+    """Asserts that every request of the page to the API is on the allowed list (allowed_paths) and says which is not."""
+    ok = allowed_paths(name)
+    off = [(m, urlsplit(u).path) for m, u in page.requests if ("/api/v1/" in urlsplit(u).path or urlsplit(u).path.endswith("/healthz"))
+           and not any(r.fullmatch(urlsplit(u).path) for r in ok)]
+    assert not off, f"requests to routes a scoped user may not call: {off}"
+
+
+def apartment_tickets(page):
+    """The page's requests for an apartment's stream's ticket."""
+    return [u for m, u in page.requests if m == "POST" and re.search(r"/api/v1/apartments/[^/]+/events/ticket$", u)]
+
+
+def one_poll(page):
+    """The page's poll run once under the paused clock: lastPoll, which every poll sets, moves on."""
+    every = page.evaluate("state.settings.poll") * 1000
+    before = page.evaluate("+state.lastPoll")
+    page.clock.run_for(every + 100)
+    assert wait_until(page, f"+state.lastPoll > {before}", 10), "the poll ran"
+
+
+def scoped_page_reads_no_cube(page, case_name, name):
+    """What the page of a scoped user does at its start, in a poll, on the log page and with System info's address: asks for no Cube
+    route, takes no Cube's ticket, opens no Cube stream, hides System info and the Cube's settings, and reads the log through /log."""
+    assert not cube_calls(page), f"{case_name}: the start reads no Cube route: {cube_calls(page)}"
+    assert page.evaluate("state.events === null && !state.eventsOpen"), f"{case_name}: no Cube stream is open"
+    assert page.evaluate("state.serial === null && state.cubes.length === 0"), f"{case_name}: no Cube is chosen or listed"
+    pause_clock(page)
+    try:
+        one_poll(page)
+        one_poll(page)
+        assert not cube_calls(page), f"{case_name}: a poll reads no Cube route: {cube_calls(page)}"
+        # the pages that need a Cube's route are not there
+        open_main_menu(page)
+        assert not page.locator("#menu-info").is_visible(), f"{case_name}: System info is not offered"
+        assert not page.locator("#menu-cube").is_visible(), f"{case_name}: Cube settings is not offered"
+        assert page.locator("#menu-log").is_visible(), f"{case_name}: the log is"
+        page.keyboard.press("Escape")
+        page.evaluate("location.hash = '#info'")
+        assert wait_until(page, "MassimoParts.pages.shown() !== 'info'", 5), f"{case_name}: the address of System info does not open it"
+        page.evaluate("location.hash = '#cube'")
+        assert wait_until(page, "MassimoParts.pages.shown() !== 'cube'", 5), f"{case_name}: nor the address of Cube settings"
+        # the log reads /log, with no Cube choice
+        reads = sent_requests(page, "GET", "**/api/v1/log?*")
+        show_view(page, "log")
+        assert wait_until(page, "!MassimoParts.log.state.loading", 10), f"{case_name}: the log is loaded"
+        assert reads, f"{case_name}: the log is read through /api/v1/log"
+        assert not page.locator("#log-cubes").is_visible(), f"{case_name}: the log has no Cube choice"
+        one_poll(page)
+        assert not cube_calls(page), f"{case_name}: the log reads no Cube route: {cube_calls(page)}"
+        paths_allowed(page, name)
+    finally:
+        page.clock.resume()
+
+
+def test_a_guest_in_its_apartment_reads_no_cube_route(new_context, guard, watch, case, after_pages):
+    """A guest with a current stay, in its apartment: at the start, in two
+    polls, on the log page and with the addresses of System info and the
+    Cube's settings, the page asks for nothing under /api/v1/cubes, for
+    /api/v1/system or for /api/v1/app-link and takes no Cube's ticket; the
+    apartment's stream is the only one it opens, and its tiles are read
+    through the apartment."""
+    s = Set(case, after_pages)
+    s.stay(0)
+    page = s.page(new_context, guard, watch, clock=True)
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid && state.aptEventsOpen", 15), \
+        "the guest is in its apartment, its stream open"
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    assert len(apartment_tickets(page)) == 1, f"the apartment's stream is the one stream: {apartment_tickets(page)}"
+    scoped_page_reads_no_cube(page, "in an apartment", s.name)
+    assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
+    assert apartment_tile(page, s.rooms[0]["room_uid"]).count() == 1, "the apartment's room is still shown"
+
+
+def test_a_guest_with_no_current_stay_reads_no_cube_route(new_context, guard, watch, case, after_pages):
+    """A guest with no stay at all is told so and reads no Cube route:
+    nothing at the start, in a poll or on the log page, and opens no stream."""
+    s = Set(case, after_pages, 1)
+    page = s.page(new_context, guard, watch, clock=True)
+    page.locator("#stay-none").wait_for()
+    assert page.evaluate("state.apt") is None, "no apartment"
+    assert not apartment_tickets(page), "no stream of any kind"
+    assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
+    assert not page.locator("#cube-menu").is_visible(), "the Cube choice has nothing to choose from and is not shown"
+    scoped_page_reads_no_cube(page, "with no stay", s.name)
+    assert page.evaluate("MassimoParts.pages.shown()") == "log", "the log is the page shown"
+
+
+def test_an_unscoped_user_still_reads_the_cubes_and_its_stream(new_context, guard, watch):
+    """The owner is not bounded: its start reads the Cubes, takes a Cube's
+    ticket and opens its stream, its log reads the Cube's own, and System
+    info and Cube settings are offered."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    calls = cube_calls(page)
+    assert any(m == "GET" and u.split("?")[0].endswith("/api/v1/cubes") for m, u in calls), f"the start reads the Cubes: {calls}"
+    assert any(m == "POST" and u.endswith("/events/ticket") for m, u in calls), f"a Cube's ticket is taken: {calls}"
+    assert page.evaluate("state.eventsOpen"), "its stream is open"
+    reads = sent_requests(page, "GET", "**/api/v1/cubes/*/log?*")
+    show_view(page, "log")
+    assert wait_until(page, "!MassimoParts.log.state.loading", 10)
+    assert reads, "the log reads the Cube's own"
+    open_main_menu(page)
+    assert page.locator("#menu-info").is_visible(), "System info is offered"
+    assert page.locator("#menu-cube").is_visible(), "Cube settings is offered"
+
+
+def test_a_stay_given_mid_session_turns_the_page_cubeless_at_the_streams_end(new_context, guard, watch, case, after_pages):
+    """A viewer, not bounded, has its Cubes and its stream; a stay is given
+    to it meanwhile. At the end of the Cube's stream the page reads who is
+    in again, finds it bounded, closes the stream and reads no Cube route
+    from then on, a poll included."""
+    s = Set(case, after_pages, 1)
+    name = "vwr-" + own_id()[:12]
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": GUEST_PASSWORD})
+    stays = []
+    after_pages(lambda: ([x.remove() for x in stays], remove_user(name)))
+    page = own_page(new_context, guard, watch, token=guest_session(name), ready="started", clock=True)
+    assert page.evaluate("!state.me.scope && state.cubes.length > 0"), "not bounded: it has its Cubes"
+    stays.append(Stay(name, s.uid(0)))
+    page.evaluate("() => { state.events.dispatchEvent(new Event('error')); }")
+    assert wait_until(page, "state.me.scope && document.body.classList.contains('cubeless') && state.events === null && state.serial === null", 15), \
+        "the page found itself bounded and let the Cube's stream go"
+    seen = len(cube_calls(page))
+    pause_clock(page)
+    try:
+        one_poll(page)
+        page.clock.run_for(70000)  # past the stream's longest retry
+    finally:
+        page.clock.resume()
+    assert len(cube_calls(page)) == seen, f"no Cube route is read once it is bounded: {cube_calls(page)[seen:]}"
+    assert page.evaluate("state.events === null && !state.eventsOpen"), "no Cube stream came back"
+
+
+def test_the_next_user_on_the_page_gets_its_own_cube_not_a_guests_apartment(new_context, guard, watch, case, after_pages):
+    """A guest signs out and the owner signs in on the same page: the guest
+    left no apartment under the key a holder of apartments restores, and the
+    owner gets the Cube it had stored, though the Cubes' list names another
+    first."""
+    s = Set(case, after_pages, 1)
+    s.stay(0)
+    page = s.page(new_context, guard, watch, init=f"if (!sessionStorage.getItem('seeded')) {{ sessionStorage.setItem('seeded', '1'); localStorage.setItem('massimo.serial', {CUBE!r}); }}")
+
+    def first_other(route):
+        got = route.fetch()
+        cubes = got.json()
+        route.fulfill(status=200, content_type=JSON, body=json.dumps([{**cubes[0], "serial": "KEQ0000999", "name": "Other", "connected": False}] + cubes))
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.aptEventsOpen", 15), "the guest is in its apartment"
+    assert page.evaluate("localStorage.getItem('massimo.apt')") is None, "the guest's choice is not kept under the holder of apartments' key"
+    assert page.evaluate("localStorage.getItem('massimo.serial')") == CUBE, "the Cube stored stays stored"
+    safe_route(page, "**/api/v1/cubes", lambda route: first_other(route) if route.request.method == "GET" else route.continue_())
+    sign_out(page)
+    sign_in(page, key=True)
+    assert page.evaluate("state.apt") is None, "the owner is not in the guest's apartment"
+    assert page.evaluate("state.cubes[0].serial") == "KEQ0000999", "the list names another Cube first"
+    assert page.evaluate("state.serial") == CUBE, "the owner gets the Cube it had stored"
+    assert page.evaluate("localStorage.getItem('massimo.apt')") is None
+
+
+def test_a_failed_first_read_of_who_is_in_is_tried_again_and_reads_no_cube_meanwhile(new_context, guard, watch, case, after_pages):
+    """The first read of who is in fails (a 500): the page cannot tell a
+    bounded user from one that is not, so it reads no Cube route; it tries
+    again by the scope timer's backoff and, once who is in is read, shows
+    the guest's apartment with no Cube route read at any time."""
+    s = Set(case, after_pages)
+    s.stay(0)
+    calls = []
+
+    def handler(route):
+        calls.append(time.time())
+        if len(calls) == 1:
+            route.fulfill(status=500, content_type=JSON, body=json.dumps({"error": "unavailable"}))
+        else:
+            route.continue_()
+    page = own_page(new_context, guard, watch, token=guest_session(s.name))
+    watch.expected.append(("/me", 500))
+    safe_route(page, "**/api/v1/me", handler)
+    page.goto(URL)
+    assert wait_until(page, f"state.me && state.me.scope && state.apt && state.apt.uid === {s.uid(0)!r} && state.aptEventsOpen", 30), "who is in was read again"
+    assert len(calls) >= 2, "the first read failed and was tried again"
+    assert not cube_calls(page), f"no Cube route was read, before or after: {cube_calls(page)}"
+
+
+def test_a_bounded_user_that_holds_guests_asks_for_no_update_without_settings_or_update(new_context, guard, watch, case, after_pages):
+    """Who is in answers a capability that shows Maintenance (guests) and
+    none of settings or update: neither the page's start, which asks the
+    server's version before who is in is read, nor Maintenance shown asks
+    for GET /api/v1/update, which only a holder of settings or update
+    reads."""
+    s = Set(case, after_pages, 1)
+    s.stay(0)
+
+    def handler(route):
+        got = route.fetch()
+        body = got.json()
+        body["capabilities"] = sorted(set(body.get("capabilities") or []) | {"guests"} - {"settings", "update"})
+        route.fulfill(status=200, content_type=JSON, body=json.dumps(body))
+    page = own_page(new_context, guard, watch, token=guest_session(s.name))
+    safe_route(page, "**/api/v1/me", handler)
+    page.goto(URL)
+    assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the start is over"
+    assert wait_until(page, "MassimoParts.pages.mayShow('maint')", 5), "Maintenance may be shown to it"
+    page.evaluate("MassimoParts.pages.showView('maint')")
+    assert wait_until(page, "MassimoParts.pages.shown() === 'maint'", 5)
+    updates = [u for m, u in page.requests if urlsplit(u).path.endswith("/api/v1/update")]
+    assert not updates, f"no read of the versions: {updates}"

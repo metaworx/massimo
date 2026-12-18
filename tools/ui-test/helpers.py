@@ -3247,9 +3247,14 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
     init: a script run before the page's own. clock: under Playwright's
     clock, its time flowing until the test pauses it.
     ready loads the page (even without me) and waits for it: "card", the
-    sign-in card open; "started", the room tiles shown and the stream open."""
+    sign-in card open; "started", the room tiles shown and the stream open;
+    "scoped", the page of a user a stay or a maker bounds, which reads no
+    Cube and opens no Cube stream (AP Apartments v1.5, Block 10, part 10a):
+    who is in read with its scope, and the first poll's pass over the Cubes
+    (state.lastPoll, which names none) done; the rooms of its apartment
+    and its stream are for the test to wait for."""
     from conftest import TOKEN, URL, clear_preferences  # conftest imports this file
-    assert ready in (None, "card", "started"), f"own_page: ready is 'card' or 'started', not {ready!r}"
+    assert ready in (None, "card", "started", "scoped"), f"own_page: ready is 'card', 'started' or 'scoped', not {ready!r}"
     assert token in (None, True, False, "first") or isinstance(token, str), f"own_page: token is True, False, 'first' or a key, not {token!r}"
     stubbed = me is not _BARE
     if token is None:
@@ -3287,6 +3292,8 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
     elif ready == "started":
         wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+    elif ready == "scoped":
+        assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the scoped user's start is over"
     return page
 
 

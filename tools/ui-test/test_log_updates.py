@@ -632,7 +632,8 @@ def test_a_log_shown_while_nobody_is_known_reads_the_users_once_who_is_in_is(new
     safe_route(page, "**/api/v1/me", fail)
     try:
         page.goto(URL)
-        assert wait_until(page, "document.querySelectorAll('.room').length > 0", 10), "the page started, its tiles drawn"
+        # with nobody known the page reads no Cube route, so no tiles are drawn (AP Apartments v1.5, Block 10, part 10a)
+        assert wait_until(page, "state.me === null && !document.body.classList.contains('loading')", 10), "the page started, nobody known"
         assert failed and page.evaluate("state.me === null && !document.getElementById('login-dialog').open"), \
             f"nobody known, no sign-in asked for: {failed}"
         show_view(page, "log")

@@ -41,7 +41,7 @@ import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { ListRow } from "../shared/listrow";
 import { useLook } from "../shared/look";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { MenuItem, type PickEntry, Picker } from "../shared/menu";
 import { NameField, useLabels } from "../shared/names";
 import { isShown, showView } from "../shared/pages";
@@ -175,6 +175,7 @@ function RoomAdder({ a }: { a: Apartment }) {
   const send = useBusy();
   const read = can("read");
   const tip = useTipOn(read ? "" : t("apartments.roomNeedsRead"));
+  if (cubelessOf()) return null; // the picker's rooms are the Cubes', which the page reads none of for this user
   if (!read) {
     return (
       <div class="apartment-room-add apartment-room-add-grey">

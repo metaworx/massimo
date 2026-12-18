@@ -12,7 +12,8 @@
  * Maintenance with one of those or backup, update, restart, reboot,
  * settings, backup.server or backup.retry,
  * Software update being for all of them, the Cube's settings with cubes or with
- * pair, its pairing alone, System info with read); the personal page's
+ * pair, its pairing alone, System info with read; neither of these two for a
+ * user the page reads no Cube route for, cubelessOf); the personal page's
  * cards with addresses of their own (those of the pages they were), My
  * profile for a user alone (profileOf of shared/me.ts), My stays for a user
  * that holds stays; and the pages of
@@ -23,7 +24,7 @@
  * (shared/forms.ts).
  */
 
-import { can, me, profileOf, settingsPageOf, systemOf } from "../shared/me";
+import { can, cubelessOf, me, profileOf, settingsPageOf, systemOf } from "../shared/me";
 import type { CardAddress, PageView } from "../shared/pages";
 
 /** The pages, Rooms first: what each shows, hidden while another is. */
@@ -33,8 +34,8 @@ export const PAGE_VIEWS: PageView[] = [
   { view: "me", hash: "#me", shows: ["me"] },
   { view: "system", hash: "#system", shows: ["system"], may: () => settingsPageOf() },
   { view: "maint", hash: "#maintenance", shows: ["maint-page"], may: () => systemOf() },
-  { view: "info", hash: "#info", shows: ["info-page"], may: () => can("read") },
-  { view: "cube", hash: "#cube", shows: ["cube-page"], may: () => can("cubes") || can("pair") },
+  { view: "info", hash: "#info", shows: ["info-page"], may: () => can("read") && !cubelessOf() },
+  { view: "cube", hash: "#cube", shows: ["cube-page"], may: () => (can("cubes") || can("pair")) && !cubelessOf() },
 ];
 
 /** The personal page's cards with addresses of their own. */
@@ -58,10 +59,10 @@ interface MenuPage {
 /** The pages of ☰, in its order: the log, the settings pages, Personal settings. */
 export const MENU_PAGES: MenuPage[] = [
   { view: "log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [] },
-  { view: "cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"] },
+  { view: "cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair needs-cube-route", forms: ["cube"] },
   { view: "system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations", "apartments"] },
   { view: "maint", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"] },
-  { view: "info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [] },
+  { view: "info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read needs-cube-route", forms: [] },
   { view: "me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"] },
 ];
 

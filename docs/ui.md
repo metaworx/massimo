@@ -6054,6 +6054,72 @@ and the configuration's Room, Devices and Copy tabs
 (`tabHidden` of `configuration.ts`);
 what is left is Boost, Lock and Unlock, the modes, the presets, Holiday,
 a device's Lock, and the Temperatures and Week programme tabs.
+
+**A user a stay bounds asks for no Cube**
+(AP Apartments v1.5, Block 10, part 10a).
+Where `me.scope` is not null, `cubeless()` of `app.js` is true
+(`cubelessOf` of `shared/me.ts` for the parts: one rule, two spellings),
+and every place that would read a Cube route asks it first.
+Its guards are a second line:
+the capabilities that Block 9 (D4-A) drops from a scoped user's role
+already hide most controls that need a Cube,
+and Block 10's route table (part 10e) refuses what the page no longer asks.
+The page of such a user calls only these routes:
+- `/healthz`, and the public sign-in routes (`/api/v1/login/…`);
+- who is in and what is its own:
+  `/api/v1/me` and everything under it (preferences, push, stays,
+  the second factor, `password-mark`),
+  `/api/v1/push/vapid` and `/api/v1/logout`;
+- for a maker, `/api/v1/users` and `/api/v1/users/{name}/…`
+  (the own name's routes stay until part 10c moves them to `/me/profile`);
+- the apartment's: `/api/v1/apartments/{uid}/…` (its rooms, its ticket,
+  its stream);
+- the log and what settles it:
+  `/api/v1/log`, `/api/v1/log/alerts`, its settle and `/api/v1/commands/{id}`;
+- `GET /api/v1/update` only for a holder of `settings` or `update`.
+
+It makes no request under `/api/v1/cubes`, none to `/api/v1/system`
+and none to `/api/v1/app-link`, and takes no Cube's ticket:
+- `loadCubes` keeps no Cube (`forgetCubes`:
+  `state.cubes` and `state.found` empty, `state.serial` null), so the start,
+  every poll, a stream's end and the apartment's view read no list,
+  no Cube's rooms and no Cube's time zone;
+- until who is in has been read, no user is known to be unbounded:
+  a first read of `/me` that fails is tried again (2 s, doubling to 5 minutes),
+  and no Cube route is read meanwhile;
+- `connectCubeEvents` opens nothing:
+  the apartment's stream (`connectAptEvents`) is the only stream it has;
+- a read of who is in that finds the user bounded or unbounded meanwhile
+  (the end of the Cube's stream reads it, and so does a `404` of the Cubes
+  or of a ticket) closes the Cube's stream and forgets the Cubes,
+  or reads them and opens the stream as the start does;
+- System info and Cube settings are not offered:
+  their entries in ☰ (`needs-cube-route`,
+  hidden by `body.cubeless`) and their addresses,
+  which show Rooms instead (`PAGE_VIEWS`);
+  `loadSystemInfo` and `loadAppLink` read nothing for it;
+- the log is read through `/api/v1/log`, as under All Cubes,
+  with no Cubes choice and no Cube to follow (`logAll` of `log/state.ts`);
+- the apartment chosen is kept under keys of its own (`massimo.scopedApt`,
+  `massimo.scopedAptName`, taken away at a sign-out), never under `massimo.apt`,
+  which the next user on the page restores,
+  and the Cube stored last (`massimo.serial`) stays for it;
+- the home notice about a missing Cube and an empty Cube choice are not shown.
+
+What else would show a broken control is hidden:
+the search for Cubes in the Cube choice,
+Maintenance's Cube backups card and its Refresh now row (`needs-cube-route`),
+and the room picker of the Apartments card, which reads the Cubes' rooms.
+The Connect page of the app (`connect.js`) cannot tell a bounded user,
+and asks `GET /api/v1/app-link` as it did; part 10e answers `404` for it.
+
+What such a user loses until Block 11 carries them on the apartment's stream is
+what came over the Cube's stream alone:
+the notification toasts (the push's are not affected),
+the log's live lines (the log's poll reads it every few seconds,
+and on opening), a pairing, a restore's progress, and the header's Cube events.
+Rooms follow the apartment's stream and the poll as before.
+
 The page follows the server by two streams while an apartment is shown,
 each with its own cursor, its own retry and its own close and reconnect:
 the Cube's (`connectCubeEvents`, `state.events`, `state.eventsOpen`),

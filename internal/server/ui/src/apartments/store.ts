@@ -33,7 +33,7 @@ import type { Apartment, ApartmentDetail, Cube, Room, Stay, StayWrite } from "..
 import { actionRunner, type Outcome } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { live, liveMap } from "../shared/live";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 
 /**
@@ -156,7 +156,7 @@ export async function loadCubes(): Promise<void> {
 
 /** refresh reads everything the section shows: the Cubes' rooms only for a holder of read, which the room picker needs and the Cubes' routes ask. */
 export async function refresh(): Promise<void> {
-  await Promise.all([loadApartments(), can("read") ? loadCubes().catch(() => undefined) : undefined]);
+  await Promise.all([loadApartments(), can("read") && !cubelessOf() ? loadCubes().catch(() => undefined) : undefined]);
 }
 
 const runner = actionRunner({

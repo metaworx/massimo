@@ -24,7 +24,7 @@ import { KindIcons, problemKinds } from "../shared/problems";
 import { discoverCubes } from "./send";
 import { discovery, type Listed, listed, loadApartments } from "./store";
 import { APARTMENT_ICON, Icon } from "../shared/icon";
-import { can, scopeOf } from "../shared/me";
+import { can, cubelessOf, scopeOf } from "../shared/me";
 import { useLook } from "../shared/look";
 
 /** DISCOVER is the value of the entry that searches the LAN. */
@@ -106,7 +106,7 @@ export function Choice() {
     entries.push({ group: t("discover.group") });
     for (const c of state.found) entries.push({ value: "found:" + c.serial, label: c.serial, sub: c.address || "", disabled: !can("cubes") });
   }
-  if (can("discover")) {
+  if (can("discover") && !cubelessOf()) {
     entries.push({ separator: true });
     entries.push({ value: DISCOVER, label: t(discovery.running ? "discover.searching" : "discover.search"), disabled: discovery.running });
   }
@@ -114,6 +114,7 @@ export function Choice() {
     entries.push({ separator: true });
     entries.push({ value: SERVERS, label: t("app.selectServer") });
   }
+  if (!entries.length && !state.apt) return null; // nothing to choose from (a user bounded with no current stay): no empty choice
   const cube = chosenCube();
   const apt = state.apt;
   const name = cube ? cube.name || cube.serial : t("header.cube");

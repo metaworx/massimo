@@ -14,6 +14,7 @@
 
 import type { Device } from "../api";
 import { live } from "../shared/live";
+import { cubelessOf } from "../shared/me";
 import { LOG_COUNT_RANGE } from "./kinds";
 import type { Loose, LogLine } from "./lines";
 
@@ -88,3 +89,11 @@ export const logState = live({
   /** A poll is on its way. */
   polling: false,
 });
+
+/**
+ * logAll says whether the log reads every Cube's lines, GET /api/v1/log: under All Cubes, and always for a user the page reads no Cube
+ * route for (cubelessOf), whose log has no Cube choice and no header Cube to follow.
+ */
+export function logAll(): boolean {
+  return logState.cubes === "all" || cubelessOf();
+}

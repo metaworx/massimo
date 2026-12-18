@@ -180,6 +180,7 @@ function serverReached(ok, cannotSign = "") {
 // channel, whether one is out, and the automatic update's question: at the
 // first poll and every half hour after (ui/src/software/).
 function updateDue() {
+  if (!state.me) return; // who is in is not read yet (the start asks the version first): takeMe asks again (login.js)
   if (!hasCap("settings") && !hasCap("update")) return; // login.js
   if (state.updateAt && Date.now() - state.updateAt < 30 * 60000) return;
   state.updateAt = Date.now();

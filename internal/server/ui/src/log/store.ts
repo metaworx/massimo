@@ -33,7 +33,7 @@ import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
 import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_OPEN, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
 import { errorLine, type LogEvent, type LogLine, logLine } from "./lines";
-import { type CubeRooms, type LogUser, logState } from "./state";
+import { type CubeRooms, type LogUser, logAll, logState } from "./state";
 import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, logRoomsOf, logText } from "./text";
 import { logHash } from "./address";
 import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
@@ -111,7 +111,7 @@ function logAtLevel(line: LogLine): boolean {
  * answers for the Cubes chosen.
  */
 function logOfCube(line: LogLine): boolean {
-  if (logState.level !== LOG_OPEN || logState.cubes === "all" || cubesHidden()) return true;
+  if (logState.level !== LOG_OPEN || logAll() || cubesHidden()) return true;
   return !!line.cubeSerial && line.cubeSerial.toUpperCase() === (state.serial || "").toUpperCase();
 }
 
@@ -239,7 +239,7 @@ function logCursor(): string | null {
 
 /** logURL is where a page of the log comes from: every Cube's under All Cubes, else the header's Cube's. */
 function logURL(): string {
-  return logState.cubes === "all" ? "api/v1/log" : base() + "/log";
+  return logAll() ? "api/v1/log" : base() + "/log";
 }
 
 /**
@@ -269,7 +269,7 @@ function logQuery(before?: string | null, after?: number): string {
  * answers bring their lines.
  */
 export function appendLogEvent(ev: LogEvent): void {
-  if (logState.cubes === "all" || logState.level === LOG_OPEN) return;
+  if (logAll() || logState.level === LOG_OPEN) return;
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
   line.key = "live:" + line.seq;
@@ -338,7 +338,7 @@ let alertLinesHeld = false;
  * their lines go at once where another level's load begins.
  */
 export async function loadLog(): Promise<void> {
-  if (!state.serial) return;
+  if (!state.serial && !logAll()) return; // no Cube to follow, but the log of every Cube a Cube-less user reads (logAll)
   logLoadCubeRooms();
   if (logState.level === LOG_OPEN) return loadOpenAlerts();
   if (alertLinesHeld) {
@@ -442,7 +442,7 @@ onAlertLines(openLines);
  * came from is gone (logGone), it loads the log again instead.
  */
 export async function loadOlder(): Promise<void> {
-  if (logState.loading || !logState.more || logState.cursor === null || !state.serial || logState.level === LOG_OPEN) return;
+  if (logState.loading || !logState.more || logState.cursor === null || (!state.serial && !logAll()) || logState.level === LOG_OPEN) return;
   const gen = logState.gen;
   const n = session();
   logState.loading = true;
@@ -539,7 +539,7 @@ async function logGone(): Promise<boolean> {
 async function readOn(all: boolean): Promise<void> {
   const gen = logState.gen;
   const n = session();
-  const current = () => gen === logState.gen && logState.open && (logState.cubes === "all") === all && stillSession(n);
+  const current = () => gen === logState.gen && logState.open && logAll() === all && stillSession(n);
   const url = logURL();
   let after = logNewestID();
   let reload = false;
@@ -583,13 +583,13 @@ async function readOn(all: boolean): Promise<void> {
  * way, nor under Open alerts, whose lines the alerts' answers bring.
  */
 export async function pollLog(): Promise<void> {
-  if (!logState.open || logState.cubes !== "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
+  if (!logState.open || !logAll() || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   return readOn(true);
 }
 
 /** logPollSet runs pollLog every LOG_POLL_MS while the log is shown under All Cubes, but for Open alerts, and stops it otherwise. */
 export function logPollSet(): void {
-  const want = logState.open && logState.cubes === "all" && logState.level !== LOG_OPEN;
+  const want = logState.open && logAll() && logState.level !== LOG_OPEN;
   if (want && !logState.pollTimer) logState.pollTimer = setInterval(pollLog, LOG_POLL_MS);
   if (!want && logState.pollTimer) {
     clearInterval(logState.pollTimer);
@@ -606,9 +606,9 @@ export function logPollSet(): void {
  * loaded in the same way, which logRoomsOf then gives.
  */
 export async function logLoadCubeRooms(): Promise<void> {
-  const own = logState.cubes !== "all" && !!state.serial && !!state.apt ? state.cubes.filter((c) => c.serial === state.serial) : [];
-  if (logState.cubes !== "all" && !own.length) return;
-  const todo = (logState.cubes === "all" ? state.cubes : own).filter((c) => !logState.cubeRooms.has(c.serial));
+  const own = !logAll() && !!state.serial && !!state.apt ? state.cubes.filter((c) => c.serial === state.serial) : [];
+  if (!logAll() && !own.length) return;
+  const todo = (logAll() ? state.cubes : own).filter((c) => !logState.cubeRooms.has(c.serial));
   if (!todo.length) return;
   const n = session();
   await Promise.all(
@@ -759,7 +759,7 @@ export function showAllAlerts(): void {
 
 /** showsAllAlerts says whether the log shows every open alert: Open alerts, under All Cubes or with the Cubes choice left out, and no other choice nor text filter. */
 function showsAllAlerts(): boolean {
-  return logState.level === LOG_OPEN && (logState.cubes === "all" || cubesHidden()) && !logState.kind && !logState.source && !logState.device && !logState.user &&
+  return logState.level === LOG_OPEN && (logAll() || cubesHidden()) && !logState.kind && !logState.source && !logState.device && !logState.user &&
     !logState.filter.trim();
 }
 
@@ -804,7 +804,7 @@ export function clearLogFilter(): void {
  * Cube's, and only names its lines again.
  */
 export function logCubeChanged(): void {
-  if (logState.cubes === "all") {
+  if (logAll()) {
     if (logState.open) renderLog();
     return;
   }
@@ -952,7 +952,7 @@ let resyncFor: { gen: number; n: number } | null = null;
  * after it (flowEnded).
  */
 export function serverEvent(ev: { kind: string }): void {
-  if (ev.kind !== "resync" || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN) return;
+  if (ev.kind !== "resync" || !logState.open || logAll() || logState.level === LOG_OPEN) return;
   if (logState.loading || logState.polling) {
     resyncFor = { gen: logState.gen, n: session() };
     return;
@@ -971,6 +971,6 @@ function flowEnded(): void {
   const r = resyncFor;
   if (!r) return;
   resyncFor = null;
-  if (r.gen !== logState.gen || !stillSession(r.n) || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
+  if (r.gen !== logState.gen || !stillSession(r.n) || !logState.open || logAll() || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   resynced();
 }

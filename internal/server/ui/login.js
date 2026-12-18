@@ -240,6 +240,7 @@ function takeMe(me) {
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
   followScope(); // app.js: the timer for the instant the scope may change, and the user's stays
+  if (me) updateDue(); // header.js: for who may install updates, once who is in is known (AP Apartments v1.5, Block 10, part 10a)
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
@@ -266,6 +267,7 @@ function applyCaps() {
   for (const c of CAPABILITIES) body.classList.toggle("no-" + capClass(c), !hasCap(c));
   body.classList.toggle("no-users-admin", !canManageUsers());
   body.classList.toggle("no-sync", !canSync());
+  body.classList.toggle("cubeless", cubeless()); // what needs a Cube's route is hidden (needs-cube-route, style.css)
   body.classList.toggle("no-stays", !(state.me && state.me.has_stays)); // My stays is for a user that holds stays
   body.classList.toggle("no-system", !hasSettingsPage());
   body.classList.toggle("no-maint", !hasSystem());
@@ -460,6 +462,8 @@ async function forgetSession(synced) {
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   store(HELD_KEY, null); // and what a page left with the card open kept of them
   store("massimo.aptName", null); // the apartment's name goes with the user; its choice (the uid) stays, as the Cube's does
+  store("massimo.scopedApt", null); // a user bounded by a stay keeps nothing for the next (app.js SCOPED_APT)
+  store("massimo.scopedAptName", null);
   heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
@@ -847,7 +851,7 @@ function afterLogin(read = true) {
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
-        store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
+        if (!cubeless()) store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
         if (said && $("message").classList.contains("hidden")) showMessage(said, false);
         return connectEvents();
       });
