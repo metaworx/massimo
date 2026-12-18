@@ -650,7 +650,7 @@ class Bridge(
     private fun json(s: Server): JSONObject {
         val kept = logins.get(s.id)
         val opening = Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)).field
-        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening).apply {
+        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening, sessions.capabilities(s)).apply {
             // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
             sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
         }
@@ -678,7 +678,8 @@ class Bridge(
     }
 
     // open loads a server's address, or My profile's there with a key
-    // marked (`#profile?key=<id>`, contract version 4), as a tap's rule
+    // marked (`#profile?key=<id>`, contract version 4), or one of the six pages
+    // of the server's ☰ (`ServerStore.PAGES`; AP AppPages v1.4, Block 20), as a tap's rule
     // says (Opening, contract version 5; AP MobileApp, D72-B, D74-A): the
     // page at once, or the fingerprint first, without the key for the
     // session held or with it for a new one, the prompt titled with the

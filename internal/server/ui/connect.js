@@ -348,11 +348,20 @@ async function checkSession(id, url, seq) {
   }
   const s = serverById(id);
   if (!s || conn.probeSeq[id] !== seq) return;
-  // a session the app holds revokes the keys left there for its user, and
   // a code the server took ends its entry: the list read again, so that
-  // their lines go
-  if ((user && keysLeft(s).some((k) => k.user === user)) || hasPending(s)) {
+  // its line goes (a session found reads it again below, which the keys it
+  // revokes need too)
+  if (hasPending(s)) {
     await loadServers();
+    renderServers();
+    return;
+  }
+  // a user found: the list read again, as the app now holds the session and what it may do (`capabilities`, AP AppPages v1.4,
+  // Block 20, D32-A), which a fresh process has none of until its first check; a role changed since the last check shows too.
+  // Reading the list starts no probe, so no check follows this one.
+  if (user) {
+    await loadServers();
+    if (conn.probeSeq[id] !== seq) return;
     renderServers();
     return;
   }
@@ -545,6 +554,7 @@ function serverRow(id) {
     tap: () => openServer(id),
     open: () => menu.run(() => openServer(id)),
     signIn: () => menu.run(() => openServer(id, { signIn: true })),
+    page: (hash) => menu.run(() => openServer(id, undefined, hash)),
     signOut: () => menu.run(() => signOut(id, null, null)),
     forget: () => turnOff(id, null, null, menu),
     tab: (tab) => toggleSettings(id, tab),
@@ -584,7 +594,9 @@ function rowMenuState(s) {
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
-  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
+  // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
+  // for a server with no session held, and for one whose session has not been checked since the app started
+  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -672,7 +684,9 @@ function renderServers() {
 // the app asking for the fingerprint first where its rule says so, and
 // with opts {signIn: true} at its sign-in card without a prompt
 // (docs/app.md, contract version 5), and at hash, My profile's
-// `#profile?key=<id>`, with a key marked (contract version 4); one opening
+// `#profile?key=<id>`, with a key marked (contract version 4), or one of the
+// six pages of the server's ☰ (`#log`, `#cube`, `#system`, `#maintenance`,
+// `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe
