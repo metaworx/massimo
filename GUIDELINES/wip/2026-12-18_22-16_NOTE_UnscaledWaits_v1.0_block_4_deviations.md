@@ -88,9 +88,6 @@ and what stays open.
     would show that the accept goroutine is blocked.
   - `graceFromEachLoss` (`internal/proxy/proxy_test.go`):
     a clock option of the proxy would remove its pace.
-  - `TestALostCubeIsSearchedForWhileLost` (`internal/server/discovery_test.go`):
-    its 600 ms are about three retries,
-    a risk on a starved runner that a hook in the product would remove.
   - `TestUpdatePostsOneAtATime` (`internal/server/update_api_test.go`):
     `Scale` on the helper's work would strengthen the overlap it checks.
   - `refused` (`internal/cubelan/fakecube/oneclient_test.go`):
