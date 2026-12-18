@@ -50,7 +50,11 @@ every page of a context the suite's default timeout and counts its
 reads; wait_rooms waits for the room tiles after a load, a reload or a
 sign-in of the test's own; open_details opens a list within a look of
 settled's. animations_done waits until the transitions under an element
-have ended, before a test reads the style a change leads to.
+have ended, before a test reads the style a change leads to. toasts_placed
+waits so for the messages at the foot, and toasts_at_rest until they are
+calm too; axe_results is the one way a test runs axe-core, taken once
+they are, since a card that fades in or is dimmed for a second has other
+colours than its own.
 
 Every wait of this kit, and every page's of the suite, lasts its seconds
 times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
@@ -81,6 +85,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
+from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import Error
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -335,12 +340,13 @@ def scrolled_to(page, y):
 # made has started and is among them; one that starts as another ends is
 # looked for again. An endless one (the blink, the busy spinner) is not
 # waited for.
-ANIMATIONS_DONE = """async ([sel, ms]) => {
+ANIMATIONS_DONE = """async ([sel, ms, but]) => {
   const end = performance.now() + ms;
   const el = document.querySelector(sel);
   if (!el) return false;
   const running = () => el.getAnimations({ subtree: true })
-    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity);
+    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity)
+    .filter((a) => !(but && a.effect.target && a.effect.target.closest(but)));
   for (;;) {
     const now = running();
     if (!now.length) return true;
@@ -351,16 +357,104 @@ ANIMATIONS_DONE = """async ([sel, ms]) => {
 }"""
 
 
-def animations_done(page, sel, seconds=3):
+def animations_done(page, sel, seconds=3, but=None):
     """Waits until the finite CSS transitions and animations of the element
     sel, of what is under it and of their pseudo-elements have ended, for
-    seconds (scaled) at most; returns whether they had. A style read the
+    seconds (scaled) at most, those of what `but` (a selector) matches, or
+    is under, not waited for: a transition that starts anew as it ends, as the
+    messages' time line's width at each tick of the page's clock; returns
+    whether they had. A style read the
     moment after a change is the first frame of the transition it starts,
     which still has the value from before: a chevron's turn read then is
     the one it had closed (test_group_title.py, AP Dropdowns v1.3, Block
     8), and a click that is waited for has not waited for it. A test reads
     a style a change leads to after this."""
-    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds))])
+    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds)), but])
+
+
+# The messages at the page's foot are placed: none waits to be drawn and
+# measured. A page without the column holds none.
+_TOASTS_PLACED = """() => {
+  const toast = window.MassimoParts && MassimoParts.toast;
+  if (!document.getElementById('toasts') || !toast) return true;
+  return toast.inspect().counts.waiting === 0;
+}"""
+
+# They are at rest too: nothing moves, none is guarded or shielded (its
+# buttons dimmed for a second after it came or moved), "hide previews" is not
+# off: the page's clock has run what it counts.
+_TOASTS_AT_REST = """() => {
+  const toast = window.MassimoParts && MassimoParts.toast;
+  if (!document.getElementById('toasts') || !toast) return true;
+  const look = toast.inspect();
+  return look.counts.waiting === 0 && !look.moving && !look.hide.off && !look.cards.some((c) => c.guarded || c.shielded);
+}"""
+
+# The times of the messages held while axe runs, so that none goes, falls into
+# the pile or starts to fade meanwhile; false where they are held already
+# (held_timers), which keeps that hold.
+_HOLD_TOASTS = """() => {
+  try {
+    window.__axeHeld = MassimoParts.toast.hold();
+    return true;
+  } catch {
+    return false;
+  }
+}"""
+
+
+def _toasts_wait(page, ready, seconds):
+    """Waits until ready holds of the page, then until the column's CSS
+    transitions and animations have ended, but the time line's, which starts
+    its width anew at each tick of a page whose clock runs: they run in the
+    browser's own time, not the page's clock's, so that the store's word
+    that a card is placed or moves does not say what is drawn. A page without
+    the column is ready."""
+    if not wait_until(page, ready, seconds):
+        return False
+    if not page.evaluate("!!document.getElementById('toasts')"):
+        return True
+    return animations_done(page, "#toasts", seconds, but=".toast-clock")
+
+
+def toasts_placed(page, seconds=5, arrivals_wait=False):
+    """Waits until every message at the page's foot is drawn and placed and
+    the column's CSS transitions and animations have ended (the entry's fade
+    of 0.3 s, a move's 0.35 s), for seconds (scaled) at most, and returns
+    whether they had: the box of a card read then is its place, and a colour
+    its own. With arrivals_wait a message that waits to come in, held back by
+    the pointer on a card, is not waited for. Works with the page's clock
+    paused, whose store does not end a move (toast_calm, which runs it on),
+    and without the column."""
+    return _toasts_wait(page, "() => true" if arrivals_wait else _TOASTS_PLACED, seconds)
+
+
+def toasts_at_rest(page, seconds=5):
+    """Waits until the messages at the page's foot are at rest, for seconds
+    (scaled) at most, and returns whether they were: every card placed, nothing
+    moving, none guarded or shielded, and the transitions and animations under
+    the column ended (toasts_placed). The page's own state is read, nothing is
+    slept. A page whose clock is paused never ends a guard: a test that has
+    one there runs the clock on first (toast_calm). A page without the column
+    is at rest."""
+    return _toasts_wait(page, _TOASTS_AT_REST, seconds)
+
+
+def axe_results(page, context=None, options=None):
+    """axe-core's results on the page (on context, an axe context, and with
+    options, where given), taken once the messages at the foot are at rest and while their
+    times are held (toasts_at_rest): the colour axe reads of a card that is
+    fading in, or has its buttons dimmed for the second after it came, is not
+    its own (a contrast of 3.2 to 4.2 for the card's time where its own is
+    5.4, AP UiCleanup, Block 10). The one way a test runs axe: the idioms
+    guard counts Axe() in a test file."""
+    assert toasts_at_rest(page), "the messages at the foot came to rest before axe ran"
+    held = page.evaluate(_HOLD_TOASTS)
+    try:
+        return Axe().run(page, context=context, **({} if options is None else {"options": options}))
+    finally:
+        if held:
+            page.evaluate("() => { window.__axeHeld(); }")
 
 
 # The ApiReads of each page, the first made for it (api_reads).
@@ -3530,7 +3624,8 @@ def toast_look(page):
     whether it runs, is guarded or shielded, and the store's own facts: the front
     card, the cards held, the oldest held preview, whether something moves and
     whether time counts, the column's height, "hide previews" (its place and
-    whether it is off) and whether the bar shows."""
+    whether it is off), whether the bar shows and whether less motion is asked
+    for (`less`, as the store follows the system's setting)."""
     return page.evaluate("MassimoParts.toast.inspect()")
 
 
@@ -3543,13 +3638,16 @@ def toast_calm(page, seconds=3):
     """Runs the paused clock on, 100 ms at a time, until nothing of the column
     moves and no card is guarded or shielded, nor "hide previews" off (a card's
     buttons do nothing for 1 s after it moved or came, 0.5 s for a shield), for seconds of the page's
-    time at most; returns whether it was calm. Time runs on meanwhile: a test
-    that wants the time a card counted reads it from toast_look, not from the
-    clock."""
+    time at most, and then waits until the column's CSS transitions and
+    animations have ended too, which run in the browser's own time, not the
+    clock's (animations_done): a box read on a runner that is slow is the
+    card's place, not a frame on its way, and a colour is its own; returns
+    whether it was calm. Time runs on meanwhile: a test that wants the time a
+    card counted reads it from toast_look, not from the clock."""
     for _ in range(int(seconds * 10)):
         look = toast_look(page)
         if not look["moving"] and not look["hide"]["off"] and not any(c["guarded"] or c["shielded"] for c in look["cards"]):
-            return True
+            return animations_done(page, "#toasts", seconds, but=".toast-clock")
         page.clock.run_for(100)
     return False
 

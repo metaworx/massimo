@@ -73,8 +73,25 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   scrolls to a position at once and waits until the page rests there.
 - `animations_done`:
   waits until the transitions and animations under an element have ended,
-  before a test reads the style a change leads to.
+  before a test reads the style a change leads to;
+  those of what `but` names are not waited for.
   ("A style read after a change")
+- `toasts_placed`:
+  waits until every message at the page's foot is drawn and placed
+  and the column's transitions and animations have ended
+  (the time line's, which starts anew at each tick, are not waited for),
+  before a test reads a card's box or colour;
+  on a page whose clock is paused too, and on one without the column.
+  ("axe, with a message on the page")
+- `toasts_at_rest`:
+  waits until the messages are placed (`toasts_placed`), nothing moves
+  and none is guarded or shielded: the store's own state, never slept.
+  ("axe, with a message on the page")
+- `axe_results`:
+  runs axe-core once the messages at the foot are at rest,
+  with their times held meanwhile:
+  the one way a test runs axe (the idioms guard counts `Axe()` in a test file).
+  ("axe, with a message on the page")
 - `ApiReads`:
   the page's requests to the server that have no answer yet.
 - `api_reads`:
@@ -971,12 +988,15 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   what the column of messages holds, as the store tells it
   (`MassimoParts.toast.inspect()`): each card's state
   (waiting, preview, in the pile hidden or in front), the time it has counted,
-  whether it is guarded or shielded, and whether something moves.
+  whether it is guarded or shielded, whether something moves,
+  and whether less motion is asked for
+  (`less`, as the store follows the system's setting).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
 - `toast_calm`:
   runs the paused clock on until nothing of the column moves
-  and no card is guarded or shielded.
+  and no card is guarded or shielded,
+  and then waits until its transitions have ended too (`toasts_placed`).
 - `toast_counted`:
   runs the paused clock on until a card is gone and returns the time it counted,
   which is the store's own: what moves and what is guarded counts nothing,
@@ -1535,6 +1555,68 @@ Block 7):
   and the part's drawing after it, before the test acts inside the fold;
   a click that toggles nothing fails within seconds (`FOLD_TOGGLE`),
   not at the test's end.
+- **axe, with a message on the page**
+  (`axe_results`, `toasts_placed` and `toasts_at_rest` of `helpers.py`,
+  AP UiCleanup, Block 10):
+  axe reads the colour an element has at that moment,
+  and a card at the page's foot has other colours than its own
+  while it fades in (the entry, 0.3 s, a Web Animation)
+  or has its buttons dimmed for the second after it came or moved.
+  The card's time, `--muted` on the card, is 5.4 to 1 (light) and 5.8 to 1 (dark),
+  and CI read it as 3.5, 3.2 and 4.2 to 1:
+  `assert_axe` of `test_connect.py` ran at once, as `wait_toast` saw the text,
+  and the colour it read was the card's own
+  blended with the page's at an opacity of 0.80, 0.74 and 0.89.
+  At rest every text of the column is over 4.5 to 1 in both sets,
+  at 1100 and 390 px
+  (`test_every_text_of_the_column_has_its_contrast_at_rest`).
+  The wait is in one place:
+  `axe_results` is the one way a test runs axe
+  (the idioms guard fails an `Axe()` in a test file, `axe_run.txt`),
+  and `assert_axe` of `test_connect.py` and of `test_notifications.py` call it.
+  It waits, by the page's own state, until no card waits to be placed,
+  nothing moves and none is guarded or shielded (`toasts_at_rest`),
+  and then until the column's CSS transitions and animations have ended
+  (`toasts_placed`: `animations_done` under `#toasts`,
+  but for the time line, whose width starts anew at each tick of the page's clock),
+  and it holds the messages' times while axe runs, so that none goes meanwhile.
+  `toasts_placed` is the wait before a card's box is read as well:
+  the box of a card the store has just placed is a frame on its way.
+  With `arrivals_wait` a card that waits to come in,
+  held back by the pointer, is not waited for.
+  `toast_calm`, for a page whose clock is paused, ends in the same wait.
+  A page without the column is at rest;
+  a page whose clock is paused never ends a guard,
+  so that a test that runs axe there runs the clock on first (`toast_calm`).
+  `test_a_card_is_read_by_axe_only_once_it_has_come_in` holds the entry half way,
+  as a slow runner does for a moment (`HOLD_ENTRY`:
+  the page's `Element.prototype.animate` pauses each animation at its middle
+  until the test lets it go),
+  and shows that the card is neither at rest nor placed meanwhile
+  and that axe finds nothing once it is let go.
+- **A setting the page follows by an event**
+  (`motion` of `test_toast_column.py`, `LATE_MEDIA`, AP UiCleanup, Block 10):
+  the page follows the system's setting for motion
+  (`matchMedia('(prefers-reduced-motion: reduce)')` of the messages' store)
+  by the browser's `change` event,
+  which comes in a frame of its own, not on Playwright's paused clock.
+  A test that read the page right after `page.emulate_media`
+  and `page.clock.run_for(100)` read what it was before when the frame came late:
+  `test_the_line_goes_in_quarters_with_less_motion_followed_live` failed on it in CI,
+  the line at 0.75, a quarter, with the setting back to no preference.
+  A test waits for what it checks.
+  `motion` waits until the store says it follows the setting (`less` of `toast_look`),
+  and the line is read at looks that run the clock on by a tick (`settled`).
+  `LATE_MEDIA` is an init script (`reload_with`)
+  that gives the page's `change` listeners their events 1.5 s late,
+  by an animation's end, which runs in the browser's own time.
+  The test runs both ways, `at once` and `late`,
+  and the late one fails a test that reads at once.
+  It stands in for the browser's lateness only, and the page's own code is not changed.
+  The other places of the suite that emulate a media setting wait for what they check already:
+  `test_appearance.py` for the page's `blink-on` class,
+  `test_second_factor.py` through `settled`,
+  and `test_dots.py` reads a style that the CSS takes from the media query at once.
 - **A style read after a change** (`animations_done` of `helpers.py`,
   AP Dropdowns v1.3, Block 8):
   a style that a CSS transition leads to, read the moment after the change,
@@ -1548,7 +1630,8 @@ Block 7):
   to end (`getAnimations({subtree: true})`, which first brings the style up to date,
   so that the transition the change has just started is among them),
   and returns whether they had, for an `assert`;
-  endless ones, the blink and the busy spinner, are not waited for.
+  endless ones, the blink and the busy spinner, are not waited for,
+  nor those of what its `but` names.
   A test reads a computed style that a change leads to after it,
   never straight after the click;
   a style that no transition leads to is read at once.
@@ -2367,6 +2450,8 @@ the server's and the test's, in order,
   One more counts a user or a Cube removed in a `finally`,
   where the page is still open ("Data removed under the page"):
   its list, `removal_in_finally.txt`, is empty.
+  One more counts `Axe()` made in a test file (AP UiCleanup, Block 10):
+  its list, `axe_run.txt`, is empty ("axe, with a message on the page").
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

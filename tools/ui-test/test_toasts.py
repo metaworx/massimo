@@ -16,7 +16,7 @@ is test_first_owner.py's too."""
 import pytest
 
 from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card,
-                     toast_cards as card, toast_counted, toast_gone, wait_toast, wait_until)
+                     toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
 EDGES = {"error": "--bad", "question": "--accent", "warning": "--warn-mark", "success": "--ok", "info": "--muted"}
@@ -145,6 +145,7 @@ def test_two_messages_stand_one_above_the_other_each_with_its_own_time(page):
     pause_clock(page)
     show(page, "Older.", kind="success")
     show(page, "n" * 120, kind="success")
+    assert toasts_placed(page), "both are placed: the newer's fade in is over"
     older, newer = card(page, "Older.").bounding_box(), card(page, "n" * 120).bounding_box()
     assert newer["y"] + newer["height"] <= older["y"], f"the newer above the older: {newer}, {older}"
     counted, whole = toast_counted(page, "Older.")
@@ -165,6 +166,7 @@ def test_the_pointer_and_the_focus_hold_a_messages_time(page):
         def take(one, step):
             """The pointer put on the card, or the focus in it; step 1 moves it."""
             if by == "pointer":
+                assert toasts_placed(page), "the card's fade in is over, where the pointer is put"
                 box = one.bounding_box()
                 page.mouse.move(box["x"] + 20 + 5 * step, box["y"] + 10)
             else:
@@ -452,6 +454,7 @@ def test_the_x_stands_beside_the_text(page):
     the text; with one, the text is above and the × below it; a text taller
     than the window scrolls inside its card, the × in sight."""
     def placed(c):
+        assert toasts_placed(page), "the card has come in: its box is its place"
         return c.evaluate("""(c) => { const box = (e) => e.getBoundingClientRect().toJSON();
           return { card: box(c), body: box(c.querySelector('.toast-body')), close: box(c.querySelector('.toast-close')), height: innerHeight }; }""")
 
@@ -491,6 +494,7 @@ def test_buttons_and_a_link_wrap_left_of_the_x(page):
     one = page.locator(TOAST)
     one.wait_for()
     assert one.get_attribute("data-kind") == "question"
+    assert toasts_placed(page), "the card has come in: its boxes are its places"
     boxes = one.evaluate("""(c) => { const box = (e) => e.getBoundingClientRect().toJSON();
       return { card: box(c), close: box(c.querySelector('.toast-close')), does: [...c.querySelectorAll('.toast-action, .toast-link')].map(box),
                width: document.documentElement.clientWidth }; }""")

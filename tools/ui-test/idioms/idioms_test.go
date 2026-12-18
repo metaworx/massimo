@@ -29,6 +29,8 @@ var (
 	// plainRouteRE is a route of Playwright's own, a page's or a
 	// context's; helpers.py's safe_route( and an unroute( are not.
 	plainRouteRE = regexp.MustCompile(`\.route\(`)
+	// axeRunRE is axe-core's Axe() made in a test file, to run it.
+	axeRunRE = regexp.MustCompile(`\bAxe\(\)`)
 	// kitDefRE is a function or a class a kit file defines at its top level.
 	kitDefRE = regexp.MustCompile(`^(?:async[ \t]+)?(?:def|class)[ \t]+([A-Za-z]\w*)`)
 	// fixtureNameRE is a fixture decorator that gives the fixture a name of
@@ -559,6 +561,10 @@ func idioms(t *testing.T) []idiom {
 			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
 				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
 			find: matches(deadlineRE), named: true},
+		{what: "Axe() runs", list: "axe_run.txt",
+			instead: "axe reads the colour a card has at that moment, and a card that fades in or has its buttons dimmed for a second has another, " +
+				"so that its text fails the contrast: run axe with axe_results of helpers.py, which waits until the messages at the page's foot are at rest",
+			find: matches(axeRunRE)},
 		{what: "users or Cubes removed in a finally", list: "removal_in_finally.txt",
 			instead: "the page is still open there, and a read it has under way, or one that follows an answer, meets a 404 " +
 				"for what is gone: hand the removal to the after_pages fixture of conftest.py, " +
@@ -682,6 +688,9 @@ func TestFind(t *testing.T) {
 		{matches(fixedWaitRE), `page.wait_for_timeout(200)`, 1},
 		{matches(fixedWaitRE), `other.wait_for_timeout(5); tile.page.wait_for_timeout(1)`, 2},
 		{matches(fixedWaitRE), `"""in place of a fixed wait_for_timeout"""`, 0},
+		{matches(axeRunRE), `results = Axe().run(page)`, 1},
+		{matches(axeRunRE), `Axe().run(page, context="#a"); x = Axe().run(p)`, 2},
+		{matches(axeRunRE), `from axe_playwright_python.sync_playwright import Axe; results = axe_results(page); # Axe is run by the kit`, 0},
 		{matches(plainRouteRE), `page.route("**/api/v1/me", handle)`, 1},
 		{matches(plainRouteRE), `context.route(p, h); ctx.route(p, h)`, 2},
 		{matches(plainRouteRE), `safe_route(page, p, h); page.unroute(p); route.fulfill(status=200); route_matches(p, u)`, 0},

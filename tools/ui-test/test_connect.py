@@ -29,12 +29,11 @@ import json
 import re
 
 import pytest
-from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, animations_done)
+                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -144,7 +143,7 @@ def probe_started(page, url, before=0):
 
 def assert_axe(page, where):
     """axe-core finds no violation on the page as it stands."""
-    results = Axe().run(page)
+    results = axe_results(page)
     assert results.violations_count == 0, f"axe on {where}:\n{results.generate_report()}"
 
 
@@ -232,7 +231,6 @@ def test_connect_list_and_open(new_context, case, watch, guard):
     assert len(bridge_calls(page, "probe")) > before, "and probed again first"
     assert len(bridge_calls(page, "open")) == 1, "it is not opened"
     named_buttons(page, "the toast")
-    assert animations_done(page, "#toasts"), "the card has come in: its colours are its own, not blended with the page's"
     assert_axe(page, "the toast")
 
     page.evaluate(f"window.__fakeBridgeConfig.answers[{CABIN_LAN!r}] = {{node: {NODE2!r}}}")

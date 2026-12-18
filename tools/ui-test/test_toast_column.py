@@ -18,9 +18,9 @@ import random
 import pytest
 
 from conftest import URL, api_call, backups_cleaned
-from helpers import (ASK_OPEN, BACKUP_KEYS_API, BACKUP_TARGETS_API, BACKUPS_API, BACKUPS_CARD, TOAST, animations_done, choose_dots, data_path, long_page, own_page, page_text,
-                     pause_clock, scaled_ms, scrolled_to, show_toast as show, show_view, toast_calm, toast_card, toast_cards as card, toast_counted, toast_look,
-                     toast_unguarded, wait_until)
+from helpers import (ASK_OPEN, axe_results, BACKUP_KEYS_API, BACKUP_TARGETS_API, BACKUPS_API, BACKUPS_CARD, TOAST, animations_done, choose_dots, data_path, long_page, own_page, page_text,
+                     pause_clock, scaled_ms, scrolled_to, settled, show_toast as show, show_view, toast_calm, toast_card, toast_cards as card, toast_counted, toast_look,
+                     toast_unguarded, toasts_placed, toasts_at_rest, reload_with, wait_until)
 
 SPEEDS = {"slow": 8, "medium": 12, "fast": 18}  # the characters a second (the setting "Reading speed")
 
@@ -54,6 +54,22 @@ def settle(page):
     """Every message drawn and placed, and calm."""
     assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 3), "no message waits"
     assert toast_calm(page), "calm: nothing moves, nothing guarded"
+
+
+def box(page, text):
+    """The box of the card that starts with text, once the column's CSS transitions and animations have ended: they run in the browser's own time, which
+    the paused clock does not move, so that a box read the moment after the store has placed a card is a frame on its way, on a runner that is slow."""
+    assert toasts_placed(page, arrivals_wait=True), f"the column's transitions are over: {text!r} stands where it is placed"
+    return page.locator(TOAST).filter(has_text=text).bounding_box()
+
+
+def motion(page, setting):
+    """The system's setting for motion, "reduce" or "no-preference", and the page's store has taken it (`less` of toast_look): the page hears of the
+    change by an event of the browser, in a frame of its own, which the paused clock does not run, so that what a test reads right after
+    emulate_media may be what it was before. Where the setting is what it was, no event comes and the store has it already."""
+    page.emulate_media(reduced_motion=setting)
+    assert wait_until(page, f"MassimoParts.toast.inspect().less === {'true' if setting == 'reduce' else 'false'}", 5), \
+        f"the page's store follows the setting {setting}: {toast_look(page)['less']}"
 
 
 def stay(page, text, kind="error"):
@@ -259,25 +275,48 @@ def test_the_line_is_solid_or_dashed_blue_or_gray_none_while_a_preview_waits(col
     assert not line(page, "Waits.")["shown"], "the preview that waits has no line"
 
 
-def test_the_line_goes_in_quarters_with_less_motion_followed_live(column):
+# The browser tells a page that a media setting changed in a frame of its own, which the fake clock does not run; here that frame comes 1.5 s late, so that
+# what a test reads right after the change is what it was before, as it is on a runner that is slow. The delay is an animation's, which runs in the browser's
+# own time, not the page's clock (the fake one of the test's). It stands in for the browser's lateness; the page's own code is not changed.
+LATE_MEDIA = """(() => {
+  const real = MediaQueryList.prototype.addEventListener;
+  MediaQueryList.prototype.addEventListener = function (type, listener, ...rest) {
+    if (type !== 'change') return real.call(this, type, listener, ...rest);
+    return real.call(this, type, (ev) => { document.documentElement.animate([], { duration: 1500 }).finished.then(() => listener.call(this, ev)); }, ...rest);
+  };
+})();"""
+
+
+@pytest.mark.parametrize("told", ("at once", "late"))
+def test_the_line_goes_in_quarters_with_less_motion_followed_live(page, told):
     """With less motion asked for the line goes in quarters, and follows the
-    system's setting as it changes, with no reload."""
-    page = column
+    system's setting as it changes, with no reload, whether the browser tells
+    the page at once or late (LATE_MEDIA)."""
+    if told == "late":
+        reload_with(page, LATE_MEDIA)
+    page.mouse.move(0, 0)
+    pause_clock(page)
     stay(page, "Front.", "question")
     show(page, prose("Quarter.", 80), kind="success")
     settle(page)
     run(page, 1500)
-    page.emulate_media(reduced_motion="no-preference")
-    page.clock.run_for(100)
-    whole = line(page, "Quarter.")["part"]
-    assert (whole * 4) % 1 > 0.001, f"a whole line, not in quarters: {whole}"
-    page.emulate_media(reduced_motion="reduce")
-    page.clock.run_for(100)
-    quarter = line(page, "Quarter.")["part"]
-    assert abs(quarter * 4 - round(quarter * 4)) < 0.001, f"in quarters with less motion: {quarter}"
-    page.emulate_media(reduced_motion="no-preference")
-    page.clock.run_for(100)
-    assert (line(page, "Quarter.")["part"] * 4) % 1 > 0.001, "whole again once the setting is back, followed live"
+
+    def part_after_a_tick():
+        page.clock.run_for(100)
+        return line(page, "Quarter.")["part"]
+
+    def in_quarters(part):
+        return abs(part * 4 - round(part * 4)) < 0.001
+
+    motion(page, "no-preference")
+    ok, whole = settled(page, part_after_a_tick, lambda part: not in_quarters(part))
+    assert ok, f"a whole line, not in quarters: {whole}"
+    motion(page, "reduce")
+    ok, quarter = settled(page, part_after_a_tick, in_quarters)
+    assert ok, f"in quarters with less motion: {quarter}"
+    motion(page, "no-preference")
+    ok, again = settled(page, part_after_a_tick, lambda part: not in_quarters(part))
+    assert ok, f"whole again once the setting is back, followed live: {again}"
 
 
 def test_a_card_that_becomes_the_piles_first_restarts_at_its_full_time(column):
@@ -363,19 +402,18 @@ def test_a_held_front_card_stays_where_it_is_and_takes_the_bars_room_once_let_go
     page.locator(TOAST).filter(has_text="Front.").hover()
     page.clock.run_for(300)
     assert toast_look(page)["held"] == [toast_card(page, "Front.")["id"]], "the front card is held"
-    assert animations_done(page, "#toasts"), "at rest"
-    where = page.locator(TOAST).filter(has_text="Front.").bounding_box()
+    where = box(page, "Front.")
     stay(page, "Bound.", "info")
     assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 3), "an arrival that moves nothing of the held card comes in"
     assert state(page, "Bound.") == "preview"
     run(page, 7000)
     assert state(page, "Bound.") == "pileHidden", "its time is up: it is in the pile"
-    assert animations_done(page, "#toasts") and page.locator(TOAST).filter(has_text="Front.").bounding_box() == where, "the held card did not move"
+    assert box(page, "Front.") == where, "the held card did not move"
     assert not toast_look(page)["bar"] and page.locator(".toast-cell.front").evaluate("(c) => c.classList.contains('nobar')"), "and the bar takes no room under it"
     page.mouse.move(0, 0)
     run(page, 1500)
     assert toast_look(page)["bar"] and page.locator("#toasts .toast-bar").is_visible(), "the bar shows once the front card is let go"
-    assert animations_done(page, "#toasts") and page.locator(TOAST).filter(has_text="Front.").bounding_box()["y"] < where["y"] - 30, "and the card has stepped up for it"
+    assert box(page, "Front.")["y"] < where["y"] - 30, "and the card has stepped up for it"
 
 
 def test_a_held_preview_stops_the_front_card_that_would_count(column):
@@ -440,8 +478,7 @@ def test_pointing_at_hide_previews_holds_the_ladder(column):
     show(page, prose("Low.", 40), kind="success")  # the lowest preview, short
     stay(page, "Top.", "info")
     settle(page)
-    assert animations_done(page, "#toasts"), "at rest"
-    where = page.locator(TOAST).filter(has_text="Top.").bounding_box()
+    where = box(page, "Top.")
     page.locator(".toast-hide").hover()
     page.clock.run_for(300)
     look = toast_look(page)
@@ -451,11 +488,11 @@ def test_pointing_at_hide_previews_holds_the_ladder(column):
     run(page, 6000)
     assert state(page, "Arrival.") == "waiting", "an arrival waits"
     assert not state(page, "Low."), "the lower preview, which was not held, went"
-    assert animations_done(page, "#toasts") and page.locator(TOAST).filter(has_text="Top.").bounding_box() == where, "the ladder did not shift: the held card stands where it stood"
+    assert box(page, "Top.") == where, "the ladder did not shift: the held card stands where it stood"
     assert toast_card(page, "Front.")["elapsed"] == front, "the front card stands"
     page.mouse.move(0, 0)
     run(page, 2000)
-    assert animations_done(page, "#toasts") and page.locator(TOAST).filter(has_text="Top.").bounding_box()["y"] > where["y"] + 20, "the ladder fell once the pointer went"
+    assert box(page, "Top.")["y"] > where["y"] + 20, "the ladder fell once the pointer went"
     assert state(page, "Arrival.") == "preview", "and the arrival came in"
 
 
@@ -473,7 +510,7 @@ def test_the_pointer_crossing_a_gap_keeps_what_it_held_for_a_quarter_of_a_second
     page.clock.run_for(300)
     held = toast_card(page, "Lower.")["id"]
     assert toast_look(page)["hold"] == held
-    lower, upper = page.locator(TOAST).filter(has_text="Lower.").bounding_box(), page.locator(TOAST).filter(has_text="Upper.").bounding_box()
+    lower, upper = box(page, "Lower."), box(page, "Upper.")
     x, y = lower["x"] + lower["width"] / 2, (upper["y"] + upper["height"] + lower["y"]) / 2
     assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).classList.contains('toast-under')", [x, y]), "the point is in the gap"
     show(page, "Arrival.", kind="info")
@@ -503,14 +540,14 @@ def test_a_replace_or_a_cancel_while_a_card_is_held(column):
     page.clock.run_for(300)
     held = toast_card(page, "Held one.")["id"]
     assert toast_look(page)["hold"] == held
-    where = page.locator(TOAST).filter(has_text="Held one.").bounding_box()
+    where = box(page, "Held one.")
     show(page, "Held two.", kind="warning", timeout=0, key="held")
     show(page, "Arrival.", kind="info")
     run(page, 2000)
     got = toast_card(page, "Held two.")
     assert got and got["id"] == held and got["kind"] == "warning" and not toast_card(page, "Held one."), f"the same card, a new message: {toast_look(page)}"
     assert got["elapsed"] == 0 and toast_look(page)["hold"] == held, "its time anew, and still held"
-    assert page.locator(TOAST).filter(has_text="Held two.").bounding_box() == where, "where it stood"
+    assert box(page, "Held two.") == where, "where it stood"
     assert state(page, "Arrival.") == "waiting"
     page.evaluate("() => { window.__handles[0].cancel(); }")
     page.clock.run_for(500)
@@ -643,7 +680,7 @@ def test_the_front_card_and_its_bar_stand_as_two_boxes_with_frames_behind(column
     texts = piled(page, *kinds, prefix="K")
     bar = page.locator("#toasts .toast-bar")
     assert bar.is_visible(), "the bar shows from two cards"
-    card_box, bar_box = page.locator(TOAST).filter(has_text=texts[0]).bounding_box(), bar.bounding_box()
+    card_box, bar_box = box(page, texts[0]), bar.bounding_box()
     assert abs(card_box["x"] - bar_box["x"]) <= 1 and abs(card_box["width"] - bar_box["width"]) <= 1, f"one width and one left edge: {card_box} {bar_box}"
     gap = bar_box["y"] - (card_box["y"] + card_box["height"])
     assert 3.5 <= gap <= 4.5, f"4 px apart: {gap}"
@@ -846,6 +883,7 @@ def test_back_to_top_stands_above_the_column(page):
     stay(page, "And another.", "error")
     assert wait_until(page, CALM, 5), "the column stands"
     assert wait_until(page, "getComputedStyle(document.getElementById('to-top')).bottom !== '16px'", 3), "the arrow moves up"
+    assert animations_done(page, "#to-top"), "and has come to its place (its move takes 0.35 s)"
     column = page.evaluate("Math.min(...[...document.querySelectorAll('#toasts .toast-cell')].map((c) => c.getBoundingClientRect().top))")
     now = top.bounding_box()
     assert now["y"] + now["height"] <= column + 1, f"the arrow above the column: {now} against {column}"
@@ -1087,8 +1125,8 @@ def test_the_ladder_falls_after_a_third_of_the_leaving_cards_way(column):
       return parseFloat(getComputedStyle(document.querySelector(`#toasts .toast-cell[data-id='${id}']`)).transitionDelay) * 1000;
     }"""
 
-    def left(fraction, motion="no-preference"):
-        page.emulate_media(reduced_motion=motion)
+    def left(fraction, setting="no-preference"):
+        motion(page, setting)
         if fraction is not None:
             page.evaluate("(f) => { MassimoParts.toast.fractions.LADDER_FALL_FRACTION = f; }", fraction)
         stay(page, "Front.", "question")
@@ -1114,6 +1152,64 @@ def test_the_ladder_falls_after_a_third_of_the_leaving_cards_way(column):
     assert 400 <= whole <= 500, f"the whole way of a leaving card takes its move's time: {whole}"
     assert 100 <= third <= 300, f"a third of it: {third}"
     assert none == 0, f"with less motion nothing waits: {none}"
+
+
+KINDS = ("error", "warning", "success", "info", "question")
+
+# A card's entry (`el.animate`, 0.3 s) held half way until the test lets it go, as a runner that is slow holds it: every animation the page starts from now on.
+HOLD_ENTRY = """() => {
+  const real = Element.prototype.animate;
+  window.__entries = [];
+  Element.prototype.animate = function (...args) {
+    const animation = real.apply(this, args);
+    animation.pause();
+    animation.currentTime = animation.effect.getComputedTiming().duration / 2;
+    window.__entries.push(animation);
+    return animation;
+  };
+}"""
+
+
+def test_a_card_is_read_by_axe_only_once_it_has_come_in(page):
+    """axe reads the colour a card has at that moment, so that a card that is
+    half way through its entry (a fade of 0.3 s) has the page's colour blended
+    into every text of it: its time, `--muted` on the card at 5.4 to 1, reads
+    at about 2 to 1. The kit's axe (axe_results) waits for the entry and the
+    card's moves to end; here the entry is held half way, as a slow runner holds
+    it, until the test lets it go."""
+    page.evaluate(HOLD_ENTRY)
+    show(page, "Half way in.", kind="info", timeout=0)
+    assert wait_until(page, "window.__entries.length > 0", 5), "the card's entry has begun"
+    assert page.locator(TOAST).filter(has_text="Half way in.").evaluate("(c) => c.closest('.toast-cell').getAnimations().length > 0"), "and runs"
+    assert not toasts_at_rest(page, 1), "a card half way in is not at rest"
+    assert not toasts_placed(page, 1), "nor placed: its box is a frame on its way"
+    page.evaluate("() => { window.__entries.forEach((a) => a.play()); }")
+    assert toasts_at_rest(page), "the entry over and the guard ended, the column is at rest"
+    results = axe_results(page, "#toasts")
+    assert results.violations_count == 0, f"axe on the card at rest:\n{results.generate_report()}"
+
+
+@pytest.mark.parametrize("theme", ("light", "dark"))
+def test_every_text_of_the_column_has_its_contrast_at_rest(page, theme):
+    """Once the column is at rest, every text of it has the contrast axe asks
+    for (4.5 to 1), light and dark, at each width of the cases: the card's
+    time (the page's gray on the card), title, text, buttons and link, the
+    bar's counts and the hide button. It is read at rest only (axe_results):
+    a card that is fading in or whose buttons are dimmed for a second has
+    colours of its own blended with the page's (UiCleanup, Block 10)."""
+    page.evaluate("(t) => { document.documentElement.dataset.theme = t; }", theme)
+    page.evaluate(QUESTION_WITH_LINK)
+    for kind in KINDS:
+        show(page, f"A {kind}.", kind=kind, timeout=0)
+    show(page, "A success with a title.", kind="success", title="Saved", timeout=0, links=[{"label": "Here", "href": "https://example.org/"}])
+    assert toast_unguarded(page), "no card is guarded"
+    page.locator(".toast-hide").click()
+    page.mouse.move(0, 0)
+    assert toast_unguarded(page), "and none is, after the cards went into the pile"
+    assert page.locator("#toasts .toast-bar").is_visible(), "the pile's bar shows its counts"
+    results = axe_results(page, "#toasts")
+    assert results.violations_count == 0, f"axe on the column, {theme}:\n{results.generate_report()}"
+    assert page.locator("#toasts .toast-when").count() > 0, "the card's time was among what axe read"
 
 
 # --- a random use -------------------------------------------------------------------------

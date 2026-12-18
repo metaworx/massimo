@@ -1072,7 +1072,7 @@ if (typeof addEventListener === "function") {
   });
 }
 
-/** A snapshot of the messages, for the UI tests: each card's state and what it counts, and the store's own facts. */
+/** A snapshot of the messages, for the UI tests: each card's state and what it counts, and the store's own facts, whether less motion is asked for among them (less). */
 export function inspect(): {
   cards: { id: number; text: string; kind: ToastKind; state: ToastState; pos: number; time: number; seen: number; left: number; due: Due; elapsed: number; guarded: boolean; shielded: boolean; cut: number; runs: boolean }[];
   counts: Record<string, number>;
@@ -1084,6 +1084,7 @@ export function inspect(): {
   extent: number;
   hide: { y: number | null; off: boolean };
   bar: boolean;
+  less: boolean;
 } {
   const cards = messages.peek();
   const counts: Record<string, number> = { waiting: 0, preview: 0, pileHidden: 0, pileVisible: 0 };
@@ -1102,6 +1103,7 @@ export function inspect(): {
     extent: columnExtent.peek(),
     hide: { y: hideView.peek().y, off: hideView.peek().off },
     bar: pileView.peek().room > 0,
+    less: lessMotion.peek(),
   };
 }
 
