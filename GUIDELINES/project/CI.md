@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.101.0)
+# Massimo — CI Conventions (v1.102.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1904,12 +1904,15 @@ What `build.sh` checks (packaging/README.md, "The F-Droid repository"):
 both jars by `jarsigner -verify` and by `keytool`, whose one signer, read from
 what Java verified, is the certificate `app/android/signing/fdroid-cert.pem`,
 which must exist,
+each jar as one plain archive (no second archive in a comment, no bytes
+before the first entry, no zip64),
 the JSON file in each jar against the one beside it
 and nothing in the jar but one signature, named in capitals,
 `index-v2.json` against the sum and the size `entry.json` names,
 the files of a directory as those of the tarball, against what `sign.sh` writes,
 every image against the signed index (the sum it names, or one of the two kinds
-of image `fdroid update` makes besides),
+of image `fdroid update` makes besides, the launcher icon of a listed version
+being a PNG of at most 2 MiB),
 `apks.tsv` against the signed index (the same APKs, each once, the same sums,
 each at the one address of its release's app, fetched over https),
 and each APK against the sum the signed index names.

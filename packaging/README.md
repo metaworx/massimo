@@ -929,6 +929,13 @@ What the build checks, with no key, before it serves anything:
   disables SHA1 lifted for `index-v1.jar`, which is signed with SHA1 for the old
   clients), and the one signer that `keytool` reads from what Java verified is
   that certificate;
+- each of the two jars is one plain archive: it begins with a local file
+  header, ends with the 22 bytes of its end-of-archive record with no comment
+  after them, its central directory ends where that record begins and starts
+  where the record says, and it uses no zip64; a second archive in the comment
+  of the record, bytes before the first entry or a comment refuse it, since
+  Java (which verified the signature) and Python (which reads the file) find
+  the archive in a file by different rules and could be shown different ones;
 - each of the two jars holds its JSON file, byte for byte equal to the one
   beside it, and nothing else but one signature, which is `META-INF/MANIFEST.MF`,
   one `<N>.SF` and its block `<N>.RSA`, `.DSA` or `.EC`, named in capitals:
@@ -951,7 +958,8 @@ What the build checks, with no key, before it serves anything:
   of the others only what `fdroid update` makes besides is let through, and by
   no sum the index has: the launcher icon of a version in `icons/` and in each
   `icons-<density>/` as `<package>.<versionCode>.png`, where the index lists
-  that version, and a copy under the package's directory of an image the
+  that version (the file is a PNG, by its first eight bytes, of at most 2 MiB),
+  and a copy under the package's directory of an image the
   index names, by its bytes (the plain name beside the one with the hash in
   it); any other image refuses the repository.
   The images the index names and the directory lacks are not asked for:
