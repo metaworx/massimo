@@ -193,37 +193,47 @@ func (p *ProxyCerts) warnOnce(f *proxyFile, err error) {
 // certFingerprint is the fingerprint of the first certificate of the PEM
 // file at path.
 func certFingerprint(path string) (string, error) {
-	file, err := os.Open(path)
+	cert, err := leafCert(path)
 	if err != nil {
 		return "", err
+	}
+	return Fingerprint(cert.Raw), nil
+}
+
+// leafCert is the first certificate of the PEM file at path, the leaf of a
+// chain.
+func leafCert(path string) (*x509.Certificate, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
 	defer file.Close()
 	b, err := io.ReadAll(io.LimitReader(file, maxProxyCertFile+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(b) > maxProxyCertFile {
-		return "", fmt.Errorf("%s is larger than a certificate file", path)
+		return nil, fmt.Errorf("%s is larger than a certificate file", path)
 	}
 	for {
 		var block *pem.Block
 		block, b = pem.Decode(b)
 		if block == nil {
-			return "", fmt.Errorf("%s holds no certificate", path)
+			return nil, fmt.Errorf("%s holds no certificate", path)
 		}
 		if block.Type != "CERTIFICATE" {
 			continue
 		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		// A chain's file begins with the authority that signed the
 		// certificate, which every server it signed could be taken for.
 		if cert.IsCA && !issuedByItself(cert) {
-			return "", fmt.Errorf("%s: its first certificate is a certificate authority's, not a server's: name the file of the proxy's own certificate, not of the chain", path)
+			return nil, fmt.Errorf("%s: its first certificate is a certificate authority's, not a server's: name the file of the proxy's own certificate, not of the chain", path)
 		}
-		return Fingerprint(cert.Raw), nil
+		return cert, nil
 	}
 }
 

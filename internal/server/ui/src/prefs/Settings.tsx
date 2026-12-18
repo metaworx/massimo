@@ -5,8 +5,10 @@
  * @file internal/server/ui/src/prefs/Settings.tsx
  *
  * My settings' rows as a part, drawn once and updated in place: Poll
- * every, Expert mode, the Cube clock and the language, each saved at
- * once as prefs.js saved it (app.js setSetting), each with its switch
+ * every, Expert mode, the Cube clock, the language and, for the messages
+ * at the page's foot, "Messages stay until closed" and "Reading speed"
+ * (AP UiCleanup, D75-E), each saved at once as prefs.js saved it (app.js
+ * setSetting), each with its switch
  * that keeps the setting on this device alone, in a column of its own
  * (DevRow). The settings applied again, as when the user's arrive from
  * the server at a sign-in, draw the rows again in place: a poll being
@@ -68,6 +70,19 @@ export function Settings() {
       </DevRow>
       <DevRow setting="lang">
         <Language />
+      </DevRow>
+      <DevRow setting="toastStay">
+        <Switch id="toast-stay-toggle" label={t("settings.toastStay")} help="toastStay" checked={s.toastStay} onChange={(on) => setSetting("toastStay", on)} />
+      </DevRow>
+      <DevRow setting="readingSpeed">
+        <Select label={t("settings.readingSpeed")} id="reading-speed-select" wide help="readingSpeed" value={s.readingSpeed}
+          options={[["fast", t("settings.readingSpeed.fast")], ["medium", t("settings.readingSpeed.medium")], ["slow", t("settings.readingSpeed.slow")]]}
+          onChange={(v) => setSetting("readingSpeed", validSetting("readingSpeed", v) || "medium")} />
+      </DevRow>
+      <DevRow setting="toastShown">
+        <Select label={t("settings.toastShown")} id="toast-shown-select" wide help="toastShown" value={String(s.toastShown)}
+          options={[25, 40, 60].map((pct): [string, string] => [String(pct), t("settings.toastShownPct", { pct })])}
+          onChange={(v) => setSetting("toastShown", validSetting("toastShown", v) || 40)} />
       </DevRow>
     </>
   );

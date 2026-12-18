@@ -400,6 +400,7 @@ var licencesToday = map[string]map[string]string{
 	"@preact/signals":                  {"LICENSE": "MIT"},
 	"@preact/signals-core":             {"LICENSE": "MIT"},
 	"@tabler/icons":                    {"LICENSE": "MIT"},
+	"tab-stash-icons":                  {"LICENSE": "MPL-2.0", "NOTICE": ""},
 	"@serenity-kit/opaque":             {"opaque.LICENSE": "MIT", "opaque.LICENSE-3RD-PARTY": ""},
 	"pwned-passwords":                  {"LICENSE": ""},
 	"public-suffix-list":               {"LICENSE": "MPL-2.0"},

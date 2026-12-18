@@ -245,7 +245,7 @@ def test_header_folds_step_by_step(page, case):
         assert last == 3, "every step at 320 px"
         page.evaluate("document.body.classList.remove('scrolled')")
         name = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()")
-        assert page.locator("#cube-choice").get_attribute("title").startswith(name), "the cube button's tooltip names the chosen Cube"
+        assert page.locator("#cube-choice").get_attribute("data-tip").startswith(name), "the cube button's tooltip names the chosen Cube"
         page.locator("#cube-choice").click()
         page.locator("#cube-menu .menu-items").wait_for(state="visible")
         page.keyboard.press("Escape")

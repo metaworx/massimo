@@ -16,7 +16,11 @@
 //           fmtNum, fmtTemp, fmtSetpoint, clamp, temps: { min, max, step } }
 //
 // t(key, values) is the page's translation, the keys those of prog.*,
-// day.* and dayShort.*; the others build elements as components.js does.
+// day.* and dayShort.*; the others build elements as components.js does
+// (button(label, { cls, aria, title, icon }, onClick): icon says that the
+// button shows a character and no word. The page's kit (components.js)
+// then gives it the page's own tooltip, data-tip, in place of a title; a
+// kit that does not know icon shows title as it does for any button.)
 // fmtSetpoint writes a segment's temperature as the devices' displays
 // show it, OFF for 4.5 °C (fmtTemp where a kit has none); the switch
 // points' fields keep the number.
@@ -363,13 +367,13 @@ class MassimoWeekProgram extends HTMLElement {
       row.appendChild(temp);
       row.appendChild(k.textEl("span", "°C", "muted"));
       if (!last) {
-        const rm = k.button("−", { cls: "step small", aria: k.t("prog.remove"), title: k.t("prog.removeTitle") }, () => {
+        const rm = k.button("−", { cls: "step small", aria: k.t("prog.remove"), title: k.t("prog.removeTitle"), icon: true }, () => {
           pts.splice(i, 1);
           edited();
         });
         row.appendChild(rm);
       } else if (pts.length < W.MAX_POINTS) {
-        const add = k.button("+", { cls: "step small", aria: k.t("prog.add"), title: k.t("prog.addTitle") }, () => {
+        const add = k.button("+", { cls: "step small", aria: k.t("prog.add"), title: k.t("prog.addTitle"), icon: true }, () => {
           const prev = pts.length > 1 ? W.minutesOf(pts[pts.length - 2].until) : 0;
           const mid = Math.round(((prev + 1440) / 2) / 5) * 5;
           pts.splice(pts.length - 1, 0, { temp: pt.temp, until: W.clockOf(Math.min(1435, Math.max(prev + 5, mid))) });

@@ -25,12 +25,15 @@ as long as the page waits for it; undo is a cleanup
 that says what it could not undo; own_id is an id of a test's own, new
 at each call, for what it makes that no API removes; held_poll holds
 the page's poll while a test measures what the page does by itself;
-held_timers holds the page's timed states, "Copied", the toast and the
-settings' push, while a test checks them, and the parts' clock, the
+held_timers holds the page's timed states, "Copied", the messages at the
+page's foot and the settings' push, while a test checks them, and the parts' clock, the
 minute and an open window's time, while a test counts what the page
 draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
+toast_gone, toast_says, wait_toast and close_toasts look at the messages
+at the page's foot and close them; reading_ms is how long reading a text
+takes, as the page times it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
@@ -47,7 +50,11 @@ every page of a context the suite's default timeout and counts its
 reads; wait_rooms waits for the room tiles after a load, a reload or a
 sign-in of the test's own; open_details opens a list within a look of
 settled's. animations_done waits until the transitions under an element
-have ended, before a test reads the style a change leads to.
+have ended, before a test reads the style a change leads to. toasts_placed
+waits so for the messages at the foot, and toasts_at_rest until they are
+calm too; axe_results is the one way a test runs axe-core, taken once
+they are, since a card that fades in or is dimmed for a second has other
+colours than its own.
 
 Every wait of this kit, and every page's of the suite, lasts its seconds
 times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
@@ -78,6 +85,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
+from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import Error
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -332,12 +340,13 @@ def scrolled_to(page, y):
 # made has started and is among them; one that starts as another ends is
 # looked for again. An endless one (the blink, the busy spinner) is not
 # waited for.
-ANIMATIONS_DONE = """async ([sel, ms]) => {
+ANIMATIONS_DONE = """async ([sel, ms, but]) => {
   const end = performance.now() + ms;
   const el = document.querySelector(sel);
   if (!el) return false;
   const running = () => el.getAnimations({ subtree: true })
-    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity);
+    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity)
+    .filter((a) => !(but && a.effect.target && a.effect.target.closest(but)));
   for (;;) {
     const now = running();
     if (!now.length) return true;
@@ -348,16 +357,104 @@ ANIMATIONS_DONE = """async ([sel, ms]) => {
 }"""
 
 
-def animations_done(page, sel, seconds=3):
+def animations_done(page, sel, seconds=3, but=None):
     """Waits until the finite CSS transitions and animations of the element
     sel, of what is under it and of their pseudo-elements have ended, for
-    seconds (scaled) at most; returns whether they had. A style read the
+    seconds (scaled) at most, those of what `but` (a selector) matches, or
+    is under, not waited for: a transition that starts anew as it ends, as the
+    messages' time line's width at each tick of the page's clock; returns
+    whether they had. A style read the
     moment after a change is the first frame of the transition it starts,
     which still has the value from before: a chevron's turn read then is
     the one it had closed (test_group_title.py, AP Dropdowns v1.3, Block
     8), and a click that is waited for has not waited for it. A test reads
     a style a change leads to after this."""
-    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds))])
+    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds)), but])
+
+
+# The messages at the page's foot are placed: none waits to be drawn and
+# measured. A page without the column holds none.
+_TOASTS_PLACED = """() => {
+  const toast = window.MassimoParts && MassimoParts.toast;
+  if (!document.getElementById('toasts') || !toast) return true;
+  return toast.inspect().counts.waiting === 0;
+}"""
+
+# They are at rest too: nothing moves, none is guarded or shielded (its
+# buttons dimmed for a second after it came or moved), "hide previews" is not
+# off: the page's clock has run what it counts.
+_TOASTS_AT_REST = """() => {
+  const toast = window.MassimoParts && MassimoParts.toast;
+  if (!document.getElementById('toasts') || !toast) return true;
+  const look = toast.inspect();
+  return look.counts.waiting === 0 && !look.moving && !look.hide.off && !look.cards.some((c) => c.guarded || c.shielded);
+}"""
+
+# The times of the messages held while axe runs, so that none goes, falls into
+# the pile or starts to fade meanwhile; false where they are held already
+# (held_timers), which keeps that hold.
+_HOLD_TOASTS = """() => {
+  try {
+    window.__axeHeld = MassimoParts.toast.hold();
+    return true;
+  } catch {
+    return false;
+  }
+}"""
+
+
+def _toasts_wait(page, ready, seconds):
+    """Waits until ready holds of the page, then until the column's CSS
+    transitions and animations have ended, but the time line's, which starts
+    its width anew at each tick of a page whose clock runs: they run in the
+    browser's own time, not the page's clock's, so that the store's word
+    that a card is placed or moves does not say what is drawn. A page without
+    the column is ready."""
+    if not wait_until(page, ready, seconds):
+        return False
+    if not page.evaluate("!!document.getElementById('toasts')"):
+        return True
+    return animations_done(page, "#toasts", seconds, but=".toast-clock")
+
+
+def toasts_placed(page, seconds=5, arrivals_wait=False):
+    """Waits until every message at the page's foot is drawn and placed and
+    the column's CSS transitions and animations have ended (the entry's fade
+    of 0.3 s, a move's 0.35 s), for seconds (scaled) at most, and returns
+    whether they had: the box of a card read then is its place, and a colour
+    its own. With arrivals_wait a message that waits to come in, held back by
+    the pointer on a card, is not waited for. Works with the page's clock
+    paused, whose store does not end a move (toast_calm, which runs it on),
+    and without the column."""
+    return _toasts_wait(page, "() => true" if arrivals_wait else _TOASTS_PLACED, seconds)
+
+
+def toasts_at_rest(page, seconds=5):
+    """Waits until the messages at the page's foot are at rest, for seconds
+    (scaled) at most, and returns whether they were: every card placed, nothing
+    moving, none guarded or shielded, and the transitions and animations under
+    the column ended (toasts_placed). The page's own state is read, nothing is
+    slept. A page whose clock is paused never ends a guard: a test that has
+    one there runs the clock on first (toast_calm). A page without the column
+    is at rest."""
+    return _toasts_wait(page, _TOASTS_AT_REST, seconds)
+
+
+def axe_results(page, context=None, options=None):
+    """axe-core's results on the page (on context, an axe context, and with
+    options, where given), taken once the messages at the foot are at rest and while their
+    times are held (toasts_at_rest): the colour axe reads of a card that is
+    fading in, or has its buttons dimmed for the second after it came, is not
+    its own (a contrast of 3.2 to 4.2 for the card's time where its own is
+    5.4, AP UiCleanup, Block 10). The one way a test runs axe: the idioms
+    guard counts Axe() in a test file."""
+    assert toasts_at_rest(page), "the messages at the foot came to rest before axe ran"
+    held = page.evaluate(_HOLD_TOASTS)
+    try:
+        return Axe().run(page, context=context, **({} if options is None else {"options": options}))
+    finally:
+        if held:
+            page.evaluate("() => { window.__axeHeld(); }")
 
 
 # The ApiReads of each page, the first made for it (api_reads).
@@ -596,26 +693,28 @@ def scroll_width(page):
 
 def named_buttons(page, where):
     """Every button of the page has an accessible name: its text, an
-    aria-label, an aria-labelledby or a title. The scripts build most of
-    them, so this runs on every page the tests open."""
+    aria-label, an aria-labelledby or a title (an icon-only button's, its
+    tooltip, a data-tip). The scripts build most of them, so this runs on
+    every page the tests open."""
     nameless = page.evaluate("""() => [...document.querySelectorAll('button')].filter((b) => {
       const by = (b.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => document.getElementById(id))
         .filter((e) => e).map((e) => e.textContent).join('');
-      return ![b.textContent, b.getAttribute('aria-label'), b.title, by].some((n) => n && n.trim());
+      return ![b.textContent, b.getAttribute('aria-label'), b.title, b.dataset.tip, by].some((n) => n && n.trim());
     }).map((b) => b.outerHTML.slice(0, 160))""")
     assert not nameless, f"every button has a name on {where}: {nameless}"
 
 
-def ax_name(page, selector):
+def ax_name(page, selector, what="name"):
     """The accessible name Chromium gives the element selector finds,
-    as a screen reader is told it (its accessibility tree, through CDP)."""
+    as a screen reader is told it (its accessibility tree, through CDP);
+    with what="description", its accessible description."""
     cdp = page.context.new_cdp_session(page)
     try:
         cdp.send("Accessibility.enable")
         root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
         node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
         nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
-        return nodes[0].get("name", {}).get("value")
+        return nodes[0].get(what, {}).get("value")
     finally:
         cdp.detach()
 
@@ -937,8 +1036,9 @@ def held_poll(page):
 # - copied: the page's bubble, "Copied" at a copy control or any other,
 #   taken away 1400 ms after it shows (showBubble of components.js, which
 #   copied() calls, bubbleState.timer);
-# - toast: the page's toast, hidden 8 to 30 s after it is shown
-#   (showToast of components.js, toastState.timer);
+# - toast: the messages at the page's foot, each gone once read where it
+#   has a time (showToast of components.js, shared/toaststore.ts), held by
+#   the parts (MassimoParts.toast.hold);
 # - push: the settings' push to the server, sent 1 s after a change or
 #   the end of a sign-in that held it (schedulePreferences of login.js,
 #   prefsSync.timer);
@@ -956,34 +1056,31 @@ TIMED = ("copied", "toast", "push", "minute", "window")
 CLOCK = ("minute", "window")
 
 # The hold, in the page: an observer of the classes and of the children
-# clears the timer of the bubble shown and of the toast shown, once the
-# page has set it (a bubble shown anew writes its text, though its class
-# may not change); the push's timer is cleared as the page sets it, the
-# push noted as due. The page's own code is not changed: a later copy, a
-# toast closed by its ×, a push taken by a sign-in all go as they do, and
-# a bubble still goes at a scroll that moves its control or once the
-# control has left the page. The parts' clock is held by the parts
-# themselves (MassimoParts.clock), whose timers are their own: a timer
-# runs, and its raise is noted, not made.
+# clears the timer of the bubble shown, once the page has set it (a bubble
+# shown anew writes its text, though its class may not change); the
+# push's timer is cleared as the page sets it, the push noted as due. The
+# page's own code is not changed: a later copy, a push taken by a sign-in
+# go as they do, and a bubble still goes at a scroll that moves its
+# control or once the control has left the page. The messages' times and
+# the parts' clock are held by the parts themselves (MassimoParts.toast,
+# MassimoParts.clock), whose timers are their own: a message added later
+# is held too, and closed by its × it goes; a clock's timer runs, and its
+# raise is noted, not made.
 HOLD_TIMED = """(kinds) => {
   const k = window.__uiTest || (window.__uiTest = {});
   if (k.timed) throw new Error("held_timers: a hold is on already");
   const clock = kinds.filter((x) => x === "minute" || x === "window");
   if (clock.length && !MassimoParts.clock.hold(clock)) throw new Error("held_timers: the parts' clock is held already");
-  const h = k.timed = { kinds, clock, observer: null, due: false };
+  const h = k.timed = { kinds, clock, observer: null, toasts: null, due: false };
   const sweep = () => {
     if (kinds.includes("copied") && bubbleState.el && !bubbleState.el.classList.contains("hidden") && bubbleState.timer) {
       clearTimeout(bubbleState.timer);
       bubbleState.timer = 0;
     }
-    const toast = document.getElementById("toast");
-    if (kinds.includes("toast") && toast && !toast.classList.contains("hidden") && toastState.timer) {
-      clearTimeout(toastState.timer);
-      toastState.timer = null;
-    }
   };
   sweep();
-  if (kinds.includes("copied") || kinds.includes("toast")) {
+  if (kinds.includes("toast")) h.toasts = MassimoParts.toast.hold();
+  if (kinds.includes("copied")) {
     h.observer = new MutationObserver(sweep);
     h.observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
   }
@@ -1002,8 +1099,9 @@ HOLD_TIMED = """(kinds) => {
 }"""
 
 # The hold's end: what it held goes at once, as its timer would have by
-# then: the bubble taken away, the toast hidden, a push that came due sent,
-# the minute and the window's time raised where they came due.
+# then: the bubble taken away, the messages that have a time gone, a push
+# that came due sent, the minute and the window's time raised where they
+# came due.
 END_TIMED = """() => {
   const k = window.__uiTest || {};
   const h = k.timed;
@@ -1012,8 +1110,10 @@ END_TIMED = """() => {
   if (h.observer) h.observer.disconnect();
   if (h.clock.length) MassimoParts.clock.release();
   if (h.kinds.includes("copied")) hideBubble();
-  const toast = document.getElementById("toast");
-  if (h.kinds.includes("toast") && toast && !toast.classList.contains("hidden")) hideToast();
+  if (h.toasts) {
+    h.toasts();
+    MassimoParts.toast.clear();
+  }
   if (h.kinds.includes("push")) {
     Object.defineProperty(prefsSync, "timer", { configurable: true, writable: true, value: null });
     if (h.due) prefsSync.timer = setTimeout(pushPreferences, 0);
@@ -1025,8 +1125,9 @@ END_TIMED = """() => {
 @contextlib.contextmanager
 def held_timers(page, *kinds):
     """The page's timed states of kinds (TIMED) held for the with block:
-    the bubble, "Copied" at a copy control (copied), the toast (toast)
-    and the settings' push (push) stay or wait until the block ends, not
+    the bubble, "Copied" at a copy control (copied), the messages at the
+    page's foot (toast) and the settings' push (push) stay or wait until
+    the block ends, not
     until a product timer that a slow runner, or the retry's trace, outlasts:
     "Copied" fades after 1400 ms, which a copy, a page shown again and its
     reads did not fit in (test_maint_updates.py, AP SteadyTests, Block
@@ -1035,7 +1136,7 @@ def held_timers(page, *kinds):
     time, which comes at a moment the test does not choose, drew the
     problem lists three times in test_unsaved.py's second of nothing
     (AP SteadyTests v1.5, Block 32). Nothing else of the page stops: a
-    later copy, a × on the toast, a push a sign-in takes go as they do,
+    later copy, a × on a message, a push a sign-in takes go as they do,
     and MassimoParts.minute() still raises the minute at once. At the end what it held goes at once, as its timer
     would have by then. It holds within one document, as a mark does: a
     block whose page was loaded anew meanwhile fails at its end, and a hold
@@ -1804,12 +1905,18 @@ def grant_clipboard(page):
     page.evaluate("navigator.clipboard.writeText('')")
 
 
+def clipboard_holds(page, value):
+    """Waits until the clipboard holds value, the clipboard granted
+    (grant_clipboard): what a copy just pressed put there."""
+    return wait_until(page, "navigator.clipboard.readText().then((t) => t === %r)" % value, 3)
+
+
 def copies(page, sel, value, name, keeps_text=False):
     """The shared Copy with its icon whose text is the element sel
     (src/shared/copy.tsx; the icon the button right after it in its
     copy-pair), the clipboard granted (grant_clipboard): a button to the
     keyboard, it and its icon named name for a screen reader and as the
-    tooltip, value in neither; a click on it, Enter and Space on it, and
+    tooltip (the text's title, the icon's data-tip), value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
     each. With keeps_text (the connect page's fingerprints, connect.js
     fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
@@ -1818,19 +1925,20 @@ def copies(page, sel, value, name, keeps_text=False):
     assert value, f"{sel}: something to copy"
     text, icon = page.locator(sel), page.locator(sel + " + .copy-icon")
     assert text.get_attribute("role") == "button" and text.get_attribute("tabindex") == "0", f"{sel}: a button to the keyboard"
-    named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label")]
+    named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label"), icon.get_attribute("data-tip")]
+    assert icon.get_attribute("title") is None, f"{sel}: its icon shows the page's tooltip, no title of the browser's"
     if keeps_text:
-        assert named == [None, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
+        assert named == [None, name, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
         assert page.get_by_role("button", name=value, exact=True).count() == 1, f"{sel}: its text is its accessible name"
         named = named[1:]
     else:
-        assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
+        assert named == [name] * 4, f"{sel}: it and its icon named {name!r}: {named}"
     assert not any(value in (n or "") for n in named), f"{sel}: its name and tooltip do not tell what it copies"
     for what, act in (("a click on it", text.click), ("Enter on it", lambda: (text.focus(), page.keyboard.press("Enter"))),
                       ("Space on it", lambda: (text.focus(), page.keyboard.press("Space"))), ("a click on its icon", icon.click)):
         page.evaluate("navigator.clipboard.writeText('')")
         act()
-        assert wait_until(page, "navigator.clipboard.readText().then((t) => t === %r)" % value, 3), f"{sel}: {what} copies it"
+        assert clipboard_holds(page, value), f"{sel}: {what} copies it"
 
 
 # The copy icon of the text sel and the text's last line: where the icon
@@ -2460,6 +2568,114 @@ def wait_bubble_foot(page, text, seconds=3):
                 raise gave_up("wait_bubble_foot", seconds, err) from err
             return where
         page.wait_for_timeout(50)
+
+
+# --- the tooltip ------------------------------------------------------------
+
+# The page's tooltip (ui/src/shared/tooltip.tsx) while it shows: its text,
+# role and aria-hidden, its box, the window's size, the modal dialog it is
+# drawn in (null for the body) and its z-index; null while it does not
+# show. #tooltip is drawn while a tip shows, and not otherwise.
+TOOLTIP = """() => {
+  const b = document.getElementById('tooltip');
+  if (!b || !b.getClientRects().length) return null;
+  const r = b.getBoundingClientRect();
+  const d = b.closest('dialog');
+  return { text: b.textContent, role: b.getAttribute('role'), hidden: b.getAttribute('aria-hidden'), left: r.left, right: r.right, top: r.top,
+           bottom: r.bottom, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight,
+           dialog: d ? d.id || d.className || 'dialog' : null, z: Number(getComputedStyle(b).zIndex) };
+}"""
+
+# Where the tooltip shows against the element of sel: "above" or "below" it,
+# at most 8 px from it, centred on it or, where the window has no room for
+# that, 16 px inside the window's side, and inside the window; else what is
+# wrong. Its text is the element's data-tip, and where a modal dialog is
+# open it is drawn in the dialog that holds the element, the top layer
+# hiding what is in the body.
+TOOLTIP_AT = """(sel) => {
+  const b = document.getElementById('tooltip');
+  const el = document.querySelector(sel);
+  if (!el) return 'no element ' + sel;
+  if (!b || !b.getClientRects().length) return 'no tooltip';
+  if (b.textContent !== el.dataset.tip) return 'it says ' + JSON.stringify(b.textContent) + ', not ' + JSON.stringify(el.dataset.tip);
+  const dialog = el.closest('dialog');
+  if (dialog && !dialog.contains(b)) return 'outside its dialog';
+  if (!dialog && b.closest('dialog')) return 'in a dialog the element is not in';
+  const r = b.getBoundingClientRect(), c = el.getBoundingClientRect();
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  if (r.left < -0.5 || r.right > w + 0.5 || r.top < -0.5 || r.bottom > h + 0.5) return 'outside the window: ' + JSON.stringify(r);
+  const off = (r.left + r.right) / 2 - (c.left + c.right) / 2;
+  if (Math.abs(off) > 1 && !(off > 0 ? r.left <= 16.5 : r.right >= w - 16.5)) return 'not centred on it: ' + off.toFixed(1) + ' px';
+  if (r.bottom <= c.top + 0.5 && c.top - r.bottom <= 8) return 'above';
+  if (r.top >= c.bottom - 0.5 && r.top - c.bottom <= 8) return 'below';
+  return 'far from it: ' + JSON.stringify({ tooltip: r, it: c });
+}"""
+
+
+# The icon-only buttons and summaries the page shows now, in the page's
+# open menus and fold-ups only where the user can see them: each as
+# where it is, its name, its title, its tip, its description. A text of
+# letters or digits makes a button no icon-only one; a character such as ×
+# or ⋯ does not.
+ICON_ONLY = """() => {
+  const where = (e) => { const p = []; for (let x = e; x && x !== document.body && p.length < 4; x = x.parentElement) p.push(x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + (typeof x.className === 'string' && x.className.trim() ? '.' + x.className.trim().split(/\\s+/).slice(0, 2).join('.') : '')); return p.join(' < '); };
+  const closed = (e) => {
+    for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+      const sum = d.querySelector(':scope > summary');
+      if (!d.open && !(sum && sum.contains(e))) return true;
+    }
+    return false;
+  };
+  const out = [];
+  for (const el of document.querySelectorAll('button, summary, a.icon-btn')) {
+    if (!el.getClientRects().length || closed(el) || el.closest('[hidden], .hidden')) continue;
+    const text = (el.innerText || '').trim();
+    if (/[\\p{L}\\p{N}]/u.test(text.replace(/[⌃⌄]/g, ''))) continue;
+    out.push({ at: where(el), name: el.getAttribute('aria-label'), title: el.getAttribute('title'), tip: el.dataset.tip || null, desc: el.getAttribute('aria-description') });
+  }
+  return out;
+}"""
+
+def lacking_tooltip(page, where):
+    """The icon-only buttons and summaries the page shows now (ICON_ONLY)
+    as (the list of where each is, what is wrong with each): each has the
+    page's tooltip, data-tip, which says its description, that is its title
+    where it had one that says more than its name, else its name; has a
+    name; and has no title of the browser's, which would show a second
+    tooltip. where names the page's state in each line."""
+    seen, wrong = [], []
+    for e in page.evaluate(ICON_ONLY):
+        seen.append(e["at"])
+        tip = e["tip"]
+        if not tip:
+            wrong.append(f"{where}: no tooltip: {e}")
+        elif e["title"] is not None:
+            wrong.append(f"{where}: a title of the browser's beside the tooltip: {e}")
+        elif tip != (e["desc"] or e["name"]):
+            wrong.append(f"{where}: its tip is neither its description nor its name: {e}")
+        elif not e["name"]:
+            wrong.append(f"{where}: no name: {e}")
+    return seen, wrong
+
+
+def tooltip(page):
+    """The page's tooltip while it shows (TOOLTIP), None while it does
+    not."""
+    return page.evaluate(TOOLTIP)
+
+
+def tooltip_at(page, sel):
+    """Where the tooltip shows against the element of sel: "above" or
+    "below" it, else what is wrong (TOOLTIP_AT)."""
+    return page.evaluate(TOOLTIP_AT, sel)
+
+
+def tip_of(page, sel):
+    """What the tooltip of the element of sel says, its data-tip: the
+    element's title where it has one, else its accessible name
+    (ui/src/shared/tooltip.tsx); None for an element with none. A button
+    keeps no native title then, which would show a second tooltip."""
+    return page.evaluate("(sel) => { const e = document.querySelector(sel); return e ? e.dataset.tip || null : undefined; }", sel)
 
 
 # --- one moment ------------------------------------------------------------
@@ -3359,16 +3575,131 @@ def open_house(page):
     page.locator("#house-panel").wait_for(state="visible")
 
 
+# A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
+# for the length of its move), in the order of the page, the oldest first; the rest is by its cell's data-state.
+TOAST = "#toasts .toast-card:not(.leaving)"
+
+
 def toast_gone(page):
-    """Waits until the page's toast is hidden."""
-    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
+    """Waits until no message is shown at the page's foot."""
+    return wait_until(page, f"!document.querySelector({json.dumps(TOAST)})", 5)
 
 
 def toast_says(page, key, seconds=10):
-    """Waits until the page's toast is shown with the text of key in the
+    """Waits until a message at the page's foot has the text of key in the
     page's language."""
-    return wait_until(page, "!document.getElementById('toast').classList.contains('hidden')"
-                      f" && document.getElementById('toast-body').textContent === t({json.dumps(key)})", seconds)
+    return wait_until(page, "[...document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-text')]"
+                      f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
+
+
+def wait_toast(page, text="", bad=False, kind=None, seconds=5):
+    """Waits until a message at the page's foot says text, in its title or
+    its text, an error where bad and none where not, and of kind where
+    given, and returns its title and text, read at the same look: a message
+    read goes by itself."""
+    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
+          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
+          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
+          " return card ? card.querySelector('.toast-message').textContent : null; })()")
+    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
+    cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
+    assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
+    return got
+
+
+def show_toast(page, text, **opts):
+    """A message raised as a caller raises it (showToast), with the options given: kind, title, timeout, key, buttons, links."""
+    page.evaluate("([text, opts]) => { showToast(text, opts); }", [text, opts])
+
+
+def toast_cards(page, text):
+    """The messages at the foot that have text in them, as a locator; the cards that are leaving are not among them."""
+    return page.locator(TOAST).filter(has_text=text)
+
+
+def toast_look(page):
+    """What the column of messages holds (MassimoParts.toast.inspect()): each
+    card's id, text, kind, state (waiting, preview, pileHidden, pileVisible),
+    its time and what of it has run (seen as a preview, left as the front card),
+    whether it runs, is guarded or shielded, and the store's own facts: the front
+    card, the cards held, the oldest held preview, whether something moves and
+    whether time counts, the column's height, "hide previews" (its place and
+    whether it is off), whether the bar shows and whether less motion is asked
+    for (`less`, as the store follows the system's setting)."""
+    return page.evaluate("MassimoParts.toast.inspect()")
+
+
+def toast_card(page, text):
+    """The look (toast_look) of the card whose text starts with text, None where there is none."""
+    return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
+
+
+def toast_calm(page, seconds=3):
+    """Runs the paused clock on, 100 ms at a time, until nothing of the column
+    moves and no card is guarded or shielded, nor "hide previews" off (a card's
+    buttons do nothing for 1 s after it moved or came, 0.5 s for a shield), for seconds of the page's
+    time at most, and then waits until the column's CSS transitions and
+    animations have ended too, which run in the browser's own time, not the
+    clock's (animations_done): a box read on a runner that is slow is the
+    card's place, not a frame on its way, and a colour is its own; returns
+    whether it was calm. Time runs on meanwhile: a test that wants the time a
+    card counted reads it from toast_look, not from the clock."""
+    for _ in range(int(seconds * 10)):
+        look = toast_look(page)
+        if not look["moving"] and not look["hide"]["off"] and not any(c["guarded"] or c["shielded"] for c in look["cards"]):
+            return animations_done(page, "#toasts", seconds, but=".toast-clock")
+        page.clock.run_for(100)
+    return False
+
+
+def toast_counted(page, text, limit_ms=20000, step=100):
+    """Runs the paused clock on, step ms at a time, until the card whose text
+    starts with text is gone, or limit_ms has run, and returns the time it had
+    counted at the last look before it went, in ms (None where it had not gone
+    by the limit), and the time it had (its `time`): the time the card counts
+    is the store's own, so that what moves and what is guarded meanwhile, which
+    count nothing, take nothing from a test's reading."""
+    first = toast_card(page, text)
+    assert first is not None, f"a card of {text!r}"
+    last = first
+    for _ in range(limit_ms // step):
+        page.clock.run_for(step)
+        now = toast_card(page, text)
+        if now is None:
+            return last["elapsed"], first["time"]
+        last = now
+    return None, first["time"]
+
+
+def close_toasts(page):
+    """Closes every message at the page's foot by its ×, which at 390 px
+    covers what is under it, those that lie hidden in the pile too; one that
+    went by itself meanwhile is gone. A card that has just come, or moved, ignores
+    the press for a second (the guard of the column), so the press is made
+    again until none is left."""
+    ok, left = settled(page, lambda: page.evaluate(
+        "() => { document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-close').forEach((b) => b.click());"
+        " return document.querySelectorAll('#toasts .toast-card:not(.leaving)').length; }"), lambda n: n == 0)
+    assert ok and toast_gone(page), f"the messages closed: {left} left"
+
+
+def toast_unguarded(page, seconds=5):
+    """Waits until no message at the foot is guarded or shielded: a card that
+    has just come or moved by itself has its buttons off for a second, a card
+    that came into the place of one the user closed for half a second; on a
+    page whose clock runs (toast_calm is for a paused one). Returns whether it
+    came."""
+    return wait_until(page, "!MassimoParts.toast.inspect().cards.some((c) => c.guarded || c.shielded)", seconds)
+
+
+# The characters a second each reading speed reads (src/shared/toastconst.ts).
+CHARS_PER_SECOND = {"fast": 18, "medium": 12, "slow": 8}
+
+
+def reading_ms(text, speed="medium"):
+    """How long reading text takes, in ms, as autoMs of src/shared/time.ts:
+    its characters by the reading speed, at least 2 s and at most 15 s."""
+    return min(15000, max(2000, len(text) * 1000 / CHARS_PER_SECOND[speed]))
 
 
 # --- the first owner's card ------------------------------------------------------
@@ -3838,7 +4169,7 @@ EYE_STATE = """(id) => {
                keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
   if (!eye) return out;
   const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect(), br = box.getBoundingClientRect();
-  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
+  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), tip: eye.dataset.tip, title: eye.getAttribute('title'),
     icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
     inside: er.left >= br.left && er.right <= br.right + 0.5 && er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5 && br.right - er.right < 8,
     beside: fr.right <= er.left + 0.5});

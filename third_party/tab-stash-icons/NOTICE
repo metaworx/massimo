@@ -1,0 +1,20 @@
+Tab Stash's icons: the notice of the drawings Massimo's pages hold
+
+The icons: the basket of Tab Stash (https://github.com/josh-berry/tab-stash,
+by Josh Berry and its contributors), the files icons/stash.svg and
+icons/stash-one.svg of its repository, which say of themselves, as the
+repository does, that they are under the Mozilla Public License, v. 2.0:
+
+  "This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/."
+
+LICENSE beside this file is that licence.
+
+The source form of the drawings is those two files at
+https://github.com/josh-berry/tab-stash/tree/v3.5.1/icons. Massimo's pages
+(internal/server/ui/index.html and connect.html) hold their paths as
+symbols of the page's sprite: the paths unchanged, in the page's colour,
+with two arrows and a cross of Massimo's own added in one symbol each and
+one chevron drawn twice, as MASSIMO.md says. Massimo's own strokes are part
+of the symbols, and are under the same licence.

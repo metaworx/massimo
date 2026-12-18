@@ -10,11 +10,15 @@
  * script's last caller among the parts.
  */
 
+import type { TagPart } from "../shared/toaststore";
+
 declare global {
   /** The page's language (i18n.lang); applyLanguage tells the parts of a change (shared/lang.ts). */
   const i18n: { lang: string; setting: string };
   /** The text of a key in the page's language, {name} filled from params. */
   function t(key: string, params?: Record<string, string | number>): string;
+  /** t() of a text with tags (<b>, <i>, <code>, <br>), in parts, as a message at the page's foot takes it. */
+  function tTags(key: string, params?: Record<string, string | number>): TagPart[];
   /** The plural form of a key for n, {n} filled. */
   function tn(key: string, n: number, params?: Record<string, string | number>): string;
   /** The languages the settings offer, by their own name. */

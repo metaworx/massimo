@@ -213,19 +213,20 @@ def test_bubble_gone_at_a_scroll(page, case):
 def test_bubble_at_the_foot(page, case):
     """showBubble(text) without a control: the bubble at the window's
     bottom centre, 16 px above its foot (above the safe area, which the
-    test's browser has none of), inside the window, over the page's toast.
+    test's browser has none of), inside the window, over the messages at the
+    page's foot.
     Fails on the page before: no showBubble."""
     try:
-        page.evaluate("() => { showToast('A toast under the bubble', { ms: 60000 }); showBubble(%r, undefined, { ms: 60000 }); }" % LONG)
+        page.evaluate("() => { showToast('A toast under the bubble', { timeout: 60000 }); showBubble(%r, undefined, { ms: 60000 }); }" % LONG)
         b = bubble(page)
         assert b and b["text"] == LONG, f"the bubble shows: {b}"
         assert abs((b["left"] + b["right"]) / 2 - b["width"] / 2) <= 1, f"at the window's centre: {b}"
         assert abs(b["height"] - 16 - b["bottom"]) <= 1, f"16 px above the window's foot: {b}"
         assert b["left"] >= 0 and b["right"] <= b["width"], f"inside the window: {b}"
-        toast = page.evaluate("Number(getComputedStyle(document.getElementById('toast')).zIndex)")
-        assert b["z"] > toast, f"over the toast: {b['z']} > {toast}"
+        toast = page.evaluate("Number(getComputedStyle(document.getElementById('toasts')).zIndex)")
+        assert b["z"] > toast, f"over the messages: {b['z']} > {toast}"
     finally:
-        page.evaluate("() => { hideBubble(); hideToast(); }")
+        page.evaluate("() => { hideBubble(); clearToasts(); }")
 
 
 def test_a_copy_at_the_foot(page, case):

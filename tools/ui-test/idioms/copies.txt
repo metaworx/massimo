@@ -14,4 +14,3 @@
 # its own (docs/testing.md, "The authors' rule" and "The kit";
 # docs/ui-testing.md, section 1); a pair that only looks alike and has
 # its reason may be added.
-toast_gone helpers.py log_shown test_log.py  only alike: the toast hidden against the log's view shown, two elements and two waits of one shape, wait_until of a class

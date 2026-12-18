@@ -1,7 +1,6 @@
-<!-- The page's toast (components.js showToast): a notification while the
-     page is open (notify.js notifyToast), the Cube search's outcome
+<!-- The messages at the page's foot (components.js showToast), the column
+     ui/src/shared/toasts.tsx draws into it: previews above a pile, the pile's
+     front card above its bar; a notification while the page is open
+     (notify.js notifyToast), the Cube search's outcome
      (ui/src/header/send.ts discoverCubes) -->
-<div id="toast" class="toast hidden" role="status" aria-live="polite">
-  <p class="toast-text"><strong id="toast-title" class="toast-title"></strong> <span id="toast-body"></span></p>
-  <button type="button" id="toast-close" class="icon-btn toast-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button>
-</div>
+<div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>

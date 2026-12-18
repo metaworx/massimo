@@ -3,8 +3,9 @@
 """The Cube's clock (AP ClockWakeup v1.1, Block 3): Set the clocks in the
 menu ⋯ of a Cube's panel (AP Dropdowns v1.3, Block 12), for a role with
 cubes, asks first, in a box under ⋯, with what the Cube's
-sending the time to its devices costs of the duty cycle, next to the
-room left, and where that is used up, says that other radio commands then
+sending the time to its devices costs of the duty cycle, from the devices
+that answer (1 point each) and the silent ones (3 points each), next to the
+room left (AP ClockWakeup v1.3, D19-D), and where that is used up, says that other radio commands then
 wait (v1.2, D16-A); a Cube whose
 clock was off at its greeting (clock_off, stubbed) has a badge and a
 notice. POST …/clock is held and answered by the test, so that nothing
@@ -21,11 +22,21 @@ PAGE_PANEL = "#cube-page " + PANEL
 DOTS = PAGE_PANEL + " > summary > details.dots > summary"
 BUDGET = {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "2026-11-03T19:51:00Z"}
 DONE = {"ok": True, "accepted": True, "line": "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q,327cf7b8",
-        "time": "2026-11-03T19:51:20Z", "devices": 3, "estimate_pct": 24, "budget": BUDGET}
+        "time": "2026-11-03T19:51:20Z", "devices": 3, "devices_answering": 2, "devices_silent": 1, "estimate_pct": 5,
+        "budget": BUDGET}
 OFF = {"ahead": {"offset_s": 420, "cube_time": "2026-11-03 19:58", "server_time": "2026-11-03 19:51:20",
                  "since": "2026-11-03T20:51:20+01:00", "logged": "2026-11-03T20:51:21+01:00"},
        "behind": {"offset_s": -360, "cube_time": "2026-11-03 19:45", "server_time": "2026-11-03 19:51:20",
                   "since": "2026-11-03T20:51:20+01:00", "logged": "2026-11-03T20:51:21+01:00"}}
+
+
+def question(page, devices, answering, silent, estimate, room):
+    """The question of Set the clocks as the page words it: the Cube and its
+    devices, the estimate, the two counts, the room left."""
+    return page.evaluate(
+        "([n, a, s, e, r]) => [tn('cubes.clockConfirm', n, {serial: 'KEQ0000100', estimate: e}),"
+        " tn('cubes.clockAnswering', a) + ', ' + tn('cubes.clockSilent', s) + '.', t('cubes.clockRoom', {room: r})].join(' ')",
+        [devices, answering, silent, estimate, room])
 
 
 def msg_is(page, want):
@@ -36,13 +47,14 @@ def msg_is(page, want):
 def test_set_the_clocks_asks_with_its_cost(page, case, reads):
     """Set the clocks comes before Refresh in ⋯, and Reboot after the
     separator; it asks under ⋯, naming the Cube, its devices, the points
-    of the duty cycle the push to them costs and the room left, enough
-    here, so nothing more; Cancel takes it back with nothing sent, the
+    of the duty cycle the push to them costs, how many devices answer (1
+    point each) and how many do not (3 points each), and the room left,
+    enough here, so nothing more; Cancel takes it back with nothing sent, the
     focus on ⋯; Yes
     sends POST …/clock with no body, turning until the answer, and the
     message line says the Cube took the time, with the estimate and the
     budget."""
-    reads.cube("KEQ0000100", devices=3, clock_estimate_pct=24, clock_room_pct=60)
+    reads.cube("KEQ0000100", devices=3, clock_devices_answering=2, clock_devices_silent=1, clock_estimate_pct=5, clock_room_pct=60)
     held, sent = [], []
     hold(page, CLOCK, "POST", held, sent)
     try:
@@ -61,9 +73,11 @@ def test_set_the_clocks_asks_with_its_cost(page, case, reads):
         assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.clock_room_pct === 60)", 5), "the stub read"
         choose_dots(panel, ".cube-clock-btn", own=True)
         box = panel.locator(".confirm-box")
-        want = page.evaluate("tn('cubes.clockConfirm', 3, {serial: 'KEQ0000100', estimate: 24, room: 60})")
-        assert box.locator(".confirm-text").inner_text() == want, "the question names the Cube, its devices, the points and the room left"
-        assert "KEQ0000100" in want and "24" in want and "60" in want, f"with the serial, the points and the room: {want!r}"
+        want = question(page, 3, 2, 1, 5, 60)
+        assert box.locator(".confirm-text").inner_text() == want, "the question names the Cube, its devices, the points, both counts and the room left"
+        assert "KEQ0000100" in want and " 5 " in want and "60" in want, f"with the serial, the points and the room: {want!r}"
+        counts = page.evaluate("[tn('cubes.clockAnswering', 2), tn('cubes.clockSilent', 1)]")
+        assert all(c.startswith(str(n)) and c in want for c, n in zip(counts, (2, 1))), f"and both counts, in the page's language: {counts} in {want!r}"
         assert box.locator(".confirm-yes").inner_text() == page.evaluate("t('cubes.setClocks')"), "Yes says what it does"
         named_buttons(page, "Set the clocks' question")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
@@ -77,7 +91,7 @@ def test_set_the_clocks_asks_with_its_cost(page, case, reads):
         assert sent == [{}], f"one request, nothing in its body: {sent}"
         assert_busy(page, PAGE_PANEL + " .confirm-box .confirm-yes", "Yes")
         answer_all(held, DONE)
-        want = page.evaluate("([b]) => t('result.budget', {text: t('cubes.clocksSet', {serial: 'KEQ0000100', estimate: 24}),"
+        want = page.evaluate("([b]) => t('result.budget', {text: t('cubes.clocksSet', {serial: 'KEQ0000100', estimate: 5}),"
                              " duty: b.duty_cycle_pct, slots: b.free_memory_slots})", [BUDGET])
         assert msg_is(page, want), "the line says the Cube took the time, with the estimate and the budget"
         assert "ok" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in green"
@@ -95,7 +109,7 @@ def test_set_the_clocks_with_too_little_room(page, case, reads):
     one sentence after the rest: other radio commands then wait until the
     duty cycle falls again; Yes still sends it, and Cancel takes it back
     with nothing sent."""
-    reads.cube("KEQ0000100", devices=3, clock_estimate_pct=24, clock_room_pct=20)
+    reads.cube("KEQ0000100", devices=3, clock_devices_answering=0, clock_devices_silent=3, clock_estimate_pct=9, clock_room_pct=5)
     held, sent = [], []
     hold(page, CLOCK, "POST", held, sent)
     try:
@@ -103,10 +117,10 @@ def test_set_the_clocks_with_too_little_room(page, case, reads):
         page.evaluate("loadCubes()")
         panel = page.locator(PAGE_PANEL)
         panel.wait_for(state="visible")
-        assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.clock_room_pct === 20)", 5), "the stub read"
+        assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.clock_room_pct === 5)", 5), "the stub read"
         choose_dots(panel, ".cube-clock-btn", own=True)
         box = panel.locator(".confirm-box")
-        want = page.evaluate("tn('cubes.clockConfirm', 3, {serial: 'KEQ0000100', estimate: 24, room: 20}) + ' ' + t('cubes.clockUsesUp')")
+        want = question(page, 3, 0, 3, 9, 5) + " " + page.evaluate("t('cubes.clockUsesUp')")
         assert box.locator(".confirm-text").inner_text() == want, f"the question says the room is used up: {want!r}"
         assert box.locator(".confirm-yes").inner_text() == page.evaluate("t('cubes.setClocks')"), "Yes still sends it"
         named_buttons(page, "Set the clocks' question with too little room")

@@ -21,18 +21,56 @@
  * a sign-out is dropped (shared/session.ts).
  */
 
+import { effect, signal, type Signal } from "@preact/signals";
 import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User } from "../api";
 import { type Run, userPath } from "../shared/account";
-import { actionRunner } from "../shared/action";
+import { actionRunner, type Outcome } from "../shared/action";
+import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { profile, said } from "./store";
 
-/** My profile's runner: its message under the card, a failure also in the page's toast (D104-A); a change read again, System settings' users and My profile with its sessions, keys and identities. */
+/** The card at the page's foot that says the line's failure, with the failure it says; null where there is none. */
+let footed: { line: Signal<Outcome>; toast: { cancel(): void } } | null = null;
+
+/**
+ * atFoot shows the failure res, the line under My profile's card, as an
+ * error at the page's foot too (D104-A), one card for the line, the two
+ * closing as one (AP UiCleanup): the card's × closes the line, the line's ×
+ * takes the card away. A later failure is said by the same card, watched
+ * once.
+ */
+function atFoot(res: Outcome): void {
+  const toast = showToast(res.text, { kind: "error", key: "profile" });
+  if (footed) {
+    footed.line.value = res;
+    return;
+  }
+  const card = { line: signal(res), toast };
+  footed = card;
+  const stop = effect(() => {
+    if (closedOf(card.line.value).value) toast.cancel();
+  });
+  toast.done.then((why) => {
+    stop();
+    if (footed === card) footed = null;
+    if (why === "closed") closeResult(card.line.peek());
+  });
+}
+
+/** takeBack takes the card away, the line saying something else by now: a change taken, or nothing. */
+function takeBack(): void {
+  const card = footed;
+  footed = null;
+  card?.toast.cancel();
+}
+
+/** My profile's runner: its message under the card, a failure also at the page's foot (D104-A); a change read again, System settings' users and My profile with its sessions, keys and identities. */
 const runner = actionRunner({
   set: (res) => {
     said.profile = res;
-    if (res && !res.ok) showToast(res.text, { tone: "bad" });
+    if (res && !res.ok) atFoot(res);
+    else takeBack();
   },
   reload: async () => {
     if (canManageUsersOf()) await window.MassimoParts.users.load(); // System settings → Users, another region
@@ -41,7 +79,7 @@ const runner = actionRunner({
   bound: true,
 });
 
-/** profileMsg shows text under the card, ok green, else red and in the page's toast too; no text hides it. */
+/** profileMsg shows text under the card, ok green, else red and at the page's foot too; no text hides it. */
 export const profileMsg = runner.say;
 
 /** run sends a change of the user name, says ok, or that it failed and why: what this card and its sessions, keys and identities send. */
@@ -49,18 +87,18 @@ export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users
 
 /**
  * The own password's runner: a refusal in the line under its form, a
- * change taken in the page's toast, no line left (AP UiCleanup, D67-A), and
- * nothing read again.
+ * change taken as a success at the page's foot, no line left (AP UiCleanup,
+ * D67-A), and nothing read again.
  */
 const passwordRunner = actionRunner({
   set: (res) => {
     said.password = res && !res.ok ? res : null;
-    if (res?.ok) showToast(res.text);
+    if (res?.ok) showToast(res.text, { kind: "success" });
   },
   bound: true,
 });
 
-/** passwordMsg says text of the password's form: a refusal in red under it, ok in the page's toast; no text hides the line. */
+/** passwordMsg says text of the password's form: a refusal in red under it, ok at the page's foot; no text hides the line. */
 export const passwordMsg = passwordRunner.say;
 
 /**

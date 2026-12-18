@@ -196,7 +196,7 @@ body.signed-out .top-line > .nav,
 body.signed-out header.top > :not(.top-line),
 body.signed-out:has(#login-dialog[open]) header.top,
 body.signed-out main,
-body.signed-out #toast { display: none !important; }
+body.signed-out #toasts { display: none !important; }
 /* the sign-in's card in the middle of the window, at any width, as much
    room above it as below; a card taller than the window starts at its
    top and the page scrolls (AP MobileApp, Block 14: F27) */
@@ -268,10 +268,11 @@ body:not(.loading) #boot { display: none; }
 /* The bubble (components.js showBubble): a short text for a moment, fixed
    in the window above its control, where the script places it, or at the
    window's bottom centre above the safe area without one (.foot); as wide
-   as its text, 8 px inside the window's edges at most; over the toast. */
-.bubble {
+   as its text, 8 px inside the window's edges at most; over the messages
+   at the foot. The tooltip's box (below) is drawn alike. */
+.bubble, .tooltip {
   position: fixed;
-  z-index: 60;
+  z-index: 1200;
   width: max-content;
   max-width: calc(100% - 16px);
   padding: 2px 8px;
@@ -288,6 +289,20 @@ body:not(.loading) #boot { display: none; }
   left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+}
+/* The tooltip of an icon-only button (ui/src/shared/tooltip.tsx): the
+   bubble's look, placed by popup.ts's across, 16 px inside the window's
+   edges at most, above the button or under it; its host, which moves into a
+   modal dialog for a button in one, is no box of the page's layout */
+.tooltip { max-width: calc(100% - 32px); }
+.tooltip-host { display: contents; }
+/* A button or summary with a tip: a long press on it shows the tip, so the
+   browser starts no callout and no selection from it, as it already does not
+   from a menu's summary; text outside such buttons stays selectable */
+button[data-tip], summary[data-tip] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .copy-pair { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .copy-pair > .mono { overflow-wrap: anywhere; }
@@ -831,8 +846,9 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .icon-btn.to-top {
   position: fixed;
   right: max(16px, calc((100vw - 1100px) / 2 + 16px));
-  bottom: 16px;
+  bottom: calc(16px + var(--toasts-h, 0px));
   z-index: 4;
+  transition: bottom 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2124,8 +2140,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
    would lie over and block): the dim of a modal dialog's ::backdrop as an
    element of its own, the whole window, and the dialog fixed in the
    window's middle over it, kept inside it and scrolled inside where it is
-   taller. Both are over the page's own boxes (the toast 50, the sign-in's
-   card) and far under what an extension adds, which sits over 2147483000. */
+   taller. Both are over the page's own boxes (the sign-in's card) and far under what an extension adds, which sits over 2147483000. */
 .page-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.45); }
 dialog.page-modal { position: fixed; inset: 0; margin: auto; z-index: 1001; max-height: calc(100% - 32px); overflow: auto; }
 /* The sign-in, open without a modal (login.js askLogin): a card in the
@@ -2886,45 +2901,222 @@ massimo-week-program { display: contents; }
 .notify-device-name { display: block; overflow-wrap: anywhere; }
 .notify-device > p { margin: 0; }
 
-/* The page's toast at its foot (components.js showToast): a notification
-   while the page is open, the Cube search's outcome, the first owner
-   created and what was set up before it; its action under the text at
-   phone width, beside it from 760 px; never taller than the window, its
-   text scrolled inside it between × at its top and the action at its
-   bottom */
-.toast {
+/* The messages at the page's foot (ui/src/shared/toasts.tsx, toastcard.tsx,
+   pilefront.tsx and toastbar.tsx; AP UiCleanup, Block 10): a column bottom
+   right, 16 px from the window's foot and side, outside #page-root, above the
+   password box's layer (.page-backdrop 1000, dialog.page-modal 1001) and, in a
+   dialog of the top layer, drawn in it (toastover.ts). #toasts has no height:
+   every card stands in a cell on its foot, and the script gives the cell its
+   place (a transform) and its height, so that a card moves by a transition.
+   The durations come from the script alone (toastconst.ts DURATIONS and
+   CURVES, set on #toasts as --toast-move, --toast-slide, --toast-ran,
+   --toast-quick and --toast-ease-*, before anything is drawn; none is
+   repeated here, so that the style and the store's wait for the ladder use
+   one value). The front card of the pile is a cell with a bar under it and
+   frames behind it. The card's rules are scoped to #toasts where a dialog's
+   own rules for its paragraphs and labels would reach a card in it. */
+:root { --toast-btn: 36px; --toast-bar: calc(var(--toast-btn) + 6px); --toast-near: 4px; }
+@media (pointer: coarse) { :root { --toast-btn: 44px; } }
+.toasts {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 50;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  padding: 10px 8px 10px 12px;
+  z-index: 1100;
+  width: min(380px, calc(100vw - 44px));
+  height: 0;
+  pointer-events: none;
+}
+/* a question box is open: the column steps aside, and nothing is dropped */
+.toasts.aside { visibility: hidden; }
+/* behind the column: its gaps let no click or selection through to the page, and a finger that drags there still scrolls it */
+.toast-under {
+  position: absolute;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.toast-under.pile-under { top: calc(-1 * var(--reach, 0px)); bottom: var(--room, 0px); z-index: -2; }
+.toast-cell {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition: transform var(--toast-move) var(--toast-ease-move), height var(--toast-move) var(--toast-ease-move),
+    translate var(--toast-slide) ease, opacity var(--toast-slide) ease;
+}
+/* the user's own close: the next card is there at once */
+.toasts.quick .toast-cell { transition-duration: var(--toast-quick); }
+/* held back, or its place not given yet: drawn (it is measured) but not seen */
+.toast-cell.waiting { visibility: hidden; }
+/* a card hidden in the pile is not drawn: the front card's frames stand for it; it slides to its place and goes */
+.toast-cell.behind {
+  opacity: 0;
+  visibility: hidden;
+  transition: transform var(--toast-move) var(--toast-ease-move), height var(--toast-move) var(--toast-ease-move),
+    translate var(--toast-slide) ease, opacity 0.2s ease 0.15s, visibility 0s var(--toast-move);
+}
+.toast-cell.deep { opacity: 0; pointer-events: none; }
+.toast-cell.leaving { opacity: 0; translate: 48px 0; pointer-events: none; }
+/* the card whose time ran out goes off to the right, whole */
+.toast-cell.leaving.ran { opacity: 1; translate: calc(100% + 32px) 0; transition: translate var(--toast-ran) var(--toast-ease-ran); }
+/* the card, above the bar's room */
+.toast-slot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  bottom: var(--room, 0px);
+  transition: bottom var(--toast-move) var(--toast-ease-move);
+}
+.toasts.quick .toast-slot { transition-duration: var(--toast-quick); }
+/* a card's look: its kind's colour at its left edge, its text shrunk (scrolled inside it) where the column would be taller than its limit, its × bottom
+   right beside the text; with buttons or links (.extras) those take a row of their own below the text, left of the ×, wrapping where they do not fit */
+.toast-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
+  border-left: 4px solid var(--muted);
   border-radius: 8px;
   background: var(--card);
   color: var(--fg);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
+  /* no long-press menu on a card (D97-A; toastinput.ts touchMenu) */
+  -webkit-touch-callout: none;
 }
-.toast.bad { border-left-color: var(--bad); }
-.toast.warn { border-left-color: var(--warn-mark); }
-.toast-text { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.toast-card[data-kind="error"] { border-left-color: var(--bad); }
+.toast-card[data-kind="question"] { border-left-color: var(--accent); }
+.toast-card[data-kind="warning"] { border-left-color: var(--warn-mark); }
+.toast-card[data-kind="success"] { border-left-color: var(--ok); }
+.toast-in {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 8px 8px 8px 12px;
+}
+.toast-body { grid-column: 1; min-width: 0; align-self: center; overflow-wrap: anywhere; }
+#toasts .toast-when { margin: 0; color: var(--muted); font-size: 0.75rem; }
+.toast-body > .copy-pair { display: flex; align-items: flex-start; }
+.toast-message { flex: 1; min-width: 0; }
+/* shrunk to keep within the height limit: it scrolls in place and fades at its foot while there is more under it */
+.toast-message.cut { overflow: hidden auto; scrollbar-width: thin; touch-action: pan-y pinch-zoom; }
+.toast-message.cut.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
 .toast-title { display: block; }
-.toast-close { grid-column: 2; grid-row: 1; position: sticky; top: 0; }
-/* its action (components.js showToast): Show for the Cubes a search found,
-   and for what was set up before the first owner */
-.toast-action { grid-column: 1; grid-row: 2; justify-self: end; position: sticky; bottom: 0; padding: 4px 10px; color: var(--accent); border-color: var(--accent);
-  background: var(--card); font-weight: 600; }
-@media (min-width: 760px) {
-  .toast-action { grid-column: 2; grid-row: 1; align-self: center; }
-  .toast-action + .toast-close { grid-column: 3; }
+.toast-foot { grid-column: 2; display: flex; align-self: end; align-items: flex-end; gap: 8px; }
+.toast-in.extras .toast-body, .toast-in.extras .toast-foot { grid-column: 1 / -1; }
+.toast-does { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; }
+.toast-action { max-width: 100%; min-height: var(--toast-btn); padding: 4px 10px; color: var(--accent); border-color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.toast-link { color: var(--accent); overflow-wrap: anywhere; }
+.toast-close, .toast-one { flex: none; width: var(--toast-btn); height: var(--toast-btn); padding: 0; border-color: transparent; background: var(--card-head); }
+.toast-close { font-size: 24px; line-height: 1; }
+/* copying a card's text takes the words, not the buttons */
+.toast-foot { -webkit-user-select: none; user-select: none; }
+/* a card that has just moved by itself: its buttons do nothing yet; one that came into the place of a card the user cleared: an error's or a question's × and answers are off */
+.toast-card.guarded .toast-does > *, .toast-card.guarded .toast-close, .toast-card.shielded .toast-action, .toast-card.shielded .toast-close { opacity: 0.35; cursor: default; }
+.toast-card.guarded .toast-close:hover, .toast-card.shielded .toast-close:hover { border-color: transparent; }
+/* the time a card has left, along its foot: a solid line, it is gone at its end; a dashed one, it moves on; gray while its time stands */
+.toast-clock { position: absolute; left: 0; bottom: 0; height: calc(4px / 3); background: var(--accent); transition: width 0.1s linear; }
+.toast-clock[hidden] { display: none; }
+.toast-clock.move { height: 2px; background: repeating-linear-gradient(to right, var(--accent) 0 6px, transparent 6px 10px); }
+.toast-clock.idle { background: var(--muted); }
+.toast-clock.move.idle { background: repeating-linear-gradient(to right, var(--muted) 0 6px, transparent 6px 10px); }
+/* the frames behind the pile's front card: a card's look, stepped up and to the right, a step for each, the left edge in the hidden card's colour */
+.toast-shadow { position: absolute; top: 0; right: 0; left: 0; bottom: var(--room, 0px); z-index: -1; pointer-events: none; transition: bottom var(--toast-move) var(--toast-ease-move); }
+.toast-strip {
+  position: absolute;
+  top: calc(-6px * var(--d));
+  right: calc(-1 * var(--x));
+  bottom: calc(6px * var(--d));
+  left: var(--x);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  opacity: 0;
+  transition: opacity 0.25s ease, left var(--toast-move) var(--toast-ease-move), right var(--toast-move) var(--toast-ease-move);
+}
+.toast-strip.on { opacity: 1; }
+.toast-strip.near { --d: 1; --x: var(--s1, 0px); }
+.toast-strip.far { --d: 2; --x: var(--s2, 0px); }
+.toast-strip[data-kind="error"] { border-left-color: var(--bad); }
+.toast-strip[data-kind="question"] { border-left-color: var(--accent); }
+.toast-strip[data-kind="warning"] { border-left-color: var(--warn-mark); }
+.toast-strip[data-kind="success"] { border-left-color: var(--ok); }
+.toast-strip[data-kind="info"] { border-left-color: var(--muted); }
+/* the bar under the front card: its own box, a left edge in gray where the card has its kind's, and the same inner edges: the counts stand under the card's text and the button under its × */
+.toast-barslot { position: absolute; right: 0; bottom: 0; left: 0; height: var(--toast-bar); transition: opacity 0.2s ease 0.15s; }
+.toast-cell.nobar .toast-barslot { opacity: 0; visibility: hidden; transition: none; }
+.toast-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--toast-bar);
+  min-width: 0;
+  padding: 2px 8px 2px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--muted);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.toast-bar [aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.toast-bar [aria-disabled="true"]:hover { border-color: transparent; }
+.toast-one { display: grid; place-items: center; }
+.toast-basket { width: 22px; height: 22px; fill: currentColor; stroke: none; }
+.toast-counts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; overflow: hidden; white-space: nowrap; }
+.toast-chip { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.toast-sign { width: 16px; height: 16px; flex: none; }
+.toast-sign .mark { fill: none; stroke: var(--card); stroke-width: 2; stroke-linecap: round; }
+.toast-chip[data-kind="error"] { color: var(--bad); }
+.toast-chip[data-kind="question"] { color: var(--accent); }
+.toast-chip[data-kind="warning"] { color: var(--warn); }
+.toast-chip[data-kind="success"] { color: var(--ok); }
+.toast-chip[data-kind="info"] { color: var(--muted); }
+/* all counts stay in sight (toastbar.tsx): closer together, and where that is not enough, each number under its sign */
+.toast-counts.tight { gap: 4px; }
+.toast-counts.tight .toast-chip { gap: 2px; }
+.toast-counts.stack .toast-chip { flex-direction: column; gap: 1px; line-height: 1.1; font-size: 0.875rem; }
+/* "hide previews", above the topmost preview, on the cards' right edge; it is off for a moment after it moved */
+.toast-hide {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 700;
+  display: grid;
+  place-items: center;
+  width: var(--toast-btn);
+  height: var(--toast-btn);
+  padding: 0;
+  background: var(--card);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
+  transition: transform var(--toast-move) var(--toast-ease-move);
+}
+.toast-hide[hidden] { display: none; }
+.toasts.quick .toast-hide { transition-duration: var(--toast-quick); }
+.toast-hide-icon { width: 22px; height: 22px; fill: currentColor; stroke: none; }
+.toast-hide[aria-disabled="true"] { cursor: default; border-color: var(--line); }
+.toast-hide[aria-disabled="true"] .toast-hide-icon { opacity: 0.35; }
+/* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script) */
+@media (prefers-reduced-motion: reduce) {
+  .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide { transition: none !important; }
 }
 
 /* the repairs of a room, a device or a Cube (ui/src/shared/repair.tsx): a box under the

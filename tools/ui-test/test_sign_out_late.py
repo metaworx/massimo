@@ -66,9 +66,11 @@ def test_the_search_for_cubes(new_context, case, watch, guard, way):
     assert wait_held(page, held), "the search is on its way"
     sign_off(page, way)
     cubes = requests_of(page, "GET", "/api/v1/cubes")
+    page.evaluate("MassimoParts.toast.hold()")  # a message of the search would be there still
     let_go(page, held, {"found": []})
     assert not cubes, f"the Cubes not read for the search: {cubes}"
-    assert not page.evaluate("document.getElementById('toast-body').textContent.includes(t('discover.none'))"), "no toast of the search"
+    said = page.evaluate("[...document.querySelectorAll('#toasts .toast-text')].map((e) => e.textContent)")
+    assert page.evaluate("t('discover.none')") not in said, f"no message of the search: {said}"
 
 
 @pytest.mark.parametrize("way", WAYS)

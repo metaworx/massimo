@@ -4,7 +4,7 @@
 token's user, the owner, with their defaults and the changes kept in its
 preference notify; this browser turned on and off against a fake
 pushManager, which conftest.py's page takes from an init script and a
-reload, since a headless browser has no push service; the toast of a
+reload, since a headless browser has no push service; the message of a
 notification from the stream and from the service worker, shown once,
 and a device error's, which names its flag;
 a guest's page, which says why it has none, as does a role with
@@ -21,10 +21,9 @@ import hashlib
 import json
 import urllib.error
 
-from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import (choose_dots, commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+from helpers import (TOAST, axe_results, choose_dots, commit_field, held_timers, own_id, toast_gone, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
                      page_text)
 
 
@@ -42,7 +41,7 @@ def assert_axe(page, where):
     page.evaluate("window.scrollTo(0, 0)")
     assert wait_until(page, "window.scrollY === 0 && !document.body.classList.contains('scrolled')", 3), \
         f"the page at its top, the header not compacted, before axe on {where}"
-    results = Axe().run(page)
+    results = axe_results(page)
     assert results.violations_count == 0, f"axe on {where}:\n{results.generate_report()}"
 
 
@@ -290,31 +289,31 @@ def notification(minutes, when):
 
 
 def test_toast(page, case):
-    """A notification on the stream shows a toast in the page's
+    """A notification on the stream shows a message in the page's
     language, once; the service worker's copy of one shows another;
-    the toast closes."""
+    the message closes."""
     n = notification(30, "2026-11-09T06:42:00Z")
     send = """(n) => state.events.dispatchEvent(new MessageEvent("notification", { data: JSON.stringify({ kind: "notification", notification: n }) }))"""
-    toast = page.locator("#toast")
-    with held_timers(page, "toast"):  # shown until its × is clicked, after axe, not until its 10 s are up
+    toast = page.locator(TOAST)
+    with held_timers(page, "toast"):  # shown until its × is clicked, after axe, not until it is read
         page.evaluate(send, n)
         toast.wait_for(state="visible")
-        assert page.locator("#toast-title").inner_text() == page_text(page, "notify.window_open.title")
-        assert page.locator("#toast-body").inner_text() == page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": "30"})
-        assert_axe(page, "the toast")
-        page.locator("#toast-close").click()
-        toast.wait_for(state="hidden")
+        assert toast.locator(".toast-title").inner_text() == page_text(page, "notify.window_open.title")
+        assert toast.locator(".toast-text").inner_text() == page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": "30"})
+        assert_axe(page, "the message")
+        toast.locator(".toast-close").click()
+        assert toast_gone(page), "closed"
     page.evaluate(send, n)
     page.wait_for_timeout(300)
-    assert toast.is_hidden(), "the same notification shows once"
+    assert toast.count() == 0, "the same notification shows once"
     page.evaluate("""(n) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "notification", notification: n } }))""",
                   notification(45, "2026-11-09T06:57:00Z"))
     toast.wait_for(state="visible")
-    assert "45" in page.locator("#toast-body").inner_text(), "the service worker's notification"
+    assert "45" in toast.locator(".toast-text").inner_text(), "the service worker's notification"
 
 
 def test_device_error_names_the_flag(page, case):
-    """A device error's toast names its flag (D180-B): the communication
+    """A device error's message names its flag (D180-B): the communication
     error with the radiogram that failed, a code the list lacks as its
     number, the link error, both; the radiogram only with the
     communication error."""
@@ -325,7 +324,7 @@ def test_device_error_names_the_flag(page, case):
         return " " + page_text(page, "notify.device_error.radiogram", **{"radiogram": radiogram})
 
     control = {"code": 64, "name": "ControlMode"}
-    toast = page.locator("#toast")
+    toast = page.locator(TOAST)
     for i, (values, want) in enumerate([
         ({"error": True, "link_error": False, "failed_radiogram": control}, page_text(page, "notify.device_error.error", **where) + failed("ControlMode (0x40)")),
         ({"error": True, "link_error": False, "failed_radiogram": {"code": 246}}, page_text(page, "notify.device_error.error", **where) + failed("0xf6")),
@@ -336,10 +335,10 @@ def test_device_error_names_the_flag(page, case):
              "room": 3, "room_name": "Bath", "values": values, "time": f"2026-11-09T07:0{i}:00Z", "url": "/"}
         page.evaluate(send, n)
         toast.wait_for(state="visible")
-        assert page.locator("#toast-title").inner_text() == page_text(page, "notify.device_error.title")
-        assert page.locator("#toast-body").inner_text() == want, values
-        page.locator("#toast-close").click()
-        toast.wait_for(state="hidden")
+        assert toast.locator(".toast-title").inner_text() == page_text(page, "notify.device_error.title")
+        assert toast.locator(".toast-text").inner_text() == want, values
+        toast.locator(".toast-close").click()
+        assert toast_gone(page), "closed"
 
 
 def test_guest_has_none(page, case):
@@ -424,7 +423,7 @@ def test_browser_without_push(page, case):
 
 def test_service_worker_shows_a_push(page, case, context):
     """The page's own service worker, sw.js, takes a push that Chromium's
-    DevTools deliver as a push service would: the page's toast while
+    DevTools deliver as a push service would: the page's message while
     the page is in front; else the system's notification, in the
     language the page told it, from the texts it fetched. A headless
     browser has neither a page behind another nor notifications, so the
@@ -447,8 +446,9 @@ def test_service_worker_shows_a_push(page, case, context):
         return (page_text(page, "notify.window_open.title"), page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": str(minutes)}))
 
     want = push(30, "2026-11-09T07:00:00Z")
-    page.locator("#toast").wait_for(state="visible")
-    assert (page.locator("#toast-title").inner_text(), page.locator("#toast-body").inner_text()) == want
+    toast = page.locator(TOAST)
+    toast.wait_for(state="visible")
+    assert (toast.locator(".toast-title").inner_text(), toast.locator(".toast-text").inner_text()) == want
 
     worker.evaluate("""() => {
       self.__shown = [];

@@ -533,21 +533,23 @@ where a read of who is in opens it on a running page,
 the poll and the stream go on behind it.
 **Create the owner** turns until the owner is created,
 signed in and the card closed, Skip for now and Cancel off meanwhile,
-then a toast says so,
-and in the app that the login by fingerprint was not kept where it was not.
+then a message says so,
+and in the app, as a warning, that the login by fingerprint was not kept
+where it was not.
 Where the server's answer lists what was set up before the owner and still works,
 as a rule while the server was open (`open_setup`: an integration with its key,
 or one whose key may still be collected, a sign-in provider,
 a role added or changed, a capability turned off, a server-backup key or target),
-the toast says that too,
-"Still in effect from before you: …", by name, in the warn tone, for 30 seconds,
-its **Show** under the text at phone width and beside it from 760 px,
+the message says that too,
+"Still in effect from before you: …", by name,
+and is a question then, which stays until it is closed,
+its **Show** under the text, left of its ×,
 never taller than the window;
 Show opens System settings → Integrations with the card in view and its heading
 in focus where an integration is listed, else the log with its title in focus,
 whose line of it stays a warning until it is marked seen (AP AccessEnds, D11,
 D13).
-A sign-out takes the toast away, as any toast of the user who left.
+A sign-out takes the message away, as every message.
 Where the server has users after all,
 another device having made the owner meanwhile,
 the card becomes the sign-in's, the password's way chosen,
@@ -740,7 +742,8 @@ One that grows while it is open, so that it would end below the window,
 scrolls the page on in the same way.
 One under a button in the header or in a page's row, which stay at the top,
 leaves the page where it is.
-None opens above its button,
+None opens above its button
+(the tooltip below is no box of this stack),
 but in a dialog that lies over the page, whose edge would cut it off:
 there a box floats past that edge,
 and moves up where the window is too low to hold it under its button.
@@ -750,6 +753,42 @@ stay open.
 A tap or a click outside it, Escape, a change of page and a sign-out close it,
 Escape giving the focus back to its button;
 where a dialog lies over it, Escape and a click in the dialog are the dialog's.
+
+The tooltip of an icon-only button is none of these
+(AP UiCleanup, Block 9; D83-B, D114-A;
+`Tooltip`, mounted by `mountTooltip` of `shared/tooltip.tsx` in each page's entry point):
+one box that shows the `data-tip` of a button or a summary that shows an icon
+or a character and no word, a ☰ and a ⋯ among them:
+its title where it has one, else its name.
+It shows 0.4 s after a real move of the mouse onto the button
+(a page that scrolls under a still mouse moves nothing),
+at once on the keyboard's focus (`:focus-visible`),
+and on a touch screen after a hold of 0.5 s,
+whose release is no press of the button.
+It goes with the mouse leaving the button, the focus leaving it, Escape,
+a press, Enter or Space, a scroll that moves the button, a resize
+and the button being hidden or in a fold that closes;
+none of these is taken from the page:
+Escape still closes a menu, and the tooltip neither closes a menu
+nor counts for the app's Back.
+The focus that a menu gives back to its button as Escape closes it
+shows no tooltip: after an Escape none shows for a focus
+until Escape is released, another key is pressed or a press comes.
+A button that is hidden has none to show.
+On a touch screen a finger down on such a button keeps the browser's own
+long-press menu away (Android 12 and later send it at about 0.4 s,
+before the hold of 0.5 s, and it would cancel the touch),
+and the style sheet starts no callout or selection there.
+It lies above its button, centred on it, 16 px inside the window's sides at most,
+and under the button where it would start less than 16 px from the window's top
+(the header's buttons);
+for a button in a modal dialog it lies in that dialog, as the bubble does.
+Such a button has no `title`, which the browser would show as a second tooltip
+and not on a phone, but `data-tip`, and `aria-description` where its text
+says more than its name, so that a screen reader keeps what the title told it
+(`tipAttrs` of `shared/icon.tsx`;
+`iconButton` and `button`'s `icon` option of `components.js`).
+A button with a word keeps its `title`.
 
 ## Questions before an action
 
@@ -796,6 +835,166 @@ the name it reads as the question opens starts with the word of the kind,
 The word is said once and first, and is not drawn;
 a normal question has none, and its name is its text.
 What a question shows under its text is not touched by it.
+
+## Toasts
+
+A message at the page's foot says what became of something the user did,
+or what the server tells
+(`showToast` of `components.js`, over `shared/toast.ts`; AP UiCleanup, D85-A).
+It has a kind, which colours its left edge:
+
+| Kind | Edge | What it is for |
+|---|---|---|
+| error | red | something failed |
+| question | the accent | it offers a button |
+| warning | amber | something needs a look |
+| success | green | something was done |
+| info | grey | something to know |
+
+An error and a question stay until they are closed,
+and a screen reader is told of them at once;
+the others go once they are read, and it is told politely.
+A card is told once, as it first comes into sight:
+a card that waits to arrive or lies hidden in the pile
+is hidden from a screen reader (`aria-hidden` on its cell),
+and one that comes forward again has no live role, so that it is not told again;
+a message put under its key again is told anew.
+The reading time is that of the title, the text and the links' labels,
+at 8, 12 or 18 characters a second as **Reading speed** under My settings says
+(12 on the apps' connect page, which has no settings),
+at least 2 s and at most 15 s (`autoMs`, `shared/time.ts`);
+the line that says how an action went takes the same
+("Signs, texts and buttons").
+With **Messages stay until closed** no message has a time.
+A caller may give one: `timeout` 0 stays, -1 is the reading time,
+even for an error or a question, any other number the milliseconds.
+
+### The column
+
+Messages show as a few previews over a pile (AP UiCleanup, Block 10;
+the open pile, its gestures and Clear all are Block 11's).
+Every arrival is a preview, shown in full above the pile, the newest on top,
+8 px apart; the pile holds the others, as a queue, and its front card stands
+at the foot with a bar under it once two cards lie in the pile.
+Behind the front card up to two frames stand for the hidden cards,
+each stepped 6 px up and to the right, with the colour of its card's kind
+at its left edge; the front card stands 6 px to the left of the margin for
+every hidden card, and keeps its side while the user is on it.
+Above the topmost preview stands **Hide previews**, which puts them into the pile.
+A lone card is the pile's front card, with no bar.
+
+`#toasts` is 16 px from the window's foot and side, outside `#page-root`
+(the password box makes that inert), above the password box's layer;
+while a dialog of the browser's top layer is open (Restore a backup, the
+second factor box, the apps' connect boxes, `FormsDialog`) the column stands
+in the topmost one, and goes back when it closes (`toastover.ts`).
+While a question box is open it steps aside and drops nothing, and no time
+runs.
+The web page's "back to top" button stands above the column while it holds
+messages (`--toasts-h` on the document element).
+
+**The times.** A success, warning or info message whose reading time is 10 s
+or less is short: it counts its full time as the lowest preview and is gone.
+Any other, an error and a question too, is bound for the pile: it runs its own
+5 s from its arrival and then falls into the pile, each counting its own
+5 s. Of the previews that will be gone only the lowest counts down, and the
+front card's time stands while the lowest preview counts, so that two cards
+never run out at once; only where the pile is one card and the lowest preview
+is short does the preview wait and the front card count. A card that becomes
+the pile's first restarts at its full time: a success or a warning its reading
+time, an error or a question its turn of 15 s, after which it goes to the back
+of the pile where others lie behind it. A hidden card and a card waiting to
+arrive count nothing, and **no time runs while a card moves**, while the page's
+window is hidden or while the column steps aside (`plan` in `toaststore.ts` is
+the one place that says which time runs).
+A line along each card's foot shows the time it has left: solid where the card
+is gone at its end, dashed where it moves on (into the pile or to the back),
+blue while it runs and gray while it stands, none for the preview that waits
+for the counting front card; with less motion asked for it goes in quarters,
+followed live.
+
+**Holding.** The mouse resting on a card (at most 30 s since it last moved),
+the keyboard's focus in it, a finger or a pen pressing it and a text selected in
+it stop that card's time alone; the mouse on **Hide previews** holds the ladder.
+A preview that is held holds every newer one and the front card,
+and arrivals wait without room (state `waiting`), where they would fit too,
+until it is let go;
+a held card keeps its size and its place
+(a held front card takes the bar's room, or gives it back, once it is let go),
+and a mouse that moves through a gap keeps what it held for 0.25 s.
+A card that moves by itself (the page, not the user) is guarded for 1 s,
+and so is a card that has just arrived:
+its **×**, answers and links are dimmed and do nothing; a card that stays
+and comes into the place of a card the user just cleared is shielded for 0.5 s,
+and **Hide previews** is off for 0.5 s after it moved, 1 s where the page moved
+it. The user's own action never guards what it moves.
+
+**The limit** (My settings, **Shown in full**: 25, 40 or 60 % of the window's
+height, 40 by default; 40 on the connect page) covers the whole column: the
+lowest preview is pushed into the pile while the column is taller, a held card
+is not pushed out, and where the front card and one preview alone are too
+tall their texts shrink, the longer first down to the other's length, then both
+alike, none below a line and a half; a shrunk text scrolls inside its card and
+fades at its foot.
+
+**The ladder.** When a preview leaves (closed, its time out, or into the pile)
+the cards above it fall once it has gone a third of its way
+(`FRACTIONS.LADDER_FALL_FRACTION`, a test may set it): the wait is derived from
+the durations and curves of `toastconst.ts`, which the style sheet reads as
+custom properties on `#toasts` too, so that style and store cannot drift.
+With less motion asked for there is no wait and no slide.
+
+A card has no long-press menu where it is touched or pressed by a pen:
+`contextmenu` from a touch or pen pointer is prevented, never from a mouse or
+the keyboard and never on a link, and `-webkit-touch-callout: none` stands on
+the card.
+
+| Part | What it is |
+|---|---|
+| `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each; the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
+| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) |
+| `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
+| `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
+| `toastinput.ts` | What the mouse, the focus and the fingers are doing |
+
+The icons of the bar are Tab Stash's basket (MPL 2.0,
+`third_party/tab-stash-icons/`): `icon-basket-one`, `icon-basket-pile` and
+`icon-basket-clear` of the sprite in `index.html` and `connect.html`, and the
+chevron twice, `icon-previews-hide`, of "Hide previews".
+
+Messages stack in the order they come; a card has when it came,
+its title where it has one, the text,
+a copy icon for the whole and one for each code,
+and its **×** at the bottom right, beside the text;
+a card with buttons or links has them in a row of their own below the text,
+left of the **×**, wrapping where they do not fit.
+**×** closes it;
+the focus it held goes back to where it was,
+or from the keyboard to the card below it, else above.
+A button does its own thing and takes the message away;
+a link opens in a tab of its own and leaves it.
+A caller gives at most two buttons (a convention, not checked),
+and a message with a button is a question whatever kind it names.
+A message put under a key already shown takes that one's place,
+its time whole again.
+
+A translated text may carry four tags, `<b>`, `<i>`, `<code>` and `<br>`,
+without attributes.
+`tTags(key, params)` of `i18n.js` reads them before the names are filled in,
+so that a name that looks like a tag shows as written;
+a plain string is never read for tags, and anything else shows as written.
+Tags count nothing in the reading time and are not copied,
+and a `<br>` copies as a new line.
+
+`showToast` returns the message's handle: its `id` and `key`, `state`
+(`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
+`startTime` and `elapsed`, `cancel()`, which takes it away,
+`done`, which resolves with why it went
+(closed, timed out, answered, cancelled or cleared),
+and `replace()`, declared and not built: it throws.
+`hideToast()`, before a question that would reach the window's foot,
+takes away the messages that have a time;
+`clearToasts()`, at a sign-out, every one.
 
 ## Header
 
@@ -873,11 +1072,12 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   asks the server to look for Cubes on the LAN (about two seconds;
   the server also looks every 30 minutes by itself),
   and reads **Searching…** meanwhile.
-  What it found shows in a toast at the page's foot for eight seconds,
-  as a notification does: the number of Cubes found and not set up,
+  What it found shows in a message at the page's foot ("Toasts"):
+  the number of Cubes found and not set up,
   with **Show**, for a role that may add Cubes,
-  which opens them in System settings; or that none was found;
-  a failed search in red, with the server's reason, for 15 seconds.
+  which opens them in System settings and stays until closed;
+  or that none was found;
+  a failed search as an error, with the server's reason.
   Cubes it finds but does not serve are listed in the choice under "Found,
   not configured",
   as long as they answer: one that a search or the server's own look no
@@ -2199,10 +2399,11 @@ An ⓘ opens what a group's buttons do, as the settings' ⓘ do:
 the one of **Sessions and keys** at the right end of its title,
 its text under the title, the others behind the group's last button.
 What a change of the card's comes to is said on the line at the card's foot;
-a failure also in the page's toast, in red (AP MobileApp, D104-A, F45),
+a failure also as an error at the page's foot (AP MobileApp, D104-A, F45),
 since that line may be out of view on a long card,
 as after a Revoke the server did not answer;
-the line keeps it once the toast has gone:
+the two close as one, by the message's × or the line's,
+and a change taken after it takes the message away with the line's failure:
 
 - **Display name**, the name the personal page and the users list show,
   with **Reset** and **Save**, off while it is the one stored.
@@ -2233,7 +2434,7 @@ the line keeps it once the toast has gone:
   the date in the page's language with its year, the date and time as its tooltip;
   there is none for a password set before the server kept the date,
   nor for a user with keys only (AP UiCleanup, D67-A).
-  A change the server takes is said by the page's toast,
+  A change the server takes is said by a message at the page's foot,
   "Password set." or "Password changed.":
   the fold closes with its fields empty and the focus on its title,
   and no line is left.
@@ -2252,6 +2453,12 @@ the line keeps it once the toast has gone:
 - **Second factor (2FA)**, for a user with a password or a second factor, or who
   needs one (AP SecondFactor v1.14, Blocks 7 and 18),
   a fold of the same kind as Change password that says whether it is on.
+  Its summary says where the factor stands, in a badge beside the title
+  as Change password's has one: "active" in green where the user has a factor,
+  "required" in the warning colour, led by its mark, where the user needs one
+  and has none, and no badge else (AP UiCleanup, D73-A, Block 12).
+  The badge follows turning the factor on and off without a reload,
+  and is there with the fold closed.
   Where the user needs one and has none, a notice above the fold says so.
   Opened at `#profile?factor`, the fold is open and **Turn on** starts by itself;
   where the password is asked and the question is cancelled,
@@ -2424,7 +2631,7 @@ the line keeps it once the toast has gone:
   the app opens a server's page there, as `<server address>#profile?key=<id>`,
   for a key of the phone's it could not revoke,
   the page asking for a sign-in first where it has no session;
-  a key that sign-in revoked is not marked, and a toast says so.
+  a key that sign-in revoked is not marked, and a message says so.
   The address then reads `#profile`, so that a reload marks nothing,
   and the mark goes once a page is shown again, My profile among them;
   an id that is no number, or no API key of the user's, marks nothing.
@@ -2469,7 +2676,9 @@ a scheme deleted in one browser goes from the others when they next load the pag
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
-**Language**, **Mode**, **Colour scheme**, **Blinking signs**,
+**Language**, **Messages stay until closed**, **Reading speed**,
+**Shown in full**, **Mode**,
+**Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
 a switch keeps that setting's value in this browser instead (its tooltip names
@@ -2501,6 +2710,18 @@ without the switches.
   French, Italian, Dutch and Polish are machine-translated and not yet reviewed
   by a native speaker; a note under the choice says so,
   in the language and in English.
+- **Messages stay until closed**:
+  no message at the page's foot goes by itself ("Toasts"),
+  off at first;
+  a line in a card that says something went well still does.
+- **Reading speed**:
+  how fast you read, fast, medium (at first) or slow,
+  which sets how long a message, and such a line, stays.
+- **Shown in full**:
+  how much of the window's height the messages at the page's foot may take,
+  25, 40 (at first) or 60 %, the pile's front card and its bar included
+  ("Toasts", "The limit"); texts that do not fit are shortened and scroll
+  inside their cards, and a preview that has no room left goes into the pile.
 - **Appearance**:
   **Mode** is light, dark, or as the system,
   which follows the device's setting and changes with it.
@@ -2627,10 +2848,25 @@ so the outcome of turning on stays after the lists are read again,
 and the page opened again starts with the line empty.
 
 While the page is open,
-a notification shows at its foot for ten seconds instead,
-in the toast the Cube search's outcome uses (`showToast`),
-in the page's language, with × to close it;
-the same one from the stream and from the push shows once.
+a notification shows as a message at its foot instead ("Toasts"),
+in the page's language, of the kind of what it reports:
+an error for a device's error and a failed backup of the server;
+a warning for an open window, frost, batteries, a device that sends no news,
+a Cube out of reach and a second factor switched off;
+a success for a Cube back, a device paired and a second factor set or renewed;
+information for a new Cube, a new version and a one-time code.
+It goes by its kind's time, but a "Cube offline",
+which stays until its Cube is back:
+the page takes it away at the Cube's "Cube back",
+or at its next read of the Cubes that lists the Cube connected,
+or no longer lists it, as a removed one.
+The stream brings the notifications of every Cube, whichever the page shows,
+and the same one from the stream and from the push shows once.
+Where the user has several Cubes, one about a Cube the page does not show,
+whose text names only the device and its room
+(an open window, frost, batteries, a device's error or silence),
+has the Cube's name after its title, "Window open · Annex";
+a push's title is as it was.
 The page shows what the server sends it and asks no capability itself:
 the server sends nothing to a user without `notifications`.
 A device's error names its flag, here as in the push:
@@ -2906,9 +3142,17 @@ comparing no fingerprint, since the link names the server's CA.
 The link is shown with its copy icon.
 It holds `MASSIMO_PUBLIC_URL` and the server's own names and addresses,
 never the address a proxied request names:
-a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it.
+a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it,
+or, where it is not set, gives the proxy's certificate files
+(`MASSIMO_PROXY_CERTS`), which name exactly one host;
+that address is the host's root, on port 443,
+and a proxy that serves under a path prefix
+or on another port sets `MASSIMO_PUBLIC_URL`
+(docs/reverse-proxy.md, "The link that adds the server to the app").
 Where the server has no address a phone could reach it at,
-the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network;
+the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network,
+and, where the proxy's certificate names several hosts
+or only a wildcard, that this is why;
 a read that fails says why, with **Try again**.
 `massimo link` prints the same on the box.
 At its end, for a holder of `settings`,
@@ -3150,10 +3394,13 @@ settings forms and have none of it.
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:
   it asks first, in a box under ⋯, saying that the Cube and its devices
-  take the server's time and what that costs of the radio budget,
-  about 8 points of the duty cycle per device, for the Cube's count of devices,
+  take the server's time and what that costs of the radio budget:
+  the estimate in points of the duty cycle, and how many devices answer
+  (1 point each) and how many do not (3 points each), by the Cube's own
+  state of them (`clock_estimate_pct`, `clock_devices_answering` and
+  `clock_devices_silent`; AP ClockWakeup v1.3, D19-D),
   next to the points the duty cycle leaves before radio commands wait
-  (`clock_estimate_pct` and `clock_room_pct`),
+  (`clock_room_pct`),
   and, where the estimate uses up what is left,
   that other radio commands then wait until the duty cycle falls again:
   the command waits for the queue's normal holds alone, not for that room,
@@ -3962,7 +4209,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   so that the focus stays on it,
   and showing what is stored once it has answered.
   The line under each then says "Saved:" with the choice as its list names it,
-  "Saved: 1 hr.", "Saved: On.", in green, and goes by itself, after about eleven seconds;
+  "Saved: 1 hr.", "Saved: On.", in green, and goes by itself once read ("Toasts");
   a change that failed says why, in red, and stays until the next choice,
   which starts with the line empty, so that a screen reader is told of each.
   The line keeps its place while it is empty,
@@ -4547,11 +4794,12 @@ and serves the result at `/`: the header, My settings' notes,
 System settings' section cards (in two markers,
 before and in the cards that flow in two columns), Maintenance's cards,
 the server's own and Limits first, then Server backups and Cube backups,
-System info's card, the Cube page, the devices without a room and the toast.
+System info's card, the Cube page, the devices without a room
+and the messages' region.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
 The page's own content is in one element, `div#page-root`:
-the header, the sections, the sign-in's card and the toast,
+the header, the sections, the sign-in's card and the messages,
 all but the loading state (`#boot`)
 and the places the dialogs are drawn into
 (`#leaving`, `#password-ask`, `#unlock-ask`),
@@ -4648,7 +4896,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds eleven entries (docs/app.md,
+That page's `window.MassimoParts` holds twelve entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -4676,7 +4924,8 @@ and a listener of the stack, which the page's Back reads; and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
-docs/app.md, "A server's settings").
+docs/app.md, "A server's settings"); and `toast`, the messages at the page's
+foot (`shared/toast.ts`, "Toasts").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
 `tabs.tsx`, `badge.tsx` and their imports, calls no plain script's global
@@ -4808,7 +5057,11 @@ in the order the page loads them:
 - `components.js`, the builders the connect page, `login.js`,
   `config.js`' kit and `app.js`' help build with,
   and what the parts call of the page's: the menus' arrow keys,
-  a copy, a bubble, a toast, a sign's blinking and a plain result line;
+  a copy, a bubble, an icon-only button's tooltip text (`iconButton`,
+  `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
+  the messages at the foot (`showToast`, `hideToast` and
+  `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
+  parts have run), a sign's blinking and a plain result line;
   every menu is a part's (`Dropdown`), a floating box of `shared/popup.ts`,
   the connect page's ☰ too (AP AppPages v1.1, Block 6);
 - `app.js`, the core: the state, the storage and the settings with their scopes,
@@ -4858,7 +5111,7 @@ in the order the page loads them:
 - `theme.js`, the mode and the colour schemes, applied as the script loads,
   the appearance applied (`applyAppearance`) and the system's changes it follows;
 - `notifytext.js`, a notification's text; `notify.js`,
-  the service worker's language and the toast of a notification,
+  the service worker's language and the message of a notification,
   from the stream or the service worker;
 - `parts.js`, the bundle.
 
@@ -4894,7 +5147,7 @@ the device's level alone), the log and `MassimoParts.serverEvent`; `hello`,
 `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`);
 the pairing's kinds to `MassimoParts.cubes`,
 a restore's to `MassimoParts.backups`, `cube_found` to `addFound`,
-`notification` to `notifyToast`,
+`notification`, of any Cube, to `notifyToast`,
 and every other kind the log knows (`MassimoParts.log.kinds`) to the log and to
 `MassimoParts.serverEvent`.
 A `change` of a window limit or a stale threshold has the maintenance region
@@ -4940,7 +5193,7 @@ a line down from its icon.
 A line that says how an action went is one component (`Result`,
 `shared/result.tsx`; AP UiCleanup v1.0, D68-E):
 a success line, green, has a **×** and goes by itself,
-after 10 s and 1 s for every 12 characters of its text, at most 30 s,
+after the time it takes to read its text ("Toasts"),
 counted while the line can be seen;
 an error, red, has a **×** and stays;
 a state or a field's hint ("waiting", a write under way, a read that failed,
@@ -5131,29 +5384,44 @@ for the first owner's toast and the log's `open_setup` line.
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the title of a section inside a card (AP Dropdowns v1.3, Block 8): one `h3` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, and none in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`) and Maintenance's **Backups**, **Targets** and **Keys** of the server backups; not the cards' own titles (`section-title`), `ColumnHead`, nor the plain `h4`s that head Integrations' lists in a card; it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
-| `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
+| `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `icon` (the summary shows an icon or a character and no word: its tooltip is the page's, `data-tip`, and it has no `title`; ☰, Sections, ⋯ and the Cube choice at its narrow widths), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
 | `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.serverHead`, AP AppPages v1.2, Block 12; Block 14), a server backup key's first line (the device rows', the device head's, the key's and Your devices' through `ListRow`, AP Dropdowns v1.5, Block 19), and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `ListRow`, `RowHead` | `listrow.tsx` | a list row's head as one part (AP Dropdowns v1.5, Block 19; D54-A, D55-B): the head's left to right, the icon (a sprite symbol in a `span` of the class `iconCls`; with an `iconLabel` the span is an image named by it: its `title`, `aria-label` and `role="img"`, as the device row's type icon; without one, or with the empty text, the icon is decorative, the span `aria-hidden="true"` with no role, `title` or `aria-label`, which a screen reader skips and axe's `role-img-alt` has no image to ask a name for, as the app's server row's (AP Dropdowns v1.5, Block 19; D60-A), so that its button's name begins with the server's name; the same span either way, the attributes alone differ; no `icon`, none drawn), the who (`title`, then `badges`; a `title` given as a text, which is the plain code's, is drawn in a `span` of the classes `titleCls` and `list-row-title`, a node is drawn as it is and never wrapped, so that the five rows' markup is as it was) and the menu **⋯** (`Dots` of the caller's `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`; no item, no ⋯), which is always the head's right-most item, stated once in style.css (`.list-row-head`, `.list-row-who`, `.list-row-icon`); the sub-line (`sub`) under the head, a sibling of it (a text in a `span` of the classes `subCls` and `list-row-sub`, as the title); with `main` `"button"` and `onOpen` the icon, the title, the sub-line and the badges are ONE `button` (`openCls`, `.list-row-open`) with ⋯ beside it, outside it, so that the sub-line is phrasing content there; `headCls` and `whoCls` beside the part's own. `RowHead` is the head alone, and the sub-line after it where the head is plain; `ListRow` is the root, the head and what follows it as children: `as` (`div`, `li` or `form`), `cls` (the root's classes, first, the part's `list-row` after them), `rootRef`, `rootProps` (its other attributes: `data-…`, a form's `onSubmit` and `useForm`'s props but the ref), and the row's focus, `useHandover` with `dots` (the head's own ⋯ where not given) and `fallback`, and `useFocusReturn` for `focusBack`, so that no row keeps its own selector. A redraw is an update in place: every slot keeps its place, so that the same nodes, the focus on ⋯ and an open ⋯ stay. The app's server row (`serverhead.tsx`, AP AppPages, Block 14, D27-D: `main` `"button"`, its own `Dots` items and hand-over), the device row (`rooms/Devices.tsx`), a device's head in a room's settings (`rooms/ConfigDevices.tsx`), a server backup key's row (`serverbackups/Keys.tsx`), a device of Your devices (`notify/Notify.tsx`, whose head gained `div.notify-device-head`) and a target's state (`TargetState`, `serverbackups/Targets.tsx`, whose who gained `span.sb-target-what`; it has no ⋯) draw it, each with the classes it had. | `icon`, `iconCls`, `iconLabel`, `title`, `titleCls`, `badges`, `sub`, `subCls`, `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`, `main`, `onOpen`, `openCls`, `headCls`, `whoCls`; `ListRow`: `as`, `cls`, `rootRef`, `rootProps`, `dots`, `fallback`, `focusBack`, the row's children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
-| `usePopup`, `useFloating`, `float`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box opens upward, but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
+| `usePopup`, `useFloating`, `float`, `across`, `modalOf`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box of the stack opens upward (`across`, its placing, is exported for the tooltip, which is placed above its button where there is room, centred on it, in the modal dialog the button is in: `modalOf`), but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
+| `Tooltip`, `mountTooltip` | `tooltip.tsx` | the tooltip of every icon-only button (AP UiCleanup, Block 9; D83-B, D114-A), one box that shows an element's `data-tip` ("Menus and tips"), on hover 0.4 s after a real move of the mouse, at once on keyboard focus and after a hold of 0.5 s on a touch screen, above the button and under it where there is no room above, in the modal dialog the button is in; no part of the popup stack, so that it closes no menu and no Back; each page's entry point calls `mountTooltip` once (`index.ts`, `connect.tsx`), and it listens on the window, so that a button of the plain scripts is served as one of a part | none |
 | `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`, lined up with its button's right edge, or with `align="left"` the left one, and moved just far enough where the window lacks the room; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, and moves the focus back where one of its actions closes it. The focus moves into it as it opens by `focus`, a selector of what in it takes it, or by a layout effect of the component that draws `Float` (the parent's: one of its content would run before the box is placed). With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `boxRef` (holds the box), `align` ("right" by default), `open`, `onClose`, `held`, `keep`, `focus` (a selector), `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
 | `actionRunner` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok, state, from }`: `state` marks a state or a field's hint, no result, `from` is the control that caused it) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws | `where()`, `set(res)`, `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, `fn`'s outcome knowing the control last used as the run started (`lastUsed`), and `say(text, ok, state)`; `set` |
 | `Icon` | `icon.tsx` | a symbol of the page (`iconEl`) | `symbol`, `cls`, `mark` (the symbol is a mark, which blinks where the style makes it), `useId` (its `use` element's id, where the page names it) |
 | `Sign` | `icon.tsx` | a kind of `SIGNS` in a state, its mark blinking; the connect page's "changed here" mark is one, drawn in its tab by `connection.tsx` | `kind`, `state` ("", ok, warn, bad, open), `cls`, `blink` (the mark's key), `label` (named for a screen reader, else hidden) |
 | `Mark` | `icon.tsx` | a mark alone | `state` (warn, bad), `blink` |
 | `CountIcon` | `icon.tsx` | an icon with a number in its corner | `symbol`, `n`, `cls` |
-| `IconButton` | `icon.tsx` | a button that is an icon alone, named for a screen reader (`iconButton`): a tile's info and cog, the copy icon, help's question mark | `symbol`, `label` (its name, and its tooltip without `title`), `title`, `cls`, `iconCls` (the icon's class, `ni` by default, `hi` for help's line drawing), `mark`, and the button's own attributes (`id`, `aria-expanded`, `aria-controls`, `data-…`, the handlers) |
+| `IconButton`, `tipAttrs` | `icon.tsx` | a button that is an icon (`symbol`) or a character (`glyph`: a ×, a − or a ⌃) and no word, named for a screen reader (`iconButton`) and with the page's tooltip, `data-tip`, never a `title` ("Menus and tips"): a tile's info and cog and its steps, the copy icon, help's question mark, the password's eye and dice, a message's ×; `tipAttrs(label, title)` gives that text and `aria-description` for a button built by hand (a summary, a ×) | `symbol` or `glyph`, `label` (its name, and its tooltip without `title`), `title`, `buttonRef`, `cls`, `iconCls` (the icon's class, `ni` by default, `hi` for help's line drawing), `mark`, and the button's own attributes (`id`, `aria-expanded`, `aria-controls`, `data-…`, the handlers) |
 | `Badge` | `badge.tsx` | a `.flag` led by its mark for a warning or a failure; a state, never a control | `kind`, `text`, `blink`, `title` (its tooltip, null for none), `sign` (a drawing that is the badge's whole content, named for a screen reader by `title`), children after the text |
 | `FactorBadge` | `badge.tsx` | the second factor's icon as a `Badge`, in the drawing chosen under Appearance: that a role or a capability needs a factor, or, of kind `bad`, that a user needs one and has none | `kind` (`mode` by default), `title` |
 | `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA**; a group's title is the shared `GroupTitle` alone in the row's first cell, and the column's cell, the row's right end, holds the group's ⋯, centred in it above the rows' switches and tinted half as strong as theirs (AP Dropdowns v1.3, D27-B); where the column goes away (My settings with no sync) the cell stays for the ⋯, flush right and without a tint | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's), `cell` (the group's content in the column's cell of its title row, a ⋯) and `titleRef` (the title's element); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the automatic time, 10 s and 1 s for every 12 characters of the text, at most 30 s, else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()` |
+| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)` |
 | `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
+| `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
+| `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
+| `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
+| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
+| `arrange`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
+| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen | `ev` |
+| `watchOver` | `toastover.ts` | keeps the column's element where it belongs among the boxes (outside `#page-root`, in the topmost modal dialog while one is open) and steps it aside for a question box | `box` |
+| `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS`, `FRACTIONS`, `DURATIONS`, `SHOWN_PERCENTS` and the named times and sizes of the column | `toastconst.ts` | the reading speeds and the bounds of the reading time; the times (5 s, 10 s, 15 s, 0.5 s, 1 s, 0.25 s) and sizes (`GAP`, `STEP`, `EDGES`) of the column; `FRACTIONS`, which a test may set; the durations the style sheet shares | – |
+| `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
+| `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
+| `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
+| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind and "send to the back" | – |
+| `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
+| `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
@@ -5166,7 +5434,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; disabled until the setting is read (`useSetRow`'s `unread`); the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes, kind }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
-| `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
+| `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications, a message's) | `iso` |
 | `fmtShortTime` | `time.ts` | an instant (ms) as day, month and time in the page's language, the hour of 24 (a badge's "since", a time in a notice); the plain scripts call `MassimoParts.fmtShortTime` | `ms` |
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
