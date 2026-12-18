@@ -146,7 +146,7 @@ func TestLinkCommandProxyCertHost(t *testing.T) {
 	if want := "https://app.massimo.metaworx.ch/add#v=1&n=" + node + "&a=https://heating.example.invalid/&name="; err != nil || !strings.HasPrefix(out, want) {
 		t.Fatalf("one host: %v %q", err, out)
 	}
-	// a proxy on another port than 443, seen at the certificate's host: its port, no prefix
+	// the address a proxied request names is no part of the link, its port neither
 	proxied := func(u string) {
 		t.Helper()
 		st, err := store.Open(data, store.Options{Logger: slog.New(slog.DiscardHandler)})
@@ -158,15 +158,12 @@ func TestLinkCommandProxyCertHost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	proxied("https://heating.example.invalid:8443")
-	if out, err = run(); err != nil || !strings.Contains(out, "&a=https://heating.example.invalid:8443/&") {
-		t.Fatalf("the proxy's port: %v %q", err, out)
+	for _, seen := range []string{"https://heating.example.invalid:8443", "https://foreign.example.invalid:8443"} {
+		proxied(seen)
+		if out, err = run(); err != nil || !strings.Contains(out, "&a=https://heating.example.invalid/&") || strings.Contains(out, "8443") {
+			t.Fatalf("a proxied request at %s: %v %q", seen, err, out)
+		}
 	}
-	proxied("https://foreign.example.invalid:8443")
-	if out, err = run(); err != nil || !strings.Contains(out, "&a=https://heating.example.invalid/&") {
-		t.Fatalf("another host's port: %v %q", err, out)
-	}
-	proxied("https://heating.example.invalid:8443")
 	t.Setenv(env.PublicURL, "https://set.example.invalid")
 	if out, err = run(); err != nil || !strings.Contains(out, "&a=https://set.example.invalid/&") || strings.Contains(out, "heating") {
 		t.Fatalf("MASSIMO_PUBLIC_URL wins: %v %q", err, out)

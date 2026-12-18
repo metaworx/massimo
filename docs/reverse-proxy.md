@@ -225,10 +225,8 @@ on port 443:
 the box never learns a path prefix the proxy serves it under,
 so a proxy that serves it under one (`location /massimo/`, below)
 sets `MASSIMO_PUBLIC_URL=https://massimo.example.net/massimo/`.
-Another port is followed once the box has seen a request through the proxy
-at the certificate's host over `https`, and only its port is taken;
-until then, and for a proxy the box has seen no request through,
-set `MASSIMO_PUBLIC_URL` as well.
+A proxy that serves it on another port sets `MASSIMO_PUBLIC_URL` too:
+the address a proxied request names is never taken for the link.
 This changes the link alone:
 the signed answer, the announcement's `url`
 and the origins the server vouches for stay as they are.

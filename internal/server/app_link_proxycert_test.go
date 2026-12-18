@@ -130,31 +130,30 @@ func TestAppLinkProxyCertWhyOnlyWithoutAddress(t *testing.T) {
 	}
 }
 
-// A proxy that serves the server on another port than 443 is followed where
-// the address a trusted proxy was seen at names the certificate's host over
-// https: its port, never a prefix. The server vouches for no origin of it.
-func TestAppLinkProxyCertPort(t *testing.T) {
+// The address a trusted proxy was seen at, its port among it, is no part of
+// the link: the certificate's host is the host's root on port 443, and a
+// proxy on another port or under a prefix sets MASSIMO_PUBLIC_URL.
+func TestAppLinkProxyCertIgnoresProxiedAddress(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "proxy.pem")
 	proxyCertWith(t, path, "heating.example.invalid")
-	for name, c := range map[string]struct{ seen, want string }{
-		"its port":     {"https://heating.example.invalid:8443", "https://heating.example.invalid:8443/"},
-		"another host": {"https://foreign.example.invalid:8443", "https://heating.example.invalid/"},
-		"none seen":    {"", "https://heating.example.invalid/"},
-		"plain http":   {"http://heating.example.invalid:8080", "https://heating.example.invalid/"},
-		"the default":  {"https://heating.example.invalid", "https://heating.example.invalid/"},
+	for name, seen := range map[string]string{
+		"its port":     "https://heating.example.invalid:8443",
+		"another host": "https://foreign.example.invalid:8443",
+		"plain http":   "http://heating.example.invalid:8080",
+		"none seen":    "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := startServer(t, stored(), withCubes(), withOptions(Options{Token: "secret", ProxyCerts: []string{path}}))
-			if c.seen != "" {
-				if err := r.st.SetSetting(t.Context(), store.ProxiedURLKey, c.seen); err != nil {
+			if seen != "" {
+				if err := r.st.SetSetting(t.Context(), store.ProxiedURLKey, seen); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var v appLinkView
-			if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || !slices.Equal(v.Addresses, []string{c.want}) {
-				t.Errorf("%d %+v, want %q", code, v, c.want)
+			if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || !slices.Equal(v.Addresses, []string{"https://heating.example.invalid/"}) {
+				t.Errorf("%d %+v", code, v)
 			}
 			if got := r.s.ownOrigins(); len(got) != 0 {
 				t.Errorf("the server's own origins %q", got)
