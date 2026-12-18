@@ -60,6 +60,13 @@ export interface AskHost {
   inApp(): boolean;
   /** The ways it answers; every way where not given. */
   ways?: readonly AskWay[];
+  /**
+   * Notes that the server took this TOTP code (six digits), which the form tells where its request was no refusal; never a
+   * recovery code (AP AppPages v1.4, Block 17, D31-D). The web page keeps it in memory, the app's bridge where it has the call.
+   */
+  codeTaken?(code: string): void | Promise<void>;
+  /** Whether this device had the server take this code a moment ago (90 s), which the form asks where the server refuses it with 2fa_wrong. */
+  codeWasTaken?(code: string): boolean | Promise<boolean>;
   /** Ends a session the step made that nobody holds. */
   endSession?(token: string): void;
   /** Sets the password a pending step asks for and answers what follows. */

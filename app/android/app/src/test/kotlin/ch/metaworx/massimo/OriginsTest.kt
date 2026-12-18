@@ -113,7 +113,8 @@ class OriginsTest {
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }
         // contract version 5: the server's page hands over to this server's settings and the app's, on the connect page
-        for (call in listOf("token", "setToken", "login.status", "login.keep", "login.fingerprint", "connect", "openServerSettings", "openAppSettings")) {
+        // contract version 12: the codes the server took from this phone, the server's page's alone (AP AppPages v1.4, Block 17, D31-D)
+        for (call in listOf("token", "setToken", "login.status", "login.keep", "login.fingerprint", "connect", "openServerSettings", "openAppSettings", "codeTaken", "codeWasTaken")) {
             assertFalse(call, Origins.allowed(Caller.CONNECT, call))
             assertTrue(call, Origins.allowed(Caller.SERVER, call))
         }

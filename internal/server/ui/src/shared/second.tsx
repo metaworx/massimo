@@ -45,6 +45,7 @@ import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, useListWait } from "./password";
 import { busyProps } from "./question";
 import { NewCode } from "./setupcode";
+import { totpDigits } from "./taken";
 import { fmtShortTime } from "./time";
 
 /** What the last step answers, as the password alone would have: a session, or a proof of the password. */
@@ -170,7 +171,7 @@ export function stepTitle(wait: CodeWait): string | null {
 }
 
 /** A refusal of POST api/v1/login/second. */
-type Refusal = Error & { code?: string; params?: { tries?: number } | null };
+type Refusal = Error & { code?: string; params?: { tries?: number; used?: boolean } | null };
 
 /**
  * useStep is what a step's form sends with: busy while a request runs,
@@ -320,6 +321,7 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
   const [value, setValue] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const { error, setError, busy, post } = useStep(wait, input);
+  const lines = useRef(0); // the submit whose line may still be said (D31-D)
   useLayoutEffect(() => {
     input.current?.focus();
   }, []);
@@ -331,11 +333,41 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
       wait.passed({ token: "", code: given });
       return;
     }
-    post(() => wait.host.send({ pending: step.pending, code: given }), false, (err) => {
+    const digits = totpDigits(given);
+    const answered = ++lines.current;
+    post(async () => {
+      const a = await wait.host.send({ pending: step.pending, code: given });
+      // the server took the step: a TOTP code is the one it took, never a recovery code
+      if (digits) void Promise.resolve().then(() => wait.host.codeTaken?.(digits)).catch(() => undefined);
+      return a;
+    }, false, (err) => {
       if (err.code !== "2fa_wrong") return false;
       const tries = err.params?.tries || 0;
       if (!tries) wait.ended(t("second.spent"));
-      setError(t("second.wrong", { tries }));
+      const say = (used: boolean) => setError(t(used ? "second.used" : "second.wrong", { tries }));
+      // the refusal says a code this device took (the app's connect page), or the host is asked, perhaps over the bridge: the form
+      // answers at once and says the line when the answer comes, a newer submit's line never overwritten by a late answer
+      if (err.params?.used === true) say(true);
+      else if (!digits || !wait.host.codeWasTaken) say(false);
+      else {
+        let was: boolean | Promise<boolean>;
+        try {
+          was = wait.host.codeWasTaken(digits);
+        } catch {
+          was = false;
+        }
+        if (typeof was === "boolean") say(was);
+        else {
+          void was.then(
+            (yes) => {
+              if (lines.current === answered) say(!!yes);
+            },
+            () => {
+              if (lines.current === answered) say(false);
+            },
+          );
+        }
+      }
       setValue("");
       input.current?.focus();
       return true;

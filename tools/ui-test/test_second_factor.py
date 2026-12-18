@@ -17,10 +17,10 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
-                     sessions_of, settled, show_view, sign_in, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
+                     sessions_of, settled, show_view, sign_in, sign_out_asked, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
 SUBMIT = "#login-second button[type=submit]"
@@ -211,6 +211,143 @@ def test_a_code_answered_after_the_card_moved_on_signs_nobody_in(new_context, ca
             assert ended, f"the late session ended at the server: {live}"
     finally:
         after_pages(lambda: remove_user(name))
+
+
+def sign_out_and_back_to_the_code(page, name):
+    """The user signed out, the card's password sent again: the code's form shown, a pending step of its own."""
+    if page.evaluate("!!appBridge()"):
+        # not sign_out_under: its evaluate returns forgetSession's promise, which hangs here; the page forgets the session the bridge held,
+        # the card asks again
+        page.evaluate("() => { forgetSession(false); askLogin(); }")
+        assert wait_until(page, DIALOG_OPEN, 5), "the card asks again"
+    else:
+        sign_out_asked(page)
+    password_given(page, name)
+
+
+def submit_code(page, code):
+    """The card's code field filled with code and sent."""
+    page.locator("#login-code").fill(code)
+    page.locator(SUBMIT).click()
+
+
+def test_a_code_this_device_took_is_said_used(new_context, case, watch, guard, after_pages):
+    """AP AppPages v1.4, Block 17 (F6, D31-D): a code the server took from
+    this page, sent again within its step in a second flow, is refused by the
+    server as any wrong code, and the form says that it was used a moment
+    ago, one try spent; the next step's code passes."""
+    name = user_name(case, "used")
+    try:
+        secret, _ = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = at_the_code(new_context, guard, watch, name)
+        code = totp_code(secret)
+        submit_code(page, code)
+        signed_in(page, name)
+        sign_out_and_back_to_the_code(page, name)
+        submit_code(page, code)
+        says(page, "#login-second .second-error", "second.used", {"tries": 2})
+        assert page.locator("#login-code").input_value() == "", "the field emptied"
+        assert not sessions_of(name), "the used code signed nobody in again"
+        # the line says used as a wrong code is said (AP UiCleanup, Block 6): a ×, the focus back in the field it was typed in
+        assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
+        submit_code(page, totp_code(secret, 1))
+        signed_in(page, name)
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_wrong_code_sent_twice_is_said_wrong_both_times(new_context, case, watch, guard, after_pages):
+    """A code the server refused is not recorded: typed again it is a wrong
+    code, never one used (D31-A's line)."""
+    name = user_name(case, "wrongtwice")
+    try:
+        secret, _ = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = at_the_code(new_context, guard, watch, name)
+        wrong = wrong_totp(secret)
+        for tries in (2, 1):
+            submit_code(page, wrong)
+            says(page, "#login-second .second-error", "second.wrong", {"tries": tries})
+            assert page.locator("#login-second .second-error").inner_text() != page.evaluate("t('second.used', {tries: %d})" % tries)
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_code_taken_is_forgotten_after_90_seconds(new_context, case, watch, guard, after_pages):
+    """The record stops counting 90 s after the taking, on the page's own
+    clock: the used code sent again after a jump of 90 s is said wrong, and
+    the form notes the clocks, which the jump has put apart."""
+    name = user_name(case, "expired")
+    try:
+        secret, _ = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = own_page(new_context, guard, watch, ready="card", clock=True)
+        password_given(page, name)
+        code = totp_code(secret)
+        submit_code(page, code)
+        signed_in(page, name)
+        sign_out_and_back_to_the_code(page, name)
+        page.clock.fast_forward(90000)
+        submit_code(page, code)
+        says(page, "#login-second .second-error", "second.wrong", {"tries": 2})
+        says(page, "#login-second .second-skew", "second.skew")
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_recovery_code_taken_is_said_wrong_when_sent_again(new_context, case, watch, guard, after_pages):
+    """Only a TOTP code is recorded: a recovery code, which works once for
+    good, keeps D31-A's line."""
+    name = user_name(case, "recoveryused")
+    try:
+        _, recovery = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = at_the_code(new_context, guard, watch, name)
+        submit_code(page, recovery[0])
+        signed_in(page, name)
+        sign_out_and_back_to_the_code(page, name)
+        submit_code(page, recovery[0])
+        says(page, "#login-second .second-error", "second.wrong", {"tries": 2})
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+APP_CARD = {"status": {"can": False, "user": "", "ask": "start", "plain": False}}
+
+
+def test_a_server_page_in_the_app_asks_the_bridge_about_codes(new_context, case, watch, guard, after_pages):
+    """The server's page in the app tells the bridge a code the server took
+    (codeTaken) and asks it where the server refuses one (codeWasTaken), and
+    says it was used where the bridge answers true; a bridge before the
+    two calls leaves it to the page's own memory. The fake bridge's record
+    stands for the app's TakenCodes."""
+    names = [user_name(case, "appused"), user_name(case, "appolder")]
+    try:
+        watch.expected += [("/api/v1/login/second", 401)]
+        for older, name in zip((False, True), names):
+            secret, _ = factor_user(name)
+            page = own_page(new_context, guard, watch, app=APP_CARD, bridge_token=None, more={"codeCalls": False} if older else None, ready="card")
+            password_given(page, name)
+            code = totp_code(secret)
+            submit_code(page, code)
+            signed_in(page, name)
+            if older:
+                assert not bridge_calls(page, "codeTaken") and page.evaluate("typeof window.massimo.codeTaken") == "undefined", "no call in the older app"
+            else:
+                assert bridge_calls(page, "codeTaken") == [["codeTaken"]], "the code the server took told to the app"
+            sign_out_and_back_to_the_code(page, name)
+            submit_code(page, code)
+            says(page, "#login-second .second-error", "second.used", {"tries": 2})
+            assert bool(bridge_calls(page, "codeWasTaken")) is not older, "the app asked, an older one not"
+            # said late, once the bridge answered, the line has its × and the focus back in the field all the same (AP UiCleanup, Block 6)
+            assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
+            # a code never taken is wrong, whoever remembers
+            submit_code(page, wrong_totp(secret))
+            says(page, "#login-second .second-error", "second.wrong", {"tries": 1})
+    finally:
+        for name in names:
+            after_pages(lambda name=name: remove_user(name))
 
 
 def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard, after_pages):
