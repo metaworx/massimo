@@ -1,4 +1,4 @@
-# NOTE UnscaledWaits v1.0: block 4 deviations
+# NOTE UnscaledWaits v1.0: Block 4 deviations
 
 Where the guard of Block 4 reads less or more than the plan says,
 what the plan's lines below leave to stay,
@@ -12,17 +12,31 @@ and what stays open.
   so its timeout fails the test, with a message of its own,
   and a test that drops the result and checks nothing after it is for the review.
   "Still written by hand" in `docs/testing.md` names it among what the guard cannot check.
-- An elapsed-time guard is read only where its subject is a plain variable,
-  `time.Since(start) > d`.
+- An elapsed-time guard is read where its subject is `time.Since(start)`
+  of a plain variable, or a variable the function assigns from
+  `time.Since(start)` or `time.Now().Sub(start)` (`took := time.Since(start)`,
+  then `took > d`, also `if took := …; took > d`).
   The plan says `time.Since(x)`;
   `time.Since(row.At)`, the age of a time the product set, is no wait,
   and a rule that flagged it would ask for a comment that is not true.
-- The guard also follows the scale through a variable or a constant of the package
+  An elapsed time that a function returns (`took := s.stop(t)`)
+  and `time.Now().Sub(start)` compared at once are not read.
+- The guard follows the scale further than the plan,
+  and stricter:
+  through a variable or a constant of the package
   and through a function of another package (`testkit.LiveReplyTimeout()`),
-  and takes `pkg.Type.X` as a helper name.
+  but a name passes only where every value it takes is scaled
+  (a literal assigned in a closure, a parameter, a range variable fail it),
+  and a function only where every return is.
   The plan follows a variable of the same function only.
-  The wider reading finds the same waits on today's tree
-  and passes the same forms in a test written later.
+- The plan's `Gate for a hook that can hold` names a type.
+  The comments name its method, `Gate.Pass`, which the product's hook calls;
+  a comment may name a method (`Gate.Pass`, `Watch.Never`, `Watch.Await`)
+  or a function (`Scale`), as the module declares it.
+- The guard also reads `time.NewTimer`, `time.NewTicker`, `time.Tick`,
+  `context.WithTimeoutCause` and `WithDeadlineCause`,
+  and reads a package under the alias a file gives it.
+  The plan names none of them; no test file uses any of them today.
 - `internal/install/windows_exit_test.go`,
   the `time.After` of the child's ceiling,
   takes the comment instead of a rule for it:
@@ -38,7 +52,15 @@ and what stays open.
   a scale applied elsewhere,
   or a sleep inside a script a Go test writes.
   A hand polling loop is found as the `time.Sleep` or `time.After` inside it.
-- Two waits of that last kind stay as they are,
+- It reads a name as scaled where the scale is in it:
+  `min(testkit.Scale(d), 10*time.Millisecond)`,
+  a field of a struct that has one scaled field,
+  and a name assigned in another way (through a pointer,
+  or a package variable that a function sets) are not solved.
+- It does not see a method value (`sleep := time.Sleep`),
+  and a comment's helper may be any function or method of the module:
+  a bare name such as `String` passes.
+- Two waits inside a script a Go test writes stay as they are,
   in `tools/app-emulator/scripts_test.go`:
   the poll of 20 scans of 0.1 s in `TestSlotHoldHandsTheLocksToOneHolder`,
   which ends at once when the holder is found,
@@ -77,9 +99,3 @@ and what stays open.
 - The reasons in the comments are the analyses' own, reworded.
   Whether each is true, and each helper the closest one, is for the review:
   the guard reads only that the helper exists.
-
-## The plan's own files
-
-The plan's commit and the analysis of Block 1 were not pushed alone:
-they reach `main` with the pull requests of the lines below, as the plan says.
-This branch carries the plan's commit only.
