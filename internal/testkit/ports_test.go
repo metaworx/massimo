@@ -21,7 +21,7 @@ func acceptsOn(t *testing.T, ln net.Listener, addr string) {
 		}
 		got <- err
 	}()
-	c, err := net.DialTimeout("tcp", addr, time.Second)
+	c, err := net.DialTimeout("tcp", addr, Scale(time.Second))
 	if err != nil {
 		t.Fatalf("dial %s: %v", addr, err)
 	}
