@@ -13,7 +13,7 @@ has users, whose operator signs in after the turn; the kinds of target are
 the server's own."""
 import json
 
-from helpers import (OPERATOR_PASSWORD, assert_error_x, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in,
+from helpers import (OPERATOR_PASSWORD, assert_error_colour, assert_error_x, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in,
                      own_page, DIALOG_OPEN, OPEN_SERVER, owner_card, requests_noted)
 
 KEY = "# created: 2026-11-20T02:30:00Z\n# public key: age1placeholder\nAGE-SECRET-KEY-1NOTAREALKEY\n"
@@ -237,6 +237,7 @@ def test_refusals_and_back(new_context, case, watch, guard):
     page.locator("#new-box-key").fill(KEY)
     page.locator("#new-box-open").click()
     assert wait_until(page, "document.getElementById('new-box-msg').textContent.includes('does not open the backup')", 5), "the refusal said"
+    assert_error_colour(page, "#new-box-msg")
     assert page.locator("#new-box-plan").is_hidden() and page.locator("#new-box-start").is_disabled(), "no plan, no Start"
     answers["plan"] = dict(PLAN, refused="this server cannot restart itself")
     page.locator("#new-box-open").click()

@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, assert_error_x, ax_name, close_result, boxes, change_room, choose_dots, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, assert_error_colour, assert_error_x, ax_name, close_result, boxes, change_room, choose_dots, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
 ROOMS = "**/rooms?devices=all"
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
@@ -172,6 +172,14 @@ def test_listing_names_the_device(page, case, reads):
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=list] .repair-cost') !== null", 5), "the preview shown"
         assert names and names[-1] == [want], f"the preview read with the name offered: {names}"
         asked = len(names)
+        # a name of blanks only is no name: said in the form's line, in the error colour, and nothing is read
+        field.fill("   ")
+        listing.locator(".repair-device-name-form button[type=submit]").click()
+        note = listing.locator(".repair-name-note")
+        assert wait_until(page, "document.querySelector('.repair-item[data-repair=list] .repair-name-note')?.textContent === t('repair.nameRequired')", 5), \
+            f"the name asked for: {note.text_content()!r}"
+        assert_error_colour(page, ".repair-item[data-repair=list] .repair-name-note")
+        assert len(names) == asked, "and not read"
         field.fill("x" * 33)
         hint = listing.locator(".repair-name-long")
         assert hint.is_visible() and hint.inner_text() == page.evaluate("t('name.long', {n: 32})"), "a name too long marked as it is typed"

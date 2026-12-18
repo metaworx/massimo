@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_colour, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, sign_out_asked, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -100,6 +100,7 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages
         page.locator(SUBMIT).click()
         says(page, "#login-second .second-error", "second.wrong", {"tries": 2})
         assert field.input_value() == "", "the field emptied"
+        assert_error_colour(page, "#login-second .second-error", dialog="#login-dialog")
         assert_error_x(page, "#login-second .second-error", ["#login-second .second-cancel", SUBMIT], field="#login-code")
 
         field.fill(totp_code(secret))
@@ -547,6 +548,7 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
         page.locator(SEND).click()
         says(page, REFUSED, "factor.wrongCode")
         assert field.input_value() == "", "the field emptied"
+        assert_error_colour(page, REFUSED)
         assert_error_x(page, REFUSED, [".factor-form .factor-cancel", SEND], field="#me-factor-code")
         assert not factor_of(name)["enabled"], "nothing is on"
 
@@ -832,6 +834,7 @@ def test_a_one_time_code_signs_in_and_a_password_is_chosen(new_context, case, wa
         page = own_page(new_context, guard, watch, ready="card")
         at_the_code_sign_in(page, name, "aaaaa-aaaaa")
         says(page, "#login-code-error", "err.2fa_setup_code_wrong")
+        assert_error_colour(page, "#login-code-error", dialog="#login-dialog")
         page.locator("#login-one-time").fill(code)
         page.locator("#login-code-form button[type=submit]").click()
         page.locator("#login-code-again").wait_for()
@@ -1041,6 +1044,7 @@ def test_a_one_time_code_unlocks_only_this_time(new_context, case, watch, guard,
         page.locator("#unlock-code").fill("aaaaa-aaaaa")
         dialog.locator(".unlock-once").click()
         says(page, "dialog.unlock-ask .unlock-error", "err.2fa_setup_code_wrong")
+        assert_error_colour(page, "dialog.unlock-ask .unlock-error", dialog="dialog.unlock-ask")
         assert_error_x(page, "dialog.unlock-ask .unlock-error", ["dialog.unlock-ask .unlock-cancel", "dialog.unlock-ask .unlock-once", "dialog.unlock-ask .unlock-setup"],
                        field="#unlock-code")
         page.locator("#unlock-code").fill(code)

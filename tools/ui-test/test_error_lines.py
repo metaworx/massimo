@@ -12,7 +12,7 @@ dialogs' and forms' errors are checked where their tests make them
 (assert_error_x of the kit)."""
 import json
 
-from helpers import ASK_OPEN, assert_error_x, axe_results, wait_until
+from helpers import ASK_OPEN, assert_error_colour, assert_error_x, wait_until
 
 DIALOG = "dialog.password-ask"
 LINE = f"{DIALOG} .password-ask-error"
@@ -38,9 +38,9 @@ def said(page, text):
 
 def test_a_wrong_password_in_the_dialog_has_a_x(page, case, watch):
     """The dialog's line stands empty before a failure, in the tree with its
-    alert role and taking no room; a wrong password is said in it,
-    with a × that moves neither its buttons nor the focus from the field,
-    and axe finds nothing in the dialog; the × closes it and gives the
+    alert role and taking no room; a wrong password is said in it, in the
+    error colour, with a × that moves neither its buttons nor the focus
+    from the field, and axe finds nothing in the dialog; the × closes it and gives the
     focus back to the field, which the user has emptied, so that Send is
     off and cannot take it; the same words said again are a line again."""
     watch.expected += [("/api/v1/login", 401)]
@@ -59,8 +59,8 @@ def test_a_wrong_password_in_the_dialog_has_a_x(page, case, watch):
         # a wrong password stays in the field, selected; the user empties it: Send is off, and the control last used cannot take the focus back
         page.locator("#password-ask-input").fill("")
         assert page.locator(f"{DIALOG} button[type=submit]").is_disabled(), "Send is off with the field empty"
-        results = axe_results(page, DIALOG)
-        assert results.violations_count == 0, f"axe on the dialog with its error:\n{results.generate_report()}"
+        # the error colour, as an ordinary result line's error has it, in light and in dark, and axe finds nothing in the dialog in either
+        assert_error_colour(page, LINE, dialog=DIALOG)
         # the × is pressed: the line closes and the focus is back in the field
         assert_error_x(page, LINE, BOXES, field="#password-ask-input")
         assert page.evaluate(IDLE, LINE) == idle, "closed, it is the empty kept line again"

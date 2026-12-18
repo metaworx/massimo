@@ -974,6 +974,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   24 px to press, making nothing taller, and it took the focus from nobody;
   with `field` or `back` its × is then pressed and the focus is back there.
   ("A result line's ×")
+- `assert_error_colour`:
+  the shown error line is in the colour of an ordinary result line's error,
+  read in the same page, in light and in dark, and with `dialog` axe finds
+  nothing in the dialog in either.
+  ("A result line's ×")
 - `close_result`:
   a result line's × pressed and the line closed, waited for as the page
   closes it, and where `focus` is named the focus given back to it.
@@ -1510,6 +1515,17 @@ Block 7):
   it presses the × and waits for the line to be closed,
   gone from the page, hidden, or emptied where it is kept,
   never a click and a wait written out again.
+  `assert_error_colour` is what a test says of the colour of an error line
+  (AP UiCleanup, Block 6): an error that carries the class `bad` has the
+  colour of an ordinary result line's error, not the text's.
+  It is read in the same page, from `p.cubes-msg.bad` set beside the line
+  for the reading and taken away, in light and in dark in turn
+  (the theme put back), so that no colour is written into the test,
+  and the reading means something: the same probe without `bad`
+  is the text's colour, which must differ from it.
+  Each class a result line is drawn with has its own `.bad` rule in the
+  style sheet: a line of a new class is given one, and the test of the flow
+  that shows it a call of this helper.
 - **The repairs' routes** (`RepairStub` of `helpers.py`, by `safe_route`):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;

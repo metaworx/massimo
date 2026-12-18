@@ -3658,6 +3658,38 @@ def assert_error_x(page, line, boxes=(), field=None, back=None):
         close_result(page, line, back or field)
 
 
+def assert_error_colour(page, line, dialog=None):
+    """The shown error line (a result line that failed: the class bad) is
+    in the error colour, the colour of an ordinary result line's error,
+    in light and in dark (AP UiCleanup, Block 6): read in the same page
+    from a `p.cubes-msg.bad` set beside it for the reading and taken away,
+    and not the colour of the same text that did not fail (`p.cubes-msg`),
+    so that the reading means something, whatever token the colour is.
+    Where dialog (a selector) is given, axe finds nothing in it in either,
+    with the error shown; the line must be open then. The page's theme is
+    put back as it was."""
+    classes = page.locator(line).get_attribute("class").split()
+    assert "bad" in classes, f"{line} is an error line: {classes}"
+    theme_to = "(t) => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }"
+    probe = """(s) => { const line = document.querySelector(s);
+      const colour = (cls) => { const p = document.createElement('p'); p.className = cls;
+        p.style.cssText = 'position: fixed; visibility: hidden; pointer-events: none'; document.body.append(p);
+        const c = getComputedStyle(p).color; p.remove(); return c; };
+      return {line: getComputedStyle(line).color, error: colour('cubes-msg bad'), plain: colour('cubes-msg')}; }"""
+    was = page.evaluate("document.documentElement.dataset.theme || null")
+    try:
+        for theme in ("light", "dark"):
+            page.evaluate(theme_to, theme)
+            got = page.evaluate(probe, line)
+            assert got["error"] != got["plain"], f"the reading means something in {theme}: an error's colour is not the text's: {got}"
+            assert got["line"] == got["error"], f"{line} is in the error colour in {theme}: {got}"
+            if dialog:
+                results = axe_results(page, dialog)
+                assert results.violations_count == 0, f"axe on {dialog} with its error, in {theme}:\n{results.generate_report()}"
+    finally:
+        page.evaluate(theme_to, was)
+
+
 def open_house(page):
     """The House panel opened with AUTO."""
     page.locator("#house-auto").click()
