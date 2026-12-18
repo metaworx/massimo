@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"maps"
 	"net"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -522,14 +521,11 @@ func TestUpdatePostsOneAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range codes {
 		wg.Go(func() {
-			r, _ := http.NewRequest("POST", ts.URL+"/api/v1/update", strings.NewReader("{}"))
-			r.Header.Set("Authorization", "Bearer secret")
-			resp, err := http.DefaultClient.Do(r)
+			resp, _, err := testkit.TryRequest(ts.URL, "POST", "/api/v1/update", "secret", "{}", testkit.WithoutContentType())
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			resp.Body.Close()
 			codes[i] = resp.StatusCode
 		})
 	}

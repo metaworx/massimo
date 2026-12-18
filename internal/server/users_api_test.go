@@ -8,9 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
@@ -1572,19 +1570,8 @@ func TestUsersPasswordNames(t *testing.T) {
 	users := "/api/v1/users"
 	call := func(method, path, host, body string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer secret")
-		req.Header.Set("Content-Type", "application/json")
-		if host != "" {
-			req.Host = host
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
+		resp, text := testkit.Request(t, ts.URL, method, path, "secret", body, testkit.WithHost(host))
+		return resp.StatusCode, text
 	}
 	const said = "password: contains the user's or the server's name"
 	refused := func(what string, code int, text string) {

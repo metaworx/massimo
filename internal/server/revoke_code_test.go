@@ -397,14 +397,7 @@ func TestRevokeCodeAtFirstUse(t *testing.T) {
 
 	use := func(from string) store.Token {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/me", nil)
-		req.Header.Set("Authorization", "Bearer secret")
-		req.Header.Set("X-Forwarded-For", from)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := callWith(t, ts, "GET", "/api/v1/me", "secret", "", map[string]string{"X-Forwarded-For": from})
 		if resp.StatusCode != 200 {
 			t.Fatalf("the file's key from %s: %d", from, resp.StatusCode)
 		}

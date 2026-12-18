@@ -33,16 +33,11 @@ const ecoLine = "s:AAARAAAACgENBisiPQkHGAM="
 // backupOf downloads the Cube's backup through the API.
 func backupOf(t *testing.T, ts *httptest.Server) *backup.File {
 	t.Helper()
-	resp, err := http.Get(ts.URL + "/api/v1/cubes/KEQ0000100/backup")
-	if err != nil {
-		t.Fatal(err)
+	code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/backup", "", "")
+	if code != 200 {
+		t.Fatalf("backup: %d", code)
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("backup: %d %v", resp.StatusCode, err)
-	}
-	f, err := backup.Unmarshal(data, false)
+	f, err := backup.Unmarshal([]byte(text), false)
 	if err != nil {
 		t.Fatal(err)
 	}

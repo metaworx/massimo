@@ -242,13 +242,7 @@ func TestRequestsWithoutTokenAreNotCounted(t *testing.T) {
 		t.Fatalf("right token after requests without one: %d", r.StatusCode)
 	}
 	emptyBearer := func() int {
-		req, _ := http.NewRequest("GET", cubes, nil)
-		req.Header.Set("Authorization", "Bearer ")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := callWith(t, ts, "GET", "/api/v1/cubes", "", "", nil)
 		return resp.StatusCode
 	}
 	for i := 0; i < 3; i++ {
@@ -433,16 +427,7 @@ func TestGuessedBearerBesideALiveTokenCounts(t *testing.T) {
 	stream := ts.URL + "/api/v1/cubes/KEQ0000100/events?token=secret"
 	try := func(bearer string) *http.Response {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Second))
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, "GET", stream, nil)
-		req.Header.Set("Authorization", "Bearer "+bearer)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp
+		return send(t, "GET", stream, bearer)
 	}
 	for i := 0; i < DefaultAuthFailures; i++ {
 		if r := try("wrong-token"); r.StatusCode != 401 || r.Header.Get("Deprecation") != "" {
