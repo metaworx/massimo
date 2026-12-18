@@ -70,10 +70,7 @@ func openBoxOptions(t *testing.T, dir string) Options {
 // with the token's header only where token is not "" and no content type.
 func lanCall(t *testing.T, ts string, method, path, token string, body []byte) (int, string) {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(map[string]string{"X-Forwarded-For": "192.168.1.20"})}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(map[string]string{"X-Forwarded-For": "192.168.1.20"}), testkit.WithoutEmptyToken()}
 	resp, text := testkit.Request(t, ts, method, path, token, string(body), opts...)
 	return resp.StatusCode, text
 }

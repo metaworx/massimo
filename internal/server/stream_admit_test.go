@@ -53,10 +53,7 @@ func (r *rig) lateTicket(ticket, what string) {
 // the token's header only where token is not "" and no content type.
 func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithHeaders(headers)}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithHeaders(headers), testkit.WithoutEmptyToken()}
 	resp, _ := testkit.Request(t, ts.URL, "GET", "/api/v1/cubes/KEQ0000100/events"+query, token, "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()

@@ -26,10 +26,7 @@ import (
 // 200 is decoded into v, where v is not nil, and the status comes back.
 func getJSON(t *testing.T, ts *httptest.Server, token, path string, v any) int {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType()}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
 	resp, text := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	if v != nil && resp.StatusCode == 200 {
 		if err := json.NewDecoder(strings.NewReader(text)).Decode(v); err != nil {
@@ -286,10 +283,7 @@ func TestHSTSAndHealthzTLS(t *testing.T) {
 	st := certs.Status{Source: "files", Names: []string{"massimo.example.net"}, NotAfter: time.Now().Add(24 * time.Hour).Truncate(time.Second), Fingerprint: "SHA256:00:11"}
 	header := func(ts *httptest.Server, token, path string) (string, map[string]any) {
 		t.Helper()
-		opts := []testkit.RequestOption{testkit.WithoutContentType()}
-		if token == "" {
-			opts = append(opts, testkit.WithoutToken())
-		}
+		opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
 		resp, text := testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 		var body map[string]any
 		json.NewDecoder(strings.NewReader(text)).Decode(&body)

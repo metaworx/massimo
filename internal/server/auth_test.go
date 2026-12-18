@@ -87,10 +87,7 @@ func TestTicketStore(t *testing.T) {
 // header only where token is not "" and no content type.
 func send(t *testing.T, method, url, token string) *http.Response {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.HeadersOnly()}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.HeadersOnly(), testkit.WithoutEmptyToken()}
 	resp, _ := testkit.Request(t, url, method, "", token, "", opts...)
 	return resp
 }

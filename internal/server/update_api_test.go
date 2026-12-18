@@ -78,10 +78,7 @@ func updateServerWith(t *testing.T, token string, o UpdateOptions) (*httptest.Se
 // token's header only where token is not "", and no content type.
 func call(t *testing.T, ts *httptest.Server, method, token string) (int, map[string]any) {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType()}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
 	resp, text := testkit.Request(t, ts.URL, method, "/api/v1/update", token, "{}", opts...)
 	var out map[string]any
 	json.NewDecoder(strings.NewReader(text)).Decode(&out)

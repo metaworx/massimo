@@ -164,10 +164,7 @@ func TestProxiedURL(t *testing.T) {
 	owner := userToken(t, st, "boss", store.RoleOwner)
 	call := func(path, token string, h map[string]string) {
 		t.Helper()
-		opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(h)}
-		if token == "" {
-			opts = append(opts, testkit.WithoutToken())
-		}
+		opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(h), testkit.WithoutEmptyToken()}
 		testkit.Request(t, ts.URL, "GET", path, token, "", opts...)
 	}
 	https := map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "massimo.example.net", "X-Forwarded-Port": "443"}

@@ -156,10 +156,7 @@ func (c logCursor) read(t testing.TB) []event {
 // and no content type.
 func (c logCursor) page(t testing.TB, path string) []event {
 	t.Helper()
-	opts := []testkit.RequestOption{testkit.WithoutContentType()}
-	if c.token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
 	resp, body := testkit.Request(t, c.ts.URL, "GET", path, c.token, "", opts...)
 	switch resp.StatusCode {
 	case http.StatusOK:

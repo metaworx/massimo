@@ -133,10 +133,7 @@ func endToken(t *testing.T, st *store.Store, id int64) {
 // it is one, and the answer's headers are all that is waited for.
 func callAPI(t *testing.T, ts *httptest.Server, method, path, token, body string) (int, string) {
 	t.Helper()
-	var opts []testkit.RequestOption
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutEmptyToken()}
 	if body == "" {
 		opts = append(opts, testkit.WithoutContentType())
 	}

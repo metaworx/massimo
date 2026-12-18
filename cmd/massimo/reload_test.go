@@ -1077,10 +1077,7 @@ func startServe(t *testing.T, settingsFile, data string, args ...string) *builtS
 func get(t *testing.T, url, token string) (int, string) {
 	t.Helper()
 	// no content type, and a token's header only where there is a token
-	opts := []testkit.RequestOption{testkit.WithoutContentType()}
-	if token == "" {
-		opts = append(opts, testkit.WithoutToken())
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
 	resp, text := testkit.Request(t, url, http.MethodGet, "", token, "", opts...)
 	return resp.StatusCode, text
 }
