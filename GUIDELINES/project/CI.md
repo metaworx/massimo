@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.107.0)
+# Massimo — CI Conventions (v1.108.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2342,10 +2342,15 @@ The page's QR code, `packaging/site/fdroid-qr.svg`, is committed with the certif
 and `packaging/fdroid/test.sh`, which CI's Debian package job runs, fails
 where the certificate is committed without it.
 
-The repository's code is on `maint/0.18` first, and `main`'s site build
-does not know it: a deploy from `main` (the devel build, the nightly build)
-would put a site without `fdroid/repo/` online once a release carries an index.
-The upward merge of `maint/0.18` into `main` therefore comes before the next 0.18 tag.
+The repository's code reached `main` with the upward merge of `maint/0.18`
+(AP MobileApp v2.0, Block 23), before the next 0.18 tag.
+A deploy from `main` builds the site with `--fdroid-index newest`,
+as every run does that is no release:
+the devel build, the nightly build, a push of the site's documents alone.
+Once a release carries an index,
+`fdroid/repo/` is the one of the numbered release whose index was made last,
+as the paragraph above has it,
+and the site keeps the repository.
 
 ## 7. Runner Constraints
 

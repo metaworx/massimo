@@ -936,10 +936,10 @@ and the secrets above (the commands are `keytool -genkeypair` and
 The QR code of the page is drawn from the certificate's fingerprint (below):
 it is committed together with the certificate, in the same commit, and
 `packaging/fdroid/test.sh` fails where the certificate is committed without it.
-The repository's code is on `maint/0.18` first, and `main`'s site build does
-not know it: once a release carries an index, a site built from `main` would be
-deployed without `/fdroid/repo/`.
-So the upward merge of `maint/0.18` into `main` comes before the next 0.18 tag.
+The repository's code reached `main` with the upward merge of `maint/0.18`
+(AP MobileApp v2.0, Block 23), before the next 0.18 tag,
+so that a site built from `main` keeps `/fdroid/repo/` too,
+from the newest index, once a release carries one (see "On the site", below).
 
 The repository's fingerprint, the one the page shows and F-Droid's app asks
 a user to compare, is the SHA-256 of that certificate's DER form;
@@ -1107,10 +1107,10 @@ It holds:
   deploys nothing: `build.sh` ends in exit 1, and the apt repository and the docs are not
   deployed either.
   A failed F-Droid job is another case: the site then takes the newest index.
-  The code of the repository is on `maint/0.18` first, and `main`'s `build.sh` does
-  not know it, so a site built from `main` would be deployed without `/fdroid/repo/`
-  once a release carries an index: the upward merge of `maint/0.18` into `main` comes
-  before the next 0.18 tag.
+  The code of the repository reached `main` with the upward merge of `maint/0.18`
+  (AP MobileApp v2.0, Block 23), before the next 0.18 tag,
+  so a site built from `main` has `/fdroid/repo/` too, from the newest index,
+  once a release carries one.
   Runs of the site are not serialised across refs: a nightly run that listed the
   releases just before a release attached its index can deploy after that release's
   site, and the older index is then on the site until the next deploy, which fixes it.
