@@ -40,7 +40,7 @@ func setupWith(t *testing.T, mod func(*fakecube.Server)) (*fakecube.Server, *Pro
 	testkit.Ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
-	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second})
+	p := New(Options{Client: c, Queue: q, ReplyTimeout: testkit.Scale(5 * time.Second)})
 	t.Cleanup(cancel)
 	return fc, p, c, ctx
 }
@@ -858,7 +858,7 @@ func TestProxyPairing(t *testing.T) {
 	testkit.Ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
-	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second})
+	p := New(Options{Client: c, Queue: q, ReplyTimeout: testkit.Scale(5 * time.Second)})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

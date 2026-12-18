@@ -21,7 +21,7 @@ func TestQueueCommandWaitsForAPollInFlight(t *testing.T) {
 	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: 5 * time.Second})
+	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: testkit.Scale(5 * time.Second)})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
 	q := NewQueue(c, Options{Gap: time.Millisecond})
