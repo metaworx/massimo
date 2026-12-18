@@ -44,6 +44,7 @@ var serialTests = map[string]string{
 	"TestSettingsReloaderDropsKeepOpen":     "unsets settings variables (unsetForTest) and reloads a settings file into the environment",
 	"TestStartChecksCoverTheStart":          "clears the Cube variables and sets each case's settings in the environment, where the check of the Cubes reads them (serve.FileCubes); its runs of the built massimo are parallel subtests",
 	"TestLinkCommand":                       "sets MASSIMO_DATA and the TLS variables, swaps linkInterfaces",
+	"TestLinkCommandProxyCertHost":          "sets MASSIMO_DATA, MASSIMO_PUBLIC_URL, MASSIMO_PROXY_CERTS and the TLS variables, swaps linkInterfaces",
 	"TestTLSCommand":                        "sets MASSIMO_DATA and the TLS variables",
 	"TestTLSLocalNamesCommands":             "sets MASSIMO_DATA and the TLS variables",
 	"TestTLSSelfSignedAnnouncedName":        "sets MASSIMO_DATA and the TLS variables",
