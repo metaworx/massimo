@@ -787,8 +787,8 @@ beside a Python package:
   under it are installed into a virtual environment from
   `requirements.txt`, pinned by version and hash;
   the app's name and texts in English and German are kept once in
-  `fastlane/metadata/android/` at the root of the repository,
-  the layout F-Droid's own build reads.
+  `app/android/fastlane/metadata/android/`, in Fastlane's layout,
+  where `publish.sh` reads them (`--metadata` names another directory).
   It writes `repo/`, unsigned, and `apks.tsv`.
 - `sign.sh`, with the key and without fdroidserver, which takes nothing on
   trust that the first job made:

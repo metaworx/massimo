@@ -417,7 +417,7 @@ cmp -s "$root/internal/server/ui/brand/tile-192.png" "$pub/repo/icons/icon.png" 
 # The index: the two versions, the newer one marked as an update beyond the
 # suggested version (what F-Droid's app offers beta-minded users only), its
 # address, the app's name and the texts of both locales, as they are kept.
-python3 -I - "$pub/repo" "$code_stable" "$code_alpha" "$root/fastlane/metadata/android" <<'PY' || fail "the index is not the one the releases give (above)"
+python3 -I - "$pub/repo" "$code_stable" "$code_alpha" "$root/app/android/fastlane/metadata/android" <<'PY' || fail "the index is not the one the releases give (above)"
 import hashlib
 import json
 import os
@@ -525,7 +525,7 @@ STUB_DIR=$bad refuses "a repository of no app" "carries massimo-android.apk" pub
 refuses "a certificate that is no RSA key's" "RSA key" publish "$work/r9" --cert "$keys/release.pem"
 refuses "an output directory that holds a repository" "holds a repository already" publish "$pub"
 mkdir -p "$work/long-texts"
-cp -R "$root/fastlane/metadata/android/." "$work/long-texts/"
+cp -R "$root/app/android/fastlane/metadata/android/." "$work/long-texts/"
 head -c 4100 /dev/zero | tr '\0' 'x' >"$work/long-texts/de-DE/full_description.txt"
 refuses "a text beyond F-Droid's limit" "limit is 4000" publish "$work/r10" --metadata "$work/long-texts"
 for s in publish sign; do
@@ -1721,7 +1721,7 @@ diff -r "$signed/fdroid/repo" "$work/site-f/fdroid/repo" >/dev/null || fail "the
 iconic=$(new_stub iconic)
 add_release "$iconic" v0.18.0-alpha.3 "$(mkapk ch.metaworx.massimo "$code" "$name" app 0 icon)"
 meta_images=$work/meta-images
-cp -R "$root/fastlane/metadata/android" "$meta_images"
+cp -R "$root/app/android/fastlane/metadata/android" "$meta_images"
 mkdir -p "$meta_images/en-US/images/phoneScreenshots"
 cp "$root/internal/server/ui/brand/tile-192.png" "$meta_images/en-US/images/icon.png"
 cp "$root/internal/server/ui/brand/tile-512.png" "$meta_images/en-US/images/featureGraphic.png"
