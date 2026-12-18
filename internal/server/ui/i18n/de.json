@@ -2227,7 +2227,7 @@
 
   "apartments.title": "Wohnungen",
   "help.apartments": "Eine Wohnung ist eine Gruppe von Räumen mit einem Schlüssel, einem kurzen Namen für die Leute, in der später Gäste wohnen. Eine Wohnung fügst du im Menü ⋯ hinzu, dann legst du ihre Räume hinein; ein Raum wird als verloren angezeigt, wenn der Raum selbst oder sein Cube entfernt wurde oder eine Wiederherstellung ihn ausgelassen hat, bis du ihn herausnimmst. Aufenthalte, die Daten, in denen ein Gast in einer Wohnung ist, kommen später dazu: vorerst verwaltet diese Seite nur die Wohnungen und ihre Räume.",
-  "apartments.text": "Eine Wohnung fasst Räume Ihrer Cubes und die Benutzer zusammen, die darin wohnen, von Datum zu Datum.",
+  "apartments.text": "Eine Wohnung fasst Räume deiner Cubes und die Benutzer zusammen, die darin wohnen, von Datum zu Datum.",
   "apartments.none": "Noch keine Wohnung.",
   "apartments.add": "Wohnung hinzufügen …",
   "apartments.create": "Anlegen",
@@ -2252,7 +2252,7 @@
   "apartments.current.other": "{n} laufende Aufenthalte",
   "apartments.coming.one": "{n} kommender Aufenthalt",
   "apartments.coming.other": "{n} kommende Aufenthalte",
-  "apartments.lostNotice": "Ein Raum dieser Wohnung ist weg: Der Raum oder sein Cube wurde entfernt, oder eine Wiederherstellung hat ihn ausgelassen. Nehmen Sie ihn aus der Wohnung, damit dieser Hinweis verschwindet.",
+  "apartments.lostNotice": "Ein Raum dieser Wohnung ist weg: Der Raum oder sein Cube wurde entfernt, oder eine Wiederherstellung hat ihn ausgelassen. Nimm ihn aus der Wohnung, damit dieser Hinweis verschwindet.",
   "apartments.roomsTitle": "Räume",
   "apartments.roomsNone": "Noch kein Raum in dieser Wohnung.",
   "apartments.roomAdd": "Raum hinzufügen …",
@@ -3816,5 +3816,24 @@
   "names.failed": "Der Name auf {language} wurde nicht gespeichert: {error}",
   "names.removed": "Der Name auf {language} wurde gelöscht.",
   "names.removeFailed": "Der Name auf {language} wurde nicht gelöscht: {error}",
-  "names.readFailed": "Die Namen in anderen Sprachen konnten nicht gelesen werden: {error}"
+  "names.readFailed": "Die Namen in anderen Sprachen konnten nicht gelesen werden: {error}",
+
+  "nav.stays": "Meine Aufenthalte",
+  "stays.hint": "Die für dich eingetragenen Aufenthalte. Die Zeiten sind die Ortszeit der Wohnung.",
+  "stays.empty": "Du hast keinen Aufenthalt.",
+  "stays.removed": "Entfernte Wohnung",
+  "stays.current": "Laufend",
+  "stays.coming": "Bevorstehend",
+  "stays.past": "Vergangen",
+  "stays.span": "{start} bis {end}",
+  "stays.from": "Ab {start}",
+  "stays.until": "Bis {end}",
+  "stays.noDates": "Ohne Datum",
+  "stays.zone": "Ortszeit, {zone}",
+  "stays.loadFailed": "Die Aufenthalte konnten nicht gelesen werden: {error}",
+  "stays.choose": "Wähle deine Wohnung",
+  "stays.noCurrent": "Du hast zurzeit keinen Aufenthalt.",
+  "stays.noneYet": "Du hast noch keine Wohnung.",
+  "stays.next": "Dein nächster Aufenthalt ist in {apartment}. Beginn: {start} (Ortszeit, {zone}).",
+  "stays.show": "Meine Aufenthalte anzeigen"
 }

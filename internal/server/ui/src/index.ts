@@ -39,6 +39,8 @@ import type { RoomsPart } from "./rooms";
 import { signedOut as apartmentsSignedOut } from "./apartments";
 import { signedOut as integrationsSignedOut } from "./integrations";
 import { signedOut as signinSignedOut } from "./signin";
+import { signedOut as staysSignedOut } from "./stays";
+import type { StaysPart } from "./stays";
 import type { SignInPart } from "./signin";
 import { serverEvent as softwareEvent, signedOut as softwareSignedOut } from "./software";
 import { serverEvent as maintenanceEvent, signedOut as maintenanceSignedOut } from "./maintenance";
@@ -113,7 +115,7 @@ export interface MassimoParts {
    * link shown and its messages (profile/), the passwords typed there
    * going with its part, and the scheme editor with its draft (prefs/),
    * and the notifications' rules, devices, the name typed and a save
-   * still waiting (notify/), and the log's lines, the filter typed, its
+   * still waiting (notify/), and the user's stays (stays/), and the log's lines, the filter typed, its
    * users, the commands' details and every Cube's rooms (log/), and the
    * sign-in card's choice still waited for and its lines, with what the
    * notice of failed sign-ins settled and whose hiding it read (signin/).
@@ -172,6 +174,8 @@ export interface MassimoParts {
   rooms: RoomsPart;
   /** Maintenance → Software update (software/). */
   software: SoftwarePart;
+  /** A user bounded by a stay: what Rooms says where it is in no apartment, and 👤 → My stays (stays/). */
+  stays: StaysPart;
   /** System settings → Users: the password sign-in and a panel per user (admin/). */
   users: UsersPart;
   /** The sign-in's card, what askLogin of login.js hands it and the app's status for it (signin/). */
@@ -262,6 +266,7 @@ register("signedOut", () => {
   profileSignedOut();
   prefsSignedOut();
   notifySignedOut();
+  staysSignedOut();
   logSignedOut();
   // the sign-in card last: the session's number and who was in go first (D211), the regions' data after
   // them, and only then the card's own lines, which the next opening shows

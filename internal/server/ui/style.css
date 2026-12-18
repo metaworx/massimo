@@ -1484,6 +1484,13 @@ button.subtle { color: var(--muted); }
 .home-notice p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .home-notice .home-notice-title { font-weight: 600; }
 .home-notice button { margin-top: 4px; }
+.stay-choice-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.stays-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.stay-row:first-child { border-top: 0; }
+.stay-apartment { font-weight: 600; overflow-wrap: anywhere; }
+.stay-when, .stay-zone { grid-column: 1 / -1; }
+.stay-past .stay-apartment { font-weight: 400; }
 
 /* The setpoint row (Tile.tsx): a grid of IS, SET and the chevrons, IS
    at the tile's left edge under the room's name, the chevrons at its
@@ -2570,7 +2577,7 @@ massimo-week-program { display: contents; }
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
 .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-apartments .needs-apartments, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
-.no-system .needs-system, .no-maint .needs-maint,
+.no-system .needs-system, .no-maint .needs-maint, .no-stays .needs-stays,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
 .no-lock.no-structure.no-repair .room .menu { display: none; }
 

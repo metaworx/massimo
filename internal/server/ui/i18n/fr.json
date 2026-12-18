@@ -3818,5 +3818,24 @@
   "names.failed": "Le nom en {language} n'a pas été enregistré : {error}",
   "names.removed": "Le nom en {language} a été supprimé.",
   "names.removeFailed": "Le nom en {language} n'a pas été supprimé : {error}",
-  "names.readFailed": "Les noms dans d'autres langues n'ont pas pu être lus : {error}"
+  "names.readFailed": "Les noms dans d'autres langues n'ont pas pu être lus : {error}",
+
+  "nav.stays": "Mes séjours",
+  "stays.hint": "Les séjours enregistrés pour vous. Les heures sont l'heure locale du logement.",
+  "stays.empty": "Vous n'avez aucun séjour.",
+  "stays.removed": "Logement supprimé",
+  "stays.current": "En cours",
+  "stays.coming": "À venir",
+  "stays.past": "Passé",
+  "stays.span": "Du {start} au {end}",
+  "stays.from": "À partir de {start}",
+  "stays.until": "Jusqu'à {end}",
+  "stays.noDates": "Sans dates",
+  "stays.zone": "Heure locale, {zone}",
+  "stays.loadFailed": "Les séjours n'ont pas pu être lus : {error}",
+  "stays.choose": "Choisissez votre logement",
+  "stays.noCurrent": "Vous n'avez pas de séjour en cours.",
+  "stays.noneYet": "Vous n'avez pas encore de logement.",
+  "stays.next": "Votre prochain séjour est dans le logement {apartment}. Début : {start} (heure locale, {zone}).",
+  "stays.show": "Afficher mes séjours"
 }

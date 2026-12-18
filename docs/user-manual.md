@@ -633,6 +633,47 @@ and its rooms are listed;
 only a Cube that is not served, or that the server has not read since it started,
 shows none.
 
+### What a guest sees
+
+A guest is a user with a stay of any date in an apartment,
+or whose role has the guest flag (the built-in **guest** has it),
+or who was made by a guest, whose own stays then bound it.
+It needs no `apartments` capability to see its apartment, but it does need `read`.
+The page never offers it the list of all apartments: it is shown its own.
+
+- **One apartment.**
+  A guest with one current stay lands in that apartment when the page opens,
+  and sees its rooms as in "Looking at an apartment's rooms".
+  The Cube choice lists that apartment alone, under **Apartments**.
+- **Several apartments.**
+  A guest with stays in more than one apartment at once
+  is asked **Choose your apartment**, with a button for each.
+  The page shows the one it chose last, and again after a reload,
+  as long as it is still the guest's.
+- **No current stay.**
+  A guest between two stays, or before its first, is told
+  **You have no current stay.**
+  If a stay is coming, the notice says in which apartment it is
+  and when it starts, in the apartment's local time.
+  **Show my stays** leads to the list.
+  A guest that has no stay at all is told it has **no apartment yet**.
+- **My stays.**
+  On the personal page (☰ → Personal settings), the card **My stays**
+  lists the guest's own stays, current first, then the coming ones, then the past ones.
+  Each shows the apartment's name, whether it is current, coming or past,
+  and its dates in the apartment's local time.
+  A stay of an apartment that was removed says **Removed apartment**.
+  The list is read-only: whoever set the stays up changes them.
+- **When a stay ends.**
+  At the end (or start) of a stay the page reads who is signed in again by itself,
+  without a reload.
+  A guest in an apartment whose stay is over leaves it
+  and is told it has no current stay,
+  or is put into the one apartment it has left.
+  The same happens when the server ends the page's streams because the stays changed.
+  A guest may sign in before and after its stay,
+  to see its own settings and its stays.
+
 ### The proxy on a shared LAN
 
 The server's proxy ([proxy.md](proxy.md)) answers the LAN as a Cube does,

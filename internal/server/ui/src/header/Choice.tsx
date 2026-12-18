@@ -17,14 +17,14 @@
  * and shows what a poll brings.
  */
 
-import type { Apartment, Cube } from "../api";
+import type { Cube } from "../api";
 import { CubeIcon, CubeSign, chosenCube, cubeEntry } from "../model/cube";
 import { Picker, type PickEntry } from "../shared/menu";
 import { KindIcons, problemKinds } from "../shared/problems";
 import { discoverCubes } from "./send";
-import { apartments, discovery, loadApartments } from "./store";
+import { discovery, type Listed, listed, loadApartments } from "./store";
 import { APARTMENT_ICON, Icon } from "../shared/icon";
-import { can } from "../shared/me";
+import { can, scopeOf } from "../shared/me";
 import { useLook } from "../shared/look";
 
 /** DISCOVER is the value of the entry that searches the LAN. */
@@ -67,14 +67,14 @@ function entryOf(c: Cube): PickEntry {
 const APT = "apt:";
 
 /** aptEntry is an apartment's entry: the house, its name (its key without one), its key under it where it has a name. */
-function aptEntry(a: Apartment): PickEntry {
+function aptEntry(a: Listed): PickEntry {
   return { value: APT + a.uid, label: a.name || a.key, sub: a.name ? a.key : "", icon: <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" /> };
 }
 
 /** pick acts on a choice: the search, the app's servers, a found Cube's way to System settings, an apartment, or the Cube chosen. */
 function pick(v: string): void {
   if (v.startsWith(APT)) {
-    const a = apartments.value.find((x) => APT + x.uid === v);
+    const a = listed().find((x) => APT + x.uid === v);
     selectApartment(v.slice(APT.length), a ? a.name || a.key : "");
   } else if (v === DISCOVER) discoverCubes();
   else if (v === SERVERS) connectOf()?.().catch(() => {});
@@ -96,10 +96,11 @@ function pick(v: string): void {
 export function Choice() {
   useLook();
   const entries: PickEntry[] = state.cubes.map(entryOf);
-  // a holder of apartments and read only (the routes need both, until a stay's scope bounds the view)
-  if (can("apartments") && can("read") && apartments.value.length) {
+  // a holder of apartments and read (the routes need both), or a user bounded by a stay or its maker, with its own apartments from me.scope
+  const own = listed();
+  if ((can("apartments") || scopeOf()) && can("read") && own.length) {
     entries.push({ group: t("header.apartments") });
-    entries.push(...apartments.value.map(aptEntry));
+    entries.push(...own.map(aptEntry));
   }
   if (state.found.length) {
     entries.push({ group: t("discover.group") });

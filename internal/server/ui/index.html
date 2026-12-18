@@ -198,6 +198,9 @@
   <!-- The home notice on Rooms: why it shows nothing, or only what the server last had, shown by home.js renderHomeNotice, its content a part (ui/src/header/HomeNotice.tsx). -->
   <div id="home-notice" class="notice home-notice hidden" role="status"></div>
 
+  <!-- What Rooms says to a user bounded by a stay or its maker while it is in no apartment: the choice among its apartments, or that it has no current stay (ui/src/stays/Home.tsx). -->
+  <div id="stay-home" class="part-slot"></div>
+
   <!-- Personal settings, the page 👤 opens: its row kept at the top under
        the header, with who is signed in, Sign out (or Forget key, none on
        an open server) and the sections menu (ui/src/chrome/Bar.tsx), and
@@ -233,6 +236,15 @@
           <div id="appearance" class="appearance"></div>
           <!-- partials: prefs -->
         </div>
+      </section>
+
+      <!-- My stays: the user's own stays, read-only, a part (ui/src/stays/) drawn into #stays-sec; for a user that holds stays alone (needs-stays) -->
+      <section id="stays" class="tile section-card half stays-page needs-stays" data-icon="icon-house" aria-labelledby="stays-title">
+        <header class="tile-head section-head">
+          <h3 id="stays-title"><button type="button" class="section-fold" aria-expanded="true" aria-controls="stays-sec"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><svg class="ni section-icon" aria-hidden="true"><use href="#icon-house"/></svg><span class="section-title" data-i18n="nav.stays">My stays</span></button></h3>
+          <span class="section-menu"></span>
+        </header>
+        <div id="stays-sec" class="section-body settings-body"></div>
       </section>
 
       <!-- Notifications: which events notify the user, and where, a part (ui/src/notify/) drawn into #notify-sec -->

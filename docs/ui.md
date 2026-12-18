@@ -4881,6 +4881,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
+| My stays, and what Rooms says to a user a stay bounds | `stays/` | `#stays-sec`, `#stay-home` | `stays.follow` (app.js followScope) |
 | the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
@@ -5465,6 +5466,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; disabled until the setting is read (`useSetRow`'s `unread`); the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes, kind }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
+| `fmtLocal` | `time.ts` | a stay's local date-time (`YYYY-MM-DDTHH:MM`, in its apartment's zone) as date and time in the page's language, the hour of 24, the digits as given and shifted by no zone (My stays, the home screen's next stay) | `local` |
 | `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications, a message's) | `iso` |
 | `fmtShortTime` | `time.ts` | an instant (ms) as day, month and time in the page's language, the hour of 24 (a badge's "since", a time in a notice); the plain scripts call `MassimoParts.fmtShortTime` | `ms` |
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
@@ -5834,7 +5836,11 @@ The Cube choice (`header/Choice.tsx`) lists the apartments
 and where the page restores an apartment, through `MassimoParts.header.loadApartments`;
 not with the poll, which reads the Cubes and the rooms alone)
 in a group of their own after the Cubes, for a holder of `apartments` and `read`
-(the routes need both), each value `apt:<uid>`, its icon the window
+(the routes need both), or, for a user a stay or its maker bounds
+(`me.scope` is not null; see "The page of a user a stay bounds" below),
+the apartments of `me.scope.apartments` alone, which the choice reads from who is in
+(`listed()` of `header/store.ts`) and never from the list route,
+each value `apt:<uid>`, its icon the window
 (`APARTMENT_ICON` of `shared/icon.tsx`: the house is the Rooms button's,
 beside the choice, and the House tile shows the same).
 Choosing one calls `selectApartment(uid, name)` of `app.js`,
@@ -5848,7 +5854,9 @@ the Apartments card (after a rename) call it.
 A sign-out forgets `state.apt` with the rest of the data (`clearCubeData`),
 its choice stored; the page's start, a sign-in and the sign-in after a sign-out
 settle it by who is in (`settleApartment`): kept for a holder of `apartments`
-and `read`, dropped for another.
+and `read`, dropped for another; for a user `me.scope` bounds, kept while it is
+among `me.scope.apartments`, else the one apartment it has where it has one alone,
+else none.
 The home notice of the Cube chosen last is hidden above an apartment's rooms.
 `state.roomsOf` is `apt:<uid>` then, and `loadRooms` reads
 `GET …/apartments/{id}/rooms?devices=all` (`fetchApartmentRooms`:
@@ -5856,7 +5864,73 @@ no devices without a room, `#unlisted` hidden) in place of the Cube's.
 A read or ticket answered 404, or 403 with the code `capability_required`
 (the apartment is gone or no longer the caller's), leaves the view
 (`leavesApartment`): `apartmentGone` reads who is in and the choice's list again
-and shows the Cube chosen last; any other 403 keeps the choice.
+and shows the one apartment a bounded user has now, else the Cube chosen last;
+any other 403 keeps the choice.
+**The page of a user a stay bounds** (AP Apartments v1.4, Block 9, part 9f)
+is drawn from `me.scope`, `me.scope_until` and `me.has_stays` of `GET /api/v1/me`
+and from `GET /api/v1/me/stays`
+(`scopeOf` of `shared/me.ts`: the apartments, null for a user not bounded;
+an empty list is a bounded user with no current stay).
+Such a user never calls `GET /api/v1/apartments`, which is a holder of `apartments`'.
+Where it is in the page:
+
+- **Landing.**
+  `settleApartment` puts a bounded user into its apartment:
+  the one stored (`massimo.apt`) while it is still among `me.scope.apartments`
+  (its name from `me.scope`, the name stored beside it is not read),
+  else the one it has alone.
+  With several and none stored, it is in none, and a user with `read` is shown
+  **Choose your apartment**, a button per apartment
+  (`#stay-choice`, `stays/Home.tsx`, drawn into `#stay-home` above the rooms;
+  `selectApartment` on a click).
+  The Cube choice lists the same apartments.
+  With none, Rooms shows **You have no current stay.** (`#stay-none`),
+  with **Your next stay is in … Start: …** where `me/stays` lists a coming one,
+  the soonest, its start in the local time of its apartment (the zone named),
+  and **Show my stays** (`#stay-show`, to My stays) where the user has stays.
+  A user with no stay at all reads **You have no apartment yet.** and sees no button.
+  The notice is for a user in no apartment alone:
+  it is empty in an apartment and for a user not bounded.
+  The Cube's own views are not hidden by it: the server fences them in Block 10.
+- **My stays.**
+  A card of the personal page (`#stays`, address `#stays`, `stays/Stays.tsx`,
+  `needs-stays`)
+  is hidden by the body class `no-stays`,
+  and by `CARD_ADDRESSES`, unless `me.has_stays`.
+  It lists the user's own stays, read-only:
+  current first, then the coming ones soonest first, then the past ones latest first.
+  Each row has the apartment's name (**Removed apartment** where `apartment` is null),
+  a badge (current, coming, past),
+  the dates as **From … / Until … / … to …** in the apartment's local time,
+  and the zone under them.
+  The dates are `fmtLocal` of `shared/time.ts`: the digits as the server gives them,
+  shifted by no zone of the browser.
+  `GET /api/v1/me/stays` is read for a user that has stays
+  each time who is in is read (`followScope`, `MassimoParts.stays.follow`)
+  and as the personal page is shown.
+  The stay routes answer 501 until Block 12, so the card never writes.
+- **The clock and the streams.**
+  `followScope` of `app.js` is called at each read of who is in (`takeMe` of `login.js`)
+  and at a sign-out, and sets one timer for `me.scope_until`.
+  `scopeDelay` computes the wait by the server's clock
+  (`serverSkew` of `header.js`, the server's clock less the browser's),
+  at most `setTimeout`'s 2^31-1 ms, after which the timer sets itself again.
+  An instant already past, which a read that failed leaves (`loadMe` keeps who was in)
+  or a server whose clock is behind the page's has not yet reached,
+  is waited for by a backoff that starts at 2 s and doubles to 5 minutes;
+  a new instant resets it.
+  When the timer fires, `rereadScope` reads who is in.
+  It leaves the apartment shown if it is no longer among the user's
+  (`apartmentGone`, which then shows the one apartment the user has alone,
+  else the Cube's view),
+  and shows the apartment a user has alone where it had none.
+  A scope that grew shows in the Cube choice at once.
+  The end of either stream
+  (the server ends a bounded user's streams where its scope changed)
+  reads who is in once through the same function.
+  A read running for a session that ended is not shared with the next user's.
+  There is no poll of who is in.
+
 The tile hides what has no apartment route:
 Delete, Wake up and Repair… of its ⋯
 (and ⋯ itself for a room without a thermostat),

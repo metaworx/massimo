@@ -133,7 +133,8 @@ def test_the_choice_lists_apartments_for_a_holder_of_apartments(page, case, afte
     named_buttons(page, "the Cube choice with an apartment")
     choose_cube(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 5), "a Cube chosen again"
-    # without the capability the choice lists none (the page signed in with read alone)
+    # without the capability the choice lists none and asks for none: the server refuses a viewer the list (403, a line in the console), which the page never asks for
+    asked = sent_requests(page, "GET", "**/api/v1/apartments")
     try:
         stub_me(page, ["read"])
         assert wait_until(page, "document.body.classList.contains('no-apartments')", 5), "without apartments"
@@ -141,6 +142,7 @@ def test_the_choice_lists_apartments_for_a_holder_of_apartments(page, case, afte
         assert wait_until(page, "document.querySelectorAll(\"#cube-menu .menu-items button[data-value^='apt:']\").length === 0 && "
                                 "![...document.querySelectorAll('#cube-menu .menu-group')].some((g) => g.textContent === %s)" % json.dumps(page_text(page, "header.apartments")),
                           5), "no apartment is listed"
+        assert not asked, f"a user without apartments does not ask for the list: {[r.url for r in asked]}"
     finally:
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")

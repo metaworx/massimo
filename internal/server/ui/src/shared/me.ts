@@ -97,6 +97,20 @@ export function can(c: string, m: Me | null = me.value): boolean {
   return (m.capabilities || []).includes(c);
 }
 
+/** The apartments of a scoped user's scope (GET /api/v1/me, scope.apartments), each with its uid, key, name, zone and rooms. */
+export type ScopeApartment = NonNullable<Me["scope"]>["apartments"][number];
+
+/**
+ * scopeOf is the apartments of who is in where a stay or a maker bounds them
+ * (AP Apartments v1.4, Block 9): the list me.scope gives, empty where no stay
+ * holds now, and null where the user is not scoped, which is the owner's and
+ * any unscoped user's. A scoped user is told its own apartments here, never by
+ * GET /api/v1/apartments, which only a holder of apartments may read.
+ */
+export function scopeOf(m: Me | null = me.value): ScopeApartment[] | null {
+  return m && m.mode === "users" && m.scope ? m.scope.apartments : null;
+}
+
 /** canManageUsersOf reports whether who is in may use the users' routes: with users, guests, passwords or integrations, the last for an integration's users (canManageUsers of login.js; AP AccessEnds, D46-A). */
 export function canManageUsersOf(m: Me | null = me.value): boolean {
   return can("users", m) || can("guests", m) || can("passwords", m) || can("integrations", m);

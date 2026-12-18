@@ -28,7 +28,7 @@ import { HomeNotice } from "./HomeNotice";
 import { Pile } from "./Pile";
 import { ExpertTimes } from "./Times";
 import { TlsNotice } from "./Tls";
-import { apartments, cert, forgetApartments, loadApartments, pinned } from "./store";
+import { cert, forgetApartments, listed, loadApartments, pinned } from "./store";
 
 /** The header's places, each the element of the page with the id, and what is drawn there. */
 const mounts = [
@@ -58,7 +58,7 @@ const header = register("header", {
   },
   /** apartmentName is the name the choice's list has for an apartment (its key without one), "" where the list lacks it (app.js selectApartment). */
   apartmentName(uid: string): string {
-    const a = apartments.value.find((x) => x.uid === uid);
+    const a = listed().find((x) => x.uid === uid);
     return a ? a.name || a.key : "";
   },
   /** tls takes GET /healthz's tls, null without TLS, and whether the app pinned its fingerprint (renderTLS). */

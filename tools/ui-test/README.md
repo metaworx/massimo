@@ -760,6 +760,12 @@ hence `failed_checks_forgotten`.
   label, a label refused by the server (the name kept, the draft kept, the form failed),
   Reset and Cancel dropping the drafts, an emptied row refused, and Delete asking first,
   Escape closing the question with the focus back on Delete.
+- `test_apartment_scope.py`, the page of a guest a stay bounds (AP Apartments v1.4,
+  Block 9, part 9f): its apartments from `me.scope` with no read of the list of
+  apartments, the landing in the one it has, the choice among several, the notice
+  of no current stay with the next stay's start, My stays, the timer at
+  `scope_until` (a `me` shortened by the test, the stay ended in the store, no clock
+  moved) and a stream's end reading who is in; a holder of `apartments` unchanged.
 - `test_apartments.py`, System settings → Apartments (AP Apartments v1.4, Block 4):
   the card is shown to a holder of `apartments` alone, after Integrations;
   an apartment added from the card's ⋯ (a key taken is said), renamed and

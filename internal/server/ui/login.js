@@ -239,6 +239,7 @@ function takeMe(me) {
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
+  followScope(); // app.js: the timer for the instant the scope may change, and the user's stays
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
@@ -265,6 +266,7 @@ function applyCaps() {
   for (const c of CAPABILITIES) body.classList.toggle("no-" + capClass(c), !hasCap(c));
   body.classList.toggle("no-users-admin", !canManageUsers());
   body.classList.toggle("no-sync", !canSync());
+  body.classList.toggle("no-stays", !(state.me && state.me.has_stays)); // My stays is for a user that holds stays
   body.classList.toggle("no-system", !hasSettingsPage());
   body.classList.toggle("no-maint", !hasSystem());
   const pages = MassimoParts.pages;
@@ -452,6 +454,7 @@ async function settleSignIn(was, held, known) {
 // user's). Who is in is read again after it.
 async function forgetSession(synced) {
   state.me = null;
+  followScope(); // app.js: no timer for the user who left
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left

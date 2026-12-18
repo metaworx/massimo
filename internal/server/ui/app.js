@@ -1253,14 +1253,112 @@ function leavesApartment(e) {
 }
 
 // settleApartment decides the apartment chosen from the one stored (massimo.apt, its name beside it) and who is in: kept for a holder of
-// apartments and read alone, the Cube's view otherwise (the stored choice stays for the next who may have it). The page's start, a sign-in
-// and a sign-out's new sign-in settle it, as clearCubeData forgets it with the rest of the signed-out user's data.
+// apartments and read alone, the Cube's view otherwise (the stored choice stays for the next who may have it). A user bounded by a stay or
+// its maker (me.scope, AP Apartments v1.4, Block 9) has its own apartments from who is in: the stored one only while it is among them, the
+// one it has where it has one alone, none where it has several, which the home screen offers (ui/src/stays/Home.tsx), or none. The page's
+// start, a sign-in and a sign-out's new sign-in settle it, as clearCubeData forgets it with the rest of the signed-out user's data.
 function settleApartment() {
+  const own = scopeApartments();
+  if (own) {
+    const uid = state.apt ? state.apt.uid : readStored("massimo.apt");
+    const a = (hasCap("read") && (own.find((x) => x.uid === uid) || (own.length === 1 ? own[0] : null))) || null;
+    state.apt = a ? { uid: a.uid, name: a.name || a.key } : null;
+    if (a) {
+      store("massimo.apt", a.uid);
+      store("massimo.aptName", state.apt.name);
+    }
+    MassimoParts.header.loadApartments().catch(() => {});
+    return;
+  }
   const uid = state.apt ? state.apt.uid : readStored("massimo.apt");
   const name = state.apt ? state.apt.name : readStored("massimo.aptName") || "";
   // who is in must be read: hasCap holds for all while it is not
   state.apt = uid && state.me && hasCap("apartments") && hasCap("read") ? { uid, name } : null;
   if (state.apt) MassimoParts.header.loadApartments().catch(() => {}); // the name from the list, at the start, a sign-in and a sign-out's sign-in alike
+}
+
+// scopeApartments is the apartments of who is in where a stay or a maker bounds them (me.scope.apartments: uid, key, name, zone, rooms),
+// empty where no stay holds now; null where who is in is not bounded.
+function scopeApartments() {
+  return state.me && state.me.mode === "users" && state.me.scope ? state.me.scope.apartments : null;
+}
+
+// ownsApartment says whether who is in may be shown the apartment: one of its own where it is bounded, else with apartments and read.
+function ownsApartment(uid) {
+  const own = scopeApartments();
+  if (own) return hasCap("read") && own.some((a) => a.uid === uid);
+  return hasCap("apartments") && hasCap("read");
+}
+
+// scopeTimer fires at the instant the scope may change by the clock (me.scope_until: a stay's start or end).
+let scopeTimer = null;
+let scopeUntil = NaN; // the instant the timer was last set for, to tell a new one from the same again
+let scopeBackoff = 0; // the wait after an instant already past, 0 for none
+const SCOPE_TIMER_MAX_MS = 2147483647; // setTimeout's most
+const SCOPE_BACKOFF_FIRST_MS = 2000; // the first wait where the instant is past and who is in still names it
+const SCOPE_BACKOFF_MAX_MS = 300000; // the most the wait doubles to (5 minutes)
+
+// scopeDelay is how long the timer waits for the instant until, by the server's clock (now the browser's, skew the server's less the browser's,
+// serverSkew of header.js). An instant ahead is waited for as it is, at most setTimeout's most (the timer then sets itself again). An instant
+// already past, which a read that failed leaves (loadMe keeps who was in) or a server whose clock is behind the page's has not yet passed,
+// is waited for by backoff, which starts at 2 s and doubles up to 5 minutes, so that neither an outage nor a skew reads who is in over and over.
+// It answers the wait and the backoff to keep, 0 where the instant is ahead.
+function scopeDelay(until, now, skew, backoff) {
+  const wait = until - (now + skew);
+  if (wait > 0) return { delay: Math.min(wait, SCOPE_TIMER_MAX_MS), backoff: 0 };
+  const next = Math.min(backoff ? backoff * 2 : SCOPE_BACKOFF_FIRST_MS, SCOPE_BACKOFF_MAX_MS);
+  return { delay: next, backoff: next };
+}
+
+// followScope is called at each read of who is in (takeMe, login.js) and at a sign-out: it sets the timer for me.scope_until, which reads
+// who is in again when it fires (rereadScope), and has the user's stays read where it holds some (ui/src/stays/). No timer runs for who
+// is not bounded or has no change coming, and none after a sign-out; there is no poll of who is in beside it. A new instant resets the
+// backoff (scopeDelay).
+function followScope() {
+  if (scopeTimer) clearTimeout(scopeTimer);
+  scopeTimer = null;
+  if (MassimoParts.stays) MassimoParts.stays.follow();
+  const until = state.me && state.me.scope ? Date.parse(state.me.scope_until || "") : NaN;
+  if (isNaN(until)) {
+    scopeUntil = NaN;
+    scopeBackoff = 0;
+    return;
+  }
+  if (until !== scopeUntil) scopeBackoff = 0;
+  scopeUntil = until;
+  const n = MassimoParts.session();
+  const d = scopeDelay(until, Date.now(), serverSkew, scopeBackoff);
+  scopeBackoff = d.backoff;
+  scopeTimer = setTimeout(() => {
+    scopeTimer = null;
+    if (!MassimoParts.stillSession(n)) return;
+    if (Date.now() + serverSkew < until) followScope(); // a delay cut to setTimeout's most
+    else rereadScope().catch(() => {});
+  }, d.delay);
+}
+
+// rereadScope reads who is in again, for the timer of the scope and for the end of a stream (the server ends the streams of a user whose
+// scope changed): the apartment shown is left where it is no longer the user's (apartmentGone), and one the user has now alone is
+// shown where none was.
+let scopeRead = null; // the read running: { n, promise }, both streams of a user end together, and read it once; one of an ended session is not shared
+function rereadScope() {
+  const n = MassimoParts.session();
+  if (scopeRead && scopeRead.n === n) return scopeRead.promise;
+  const run = (async () => {
+    await loadMe(false);
+    if (!MassimoParts.stillSession(n)) return;
+    MassimoParts.header.loadApartments().catch(() => {});
+    if (state.apt) {
+      if (!ownsApartment(state.apt.uid)) await apartmentGone(false); // who is in was just read
+      return;
+    }
+    const own = scopeApartments();
+    if (own && own.length === 1 && hasCap("read")) selectApartment(own[0].uid, own[0].name || own[0].key);
+  })().finally(() => {
+    if (scopeRead && scopeRead.promise === run) scopeRead = null;
+  });
+  scopeRead = { n, promise: run };
+  return run;
 }
 
 // setApartmentName gives the apartment chosen the name the list of the apartments has now (the choice's list, the Apartments card's, after
@@ -1416,16 +1514,22 @@ function selectApartment(uid, name) {
 }
 
 // apartmentGone leaves an apartment the server no longer shows the caller, deleted or no longer theirs (404, or 403 once apartments is
-// taken away): who is in and the picker's list are read again, and the Cube chosen last is shown, the first where that is gone too.
-async function apartmentGone() {
+// taken away): who is in and the picker's list are read again, and the one apartment a bounded user has now is shown, else the Cube chosen
+// last, the first where that is gone too; with read false who is in was read just now.
+async function apartmentGone(read = true) {
   closeAptEvents();
   state.apt = null;
   store("massimo.apt", null);
   store("massimo.aptName", null);
   const n = MassimoParts.session();
-  await loadMe(false).catch(() => {});
+  if (read) await loadMe(false).catch(() => {});
   await MassimoParts.header.loadApartments().catch(() => {});
   if (!MassimoParts.stillSession(n) || state.apt) return;
+  const own = scopeApartments();
+  if (own && own.length === 1 && hasCap("read")) {
+    selectApartment(own[0].uid, own[0].name || own[0].key);
+    return;
+  }
   await loadCubes().catch(() => {});
   if (state.serial) selectCube(state.serial);
   else refresh().catch(() => {});
@@ -1633,6 +1737,7 @@ async function connectCubeEvents() {
     es.close();
     state.events = null;
     state.eventsOpen = false;
+    if (scopeApartments()) rereadScope().catch(() => {}); // as the apartment's stream: a bounded user's scope may have changed
     loadCubes().catch(() => {});
     retryEvents(gen);
   };
@@ -1795,6 +1900,7 @@ async function connectAptEvents() {
     es.close();
     state.aptEvents = null;
     state.aptEventsOpen = false;
+    if (scopeApartments()) rereadScope().catch(() => {}); // the server ends a bounded user's streams where its scope changed: who is in is read again
     loadRooms().catch(() => {});
     retryAptEvents(gen);
   };

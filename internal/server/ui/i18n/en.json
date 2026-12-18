@@ -3816,5 +3816,24 @@
   "names.failed": "The name in {language} was not saved: {error}",
   "names.removed": "The name in {language} was deleted.",
   "names.removeFailed": "The name in {language} was not deleted: {error}",
-  "names.readFailed": "The names in other languages could not be read: {error}"
+  "names.readFailed": "The names in other languages could not be read: {error}",
+
+  "nav.stays": "My stays",
+  "stays.hint": "The stays set up for you. The times are the apartment's local times.",
+  "stays.empty": "You have no stay.",
+  "stays.removed": "Removed apartment",
+  "stays.current": "Current",
+  "stays.coming": "Coming",
+  "stays.past": "Past",
+  "stays.span": "{start} to {end}",
+  "stays.from": "From {start}",
+  "stays.until": "Until {end}",
+  "stays.noDates": "No dates",
+  "stays.zone": "Local time, {zone}",
+  "stays.loadFailed": "The stays could not be read: {error}",
+  "stays.choose": "Choose your apartment",
+  "stays.noCurrent": "You have no current stay.",
+  "stays.noneYet": "You have no apartment yet.",
+  "stays.next": "Your next stay is in {apartment}. Start: {start} (local time, {zone}).",
+  "stays.show": "Show my stays"
 }

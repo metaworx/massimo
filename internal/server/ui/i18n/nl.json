@@ -3817,5 +3817,24 @@
   "names.failed": "De naam in {language} is niet opgeslagen: {error}",
   "names.removed": "De naam in {language} is verwijderd.",
   "names.removeFailed": "De naam in {language} is niet verwijderd: {error}",
-  "names.readFailed": "De namen in andere talen konden niet worden gelezen: {error}"
+  "names.readFailed": "De namen in andere talen konden niet worden gelezen: {error}",
+
+  "nav.stays": "Mijn verblijven",
+  "stays.hint": "De verblijven die voor jou zijn ingesteld. De tijden zijn de lokale tijd van het appartement.",
+  "stays.empty": "Je hebt geen verblijf.",
+  "stays.removed": "Verwijderd appartement",
+  "stays.current": "Lopend",
+  "stays.coming": "Aanstaand",
+  "stays.past": "Afgelopen",
+  "stays.span": "{start} tot {end}",
+  "stays.from": "Vanaf {start}",
+  "stays.until": "Tot {end}",
+  "stays.noDates": "Zonder data",
+  "stays.zone": "Lokale tijd, {zone}",
+  "stays.loadFailed": "De verblijven konden niet worden gelezen: {error}",
+  "stays.choose": "Kies je appartement",
+  "stays.noCurrent": "Je hebt op dit moment geen lopend verblijf.",
+  "stays.noneYet": "Je hebt nog geen appartement.",
+  "stays.next": "Je volgende verblijf is in {apartment}. Begin: {start} (lokale tijd, {zone}).",
+  "stays.show": "Toon mijn verblijven"
 }

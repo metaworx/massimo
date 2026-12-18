@@ -58,7 +58,7 @@ def test_personal_page_says_who_is_in(page, case):
     assert out["x"] + out["width"] <= menu["x"] and abs(out["y"] - menu["y"]) <= 2, f"Forget key left of ☰, on its row: {out} {menu}"
     assert menu["x"] + menu["width"] <= case.width, "☰ at the right end"
     page.locator("#me .sec-menu > summary").click()
-    items = page.locator("#me .sec-menu .toc-link")
+    items = page.locator("#me .sec-menu .toc-link:visible")  # My stays is in it for a user with stays alone
     assert [items.nth(i).get_attribute("data-target") for i in range(items.count())] == CARDS, "☰ lists the three cards"
     for card in CARDS:
         item = page.locator(f"#me .sec-menu .toc-link[data-target='{card}'] svg use")
