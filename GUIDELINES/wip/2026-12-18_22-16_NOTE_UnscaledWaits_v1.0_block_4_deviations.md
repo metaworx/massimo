@@ -13,14 +13,13 @@ and what stays open.
   and a test that drops the result and checks nothing after it is for the review.
   "Still written by hand" in `docs/testing.md` names it among what the guard cannot check.
 - An elapsed-time guard is read where its subject is `time.Since(start)`
-  of a plain variable, or a variable the function assigns from
-  `time.Since(start)` or `time.Now().Sub(start)` (`took := time.Since(start)`,
+  or `time.Now().Sub(start)` of a plain variable, or a variable the function
+  assigns from either (`took := time.Since(start)`,
   then `took > d`, also `if took := …; took > d`).
   The plan says `time.Since(x)`;
   `time.Since(row.At)`, the age of a time the product set, is no wait,
   and a rule that flagged it would ask for a comment that is not true.
-  An elapsed time that a function returns (`took := s.stop(t)`)
-  and `time.Now().Sub(start)` compared at once are not read.
+  An elapsed time that a function returns (`took := s.stop(t)`) is not read.
 - The guard follows the scale further than the plan,
   and stricter:
   through a variable or a constant of the package
