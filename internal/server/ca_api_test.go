@@ -7,37 +7,29 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
-// getCA asks for /ca.crt without a sign-in, with the headers given.
+// getCA asks for /ca.crt without a sign-in, with the headers given (pairs
+// of a name and a value), through testkit.Request with Raw: no
+// Authorization and no content type, only the headers given.
 func getCA(t *testing.T, ts *httptest.Server, header ...string) (*http.Response, []byte) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, ts.URL+"/ca.crt", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	headers := map[string]string{}
 	for i := 0; i+1 < len(header); i += 2 {
-		req.Header.Set(header[i], header[i+1])
+		headers[header[i]] = header[i+1]
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp, body
+	resp, body := testkit.Request(t, ts.URL, http.MethodGet, "/ca.crt", "", "", testkit.Raw(), testkit.WithHeaders(headers))
+	return resp, []byte(body)
 }
 
 // caFile is the box's CA certificate as its data directory holds it.
@@ -127,19 +119,10 @@ func TestCACertificateNotThroughAProxy(t *testing.T) {
 			t.Errorf("%s: %d %q", h[0], resp.StatusCode, body)
 		}
 	}
-	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/system", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer secret")
-	req.Header.Set("X-Forwarded-Proto", "https")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, text := testkit.Request(t, ts.URL, http.MethodGet, "/api/v1/system", "secret", "", testkit.WithoutContentType(),
+		testkit.WithHeaders(map[string]string{"X-Forwarded-Proto": "https"}))
 	var v systemView
-	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil || v.CA == nil || v.CA.Download {
+	if err := json.NewDecoder(strings.NewReader(text)).Decode(&v); err != nil || v.CA == nil || v.CA.Download {
 		t.Errorf("behind a proxy: %v %+v", err, v.CA)
 	}
 

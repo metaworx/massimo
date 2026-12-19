@@ -152,6 +152,8 @@ func (f *fakeIdP) grant(t *testing.T, ts *httptest.Server, startAnswer string, c
 func callback(t *testing.T, ts *httptest.Server, query string) oidcRun {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// Built by hand, not through testkit.Request: its client must not follow the redirect,
+	// and the helper's client does.
 	resp, err := client.Get(ts.URL + "/api/v1/login/oidc/callback?" + query)
 	if err != nil {
 		t.Fatal(err)
@@ -168,25 +170,21 @@ func callback(t *testing.T, ts *httptest.Server, query string) oidcRun {
 	return run
 }
 
-// finish trades a callback's code for the session.
+// finish trades a callback's code for the session. It sends through
+// testkit.Request, with no token: the route is public.
 func finish(t *testing.T, ts *httptest.Server, run oidcRun, header ...string) (int, map[string]any) {
 	t.Helper()
 	code, ok := strings.CutPrefix(run.fragment, "oidc=")
 	if !ok {
 		t.Fatalf("no code: %+v", run)
 	}
-	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/login/oidc/finish", strings.NewReader(`{"code": "`+code+`"}`))
-	req.Header.Set("Content-Type", "application/json")
+	opts := []testkit.RequestOption{testkit.WithoutToken()}
 	if len(header) == 2 {
-		req.Header.Set(header[0], header[1])
+		opts = append(opts, testkit.WithHeaders(map[string]string{header[0]: header[1]}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, "POST", "/api/v1/login/oidc/finish", "", `{"code": "`+code+`"}`, opts...)
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 
