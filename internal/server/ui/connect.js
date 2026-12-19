@@ -787,6 +787,7 @@ function toggleSettings(id, tab) {
   else if (!id || conn.open === id) settingsClosed();
   else {
     if (conn.form) conn.form.destroy(); // another server's settings were open
+    dropPanelLine(conn.panel);
     conn.open = id;
     conn.panel = settingsPanel(serverById(id), tab);
     panelShown("settings", true);
@@ -796,10 +797,19 @@ function toggleSettings(id, tab) {
   if (conn.panel) conn.panel.focus();
 }
 
+// dropPanelLine lets go of the line of the settings panel that goes (the
+// login section's), so that its element, detached with the panel, holds no
+// part and runs no time (dropResult, components.js).
+function dropPanelLine(panel) {
+  const line = panel && panel.querySelector(".server-login .server-msg");
+  if (line) dropResult(line);
+}
+
 // settingsClosed notes that the open settings are gone, closed, or their
 // server saved or removed: none open, and what the app is told is open
 // brought up to date (panelShown), so that Back does not reach them.
 function settingsClosed() {
+  dropPanelLine(conn.panel);
   conn.open = null;
   conn.panel = null;
   if (conn.form) conn.form.destroy();
@@ -2505,7 +2515,7 @@ async function addAddress() {
   else {
     const urls = addressURLs(text);
     if (!urls.length) {
-      showResult(msg, t("connect.badAddress"), false);
+      showResult(msg, t("connect.badAddress"), false, true);
       input.focus();
       return;
     }
@@ -2596,6 +2606,15 @@ function foundRow(f) {
   return li;
 }
 
+// plainState says a neutral state in its element (the search's, the server
+// on the phone's): a result line of a state, with neither colour nor ×, nor
+// end, in the colours of the element's own classes (showResult), taken back
+// where there is no text; said only where the text changed, so that a
+// screen reader is not told the same state at every render.
+function plainState(el, text) {
+  if (el.textContent !== text) showResult(el, text, true, true, null, true);
+}
+
 // renderFound brings the found servers up to date row by row, and says
 // how the search goes.
 function renderFound() {
@@ -2616,7 +2635,7 @@ function renderFound() {
   if (conn.searching) state = t("connect.searching");
   else if (conn.searchError) state = t("connect.searchFailed", { error: conn.searchError });
   else if (!conn.found.length) state = t("connect.foundNone");
-  $("found-state").textContent = state;
+  plainState($("found-state"), state);
   setBusy($("search-btn"), conn.searching);
 }
 
@@ -2627,7 +2646,7 @@ function renderCore(st) {
   let text = t("connect.coreStopped");
   if (s.running) text = t("connect.coreRunning", { address: hostOf(s.address || "") });
   else if (s.error) text = t("connect.coreError", { error: s.error });
-  $("core-status").textContent = text;
+  plainState($("core-status"), text);
   setOff($("core-start"), !!s.running);
   setOff($("core-stop"), !s.running);
 }

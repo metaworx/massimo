@@ -15,8 +15,8 @@
 // app.js.
 "use strict";
 
-// How long a result that went well stays shown, in ms: a result line's
-// success, and the check on a form's Save.
+// How long the check on a form's Save stays shown, in ms (ui/src/shared/forms.ts);
+// a result line's success goes by its reading time (showResult).
 const RESULT_FADE_MS = 5000;
 
 // clear removes every child of an element.
@@ -592,20 +592,76 @@ function numberInput(value, min, max, step, onChange) {
 }
 
 // showResult says how an action went in a message element: the text,
-// the class ok or bad; no text hides it.
-function showResult(el, text, ok) {
-  el.textContent = text || "";
-  el.classList.toggle("hidden", !text);
-  el.classList.toggle("ok", !!text && !!ok);
-  el.classList.toggle("bad", !!text && !ok);
+// the class ok or bad; no text hides it. The element is the part's once
+// the parts have run (MassimoParts.result, ui/src/shared/result.tsx): a
+// success has a × and goes by itself, an error has a × and stays, and a
+// state (state: a read that failed, a hint under a field) has neither;
+// from is the control that caused it, which the × gives the focus back
+// to (the one last used where it is not given); plain is a state's neutral
+// line, with neither the green nor the red of a result, in the colour of
+// its own classes. Before the parts have run it writes the text and the
+// classes alone.
+function showResult(el, text, ok, state, from, plain) {
+  const part = window.MassimoParts && window.MassimoParts.result;
+  if (part) {
+    part(el, text ? { text, ok: !!ok, state: !!state, from } : null, () => {
+      failedLines.delete(el);
+      stateLines.delete(el);
+      shownLines.delete(el);
+    }, !!plain);
+  } else {
+    el.textContent = text || "";
+    el.classList.toggle("hidden", !text);
+    el.classList.toggle("ok", !!text && !!ok && !plain);
+    el.classList.toggle("bad", !!text && !ok && !plain);
+  }
   if (text && !ok) failedLines.add(el);
   else failedLines.delete(el);
+  if (text && state) stateLines.add(el);
+  else stateLines.delete(el);
+  if (text) shownLines.add(el);
+  else shownLines.delete(el);
 }
+
+// shownLines are the lines that showResult shows a text in, until the text
+// is taken back or the line is closed or goes by its time, so that the page
+// can take back what it told a user who is gone (forgetLines).
+const shownLines = new Set();
 
 // failedLines are the lines that showResult shows a failure in, so that
 // the page can take back what it told a user who is gone (forgetNotSent,
-// app.js).
+// app.js); a line that is closed leaves them.
 const failedLines = new Set();
+
+// stateLines are the lines that showResult shows a state in.
+const stateLines = new Set();
+
+// forgetLines takes back every line showResult shows, a success, an error
+// or a state, for a user who is gone (forgetSession, login.js): what a
+// line says is of that user's rooms and writes, and a success's time runs
+// only while the line is seen, which the signed-out page does not show.
+function forgetLines() {
+  for (const el of [...shownLines]) showResult(el, "");
+}
+
+// dropResult lets go of the line of el, an element that leaves the page
+// (a server's settings, closed): its part is unmounted, so that nothing
+// keeps the detached element or runs a time for it, and the page's lists
+// forget it.
+function dropResult(el) {
+  const part = window.MassimoParts && window.MassimoParts.resultOut;
+  if (part) part(el);
+  failedLines.delete(el);
+  stateLines.delete(el);
+  shownLines.delete(el);
+}
+
+// takeBackState takes back the line of el where it says a state (a read
+// that failed), once what it waits for is over: a result stays until its
+// time or its × takes it away.
+function takeBackState(el) {
+  if (stateLines.has(el)) showResult(el, "");
+}
 
 // fromTemplate clones the first element of a <template> of the page.
 // The template's data-i18n texts are those of the language of the last

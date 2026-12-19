@@ -32,7 +32,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
 CONNECT = URL + "ui/connect.html"
@@ -64,10 +64,11 @@ def server(sid, name, node, lan="", remote="", fp="", login="", ask="start", sta
             "push": False, "start": start, "session": session, "trusted_at": trusted_at, "unrevoked": unrevoked or [], "unended": unended or []}
 
 
-def open_connect(new_context, guard, watch, config=None):
+def open_connect(new_context, guard, watch, config=None, clock=False):
     """The connect page in a context of its own, with the fake bridge
-    answering from config, or without a bridge for None."""
-    page = own_page(new_context, guard, watch, bridge=config)
+    answering from config, or without a bridge for None; with clock under
+    Playwright's clock, its time flowing until the test pauses it."""
+    page = own_page(new_context, guard, watch, bridge=config, clock=clock)
 
     def on_console(m):
         # a refusal the test lists (watch.expected, as the other pages' guard reads it) is on purpose: the proof's wrong code
@@ -283,6 +284,8 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     address.fill("not an address!")
     page.locator("#add-form button[type=submit]").click()
     page.locator("#add-msg.bad").wait_for()
+    assert page.locator("#add-msg .result-x").count() == 0 and not page.evaluate("document.getElementById('add-msg').classList.contains('result-closable')"), \
+        "the line under the field is a hint: no ×"
 
     address.fill("http://203.0.113.5/")
     assert page.locator("#add-warn").is_visible(), "plain HTTP outside the home network is warned of"
@@ -2628,10 +2631,132 @@ def test_connect_app_settings(new_context, case, watch, guard):
     select.select_option("light")
     page.locator("#app-msg.bad").wait_for()
     assert "the phone said no" in page.locator("#app-msg").inner_text()
+    assert page.locator("#app-msg .result-x").is_visible(), "a failed save has a ×"
     assert select.input_value() == "system", "the choice as it was"
     open_page(page, "servers")
     card.wait_for(state="hidden")
     assert page.evaluate("location.hash") == ""
+
+
+def test_connect_a_failed_app_save_stays_until_closed(new_context, case, watch, guard):
+    """App settings' line (AP UiCleanup, Block 5): a save the phone refused
+    is red, has a × and stays past the longest automatic time; its × closes
+    it, a save that works and leaving App settings take it back, and the
+    same refusal again is a new line. The line under the Add card's address
+    is a hint that has neither × nor end."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config, clock=True)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'settings')", 3), "the page reads the app's settings"
+    open_page(page, "app")
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = 'the phone said no'")
+    select = page.locator("#app-appearance")
+    line = page.locator("#app-msg")
+    select.select_option("light")
+    line.locator(".result-x").wait_for(state="visible")
+    said = line.inner_text()
+    assert "bad" in (line.get_attribute("class") or "") and "the phone said no" in said, f"the refusal, in red: {said!r}"
+    assert line.locator(".result-x").get_attribute("aria-label") == page_text(page, "action.close"), "a × named Close"
+    pause_clock(page)
+    page.clock.run_for(31000)
+    assert line.is_visible() and line.inner_text() == said, "an error stays"
+    line.locator(".result-x").click()
+    line.wait_for(state="hidden")
+    select.select_option("light")
+    page.clock.run_for(100)  # the fake bridge answers by a timer of the page's clock
+    line.wait_for(state="visible")
+    assert line.inner_text() == said, "the same refusal again, a new line of the same words"
+    # what takes the error back besides its ×: a save that works, and leaving App settings
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = ''")
+    select.select_option("dark")
+    page.clock.run_for(100)
+    assert wait_until(page, "document.getElementById('app-msg').classList.contains('hidden')", 3), "a save that works takes the error back"
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = 'the phone said no'")
+    select.select_option("system")
+    page.clock.run_for(100)
+    line.wait_for(state="visible")
+    open_page(page, "add")
+    assert wait_until(page, "document.getElementById('app-msg').classList.contains('hidden')", 3), "leaving App settings takes the error back"
+    page.locator("#add-address").fill("not an address!")
+    page.locator("#add-form button[type=submit]").click()
+    page.clock.run_for(100)  # the fake bridge reads the link by a timer of the page's clock
+    hint = page.locator("#add-msg")
+    hint.wait_for(state="visible")
+    page.clock.run_for(31000)
+    assert hint.is_visible() and hint.locator(".result-x").count() == 0, "a hint stays and has no ×"
+
+
+def neutral(page, sel, says):
+    """The element says says as a state (AP UiCleanup, Block 5): shown, neither
+    the green nor the red of a result, no × and no end, its own classes
+    kept."""
+    got = page.evaluate("(s) => { const e = document.querySelector(s); return { text: e.textContent, classes: [...e.classList] }; }", sel)
+    assert got["text"] == says, f"{sel} says {says!r}: {got['text']!r}"
+    assert not {"hidden", "ok", "bad", "result-closable"} & set(got["classes"]), f"{sel} is a neutral line: {got['classes']}"
+    assert page.locator(sel + " .result-x").count() == 0, f"{sel} has no ×"
+
+
+def test_connect_the_state_lines_are_neutral_and_stay(new_context, case, watch, guard):
+    """The search's state under "On this network" and the status of the
+    server on the phone (AP UiCleanup, Block 5), lines of the page's own
+    script that keep their elements and their muted classes, are result
+    lines of a state: neither green nor red, no × and no end; what they say
+    is put anew as the state changes and taken back, the element hidden,
+    where there is nothing to say."""
+    config = {"servers": [], "core": {"running": False, "address": "http://127.0.0.1:8099/", "version": "v0.0.0-test"}}
+    page = open_connect(new_context, guard, watch, config, clock=True)
+    page.locator("#core-card").wait_for(state="visible")
+    stopped = page_text(page, "connect.coreStopped")
+    assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(stopped)}", 3), "the status says it is stopped"
+    neutral(page, "#core-status", stopped)
+    pause_clock(page)
+    page.clock.run_for(31000)
+    neutral(page, "#core-status", stopped)  # no end
+    page.locator("#core-start").click()
+    page.clock.run_for(100)  # the fake bridge answers by a timer of the page's clock
+    running = page_text(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(running)}", 3), "the new state replaces the old"
+    neutral(page, "#core-status", running)
+    page.clock.resume()
+
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    none = page_text(page, "connect.foundNone")
+    assert wait_until(page, f"document.getElementById('found-state').textContent === {json.dumps(none)}", 3), "nothing found, said"
+    neutral(page, "#found-state", none)
+    assert "muted" in page.locator("#found-state").get_attribute("class"), "its own classes stay"
+    pause_clock(page)
+    page.clock.run_for(31000)
+    neutral(page, "#found-state", none)  # no end
+    page.clock.resume()
+    page.evaluate(f"window.__fakeBridgeConfig.found = [{json.dumps(service('Attic', '192.168.1.30', NODE3))}]")
+    page.locator("#search-btn").click()
+    page.locator(".found-server", has_text="Attic").wait_for()
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    assert wait_until(page, "document.getElementById('found-state').classList.contains('hidden') && document.getElementById('found-state').textContent === ''", 3), \
+        "a server found: nothing to say, the line taken back"
+
+
+def test_connect_a_server_panel_lets_go_of_its_line(new_context, case, watch, guard):
+    """A server's settings, closed or left for another server's, let go of
+    the line of their login section (AP UiCleanup, Block 5): the line's tree
+    is unmounted and the page lists it no more, so that the element that
+    went with the panel is kept by no subscription and runs no time."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}}
+    page = open_connect(new_context, guard, watch, config)
+    left = """() => { const e = window.__line; return { connected: e.isConnected, children: e.children.length,
+              listed: failedLines.has(e) || shownLines.has(e) }; }"""
+    panel = settings_of(page, "Home", "login")
+    page.evaluate("() => { window.__line = document.querySelector('.server-login .server-msg'); showResult(window.__line, 'Not done', false); }")
+    panel.locator(".server-msg .result-x").wait_for(state="visible")
+    assert page.evaluate("failedLines.has(window.__line)"), "the line is listed while it is said"
+    panel = settings_of(page, "Cabin", "login")  # another server's settings: Home's go
+    assert page.evaluate(left) == {"connected": False, "children": 0, "listed": False}, "Home's settings let go of their line"
+    page.evaluate("() => { window.__line = document.querySelector('.server-login .server-msg'); showResult(window.__line, 'Not done', false); }")
+    panel.locator(".server-msg .result-x").wait_for(state="visible")
+    panel.locator(".server-close").click()
+    panel.wait_for(state="detached")
+    assert page.evaluate(left) == {"connected": False, "children": 0, "listed": False}, "closed settings let go of their line"
 
 
 SELECT_SERVER = {"en": "Select server", "de": "Server wählen"}
@@ -3791,12 +3916,15 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert page.locator("#password-ask-input").get_attribute("type") == "password", "and hides it again"
     ask.locator("button.form-cancel").click()
     assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
-    line = panel.locator(".server-msg")
+    line = panel.locator(".server-login .server-msg")
     said = page_text(page, "connect.storeLoginAsked", user=user)
     assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), \
         f"the refusal in plain words: {line.inner_text()!r}"
     assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
     assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
+    assert line.locator(".result-x").is_visible() and "bad" in (line.get_attribute("class") or ""), "the refusal is red and has a ×"
+    line.locator(".result-x").click()
+    line.wait_for(state="hidden")
 
     # a wrong password: said in the dialog, which keeps it in the field, masked and selected (AP AppPages v1.4, Block 16), with the
     # eye; the right one typed over it in the same dialog, a second proof within the one ask

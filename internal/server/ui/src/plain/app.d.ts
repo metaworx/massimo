@@ -153,8 +153,8 @@ declare global {
   function refusalText(obj: { error?: string; code?: string; params?: Record<string, unknown> } | null | undefined, serial?: string, fallback?: string): string;
   /** The default end of a temporary setting, tomorrow at six, as a datetime-local value. */
   function tomorrowMorning(): string;
-  /** The page's message line: a text, ok or a failure. */
-  function showMessage(text: string, ok: boolean): void;
+  /** The page's message line, a result line (showResult of components.js): a text, ok or a failure, or a state (a read that failed), which a read that works takes back. */
+  function showMessage(text: string, ok: boolean, state?: boolean): void;
   /** A Cube's rooms, their virtual wall thermostats apart, and its devices without a room or unlisted. */
   function fetchRooms(serial: string): Promise<{ rooms: PageRoom[]; unlisted: Device[] }>;
 }

@@ -14,7 +14,7 @@
 import type { MessageText, ToastHandle, ToastOptions } from "../shared/toast";
 
 declare global {
-  /** How long a result that went well stays shown, in ms. */
+  /** How long the check on a form's Save stays shown, in ms. */
   const RESULT_FADE_MS: number;
   /** A kind's sign: its icon where all is well, else its base and the mark of a state. */
   interface SignDrawing {
@@ -47,8 +47,19 @@ declare global {
    * has no room above, or at the window's bottom centre without one; said once to a screen reader.
    */
   function showBubble(text: string, ctrl?: HTMLElement | null, opts?: { ms?: number }): void;
-  /** Says how an action went in a message element; no text hides it. */
-  function showResult(el: HTMLElement, text: string, ok?: boolean): void;
+  /**
+   * Says how an action went in a message element, as a result line (shared/result.tsx): a success has a × and goes by itself,
+   * an error has a × and stays, a state (a read that failed, a hint under a field) has neither; from is the control that
+   * caused it, which the × gives the focus back to, the one last used where it is not given; plain is a state's neutral line, with
+   * neither the green nor the red of a result; no text hides it.
+   */
+  function showResult(el: HTMLElement, text: string, ok?: boolean, state?: boolean, from?: HTMLElement | null, plain?: boolean): void;
+  /** Takes back the line of el where it says a state, as a read that worked does; a result is not taken back. */
+  function takeBackState(el: HTMLElement): void;
+  /** Takes back every line showResult shows, a success, an error or a state, for a user who is gone. */
+  function forgetLines(): void;
+  /** Lets go of the line of el, an element that leaves the page: its part is unmounted and the page's lists forget it. */
+  function dropResult(el: HTMLElement): void;
   /** Runs fn, which sends a request, with btn busy; nothing while it is busy. */
   function whileBusy<T>(btn: HTMLElement | null, fn: () => Promise<T>): Promise<T | undefined>;
   /** Shows a message at the page's foot (shared/toast.ts), and returns its handle. */

@@ -14,13 +14,16 @@
  * one stored object, not one made in the drawing. × gives the focus back to
  * the control that caused the line where that is in the line's card, else to
  * the card's title. lastUsed is that control, the one the user last used.
+ * resultIn is the same line in an element the plain scripts own (showResult
+ * of components.js): the element stays, with its id and its classes, and the
+ * text and the × are drawn in it.
  */
 
 import { type Signal, signal } from "@preact/signals";
-import { type ComponentChildren, Fragment } from "preact";
+import { type ComponentChildren, Fragment, render, type RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Outcome } from "./action";
-import { Countdown, useHold } from "./countdown";
+import { Countdown, type HoldProps, useHold } from "./countdown";
 import { tipAttrs } from "./icon";
 import { useLang } from "./lang";
 import { msOf } from "./time";
@@ -119,13 +122,73 @@ const TITLES = ".section-fold, .room-name-btn, h1, h2, h3, summary";
 function giveBack(line: Element, from: HTMLElement | null | undefined): void {
   const card = line.closest(CARDS);
   if ((!card || card.contains(from ?? null)) && focusOn(from)) return;
-  const title = card?.querySelector<HTMLElement>(TITLES);
+  // a line in no card (the page's message line): from is gone or not shown, and the focus goes to the page's first heading
+  // shown, else to the page's main, never to the × that is about to go
+  const title = card ? card.querySelector<HTMLElement>(TITLES) : (firstDrawn(document.querySelectorAll<HTMLElement>("main :is(h1, h2, h3)")) ?? document.querySelector<HTMLElement>("main"));
   if (!title) return;
   if (!title.matches(CONTROLS) && !title.hasAttribute("tabindex")) {
     title.tabIndex = -1;
     title.addEventListener("blur", () => title.removeAttribute("tabindex"), { once: true });
   }
   focusOn(title);
+}
+
+/** firstDrawn is the first of els that is drawn, or null. */
+function firstDrawn(els: Iterable<HTMLElement>): HTMLElement | null {
+  for (const el of els) if (el.getClientRects().length) return el;
+  return null;
+}
+
+/**
+ * useLife is what is shown of res: its life, where it has a × or a time, and
+ * res itself while its line is not closed (shown), else null. x and timeout
+ * are Result's.
+ */
+function useLife(res: Outcome | null | undefined, x: boolean | undefined, timeout: number) {
+  useLang(); // the ×'s name follows the page's language
+  const life = res && (x || timeout) ? lifeOf(res) : null;
+  const shown = res && !life?.closed.value ? res : null;
+  return { life, shown };
+}
+
+/**
+ * useTime is what makes a result line a line, whatever element it is drawn
+ * in (ref), after its element is as it is to be seen: its time from the
+ * first drawing on, run while the line can be seen, and the hold of the
+ * pointer and the focus (hold, the handlers of the line's element); close is
+ * what its × does. kept is Result's.
+ */
+function useTime(res: Outcome | null | undefined, life: Life | null, shown: Outcome | null, timeout: number, ref: RefObject<HTMLElement | null>, kept?: boolean) {
+  // the time and the cause from the first drawing on, the time counted while this line is on the page
+  useLayoutEffect(() => {
+    const line = ref.current;
+    if (!res || !life || !line) return;
+    if (life.from === undefined) life.from = res.from ?? used;
+    const off = life.clock.watch(line);
+    life.clock.start(msOf(timeout, res.text));
+    return off;
+  }, [res, life, timeout, ref]);
+  const hold = useHold(life?.clock ?? null, ref, !!shown || !!kept);
+  const close = () => {
+    if (!life || !res || !ref.current) return;
+    giveBack(ref.current, life.from); // before the × is gone
+    closeResult(res);
+  };
+  return { hold, close };
+}
+
+/**
+ * Said is a line's text, the one a screen reader is told (role, status each,
+ * alert at once, and not of the × beside it): the same words of a new
+ * outcome (n) are put in anew.
+ */
+function Said({ n, role, text }: { n?: number; role?: "status" | "alert"; text?: string }) {
+  return <span class="result-text" role={role}><Fragment key={n}>{text}</Fragment></span>;
+}
+
+/** Cross is a line's ×: "Close" to a screen reader, without a text of its own, so that the line's text stays its message. */
+function Cross({ hidden, onClick }: { hidden: boolean; onClick: () => void }) {
+  return <button type="button" class="result-x" hidden={hidden} aria-label={t("action.close")} {...tipAttrs(t("action.close"))} onClick={onClick} />;
 }
 
 /**
@@ -151,31 +214,96 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
   kept?: boolean;
   children?: ComponentChildren;
 }) {
-  useLang(); // the ×'s name follows the page's language
   const ref = useRef<HTMLParagraphElement>(null);
-  const life = res && (x || timeout) ? lifeOf(res) : null;
-  const shown = res && !life?.closed.value ? res : null;
-  // the time and the cause from the first drawing on, the time counted while this line is on the page
-  useLayoutEffect(() => {
-    const line = ref.current;
-    if (!res || !life || !line) return;
-    if (life.from === undefined) life.from = res.from ?? used;
-    const off = life.clock.watch(line);
-    life.clock.start(msOf(timeout, res.text));
-    return off;
-  }, [res, life, timeout]);
-  const hold = useHold(life?.clock ?? null, ref, !!shown || !!kept);
-  const close = () => {
-    if (!life || !res || !ref.current) return;
-    giveBack(ref.current, life.from); // before the × is gone
-    closeResult(res);
-  };
+  const { life, shown } = useLife(res, x, timeout);
+  const { hold, close } = useTime(res, life, shown, timeout, ref, kept);
   return (
     <p ref={ref} id={id} class={cls + (shown ? (shown.ok ? " ok" : " bad") : kept ? "" : " hidden") + (x && shown ? " result-closable" : "")}
       {...hold}>
-      <span class="result-text" role={role}><Fragment key={life?.n}>{shown?.text}</Fragment></span>
+      <Said n={life?.n} role={role} text={shown?.text} />
       {children}
-      {x && res && <button type="button" class="result-x" hidden={!shown} aria-label={t("action.close")} {...tipAttrs(t("action.close"))} onClick={close} />}
+      {x && res && <Cross hidden={!shown} onClick={close} />}
     </p>
   );
+}
+
+/** The handlers of a hold, as listeners of a plain element's own events, taken off by what it returns. */
+function listen(el: HTMLElement, hold: HoldProps): () => void {
+  const on: [string, EventListener][] = [
+    ["pointerenter", hold.onPointerEnter],
+    ["pointermove", hold.onPointerMove],
+    ["pointerleave", hold.onPointerLeave],
+    ["focusin", hold.onFocusIn],
+    ["focusout", hold.onFocusOut as unknown as EventListener],
+  ];
+  for (const [name, fn] of on) el.addEventListener(name, fn);
+  return () => {
+    for (const [name, fn] of on) el.removeEventListener(name, fn);
+  };
+}
+
+/**
+ * Within is the line of an element of the plain page: the element itself
+ * is the line, as Result makes its own paragraph: its classes (hidden, ok,
+ * bad, result-closable) are set on it, its hold listens on it, and the text
+ * and the × are drawn in it. As Result does by the outcome's flags, a
+ * success has a × and goes by itself, an error has a × and stays, a state
+ * or a hint has neither. role is the text's, gone what is called once the
+ * line is closed; with plain the line has no green or red of its own, as a
+ * state's neutral line is (the element's own classes colour it).
+ */
+function Within({ el, res, gone, role, plain }: { el: HTMLElement; res: Outcome | null; gone?: () => void; role?: "status" | "alert"; plain?: boolean }) {
+  const x = !!res && !res.state;
+  const ref = useRef(el);
+  const timeout = x && res?.ok ? -1 : 0;
+  const { life, shown } = useLife(res, x, timeout);
+  // the element as it is to be seen before its time starts: a time counts while the line is drawn
+  useLayoutEffect(() => {
+    el.classList.toggle("hidden", !shown);
+    el.classList.toggle("ok", !plain && !!shown?.ok);
+    el.classList.toggle("bad", !plain && !!shown && !shown.ok);
+    el.classList.toggle("result-closable", x && !!shown);
+  });
+  const { hold, close } = useTime(res, life, shown, timeout, ref);
+  useLayoutEffect(() => listen(el, hold));
+  // a line closed, by its × or its time, is told to the script that said it
+  useLayoutEffect(() => {
+    if (res && !shown) gone?.();
+  }, [res, shown, gone]);
+  return (
+    <>
+      <Said n={life?.n} role={role} text={shown?.text} />
+      {x && res && <Cross hidden={!shown} onClick={close} />}
+    </>
+  );
+}
+
+/** The role of each element a line was drawn in (resultIn), taken from the element at the first call. */
+const roles = new WeakMap<HTMLElement, "status" | "alert" | undefined>();
+
+/**
+ * resultIn says res in el, an element of the page the plain scripts own, as
+ * a Result does (showResult of components.js; MassimoParts.result), at once:
+ * res null takes the line back. gone is called once the line is closed, by
+ * its × or its time; with plain the line is neither ok nor bad, a neutral
+ * state. The first call takes the element's own role for the text's, as
+ * Result gives it to its text, and what the plain script wrote before the
+ * parts were there.
+ */
+export function resultIn(el: HTMLElement, res: Outcome | null, gone?: () => void, plain?: boolean): void {
+  if (!roles.has(el)) {
+    roles.set(el, (el.getAttribute("role") as "status" | "alert" | null) ?? undefined);
+    el.removeAttribute("role");
+    el.replaceChildren();
+  }
+  render(<Within el={el} res={res} gone={gone} role={roles.get(el)} plain={plain} />, el);
+}
+
+/**
+ * resultOut lets go of the line of el, an element that leaves the page (a
+ * server's settings, closed): its tree is unmounted, so that the detached
+ * element is kept by no language subscription and no time runs for it.
+ */
+export function resultOut(el: HTMLElement): void {
+  render(null, el);
 }

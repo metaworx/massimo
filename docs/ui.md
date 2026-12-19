@@ -4903,7 +4903,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds thirteen entries (docs/app.md,
+That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -4937,9 +4937,12 @@ which answers `true` for a held box and leaves it open); and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
-docs/app.md, "A server's settings"); and `toast`, the messages at the page's
-foot (`shared/toast.ts`, "Toasts").
-
+docs/app.md, "A server's settings"); `toast`, the messages at the page's
+foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
+page that its script owns, as `showResult` hands it over (`shared/result.tsx`
+`resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
+`resultOut`, which lets go of such a line's element where it leaves the page
+(`resultOut`, a server's settings closed).
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
 `tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
@@ -5090,7 +5093,8 @@ in the order the page loads them:
   `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
   the messages at the foot (`showToast`, `hideToast` and
   `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
-  parts have run), a sign's blinking and a plain result line;
+  parts have run), a sign's blinking and a plain result line (`showResult`,
+  which hands its element to `MassimoParts.result`: "Signs, texts and buttons");
   every menu is a part's (`Dropdown`), a floating box of `shared/popup.ts`,
   the connect page's ☰ too (AP AppPages v1.1, Block 6);
 - `app.js`, the core: the state, the storage and the settings with their scopes,
@@ -5234,6 +5238,36 @@ A closed line stays closed when the page draws again,
 and × gives the focus back to the control that caused the line,
 or, where that control is gone or outside the line's card,
 to the title of the card.
+The lines the plain scripts write are the same component:
+`showResult(el, text, ok, state, from)` of `components.js` hands the element
+to `MassimoParts.result` (`resultIn`, on both pages), which draws the line
+in the element itself, keeping its id and classes and giving its `role`
+to the text:
+the page's message line (`#message`), the Cubes' lines (`#cubes-msg`,
+`#cube-page-msg`) and the line under the devices without a room
+(`#unlisted-msg`), and on the app's connect page `#app-msg` and a server
+panel's `.server-msg` (errors), `#add-msg` (a hint), and `#found-state` and
+`#core-status`, the search's state and the server on the phone's status, which
+are states in the colours of their own classes: `plain`, a sixth parameter of
+`showResult` and the fourth of `resultIn`, leaves a line neither green nor red.
+A text says an error or a success by `ok`, and `state` marks a state or a hint,
+which has neither × nor end: "cannot load" on the message line is one,
+which a read that works takes back (`takeBackState`),
+and so does a write that was not sent, which waited for the sign-in the read follows.
+Any other result stays until its time or its × takes it away,
+or until the page's script takes it back by name,
+as a runner's empty text does, a field's next valid entry,
+a save of App settings that works and leaving them.
+A user who is gone takes back every line the plain scripts wrote
+(`forgetLines`, called by `forgetSession`), so that the next user sees nothing
+of what the page said to the one before, a success's time included,
+which runs only while its line is seen;
+a Cube chosen (`selectCube`) takes back the message line alone,
+since it is about the Cube left;
+a read that works and a reconnect of the stream leave it.
+A server's settings let go of their line as they close (`dropResult`,
+`MassimoParts.resultOut`).
+Before the parts have run it writes the text and the classes as it did.
 The check on a form's **Save** and the bubble below are no result lines.
 
 A short text that says what was done, such as "Copied",
@@ -5435,7 +5469,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)` |
+| `Result`, `resultIn`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too; `resultIn` draws the same line in an element the plain scripts own, at once, the element itself being the line (its classes `hidden`, `ok`, `bad` and `result-closable`, its hold on its own events, its `role` handed to the text, and the text and the × drawn in it): `showResult` of `components.js` calls it as `MassimoParts.result`, on both pages, with a × and the automatic time for a success, a × for an error and neither for a state, and says when the line is closed; `plain` makes the line neither green nor red (a state in the colours of its element's own classes); `resultOut` lets go of the line of an element that leaves the page: its tree is unmounted | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)`; `resultIn(el, res, gone, plain)`, `resultOut(el)` |
 | `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
