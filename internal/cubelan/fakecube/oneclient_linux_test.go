@@ -27,6 +27,9 @@ func TestSingleClientDialTimesOutOnLinux(t *testing.T) {
 	}
 
 	go func() {
+		// Built by hand, not through Scale: a pace against the kernel's SYN
+		// retransmit, which does not stretch with the scale; the slot is
+		// meant to be free before the first one, at a second.
 		time.Sleep(300 * time.Millisecond)
 		first.conn.Close()
 	}()

@@ -55,6 +55,8 @@ func TestHelperChild(t *testing.T) {
 	}()
 	select {
 	case <-ended:
+	// Built by hand, not through Scale: the parent scales the ceiling and tells
+	// the child through MASSIMO_TEST_CHILD_MS.
 	case <-time.After(time.Duration(ms) * time.Millisecond):
 	}
 	os.Exit(0)
@@ -147,9 +149,10 @@ func TestWriteAtomicOverAnExitingImage(t *testing.T) {
 	c := startChild(t)
 	exe := c.exe
 	refusedWhileRunning(t, exe)
-	// Let go as the write starts: its first renames meet the image the
-	// child still holds, and it retries until the child has exited. The
-	// delay only makes that likely; a write after the exit passes too.
+	// Built by hand, not through Scale: let go as the write starts, so that its
+	// first renames meet the image the child still holds and it retries until
+	// the child has exited. The delay only makes that likely; a write after the
+	// exit passes too.
 	time.AfterFunc(100*time.Millisecond, c.letGo)
 	start := time.Now()
 	if err := writeAtomic(exe, []byte("new binary"), 0o755); err != nil {

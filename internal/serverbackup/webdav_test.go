@@ -301,6 +301,9 @@ type cancelAfter struct {
 func (c *cancelAfter) Read(p []byte) (int, error) {
 	if c.n <= 0 {
 		c.cancel()
+		// Built by hand, not through Eventually: a feeder's yield after
+		// cancel(), so that net/http sees the cancel before the reader ends,
+		// and no hook shows that it did.
 		time.Sleep(10 * time.Millisecond)
 	}
 	k, err := c.r.Read(p)

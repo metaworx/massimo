@@ -45,6 +45,9 @@ func TestTimedOutPairingIsWithdrawn(t *testing.T) {
 	defer release() // before the cancel, so that the queue's goroutine ends
 	held := q.Enqueue(engine.Command{Lines: []cube.Message{radio}})
 	gate.Held(t, "the second command's hold")
+	// Built by hand, not through Scale: the caller gives up behind the held
+	// command, a context the product waits out, so a slower run gives the same
+	// result.
 	pctx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if _, _, err := w.StartPairing(pctx, time.Minute); err == nil {

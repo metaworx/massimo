@@ -431,6 +431,9 @@ func TestRemoveBuiltWaitsForAHeldFile(t *testing.T) {
 	if err := os.Remove(f.Name()); err == nil {
 		t.Fatal("a file held open was removed: the test holds nothing")
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 300 ms after the start while removeBuilt retries inside a scaled
+	// 5 s.
 	letGo := time.AfterFunc(300*time.Millisecond, func() { f.Close() })
 	t.Cleanup(func() { letGo.Stop() })
 	start := time.Now()

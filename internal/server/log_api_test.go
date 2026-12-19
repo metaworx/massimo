@@ -224,6 +224,9 @@ func TestLogLastEvents(t *testing.T) {
 	go func() {
 		defer s.wg.Done()
 		<-tctx.Done()
+		// Built by hand, not through Scale: the stand-in's own delay, so that
+		// it emits after Run's other goroutines stopped and the store writer
+		// must outlive them.
 		time.Sleep(50 * time.Millisecond)
 		for _, rt := range s.runtimes() {
 			rt.emit(event{Kind: "restore_done", Time: time.Now()})

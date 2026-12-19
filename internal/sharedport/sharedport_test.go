@@ -129,7 +129,8 @@ func count(pc net.PacketConn, want int) int {
 		n++
 	}
 	for {
-		// A short read finds a datagram already queued, and can only prove less.
+		// Built by hand, not through Never: the datagrams wanted have all come,
+		// so a short read finds one already queued, and can only prove less.
 		pc.SetReadDeadline(time.Now().Add(5 * time.Millisecond))
 		if _, _, err := pc.ReadFrom(buf); err != nil {
 			return n
