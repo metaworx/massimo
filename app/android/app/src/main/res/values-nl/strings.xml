@@ -6,6 +6,7 @@
     <string name="cert_changed_title">Certificaat gewijzigd</string>
     <string name="cert_changed_text">Het certificaat van %1$s is niet het certificaat dat u vertrouwde, dus heeft Massimo de server niet geopend. Vergelijk de nieuwe vingerafdruk in de lijst met servers voordat u die vertrouwt.</string>
     <string name="download_unsupported">De app kan nog geen bestanden opslaan. Open de webinterface in een browser om dit te downloaden.</string>
+    <string name="back_again">Druk nogmaals op Terug voor de serverlijst</string>
     <string name="err_not_allowed">Deze pagina mag de app dat niet vragen.</string>
     <string name="err_bad_call">De pagina vroeg de app iets wat die niet kent.</string>
     <string name="err_no_server">Deze server bestaat niet in de app.</string>

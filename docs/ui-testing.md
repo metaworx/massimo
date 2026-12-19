@@ -254,6 +254,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the button ⋯ in the head of a section card, by the card's id;
   with an item's selector, the menu opened first and the item chosen
   (Add a user…, Add a role…, Add a provider…, Look again).
+- `question_box`:
+  the question open, the floating box of the shared parts.
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:
@@ -1106,7 +1108,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
   the page scripts that measure the sign-in card.
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
-  `CUBE_PANEL`: the viewer's `/me` answer and the selectors of the views.
+  `CUBE_PANEL`, `CUBE_PAGE_PANEL`, `CUBE_CLOCK`: the viewer's `/me` answer,
+  the selectors of the views, the Cube's panel on its own page and the route
+  of its clock command.
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.

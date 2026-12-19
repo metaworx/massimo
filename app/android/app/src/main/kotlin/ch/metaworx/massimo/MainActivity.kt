@@ -98,6 +98,8 @@ class MainActivity : AppCompatActivity() {
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
     private var listOpen = false // what the list's page last said is open (Bridge.Host.backOpen), closed at each page start
+    internal val serverBack = ServerBack() // the Back on a server's page (AP AppPages v1.4, Block 15)
+    private var backToast: Toast? = null
     private var serverScript: ScriptHandler? = null
     private var scriptFor: String? = null
     private var warned = false
@@ -281,9 +283,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(insetted(swipe, cover))
 
         back = object : OnBackPressedCallback(false) {
-            // on the list, the page closes its top layer (the event back); on a server's page, the WebView goes back
+            // on the list, the page closes its top layer (the event back); on a server's page, the page is asked to
+            // close its top layer, and else ServerBack decides (the WebView goes back, or a leaving Back asks twice)
             override fun handleOnBackPressed() {
-                if (shown == Origins.APP) bridge.event(JSONObject().put("type", "back")) else web.goBack()
+                if (shown == Origins.APP) bridge.event(JSONObject().put("type", "back")) else backOnServer()
             }
         }
         onBackPressedDispatcher.addCallback(this, back)
@@ -514,10 +517,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     // followBack sets the back callback: while the list is shown, on exactly while its page says something is open, never
-    // from the WebView's history (the page keeps no entry of its own, and the pages before the list are forgotten); on a
-    // server's page, while the WebView can go back.
+    // from the WebView's history (the page keeps no entry of its own, and the pages before the list are forgotten); on
+    // every server's page, also where nothing is behind it (a server opened at the start), so that its ☰ closes on Back
+    // and a leaving Back asks twice (AP AppPages v1.4, Block 15); off where no page is shown yet.
     private fun followBack() {
-        back.isEnabled = if (shown == Origins.APP) listOpen else web.canGoBack()
+        back.isEnabled = if (shown == Origins.APP) listOpen else shown != null
+    }
+
+    // backOnServer is the system's Back on a server's page: the page is asked to close its top layer (ServerBack.ASK, a
+    // boolean), one ask at a time, and where it closes nothing, answers otherwise or does not answer within BACK_ASK_MS,
+    // ServerBack takes the step: back in the server's history, or a leaving Back's toast and, within BACK_AGAIN_MS, its
+    // second, which leaves for the list.
+    private fun backOnServer() {
+        when (val p = serverBack.press(SystemClock.elapsedRealtime())) {
+            ServerBack.Press.Dropped -> {}
+            ServerBack.Press.Skip -> backStep(serverBack.skipped(leavesServer(), SystemClock.elapsedRealtime()))
+            is ServerBack.Press.Ask -> {
+                web.evaluateJavascript(ServerBack.ASK) { r -> backStep(serverBack.answered(p.seq, r == "true", leavesServer(), SystemClock.elapsedRealtime())) }
+                main.postDelayed({ backStep(serverBack.answered(p.seq, false, leavesServer(), SystemClock.elapsedRealtime())) }, ServerBack.BACK_ASK_MS)
+            }
+        }
+    }
+
+    // leavesServer says whether a Back from the page shown leaves the server: no page of the history before it, or one
+    // that is not of the opened server's origin.
+    private fun leavesServer(): Boolean {
+        val history = web.copyBackForwardList()
+        val i = history.currentIndex
+        return ServerBack.leaves(if (i > 0) history.getItemAtIndex(i - 1).url else null, bridge.opened?.origin)
+    }
+
+    private fun backStep(o: ServerBack.Outcome) {
+        if (isFinishing || isDestroyed) return
+        when (o) {
+            ServerBack.Outcome.Dropped, ServerBack.Outcome.Closed -> {}
+            // one entry back, the one leavesServer read
+            ServerBack.Outcome.Back -> web.goBackOrForward(-1)
+            ServerBack.Outcome.Toast -> {
+                backToast?.cancel()
+                backToast = Toast.makeText(this, R.string.back_again, Toast.LENGTH_SHORT).also { it.show() }
+            }
+            // back into the list where it is behind the page, else the list loaded in its place (as certificateRefused does)
+            ServerBack.Outcome.Leave -> {
+                backToast?.cancel()
+                if (web.copyBackForwardList().currentIndex > 0) web.goBackOrForward(-1) else web.loadUrl(Origins.CONNECT_URL)
+            }
+        }
     }
 
     // pullDown is [web] in a SwipeRefreshLayout: pulled down while the
@@ -675,7 +720,10 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = followBack()
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            serverBack.history()
+            followBack()
+        }
 
         // The page shown decides whether Recents may keep its picture. The
         // list in a server's page's place withholds the session of a server
@@ -683,6 +731,8 @@ class MainActivity : AppCompatActivity() {
         // tap shows its card (Bridge.leaving, D72-B).
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
             shown = url?.let(Origins::of)
+            serverBack.page()
+            backToast?.cancel()
             listLoading = shown == Origins.APP
             listOpen = false // the page says what it has open again once it has loaded
             followBack()
