@@ -32,8 +32,30 @@ export const PREVIEW_MS = 5000;
 export const BRIEF_MS = 10000;
 /** An error's or a question's turn at the front of the pile, in ms. */
 export const ROUND_MS = 15000;
-/** A press this long is a hold: no tap and no swipe, in ms (Block 11 reads it, the help names it). */
+/** A press this long is a hold: no tap and no swipe, in ms (the open pile's tap reads it, the help names it). */
 export const PRESS_MS = 500;
+/** A pointer that moves farther than this while it is down, in px, is a drag, no tap. */
+export const SLOP = 10;
+/** The tapped card flashes this long, in ms (a steady outline with less motion asked for). */
+export const FLASH_MS = 1000;
+/** Where a scroll arrow has just gone, a tap does nothing for this long, in ms. */
+export const GONE_MS = 1000;
+/** After a close at the user's hand, a tap on a card does not open the pile this soon, in ms (a double click on a ×). */
+export const AFTER_MS = 350;
+/** The second click or tap of a double one, this soon after the first opened or closed the pile, does nothing, in ms. */
+export const DOUBLE_MS = 500;
+/** What the open column fades at its foot, in px (style.css, the mask of .toasts.open.more .toast-view), and the overlap of one page of a scroll with the next. */
+export const FADE = 12;
+/** The gap between the open column's cards, and the room above its first and below its last, in px (style.css, .toast-view). */
+export const TOP = 8;
+/** The most the open column is pulled beyond an end by the wheel, in px: the pull goes ever harder toward it (toastscroll.ts, stretch). */
+export const PULL_MAX = 160;
+/** How much of the wheel's turn beyond an end the column follows at first, as a share (toastscroll.ts, stretch). */
+export const PULL_RATE = 0.55;
+/** The wheel that stops turning for this long lets the pulled column spring back, in ms. */
+export const SPRING_MS = 150;
+/** A card dragged to the right by a swipe fades out to this share of its opacity, at the most (toastgesture.ts, swipeable). */
+export const SWIPE_FADE_TO = 0.3;
 /** After a move the page makes by itself, the buttons of the cards that moved do nothing for this long, in ms. */
 export const GUARD_MS = 1000;
 /** An error or a question that comes into the place of a card the user cleared has its × and answers off this long, in ms; so has "hide previews" after it moved. */

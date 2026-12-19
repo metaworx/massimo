@@ -19,7 +19,9 @@
  *   card    the card slot: the card itself, its time line along its foot
  *           included; it stands above the bar's room
  *   bar     the bar slot: handed in as it is; none draws no bar, and the card
- *           stands at the wrapper's foot
+ *           stands at the wrapper's foot. It comes before the card in the
+ *           page's order, so that the keyboard reaches its buttons first
+ *           (the card's own controls open the pile, toastgesture.ts)
  *
  * The wrapper owns the layer behind the card and the frames, which lets no
  * click or selection through to the page, and the card's room (style.css,
@@ -48,8 +50,8 @@ export function PileFront({ behind = [], card, bar }: { behind?: readonly ToastK
         })}
       </span>
       <div class="toast-under pile-under" aria-hidden="true" />
-      <div class="toast-slot">{card}</div>
       {bar ? <div class="toast-barslot">{bar}</div> : null}
+      <div class="toast-slot">{card}</div>
     </>
   );
 }

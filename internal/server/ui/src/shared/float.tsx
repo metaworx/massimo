@@ -28,7 +28,10 @@ import { signOuts, useFloating } from "./popup";
  * back to it where an action of the box closes it (Escape does by itself).
  * align is the button's edge the box lines up with, "right" where not given,
  * or "left"; where the window lacks the room for that, it is moved just far
- * enough to be inside.
+ * enough to be inside. above puts the box above its button, for one at the
+ * window's foot (the bar of the messages' pile): fixed in the window, its
+ * foot just over the button, no higher than the room there is above the
+ * button, its content scrolling inside where that is less; also in a dialog.
  * The focus moves into the box as it opens in one of two ways, both once the
  * box is placed: focus, a selector of what in it takes it, or a layout effect
  * of the component that draws Float. One of the box's content would run
@@ -40,10 +43,11 @@ import { signOuts, useFloating } from "./popup";
  * labelledBy name it; cls is added to its class "float"; boxRef, where
  * given, holds the box.
  */
-export function Float({ button, boxRef, align = "right", open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, align = "right", above, open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   align?: "left" | "right";
+  above?: boolean;
   open: boolean;
   onClose: () => void;
   held?: boolean;
@@ -59,7 +63,7 @@ export function Float({ button, boxRef, align = "right", open, onClose, held, ke
 }) {
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;
-  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align });
+  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align, above });
   // placed again at every drawing: its content changes, and what lies above its button comes and goes
   useLayoutEffect(() => {
     place();

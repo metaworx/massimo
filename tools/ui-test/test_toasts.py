@@ -15,7 +15,7 @@ cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card,
+from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card, toast_look,
                      toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
@@ -592,8 +592,15 @@ def test_a_text_draws_its_tags_and_shows_the_rest_as_written(page):
     text.locator("code + .copy-icon").click()
     assert clipboard_holds(page, f"{NAME} 42"), "the code by its icon"
     page.evaluate("navigator.clipboard.writeText('')")
-    text.locator("b").dblclick()
+    # selected by a drag over the word: a click on a card opens the pile (a double click would open it by its first click, and a lone card then moves for
+    # the bar the open pile shows), a drag opens nothing (AP UiCleanup, Block 11)
+    word = text.locator("b").bounding_box()
+    page.mouse.move(word["x"] + 1, word["y"] + word["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(word["x"] + word["width"] - 1, word["y"] + word["height"] / 2, steps=6)
+    page.mouse.up()
     assert page.evaluate("String(getSelection())").strip() == "Save", "the text can be selected"
+    assert not toast_look(page)["open"], "and a selection opens no pile"
     assert page.evaluate("navigator.clipboard.readText()") == "", "a click on the text copies nothing"
     one.locator(".toast-close").click()
 
