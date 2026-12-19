@@ -2845,7 +2845,7 @@ def wait_rooms(page, selector=".room", state="visible"):
 DIALOG_OPEN = "document.getElementById('login-dialog').open"
 LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 
-_SIGN_IN_WAITS = ("rooms", "started", None)
+_SIGN_IN_WAITS = ("rooms", "started", "scoped", None)
 
 
 def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
@@ -2865,6 +2865,12 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
     "started": the card closed and the page's start over, no tiles: for a
     page the sign-in leaves on another view (the log, Notifications), where
     no tile is shown.
+
+    "scoped": the card closed and the page of a user bounded by a stay or
+    a maker started (own_page's ready="scoped": who is in names a scope and
+    a poll has run), no tile and no Cube stream: for a guest without a stay,
+    which the page of Apartments v1.5, Block 10, part 10a leaves with no room
+    to wait for and no ticket to be asked.
 
     None: the submit only, nothing waited for: a refusal, the card under
     test (its keep slider, its focus), or a wait of the caller's own, as
@@ -2891,6 +2897,9 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
         return
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
+    if wait == "scoped":
+        assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the scoped user's start is over"
+        return
     started_again(page, seen, seconds=START_SECONDS)
     if wait == "rooms":
         wait_rooms(page)

@@ -787,7 +787,7 @@ def test_appearances_menu_without_the_column(new_context, case, watch, guard):
     Dropdowns v1.3, D27-B)."""
     page = own_page(new_context, guard, watch)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "guest1", "visit-pass", wait="scoped")  # no stay: no room tile (Apartments v1.5, Block 10, part 10a)
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     row = page.locator("#appearance .dev-group")

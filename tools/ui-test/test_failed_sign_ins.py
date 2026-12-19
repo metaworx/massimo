@@ -109,11 +109,11 @@ def message(page):
     return page.evaluate("(() => { const m = document.getElementById('message'); return m.classList.contains('hidden') ? '' : m.textContent; })()")
 
 
-def loaded_anew(page):
+def loaded_anew(page, selector=".room"):
     """The page reloaded and its start over: its tiles drawn and every read
     answered."""
     page.reload()
-    wait_started(page, api_reads(page))
+    wait_started(page, api_reads(page), selector=selector)
     answered(page)
     frames(page)
 
@@ -204,7 +204,9 @@ def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, w
         fail_sign_ins(name, 2)
         token = session_of(name)
         ids = open_ids(token)
-        page = own_page(new_context, guard, watch, token=token, ready="started")
+        # a guest without a stay is scoped (Apartments v1.5, Block 10, part 10a): its page has no room tile, ☰ is its start
+        page = own_page(new_context, guard, watch, token=token, ready="started" if role == "viewer" else "scoped")
+        start = ".room" if role == "viewer" else "#nav-menu > summary"
         page.context.add_init_script(WATCH_NOTICE)
         saved = []
         page.on("request", lambda r: saved.append(r.url) if r.method == "PUT" and r.url.endswith("/signins.hidden") else None)
@@ -220,13 +222,13 @@ def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, w
         assert wait_until(page, HIDDEN, 5), "the notice gone"
         assert page.evaluate("document.activeElement === document.querySelector('#nav-menu > summary')"), "the focus on ☰"
         assert open_ids(token) == ids, "they stay open"
-        loaded_anew(page)
+        loaded_anew(page, start)
         assert page.evaluate(HIDDEN) and not page.evaluate("!!window.__noticeShown"), "loaded anew, no notice, not even for a moment"
         fail_sign_ins(name)
         newer = open_ids(token)[0]
         page.evaluate("() => { loadMe(); }")
         lists(page, [newer], "a newer attempt")
-        loaded_anew(page)
+        loaded_anew(page, start)
         lists(page, [newer], "loaded anew")
         assert len(saved) == (1 if role == "viewer" else 0), f"the preference written by who has preferences alone: {saved}"
     finally:

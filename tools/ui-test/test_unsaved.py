@@ -1309,8 +1309,8 @@ def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, w
     sign_in(page, "operator", OPERATOR_PASSWORD)  # the page's start is over (started_again): who is in and the settings read and applied, before its ticket
     assert page.evaluate("MassimoParts.leaving.changes()"), "the same user: the drafts kept"
     expire(page)
-    sign_in(page, "guest1", "visit-pass")
-    assert page.evaluate("state.me.user.name") == "guest1", "another user"
+    sign_in(page, "viewer1", "still-pane-3")  # seeded by run.sh; another user with rooms (a guest has none since part 10a)
+    assert page.evaluate("state.me.user.name") == "viewer1", "another user"
     assert not page.evaluate("MassimoParts.leaving.changes()"), "the first user's drafts forgotten"
 
 

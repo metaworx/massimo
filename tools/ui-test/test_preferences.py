@@ -65,7 +65,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "guest1", "visit-pass", wait="scoped")  # no stay: no room tile (Apartments v1.5, Block 10, part 10a)
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"

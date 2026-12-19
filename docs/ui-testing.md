@@ -2067,6 +2067,9 @@ the server's and the test's, in order,
     the page a test goes on from;
   - `"started"`: the card closed and the start over, without the tiles,
     for a page the sign-in leaves on another view (the log, Notifications);
+  - `"scoped"`: the card closed and the start of a user bounded by a stay
+    over (`own_page`'s `ready="scoped"`), without tiles or a Cube stream,
+    for a guest with no stay;
   - `None`: the submit alone, for a sign-in that is refused,
     one whose request the test holds,
     or a wait of the test's own,
