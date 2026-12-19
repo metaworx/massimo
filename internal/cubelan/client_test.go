@@ -634,16 +634,13 @@ func TestGreetingCLineAnsweringASend(t *testing.T) {
 		}
 	}()
 	// The re-read goes out mid-greeting and the Cube's first C answers it.
+	// The connection is open once the client has its pipe, its greeting not
+	// complete; the Send, which waits for its reply, is in a goroutine.
+	testkit.Eventually(t, "the connection to be open", c.isConnected, testkit.Every(time.Millisecond))
 	replied := make(chan error, 1)
 	go func() {
-		for {
-			_, err := c.Send(ctx, cube.Message{Type: 'c', Data: first.String()})
-			if !errors.Is(err, ErrNotConnected) {
-				replied <- err
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
+		_, err := c.Send(ctx, cube.Message{Type: 'c', Data: first.String()})
+		replied <- err
 	}()
 	r := cube.NewReader(server)
 	server.SetReadDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
@@ -757,30 +754,22 @@ func TestLostFromALossToTheNextGreeting(t *testing.T) {
 		t.Fatal("lost after the greeting")
 	}
 
-	var sawLost atomic.Bool
-	done := make(chan struct{})
-	sampled := make(chan struct{})
-	go func() {
-		defer close(sampled)
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			if c.Lost() {
-				sawLost.Store(true)
-			}
-			time.Sleep(100 * time.Microsecond)
+	// Lost is read all through the Reconnect, which ends the check: the
+	// Reconnect runs in a goroutine, and the test is where it reads.
+	reconnected := make(chan error, 1)
+	go func() { reconnected <- c.Reconnect(ctx) }()
+	var reconnectErr error
+	over := false
+	testkit.Never(t, "lost during a deliberate reconnect", c.Lost, func() bool {
+		select {
+		case reconnectErr = <-reconnected:
+			over = true
+		default:
 		}
-	}()
-	if err := c.Reconnect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	close(done)
-	<-sampled
-	if sawLost.Load() {
-		t.Error("lost during a deliberate reconnect")
+		return over
+	}, testkit.Every(100*time.Microsecond))
+	if reconnectErr != nil {
+		t.Fatal(reconnectErr)
 	}
 
 	// The reconnect's greeting, then the loss: the event follows Lost.

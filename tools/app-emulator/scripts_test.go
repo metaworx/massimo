@@ -16,8 +16,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // bash is the shell the scripts run in; the tests are skipped where there
@@ -1047,7 +1050,9 @@ func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready 
 // process group, INT as Ctrl-C sends it or TERM as a timeout does, does
 // not end the holder before the shell: the locks stay held while the
 // shell's trap still cleans up, and are let go within a few seconds of
-// its end.
+// its end. The trap says it runs, in a marker file, and waits for the
+// test in the fifo slotWaits made, so that the check of the locks is
+// made while it runs, however long the test took to get there.
 func TestSlotHoldOutlivesASignalToTheGroup(t *testing.T) {
 	setsid, err := exec.LookPath("setsid")
 	if err != nil {
@@ -1066,8 +1071,8 @@ func TestSlotHoldOutlivesASignalToTheGroup(t *testing.T) {
 		cmd, ready, out, dirs := slotStart(t, `slot_checkout "$CHECKOUT"
 slot_take >/dev/null
 slot_hold
-trap 'sleep 3; exit 130' INT
-trap 'sleep 3; exit 143' TERM
+trap 'echo >"$FAKE_ADB/trapped"; read -r -t 20 -u 7 || true; exit 130' INT
+trap 'echo >"$FAKE_ADB/trapped"; read -r -t 20 -u 7 || true; exit 143' TERM
 `+slotWaits, setsid, "-w")
 		group, lock := "-"+ready[0], ready[1]
 		if tc.sig == "INT" && ready[2] != "1" {
@@ -1079,10 +1084,25 @@ trap 'sleep 3; exit 143' TERM
 		if err := exec.Command(kill, "-s", tc.sig, "--", group).Run(); err != nil {
 			t.Fatalf("%s to the group: %v", tc.sig, err)
 		}
-		// inside the trap's 3 s
-		time.Sleep(time.Second)
+		// the trap runs, and waits in the fifo for the test
+		testkit.Eventually(t, "the shell's trap to run after "+tc.sig, func() bool {
+			_, err := os.Stat(filepath.Join(dirs.fakes, "trapped"))
+			return err == nil
+		})
 		if !lockHeld(t, lock) || !lockHeld(t, dirs.checkout) {
 			t.Errorf("%s: a lock was let go while the shell's trap still ran", tc.sig)
+		}
+		// O_NONBLOCK: a write-only open of a FIFO that nothing has open for
+		// reading would block until the test's timeout, and fails with ENXIO
+		// here, as where the shell died in its trap.
+		fifo, err := os.OpenFile(filepath.Join(dirs.fakes, "fifo"), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatalf("%s: the trap's fifo has no reader, the shell is gone: %v", tc.sig, err)
+		}
+		_, err = fifo.WriteString("\n")
+		fifo.Close()
+		if err != nil {
+			t.Fatalf("%s: letting the trap go on: %v", tc.sig, err)
 		}
 		var exit *exec.ExitError
 		if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != tc.code {
