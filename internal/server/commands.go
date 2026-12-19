@@ -502,6 +502,91 @@ type commandView struct {
 	Audit *auditView `json:"audit,omitempty"`
 }
 
+// scopedCommandView is a command as a scoped principal sees it (AP
+// Apartments v1.5, Block 10, part 10d): no Cube, room, user, request,
+// budget or steps.
+type scopedCommandView struct {
+	ID         string               `json:"id"`
+	Action     string               `json:"action"`
+	State      string               `json:"state"`
+	Status     int                  `json:"status,omitempty"`
+	Result     *scopedCommandResult `json:"result,omitempty"`
+	CreatedAt  time.Time            `json:"created_at"`
+	UpdatedAt  time.Time            `json:"updated_at"`
+	FinishedAt *time.Time           `json:"finished_at,omitempty"`
+}
+
+// scopedCommandResult is what a scoped principal sees of a command's
+// result: whether it went through, the confirmation's state, whether the
+// Cube discarded it, and the error's code.
+type scopedCommandResult struct {
+	OK           bool   `json:"ok"`
+	Confirmation string `json:"confirmation,omitempty"`
+	Discarded    bool   `json:"discarded"`
+	Code         string `json:"code,omitempty"`
+}
+
+// scopedCommand is the short view of a command row.
+func scopedCommand(c store.Command) scopedCommandView {
+	v := scopedCommandView{ID: c.UUID, Action: c.Action, State: c.State, Status: c.Status,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, FinishedAt: optTime(c.FinishedAt)}
+	if r := strings.TrimSpace(string(c.Result)); r == "" || r == "null" || r == "{}" {
+		return v // not answered yet: no result, which would read as a failure
+	}
+	var res scopedCommandResult
+	// A field of another type leaves the others as they were read.
+	_ = json.Unmarshal(c.Result, &res)
+	v.Result = &res
+	return v
+}
+
+// commandInScope reports whether a command is the principal's own and of
+// a room in its scope (AP Apartments v1.5, Block 10, part 10d): its user
+// is the one the principal acts as, and its target a room of the scope,
+// or a device that is in one now. Any other target, a user's or a Cube's,
+// is not.
+func (s *Server) commandInScope(ctx context.Context, st *store.Store, p *principal, c store.Command) (bool, error) {
+	if !p.named() || c.UserID == 0 || c.UserID != p.user.ID || c.CubeID == 0 {
+		return false, nil
+	}
+	rooms, err := st.Rooms(ctx, c.CubeID)
+	if err != nil {
+		return false, fail(http.StatusInternalServerError, "%v", err)
+	}
+	if n, ok := strings.CutPrefix(c.Target, "room:"); ok {
+		// the path value as typed (room:02 is room 2)
+		num, err := strconv.Atoi(n)
+		if err != nil {
+			return false, nil
+		}
+		for _, room := range rooms {
+			if int(room.RoomID) == num {
+				return p.scope.Reaches(room.UUID), nil
+			}
+		}
+		return false, nil
+	}
+	name, ok := strings.CutPrefix(c.Target, "device:")
+	if !ok {
+		return false, nil
+	}
+	devices, err := st.Devices(ctx, c.CubeID)
+	if err != nil {
+		return false, fail(http.StatusInternalServerError, "%v", err)
+	}
+	for _, d := range devices {
+		if d.RoomID == 0 || !strings.EqualFold(d.Serial, name) && !strings.EqualFold(d.RFAddress, name) {
+			continue
+		}
+		for _, room := range rooms {
+			if room.ID == d.RoomID {
+				return p.scope.Reaches(room.UUID), nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // stepView is one engine command of a command.
 type stepView struct {
 	ID         string          `json:"id"`
@@ -537,6 +622,20 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 	p := principalOf(r)
 	if !ok || c.ParentID != 0 || p.named() && !p.has("audit") && c.UserID != p.user.ID {
 		return refuse(http.StatusNotFound, codeCommandUnknown, id)
+	}
+	if p.scoped() {
+		// AP Apartments v1.5, Block 10, part 10d: a scoped principal sees
+		// its own command of a room of its scope, in the short form, and
+		// every other as an unknown id.
+		in, err := s.commandInScope(ctx, st, p, c)
+		if err != nil {
+			return err
+		}
+		if !in {
+			return refuse(http.StatusNotFound, codeCommandUnknown, id)
+		}
+		writeJSON(w, http.StatusOK, scopedCommand(c))
+		return nil
 	}
 	v := commandView{ID: c.UUID, Action: c.Action, Target: c.Target, State: c.State, Status: c.Status, Request: c.Request, Result: c.Result,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, FinishedAt: optTime(c.FinishedAt), Steps: []stepView{}}

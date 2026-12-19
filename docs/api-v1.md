@@ -515,10 +515,54 @@ where its caller's scope is not the one it opened with.
 The routes a scoped principal reaches are those of its kept capabilities
 and the routes open to any user;
 Block 10's route scope modes narrow them.
+Four of them narrow by what they answer ("The filtered routes", below):
+`GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`
+and `POST /api/v1/log/alerts/{id}/settle`.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
 ("`me` and a scope", below).
+
+#### The filtered routes
+
+Four routes answer a scoped principal from what its scope leaves them
+(AP Apartments v1.5, Block 10, part 10d);
+an unscoped principal's answers are as they were.
+A call through an integration for a user linked to a scoped user
+is scoped as that user is.
+
+- `GET /api/v1/commands/{id}`:
+  a scoped principal gets its own command of a room of its scope,
+  asked by its id or its number, in a short form:
+  `id`, `action`, `state`, `status`, `created_at`, `updated_at`,
+  `finished_at` and a `result` of `ok`, `confirmation` (where there is one),
+  `discarded` and `code` (of an error);
+  `result` is left out while the command has none (queued or sent),
+  which the full view gives as `{}`.
+  It has no `cube`, `target`, `user`, `request`, `steps` or `audit`,
+  and no budget, room number or error text.
+  A command is its own where its user is the user the call acts as,
+  and of a room of its scope where its target is that room
+  (its number read as a number),
+  or a device that is in one now.
+  Another's command, its own of a room outside its scope or of its account,
+  and an id no command has answer one `404` (`command_unknown`),
+  the same but for the id asked.
+- `GET /api/v1/log` gives a scoped principal its own account's lines alone:
+  the failed sign-ins that `GET /api/v1/me` lists as `failed_sign_ins`,
+  oldest first, with the query's `after`, `before`, `limit` and the rest
+  as for anyone, and no room's line.
+  An `after` beyond the newest id is `200` with `[]`, not `409`:
+  a `409` would tell the newest id of the house's log.
+  A call through an integration has no account of its own to list.
+  `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
+  no `/cubes` route from Block 10, part 10e, on.
+- `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
+  each with `settle`, and no other alert,
+  not the house's nor those of the users it made.
+- `POST /api/v1/log/alerts/{id}/settle` settles one of them.
+  An alert of the house, another account's failed sign-in
+  and an id no alert has answer one `404` (`alert_unknown`).
 
 ### Needing a second factor
 
@@ -5287,6 +5331,8 @@ them ("Errors").
 
 Needs `read`; a user without `audit` sees its own commands only,
 and another's is `404`.
+A scoped user sees its own commands of the rooms of its scope alone,
+in a short form ("The filtered routes", under "A scoped user").
 
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,
@@ -8401,12 +8447,16 @@ in the order the server kept them;
 the server's own events are kept by each Cube with an `id` of its own,
 and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
+A scoped principal gets its own account's lines alone ("The filtered routes",
+under "A scoped user").
 
 ### GET /api/v1/log/alerts?after=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
-and the worst of them, for the web UI's log button:
+and the worst of them, for the web UI's log button
+(for a scoped principal the failed sign-ins on its own name alone,
+"The filtered routes", under "A scoped user"):
 
 ```json
 {
@@ -8503,8 +8553,9 @@ one since the account was made.
 It is an alert for a holder of `audit`, and, also without `audit`,
 for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
-The ones on a user's own name, where none of these shows them,
-are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
+The ones on an unscoped user's own name, where none of these shows them,
+are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`);
+a scoped user's are its alerts ("The filtered routes", above).
 A reset of a user's second factor (`second_factor_reset`) is the audit's line,
 and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
@@ -8595,6 +8646,7 @@ A failed sign-in is settled by who may (above),
 a user's own also where it is not among their alerts;
 its `settled` line is the audit's, as its own line is,
 and settles it for every reader, with `audit` or without.
+A scoped principal settles the failed sign-ins on its own name alone.
 `404` (`alert_unknown`) for an id that is no open alert of the caller's
 and no open failed sign-in on their own name:
 no line of that id, an alert settled already,

@@ -132,6 +132,33 @@ export interface Command {
   audit?: AuditEntry;
 }
 
+/** A command as a scoped principal sees it: its own, of a room of its scope */
+export interface ScopedCommand {
+  /** @format uuid */
+  id?: string;
+  /** As the audit names it */
+  action?: string;
+  state?: CommandState;
+  /** The HTTP status answered; absent while running */
+  status?: number;
+  /** Left out while the command has none (queued or sent) */
+  result?: {
+    ok?: boolean;
+    /** pending, where the write is read back */
+    confirmation?: string;
+    /** Whether the Cube discarded it */
+    discarded?: boolean;
+    /** The error's code, where it failed */
+    code?: string;
+  };
+  /** @format date-time */
+  created_at?: string;
+  /** @format date-time */
+  updated_at?: string;
+  /** @format date-time */
+  finished_at?: string;
+}
+
 export interface CommandStep {
   /** @format uuid */
   id?: string;

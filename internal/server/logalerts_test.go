@@ -1017,7 +1017,9 @@ func TestSettleFailedSignIn(t *testing.T) {
 	sees("hugo", hugo, map[int64]bool{before: false, nobody: false, guest1: true, guest2: true, ben1: false, ben2: false, adas: false})
 	sees("ada", ada, map[int64]bool{before: false, nobody: false, guest1: false, guest2: false, ben1: false, ben2: false, adas: true})
 	sees("ben", ben, map[int64]bool{})
-	sees("gina", gina, map[int64]bool{})
+	// a guest is scoped: its alerts are its own account's alone, each to
+	// settle (AP Apartments v1.5, Block 10, part 10d)
+	sees("gina", gina, map[int64]bool{guest1: true, guest2: true})
 
 	for _, c := range []struct {
 		what, token string

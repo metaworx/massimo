@@ -854,7 +854,15 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := logAlertsView{Alerts: []logAlert{}}
 	if st := s.opts.Store; st != nil {
-		list, err := s.logAlerts(r.Context(), st, principalOf(r))
+		p := principalOf(r)
+		var list []logAlert
+		var err error
+		if p.scoped() {
+			// AP Apartments v1.5, Block 10, part 10d: its own account's alone
+			list, err = s.ownAlerts(r.Context(), st, p)
+		} else {
+			list, err = s.logAlerts(r.Context(), st, p)
+		}
 		if err != nil {
 			return err
 		}
@@ -908,9 +916,13 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	s.settleMu.Lock()
 	defer s.settleMu.Unlock()
 	p := principalOf(r)
-	list, err := s.logAlerts(r.Context(), st, p)
-	if err != nil {
-		return err
+	var list []logAlert
+	if !p.scoped() {
+		// a scoped principal settles its own account's alone (10d): an alert
+		// of the house is as unknown to it as an id no alert has
+		if list, err = s.logAlerts(r.Context(), st, p); err != nil {
+			return err
+		}
 	}
 	asked := func(a logAlert) bool { return a.ID == id }
 	i := slices.IndexFunc(list, asked)

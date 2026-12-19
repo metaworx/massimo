@@ -267,6 +267,16 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
+	if p := principalOf(r); p.scoped() {
+		// AP Apartments v1.5, Block 10, part 10d: its own account's lines
+		// alone, no room's (until Block 12 gives the log its later form).
+		evs, err := s.ownLog(r.Context(), p, lq)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, evs)
+		return nil
+	}
 	rts := s.runtimes()
 	if st := s.opts.Store; st != nil {
 		cubes := map[int64]string{}
@@ -288,6 +298,28 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, evs)
 	return nil
+}
+
+// ownLog is the page of the log a scoped principal gets: the lines of its
+// own account's open alerts (ownAlerts, which GET /api/v1/me lists as
+// failed_sign_ins), oldest first, as the query asks for them; no other
+// line is read. A cursor beyond the newest id is no 409 here (it would
+// tell the house log's newest id): the page is empty.
+func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery) ([]event, error) {
+	st := s.opts.Store
+	if st == nil {
+		return []event{}, nil
+	}
+	own, err := s.ownAlerts(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]event, 0, len(own))
+	for _, a := range own {
+		lines = append(lines, *a.line)
+	}
+	slices.SortFunc(lines, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+	return filterEvents(lines, lq), nil
 }
 
 // ringLog is a page of every Cube's ring, oldest first, without a store:
