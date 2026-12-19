@@ -22,7 +22,10 @@
 // of handing them to the after_pages fixture (removal_in_finally.txt), and
 // (AP UiCleanup, Block 10) its own axe runs, Axe() in place of the kit's
 // axe_results, which waits for the messages at the page's foot to be at
-// rest (axe_run.txt). A
+// rest (axe_run.txt), and its reads of a message card's rendered text,
+// inner_text of a selector of the messages at the page's foot, which is
+// none of a card that is not drawn yet, in place of the kit's wait_toast
+// (toast_text.txt). A
 // list may only fall:
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too

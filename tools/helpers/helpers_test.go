@@ -178,12 +178,24 @@ func skippedDir(name string) bool {
 	return name == "testdata" || name == "vendor" || name == "node_modules" || strings.HasPrefix(name, ".")
 }
 
-// readHelpers reads every helper there is: the functions of every test
-// file under cmd, internal and tools, every build tag (read as text, as
-// testkit.ParallelOrListed does), and of every non-test file of the kit.
-func readHelpers(t *testing.T) []helper {
+// isTestFile says whether a path, relative to the repository and with
+// slashes, is a Go test file.
+func isTestFile(rel string) bool { return strings.HasSuffix(rel, "_test.go") }
+
+// isKitFile says whether a path is a non-test Go file of the kit.
+func isKitFile(rel string) bool {
+	return strings.HasPrefix(rel, kitDir+"/") && strings.HasSuffix(rel, ".go") && !isTestFile(rel)
+}
+
+// eachGoFile calls visit for every file under cmd, internal, packaging and
+// tools that keep takes, every build tag: the path relative to the
+// repository, with slashes, and the text; the first error visit returns
+// fails the test. A directory that holds no code of the project's own
+// (skippedDir) and one of another module (tools/uibundle, tools/actionlint)
+// is skipped. It is the one walk of the guards of this package, which read
+// the files as text and parse them as each needs.
+func eachGoFile(t *testing.T, keep func(rel string) bool, visit func(rel string, src []byte) error) {
 	t.Helper()
-	var out []helper
 	for _, dir := range sourceDirs {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -204,26 +216,32 @@ func readHelpers(t *testing.T) []helper {
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			isTest := strings.HasSuffix(rel, "_test.go")
-			inKit := strings.HasPrefix(rel, kitDir+"/") && strings.HasSuffix(rel, ".go") && !isTest
-			if !isTest && !inKit {
+			if !keep(rel) {
 				return nil
 			}
 			src, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}
-			hs, err := helpersOf(rel, src, inKit)
-			if err != nil {
-				return err
-			}
-			out = append(out, hs...)
-			return nil
+			return visit(rel, src)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// readHelpers reads every helper there is: the functions of every test
+// file under cmd, internal and tools, every build tag (read as text, as
+// testkit.ParallelOrListed does), and of every non-test file of the kit.
+func readHelpers(t *testing.T) []helper {
+	t.Helper()
+	var out []helper
+	eachGoFile(t, func(rel string) bool { return isTestFile(rel) || isKitFile(rel) }, func(rel string, src []byte) error {
+		hs, err := helpersOf(rel, src, isKitFile(rel))
+		out = append(out, hs...)
+		return err
+	})
 	if len(out) == 0 {
 		t.Fatal("no helper found: is the test run in tools/helpers?")
 	}

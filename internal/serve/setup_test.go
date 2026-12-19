@@ -290,11 +290,7 @@ func TestServeStoreWins(t *testing.T) {
 	srv := server.New(server.Options{Cubes: su.cubes, Store: st, FileCubes: su.fileCubes, Logger: quietLog()})
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/api/v1/cubes")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, listText := testkit.Request(t, ts.URL, http.MethodGet, "/api/v1/cubes", "", "", testkit.Raw())
 	var list []struct {
 		Serial      string `json:"serial"`
 		Source      string `json:"source"`
@@ -303,15 +299,14 @@ func TestServeStoreWins(t *testing.T) {
 			File, Store     any
 		} `json:"file_differs"`
 	}
-	json.NewDecoder(resp.Body).Decode(&list)
+	json.Unmarshal([]byte(listText), &list)
 	if len(list) != 1 || list[0].Source != "ui" || len(list[0].FileDiffers) != 2 || list[0].FileDiffers[0].Field != "name" || list[0].FileDiffers[0].File != "Cellar" ||
 		list[0].FileDiffers[1].Field != "address" || list[0].FileDiffers[1].Variable != "MASSIMO_CUBE_KEQ0000001_ADDRESS" {
 		t.Fatalf("cube list %+v", list)
 	}
-	resp2, _ := http.Get(ts.URL + "/healthz")
+	_, healthText := testkit.Request(t, ts.URL, http.MethodGet, "/healthz", "", "", testkit.Raw())
 	var h map[string]any
-	json.NewDecoder(resp2.Body).Decode(&h)
-	resp2.Body.Close()
+	json.Unmarshal([]byte(healthText), &h)
 	if h["node_id"] != st.NodeID() {
 		t.Fatalf("healthz %v", h)
 	}

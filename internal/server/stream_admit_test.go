@@ -6,7 +6,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -55,20 +54,13 @@ func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, header
 	return openCubeStream(t, ts, "KEQ0000100", query, token, headers)
 }
 
-// openCubeStream is openStreamAt of the Cube of the serial sn.
+// openCubeStream is openStreamAt of the Cube of the serial sn. It sends
+// through testkit.Request, with the body left open for the watch, the
+// token's header only where token is not "" and no content type.
 func openCubeStream(t *testing.T, ts *httptest.Server, sn, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/cubes/"+sn+"/events"+query, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithHeaders(headers), testkit.WithoutEmptyToken()}
+	resp, _ := testkit.Request(t, ts.URL, "GET", "/api/v1/cubes/"+sn+"/events"+query, token, "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		t.Fatalf("stream: %d", resp.StatusCode)

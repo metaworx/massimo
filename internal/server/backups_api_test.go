@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -26,13 +25,9 @@ const backupsBase = "/api/v1/cubes/KEQ0000100/backups"
 // historyOf reads GET …/backups.
 func historyOf(t *testing.T, url string) (int, backupList) {
 	t.Helper()
-	resp, err := http.Get(url + backupsBase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, url, "GET", backupsBase, "", "", testkit.Raw())
 	var out backupList
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 
@@ -241,13 +236,8 @@ func TestBackupsAPI(t *testing.T) {
 	}
 	get := func(path string) (int, string, []byte) {
 		t.Helper()
-		resp, err := http.Get(ts.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		data, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, resp.Header.Get("Content-Type"), data
+		resp, text := testkit.Request(t, ts.URL, "GET", path, "", "", testkit.Raw())
+		return resp.StatusCode, resp.Header.Get("Content-Type"), []byte(text)
 	}
 	code, ctype, data := get(backupsBase + "/" + id)
 	f, err := backup.Unmarshal(data, false)
@@ -523,13 +513,8 @@ func TestBackupsOfACubeNotServed(t *testing.T) {
 	}
 	get := func(path string) (int, string, string, []byte) {
 		t.Helper()
-		resp, err := http.Get(ts.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		data, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"), data
+		resp, text := testkit.Request(t, ts.URL, "GET", path, "", "", testkit.Raw())
+		return resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"), []byte(text)
 	}
 	id := func(b store.Backup) string { return strconv.FormatInt(b.ID, 10) }
 	code, ctype, disp, data := get(base + "/" + id(newer))

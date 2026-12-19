@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.36.0)
+# {{project_name}} — Project Contract (v1.37.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -176,6 +176,13 @@ the ones an agent trips over most come first:
   and `docs/testing.md` ("The kit"),
   and the guards (`tools/ui-test/idioms/`, `tools/helpers/`) refuse a copy
   and a name a list lacks.
+  Beside the copy guard, `TestNoHandMadeRequests` of `tools/helpers` fails
+  a request that a Go test builds by hand,
+  in any of the five forms `docs/testing.md` lists,
+  unless the line `// Built by hand, not through <helper>: <reason>`
+  stands directly above it:
+  a request goes through `testkit.Request` or a helper that sits on it,
+  and stays by hand only with its reason.
   Before the first line of a test, its author reads `docs/testing.md`
   as far as "The kit by pattern"
   and looks the helper up by what the test needs ("Which helper do I need?"),

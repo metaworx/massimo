@@ -177,9 +177,11 @@ data class Server(
      * the server took, no code and no `held`, an entry whose code waits
      * `pending: true` (version 6); [opening] is how a tap on the server
      * would open it (`Opening.of`, the `opening` field within version 10),
-     * "" for the file's, which has none.
+     * "" for the file's, which has none; [capabilities] is what the checked
+     * session may do, an array read only and never kept (`capabilities`, within
+     * version 12), absent for a session not checked yet.
      */
-    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = ""): JSONObject = JSONObject()
+    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = "", capabilities: List<String>? = null): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
         .put("node", node)
@@ -198,6 +200,7 @@ data class Server(
         .put("unended", JSONArray().apply { unended.filter { !it.taken }.forEach { put(it.toJson()) } })
         .apply {
             if (opening.isNotEmpty()) put("opening", opening)
+            if (capabilities != null) put("capabilities", JSONArray(capabilities))
             if (ca.isNotEmpty()) put("ca_fingerprint", CaTrust.fingerprintOf(ca))
             // a CA key nobody confirmed: the page sends nothing held over http://, and names none
             if (learnedCa.isNotEmpty()) put("ca_learned", true)
@@ -236,13 +239,14 @@ data class Server(
      * opening is the server's address that [url] is at, where `open` may
      * load [url]: one of its addresses ([has]), alone or with My profile's
      * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
-     * profile"); null for any other URL.
+     * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
+     * AppPages v1.4, Block 20); null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
         val base = if (at < 0) url else url.substring(0, at)
         if (!has(base)) return null
-        return if (at < 0 || PROFILE_KEY.matches(url.substring(at + 1))) base else null
+        return if (at < 0 || PROFILE_KEY.matches(url.substring(at + 1)) || url.substring(at + 1) in PAGES) base else null
     }
 
     companion object {
@@ -251,6 +255,14 @@ data class Server(
         const val ASK_START = "start"
         const val ASK_LOGOUT = "logout"
         val ASKS = setOf(ASK_RETURN, ASK_START, ASK_LOGOUT)
+
+        /**
+         * The fragments of the server's ☰ pages, the connect page's ⋯ opens
+         * the server at: log, Cube settings, System settings, Maintenance,
+         * System info, Personal settings (`MENU_ENTRIES` of
+         * ui/src/shared/menupages.ts; a Go test holds the lists equal).
+         */
+        val PAGES = listOf("log", "cube", "system", "maintenance", "info", "me")
 
         // My profile's fragment that marks a key (ui/src/profile/index.tsx).
         private val PROFILE_KEY = Regex("""profile\?key=[1-9][0-9]{0,14}""")

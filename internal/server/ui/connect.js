@@ -63,7 +63,7 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 const conn = {
   bridge: null, // window.massimo
   servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, reveal, appMin, features, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
@@ -264,6 +264,20 @@ function certOf(r) {
   };
 }
 
+// APP_NEEDS are the features of a server's /healthz that this app needs of it, by name, which a server must list for the app to say
+// nothing of it (AP AppPages v1.4, Block 22, D30-A). The app names a feature when it starts to need one; none today.
+const APP_NEEDS = [];
+
+// versionNote is what a server's last answer says cannot work with this app: old, where the app's contract number (massimo.version)
+// is below the answer's app_contract.min, and lacks, the features of APP_NEEDS the answer's list does not hold. It only shows a
+// message (the unsigned /healthz is no proof) and blocks nothing; an answer that did not come says nothing.
+function versionNote(p) {
+  const answered = p && (p.state === "lan" || p.state === "remote");
+  const number = conn.bridge && typeof conn.bridge.version === "number" ? conn.bridge.version : null;
+  const lacks = answered ? APP_NEEDS.filter((name) => !p.features || !Object.prototype.hasOwnProperty.call(p.features, name)) : [];
+  return { old: !!answered && number !== null && p.appMin > number, lacks };
+}
+
 // probeState reads a server's probe: the first address that answered
 // with the server's node, the LAN one first, with its certificate and the
 // server's version (AP MobileApp v1.7, D163-A); else a certificate that is
@@ -274,7 +288,9 @@ function certOf(r) {
 // A server with a CA, pinned or learned, is never reached over plain
 // HTTP (AP ServerTrust, D3-A): a plain address's answer counts for nothing.
 // url is what a tap opens, and send, where the calls go that take what
-// the app holds there, the same address.
+// the app holds there, the same address; reveal is the password_reveal of
+// that address's own answer (AP AppPages v1.4, Block 18), which the password
+// dialog's eye follows (askPassword): never stored, only this probe's.
 function probeState(s, probed) {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
@@ -283,7 +299,9 @@ function probeState(s, probed) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
+      // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
+      appMin: Number.isInteger(r.app_min) && r.app_min > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -348,11 +366,20 @@ async function checkSession(id, url, seq) {
   }
   const s = serverById(id);
   if (!s || conn.probeSeq[id] !== seq) return;
-  // a session the app holds revokes the keys left there for its user, and
   // a code the server took ends its entry: the list read again, so that
-  // their lines go
-  if ((user && keysLeft(s).some((k) => k.user === user)) || hasPending(s)) {
+  // its line goes (a session found reads it again below, which the keys it
+  // revokes need too)
+  if (hasPending(s)) {
     await loadServers();
+    renderServers();
+    return;
+  }
+  // a user found: the list read again, as the app now holds the session and what it may do (`capabilities`, AP AppPages v1.4,
+  // Block 20, D32-A), which a fresh process has none of until its first check; a role changed since the last check shows too.
+  // Reading the list starts no probe, so no check follows this one.
+  if (user) {
+    await loadServers();
+    if (conn.probeSeq[id] !== seq) return;
     renderServers();
     return;
   }
@@ -545,6 +572,7 @@ function serverRow(id) {
     tap: () => openServer(id),
     open: () => menu.run(() => openServer(id)),
     signIn: () => menu.run(() => openServer(id, { signIn: true })),
+    page: (hash) => menu.run(() => openServer(id, undefined, hash)),
     signOut: () => menu.run(() => signOut(id, null, null)),
     forget: () => turnOff(id, null, null, menu),
     tab: (tab) => toggleSettings(id, tab),
@@ -584,7 +612,9 @@ function rowMenuState(s) {
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
-  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
+  // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
+  // for a server with no session held, and for one whose session has not been checked since the app started
+  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -614,6 +644,10 @@ function fillRow(li, s) {
   const badges = [stateBadge(p.state)];
   // a server without a CA works as before and is marked over plain HTTP, at home too; one with a CA is never there
   if (p.url && plainHTTP(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)
+  const note = versionNote(p);
+  if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));
+  if (note.lacks.length) badges.push(rowBadge(t("connect.state.serverTooOld"), "warn"));
   if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
   rowMenus.get(li).show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
@@ -672,7 +706,9 @@ function renderServers() {
 // the app asking for the fingerprint first where its rule says so, and
 // with opts {signIn: true} at its sign-in card without a prompt
 // (docs/app.md, contract version 5), and at hash, My profile's
-// `#profile?key=<id>`, with a key marked (contract version 4); one opening
+// `#profile?key=<id>`, with a key marked (contract version 4), or one of the
+// six pages of the server's ☰ (`#log`, `#cube`, `#system`, `#maintenance`,
+// `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe
@@ -771,6 +807,7 @@ function toggleSettings(id, tab) {
   else if (!id || conn.open === id) settingsClosed();
   else {
     if (conn.form) conn.form.destroy(); // another server's settings were open
+    dropPanelLine(conn.panel);
     conn.open = id;
     conn.panel = settingsPanel(serverById(id), tab);
     panelShown("settings", true);
@@ -780,10 +817,19 @@ function toggleSettings(id, tab) {
   if (conn.panel) conn.panel.focus();
 }
 
+// dropPanelLine lets go of the line of the settings panel that goes (the
+// login section's), so that its element, detached with the panel, holds no
+// part and runs no time (dropResult, components.js).
+function dropPanelLine(panel) {
+  const line = panel && panel.querySelector(".server-login .server-msg");
+  if (line) dropResult(line);
+}
+
 // settingsClosed notes that the open settings are gone, closed, or their
 // server saved or removed: none open, and what the app is told is open
 // brought up to date (panelShown), so that Back does not reach them.
 function settingsClosed() {
+  dropPanelLine(conn.panel);
   conn.open = null;
   conn.panel = null;
   if (conn.form) conn.form.destroy();
@@ -1223,6 +1269,9 @@ function storeAsked(e, s) {
 function askPassword(id, url, params) {
   const parts = window.MassimoParts;
   if (!parts || typeof parts.askPassword !== "function") return Promise.resolve(null);
+  // the eye, at each opening: where the probe's current answer of the address the password goes to says so, else none (AP AppPages v1.4, Block 18)
+  const p = conn.probes[id] || {};
+  if (typeof parts.reveal === "function") parts.reveal((p.state === "lan" || p.state === "remote") && p.send === url && p.reveal === true);
   return parts.askPassword(params, askHost(id, url));
 }
 
@@ -1438,7 +1487,8 @@ function fillServer(panel, s) {
   const answers = p.state === "lan" || p.state === "remote";
   const other = p.state === "other";
   const plain = answers && plainHTTP(p.url);
-  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain]);
+  const note = answers ? versionNote(p) : { old: false, lacks: [] };
+  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   clear(box);
@@ -1458,6 +1508,8 @@ function fillServer(panel, s) {
     { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
   ]));
   if (plain) box.appendChild(textEl("p", t("connect.info.notPrivate"), "server-fact warn-text server-not-private"));
+  if (note.old) box.appendChild(textEl("p", t("connect.info.updateApp"), "server-fact warn-text server-app-old"));
+  if (note.lacks.length) box.appendChild(textEl("p", t("connect.info.serverTooOld", { features: note.lacks.join(", ") }), "server-fact warn-text server-too-old"));
 }
 
 // infoFacts returns the shared list of facts (ui/src/connect.tsx, facts) that
@@ -2486,7 +2538,7 @@ async function addAddress() {
   else {
     const urls = addressURLs(text);
     if (!urls.length) {
-      showResult(msg, t("connect.badAddress"), false);
+      showResult(msg, t("connect.badAddress"), false, true);
       input.focus();
       return;
     }
@@ -2577,6 +2629,15 @@ function foundRow(f) {
   return li;
 }
 
+// plainState says a neutral state in its element (the search's, the server
+// on the phone's): a result line of a state, with neither colour nor ×, nor
+// end, in the colours of the element's own classes (showResult), taken back
+// where there is no text; said only where the text changed, so that a
+// screen reader is not told the same state at every render.
+function plainState(el, text) {
+  if (el.textContent !== text) showResult(el, text, true, true, null, true);
+}
+
 // renderFound brings the found servers up to date row by row, and says
 // how the search goes.
 function renderFound() {
@@ -2597,7 +2658,7 @@ function renderFound() {
   if (conn.searching) state = t("connect.searching");
   else if (conn.searchError) state = t("connect.searchFailed", { error: conn.searchError });
   else if (!conn.found.length) state = t("connect.foundNone");
-  $("found-state").textContent = state;
+  plainState($("found-state"), state);
   setBusy($("search-btn"), conn.searching);
 }
 
@@ -2608,7 +2669,7 @@ function renderCore(st) {
   let text = t("connect.coreStopped");
   if (s.running) text = t("connect.coreRunning", { address: hostOf(s.address || "") });
   else if (s.error) text = t("connect.coreError", { error: s.error });
-  $("core-status").textContent = text;
+  plainState($("core-status"), text);
   setOff($("core-start"), !!s.running);
   setOff($("core-stop"), !s.running);
 }

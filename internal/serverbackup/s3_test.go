@@ -78,6 +78,7 @@ func TestS3SignatureExamples(t *testing.T) {
 		{"Get Bucket (List Objects)", "GET", "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J", nil, s3EmptyHash,
 			"host;x-amz-content-sha256;x-amz-date", "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"},
 	} {
+		// Built by hand, not through testkit.Request: the request is only signed, never sent.
 		req, err := http.NewRequest(c.method, c.url, nil)
 		if err != nil {
 			t.Fatal(err)

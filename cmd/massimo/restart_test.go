@@ -172,13 +172,8 @@ func TestServeRestartsThroughTheAPI(t *testing.T) {
 	r, _ := s.log.Await(t, 0, "the start, with -restart exit", testkit.Msg("api listening", "source", "system", "restart", "exit"), serveWait)
 	base := "http://" + r.Attrs["addr"]
 	m := s.log.Mark()
-	resp, err := http.Post(base+"/api/v1/restart", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted || !strings.Contains(string(body), `"by": "exit"`) {
+	resp, body := testkit.Request(t, base, http.MethodPost, "/api/v1/restart", "", "{}", testkit.WithoutToken())
+	if resp.StatusCode != http.StatusAccepted || !strings.Contains(body, `"by": "exit"`) {
 		t.Fatalf("POST: %d %s", resp.StatusCode, body)
 	}
 	select {

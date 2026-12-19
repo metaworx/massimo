@@ -356,17 +356,8 @@ func TestServeStopEndsEventStreams(t *testing.T) {
 	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t)}, "-token", "test-token", "-proxy", "off")
 	r, _ := s.log.Await(t, 0, "cube added from the settings file", testkit.Msg("cube added from the settings file"), serveWait)
 	sn := r.Attrs["serial"]
-	req, err := http.NewRequest(http.MethodGet, "http://"+s.addr+"/api/v1/cubes/"+sn+"/events", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer test-token")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, "http://"+s.addr, http.MethodGet, "/api/v1/cubes/"+sn+"/events", "test-token", "", testkit.WithoutContentType(), testkit.OpenBody())
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
 		t.Fatalf("the stream answered %s", resp.Status)
 	}
 	events := testkit.StreamWatch(t, resp.Body)

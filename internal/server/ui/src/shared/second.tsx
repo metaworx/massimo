@@ -34,9 +34,10 @@
  */
 
 import { type Signal, signal } from "@preact/signals";
+import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep } from "../api";
-import { Notice } from "./badge";
+import { Notice, ResultLine, useError } from "./badge";
 import { RecoveryCodes, Secret } from "./factor";
 import { Switch } from "./field";
 import { type AskHost, webHost } from "./host";
@@ -44,6 +45,7 @@ import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, useListWait } from "./password";
 import { busyProps } from "./question";
 import { NewCode } from "./setupcode";
+import { totpDigits } from "./taken";
 import { fmtShortTime } from "./time";
 
 /** What the last step answers, as the password alone would have: a session, or a proof of the password. */
@@ -169,7 +171,7 @@ export function stepTitle(wait: CodeWait): string | null {
 }
 
 /** A refusal of POST api/v1/login/second. */
-type Refusal = Error & { code?: string; params?: { tries?: number } | null };
+type Refusal = Error & { code?: string; params?: { tries?: number; used?: boolean } | null };
 
 /**
  * useStep is what a step's form sends with: busy while a request runs,
@@ -177,10 +179,12 @@ type Refusal = Error & { code?: string; params?: { tries?: number } | null };
  * the wait; a step too old, and what no other try mends, end the wait; any
  * other refusal is said, or handed to refused where it returns true. codes
  * says that the answer may show codes once, so that the step is not left
- * meanwhile.
+ * meanwhile. field is the form's (first) field, which the error's × gives the
+ * focus back to, as the submit button may be off by then (a field emptied).
  */
-function useStep(wait: CodeWait) {
-  const [error, setError] = useState("");
+function useStep(wait: CodeWait, field: RefObject<HTMLElement | null>) {
+  const [error, say] = useError();
+  const setError = (text: string) => say(text, field.current);
   const [busy, setBusy] = useState(false);
   const post = async (request: () => Promise<Passed | Step>, codes: boolean, refused?: (e: Refusal) => boolean) => {
     if (busy) return;
@@ -256,9 +260,9 @@ function Codes({ wait, got }: { wait: CodeWait; got: Passed }) {
 function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: SecondSetupStep }) {
   const [value, setValue] = useState("");
   const [endOthers, setEndOthers] = useState(false);
-  const { error, setError, busy, post } = useStep(wait);
-  const top = useRef<HTMLParagraphElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const { error, setError, busy, post } = useStep(wait, input);
+  const top = useRef<HTMLParagraphElement>(null);
   // the focus on why, not on the field below the QR code, which a phone would scroll to
   useLayoutEffect(() => {
     top.current?.focus();
@@ -289,7 +293,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: Sec
         <p>{t("factor.firstCode")}</p>
         <label><span>{t("second.code")}</span> <input ref={input} type="text" id={id} class="mono" name="code" autocomplete="one-time-code"
           inputMode="numeric" maxLength={7} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-        <p class="small bad second-error" role="alert">{error}</p>
+        <ResultLine cls="small second-error" role="alert" res={error} kept />
         <Switch id={id + "-end-others"} name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
         <p class="muted small">{t("factor.endOthersHint")}</p>
         <p class="second-other">
@@ -315,8 +319,9 @@ function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: Sec
  */
 function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { step: SecondStep }) {
   const [value, setValue] = useState("");
-  const { error, setError, busy, post } = useStep(wait);
   const input = useRef<HTMLInputElement>(null);
+  const { error, setError, busy, post } = useStep(wait, input);
+  const lines = useRef(0); // the submit whose line may still be said (D31-D)
   useLayoutEffect(() => {
     input.current?.focus();
   }, []);
@@ -328,11 +333,41 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
       wait.passed({ token: "", code: given });
       return;
     }
-    post(() => wait.host.send({ pending: step.pending, code: given }), false, (err) => {
+    const digits = totpDigits(given);
+    const answered = ++lines.current;
+    post(async () => {
+      const a = await wait.host.send({ pending: step.pending, code: given });
+      // the server took the step: a TOTP code is the one it took, never a recovery code
+      if (digits) void Promise.resolve().then(() => wait.host.codeTaken?.(digits)).catch(() => undefined);
+      return a;
+    }, false, (err) => {
       if (err.code !== "2fa_wrong") return false;
       const tries = err.params?.tries || 0;
       if (!tries) wait.ended(t("second.spent"));
-      setError(t("second.wrong", { tries }));
+      const say = (used: boolean) => setError(t(used ? "second.used" : "second.wrong", { tries }));
+      // the refusal says a code this device took (the app's connect page), or the host is asked, perhaps over the bridge: the form
+      // answers at once and says the line when the answer comes, a newer submit's line never overwritten by a late answer
+      if (err.params?.used === true) say(true);
+      else if (!digits || !wait.host.codeWasTaken) say(false);
+      else {
+        let was: boolean | Promise<boolean>;
+        try {
+          was = wait.host.codeWasTaken(digits);
+        } catch {
+          was = false;
+        }
+        if (typeof was === "boolean") say(was);
+        else {
+          void was.then(
+            (yes) => {
+              if (lines.current === answered) say(!!yes);
+            },
+            () => {
+              if (lines.current === answered) say(false);
+            },
+          );
+        }
+      }
       setValue("");
       input.current?.focus();
       return true;
@@ -346,7 +381,7 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
       <label><span>{t(left > 0 ? "factor.offCode" : "second.code")}</span> <input ref={input} type="text" id={id} class="mono" name="code"
         autocomplete="one-time-code" autocapitalize="none" spellcheck={false} inputMode={left > 0 ? "text" : "numeric"} value={value}
         onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad second-error" role="alert">{error}</p>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
       <div class="actions">
         <button type="button" class="second-cancel" onClick={onCancel}>{cancel}</button>
         <button type="submit" {...busyProps("primary", busy, !value.trim())}>{submit}</button>
@@ -358,8 +393,8 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
 /** SetupCodeForm asks for the one-time code after a reset of the factor. A wrong one is said and the field emptied; the third ends the step at the server. */
 function SetupCodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { step: SecondCodeStep }) {
   const [value, setValue] = useState("");
-  const { error, setError, busy, post } = useStep(wait);
   const input = useRef<HTMLInputElement>(null);
+  const { error, setError, busy, post } = useStep(wait, input);
   useLayoutEffect(() => {
     input.current?.focus();
   }, []);
@@ -380,7 +415,7 @@ function SetupCodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps &
       <p class="second-text">{t("second.setupCodeText")}</p>
       <label><span>{t("code.label")}</span> <input ref={input} type="text" id={id} class="mono" name="setup_code" autocomplete="off"
         autocapitalize="none" spellcheck={false} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad second-error" role="alert">{error}</p>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
       <p class="muted small second-hint">{t("code.ask")}</p>
       <div class="actions">
         <button type="button" class="second-cancel" onClick={onCancel}>{cancel}</button>
@@ -395,9 +430,9 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [refused, setRefused] = useState(0);
-  const { error, setError, busy, post } = useStep(wait);
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
+  const { error, setError, busy, post } = useStep(wait, newRef);
   const listWait = useListWait();
   useLayoutEffect(() => {
     newRef.current?.focus();
@@ -425,7 +460,7 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
       <NewPassword ids={[id, id + "-again"]} label={t("users.password")} value={password} set={setPassword} again={again} setAgain={setAgain}
         inputRef={newRef} againRef={againRef} context={() => []} refused={refused} suggest />
       {listWait.question}
-      <p class="small bad second-error" role="alert">{error}</p>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
       <p class="second-other">
         <button type="button" class="second-codes" disabled={busy} onClick={() => {
           wait.tookCode = true;

@@ -32,7 +32,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactor, SecondFactorSecret, User } from "../api";
 import type { Outcome } from "../shared/action";
-import { Badge, Notice, ResultLine } from "../shared/badge";
+import { Badge, Notice, ResultLine, useError } from "../shared/badge";
 import { loadIdentities } from "../shared/account";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { Switch } from "../shared/field";
@@ -65,9 +65,10 @@ type Refusal = Error & { code?: string };
  * stays; cls names it.
  */
 function FactorQuestion({ ask, cls, text, yes, send, always, warns }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void>; always?: boolean; warns?: boolean }) {
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const [asks, setAsks] = useState(() => always || !(Date.parse(me.peek()?.code_until || "") > Date.now()));
   const [code, setCode] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const go = async () => {
     setError("");
     try {
@@ -76,7 +77,7 @@ function FactorQuestion({ ask, cls, text, yes, send, always, warns }: { ask: Ask
       const err = e as Refusal;
       if (err.code === "2fa_code_needed") setAsks(true);
       if (err.code === "2fa_code_wrong") setCode("");
-      setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
+      setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message, () => field.current); // the field is drawn by the answer that asks for a code
     }
   };
   return (
@@ -86,10 +87,10 @@ function FactorQuestion({ ask, cls, text, yes, send, always, warns }: { ask: Ask
         ask.sending.run(go);
       }}>
         {asks && (
-          <label><span>{t("factor.offCode")}</span> <input type="text" id="me-factor-again" class="mono" name="code" autocomplete="one-time-code"
+          <label><span>{t("factor.offCode")}</span> <input ref={field} type="text" id="me-factor-again" class="mono" name="code" autocomplete="one-time-code"
             maxLength={16} value={code} onInput={(ev) => setCode(ev.currentTarget.value)} /></label>
         )}
-        <p class="small bad second-error" role="alert">{error}</p>
+        <ResultLine cls="small second-error" role="alert" res={error} kept />
       </form>
     </Question>
   );
@@ -98,7 +99,7 @@ function FactorQuestion({ ask, cls, text, yes, send, always, warns }: { ask: Ask
 /** OneTime asks for the one-time code a setup takes, and starts it with it. */
 function OneTime({ send, onCancel }: { send: (code: string) => Promise<void>; onCancel: () => void }) {
   const [value, setValue] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const sending = useBusy();
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -115,7 +116,7 @@ function OneTime({ send, onCancel }: { send: (code: string) => Promise<void>; on
           await send(given);
         } catch (e) {
           if ((e as Refusal).code === "2fa_setup_code_wrong") setValue("");
-          setError((e as Error).message);
+          setError((e as Error).message, input.current);
           input.current?.focus();
         }
       });
@@ -123,7 +124,7 @@ function OneTime({ send, onCancel }: { send: (code: string) => Promise<void>; on
       <p>{t("factor.oneTimeText")}</p>
       <label><span>{t("code.label")}</span> <input ref={input} type="text" id="me-factor-one-time" class="mono" name="setup_code" autocomplete="off"
         autocapitalize="none" spellcheck={false} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad second-error" role="alert">{error}</p>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
       <p class="muted small">{t("code.ask")}</p>
       <div class="actions">
         <span class="actions-right">

@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, ax_name, boxes, change_room, choose_dots, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, assert_error_colour, assert_error_x, ax_name, close_result, boxes, change_room, choose_dots, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
 ROOMS = "**/rooms?devices=all"
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
@@ -76,9 +76,36 @@ def test_room_repairs(page, case):
         assert wait_until(page, "[...document.querySelectorAll('.repair-item[data-repair=relink] .repair-result')].some((e) => e.textContent === %s)"
                           % json.dumps(done), 5), "the outcome"
         assert len(stub.runs) == 1 and stub.runs[0][1].get("plan") == ["plan-relink"], f"one run with the preview's plan: {stub.runs}"
+        outcome = ".repair-item[data-repair=relink] .repair-result"
+        assert page.locator(outcome).get_attribute("class").split() == ["repair-result", "ok", "result-closable"], "the outcome is a result line, green, with a ×"
+        assert page.locator(outcome + " .result-x").is_visible(), "a success has a × (and a time, which test_result_line.py runs)"
         tile = page.locator(".room").first
         tile.locator(".repair-close").click()
         assert tile.locator(".repair-box:not(.hidden)").count() == 0, "Close closes the box"
+    finally:
+        stub.close()
+
+
+def test_a_preview_refused_for_now_says_so_with_a_x(page, case):
+    """A preview the Cube would refuse now says why in a result line in the
+    place of Run…, in the page's language, with a × that moves nothing and
+    closes it; the cost above it stays, and Run… does not come back."""
+    why = "the Cube is busy with another radio command"
+    stub = RepairStub(page, {"reset": NONE, "master": "room 1's master is a thermostat of the room already", "relink": dict(RELINK, refused=why)})
+    try:
+        tile = page.locator(".room").first
+        tile.locator(".tile-head .menu > summary").click()
+        tile.locator(".menu-repair").click()
+        relink = tile.locator(".repair-box:not(.hidden) .repair-item[data-repair=relink]")
+        line = ".repair-item[data-repair=relink] .repair-refused"
+        want = page.evaluate("(r) => t('repair.refusedNow', {reason: r})", why)
+        assert wait_until(page, f"document.querySelector({json.dumps(line)})?.textContent === {json.dumps(want)}", 5), \
+            f"the refusal, in the page's language: {relink.inner_text()!r}"
+        assert page.locator(line).get_attribute("class").split() == ["repair-refused", "bad", "result-closable"], "a result line, red, with a ×"
+        assert relink.locator(".repair-run").count() == 0 and relink.locator(".repair-cost").is_visible(), "the cost, and no Run…"
+        assert_error_x(page, line)  # the last thing in its item: only its own height is compared
+        close_result(page, line)
+        assert relink.locator(".repair-run").count() == 0 and relink.locator(".repair-cost").is_visible(), "the cost stays, and no Run…"
     finally:
         stub.close()
 
@@ -145,6 +172,14 @@ def test_listing_names_the_device(page, case, reads):
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=list] .repair-cost') !== null", 5), "the preview shown"
         assert names and names[-1] == [want], f"the preview read with the name offered: {names}"
         asked = len(names)
+        # a name of blanks only is no name: said in the form's line, in the error colour, and nothing is read
+        field.fill("   ")
+        listing.locator(".repair-device-name-form button[type=submit]").click()
+        note = listing.locator(".repair-name-note")
+        assert wait_until(page, "document.querySelector('.repair-item[data-repair=list] .repair-name-note')?.textContent === t('repair.nameRequired')", 5), \
+            f"the name asked for: {note.text_content()!r}"
+        assert_error_colour(page, ".repair-item[data-repair=list] .repair-name-note")
+        assert len(names) == asked, "and not read"
         field.fill("x" * 33)
         hint = listing.locator(".repair-name-long")
         assert hint.is_visible() and hint.inner_text() == page.evaluate("t('name.long', {n: 32})"), "a name too long marked as it is typed"
@@ -490,6 +525,8 @@ def test_repair_refusals_in_the_page_language(page, case, watch):
         result = place.locator(".repair-result.bad")
         result.wait_for(state="visible")
         assert result.inner_text() == SAID[case.lang][1], f"why the run stopped: {result.inner_text()!r}"
+        assert_error_x(page, ".repair-item[data-repair=place] .repair-result.bad", [".repair-item[data-repair=place] .repair-run"])
+        close_result(page, ".repair-item[data-repair=place] .repair-result")
     finally:
         stub.close()
         page.unroute(place_run, routed)

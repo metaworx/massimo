@@ -47,21 +47,16 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 		served <- runServe([]string{"-listen", addr, "-discover-interval", "0", "-proxy", "off", "-token", "test-token"})
 	}()
 
+	// get is a probe in a retry loop, which judges the error itself
 	get := func(path string, out any) error {
-		req, err := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+		resp, text, err := testkit.TryRequest("http://"+addr, http.MethodGet, path, "test-token", "", testkit.WithoutContentType())
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", "Bearer test-token")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("%s: %s", path, resp.Status)
 		}
-		return json.NewDecoder(resp.Body).Decode(out)
+		return json.Unmarshal([]byte(text), out)
 	}
 	// Up once the Cube has its row and its connect is in the store, which
 	// every Cube's log shows: with a store it reads the store alone, after

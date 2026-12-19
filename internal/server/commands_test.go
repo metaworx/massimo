@@ -5,7 +5,6 @@ package server
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,22 +22,13 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
-// callWith sends a request with extra headers and returns the response.
+// callWith sends a request with extra headers and returns the response
+// and its body's text: testkit.Request with its defaults, which are this
+// helper's, and the headers given over them (an empty token sends the
+// bare word Bearer, as the lockout tests rely on).
 func callWith(t *testing.T, ts *httptest.Server, method, path, token, body string, headers map[string]string) (*http.Response, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp, string(b)
+	return testkit.Request(t, ts.URL, method, path, token, body, testkit.WithHeaders(headers))
 }
 
 func commandOfRow(t *testing.T, ts *httptest.Server, token string, row auditView) commandView {
@@ -450,17 +440,9 @@ func TestReplayOfADroppedCommand(t *testing.T) {
 	if n, err := st.DropUnfinished(t.Context(), codeServerRestarted.format, codeServerRestarted.name); err != nil || n != 1 {
 		t.Fatalf("dropped %d: %v", n, err)
 	}
-	req2, _ := http.NewRequest("PUT", ts.URL+path, strings.NewReader(body))
-	req2.Header.Set("Authorization", "Bearer secret")
-	req2.Header.Set("Idempotency-Key", "key-1")
-	resp, err := http.DefaultClient.Do(req2)
-	if err != nil {
-		t.Fatalf("the replay: %v", err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 503 || resp.Header.Get("Idempotent-Replayed") != "true" || string(b) != `{"code":"server_restarted","error":"server restarted"}` {
-		t.Fatalf("the replay: %d %q %s", resp.StatusCode, resp.Header.Get("Idempotent-Replayed"), b)
+	resp, text := callWith(t, ts, "PUT", path, "secret", body, map[string]string{"Idempotency-Key": "key-1"})
+	if resp.StatusCode != 503 || resp.Header.Get("Idempotent-Replayed") != "true" || text != `{"code":"server_restarted","error":"server restarted"}` {
+		t.Fatalf("the replay: %d %q %s", resp.StatusCode, resp.Header.Get("Idempotent-Replayed"), text)
 	}
 }
 

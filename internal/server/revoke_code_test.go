@@ -10,7 +10,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -24,21 +23,16 @@ import (
 
 // postCode posts a body to POST /api/v1/tokens/revoke, from the address
 // a trusted proxy names where from is not "", and returns the status,
-// the body and the headers.
+// the body and the headers. It sends through testkit.Request, with no
+// token: the route is public.
 func postCode(t *testing.T, ts *httptest.Server, body, from string) (int, string, http.Header) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/tokens/revoke", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	opts := []testkit.RequestOption{testkit.WithoutToken()}
 	if from != "" {
-		req.Header.Set("X-Forwarded-For", from)
+		opts = append(opts, testkit.WithHeaders(map[string]string{"X-Forwarded-For": from}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b), resp.Header
+	resp, text := testkit.Request(t, ts.URL, "POST", "/api/v1/tokens/revoke", "", body, opts...)
+	return resp.StatusCode, text, resp.Header
 }
 
 // codeBody is the body that posts the code of a secret.
@@ -403,14 +397,7 @@ func TestRevokeCodeAtFirstUse(t *testing.T) {
 
 	use := func(from string) store.Token {
 		t.Helper()
-		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/me", nil)
-		req.Header.Set("Authorization", "Bearer secret")
-		req.Header.Set("X-Forwarded-For", from)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
+		resp, _ := callWith(t, ts, "GET", "/api/v1/me", "secret", "", map[string]string{"X-Forwarded-For": from})
 		if resp.StatusCode != 200 {
 			t.Fatalf("the file's key from %s: %d", from, resp.StatusCode)
 		}
