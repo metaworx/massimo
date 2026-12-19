@@ -75,16 +75,24 @@ func TestRebootRequester(t *testing.T) {
 	testkit.Swapping(t)
 	take, poll := rebootTake, rebootPoll
 	t.Cleanup(func() { rebootTake, rebootPoll = take, poll })
-	rebootTake, rebootPoll = 300*time.Millisecond, 10*time.Millisecond
+	// The window in which the goroutine below must take the file takes the
+	// scale; the one nothing takes the file in is waited out, and its text
+	// names its length, so it stays 300ms.
+	rebootTake, rebootPoll = testkit.Scale(300*time.Millisecond), 10*time.Millisecond
 	path := filepath.Join(t.TempDir(), "reboot-request")
 	taken := make(chan string, 1)
 	go func() {
-		for deadline := time.Now().Add(testkit.Scale(5 * time.Second)); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			if b, err := os.ReadFile(path); err == nil {
-				os.Remove(path)
-				taken <- string(b)
-				return
-			}
+		// A goroutine cannot t.Fatal: it says what it took, "" where it
+		// took nothing, and the test fails on that.
+		var b []byte
+		if testkit.Within(5*time.Second, func() bool {
+			var err error
+			b, err = os.ReadFile(path)
+			return err == nil
+		}, testkit.Every(5*time.Millisecond)) {
+			os.Remove(path)
+			taken <- string(b)
+			return
 		}
 		taken <- ""
 	}()
@@ -94,6 +102,7 @@ func TestRebootRequester(t *testing.T) {
 	if line := <-taken; !strings.HasPrefix(line, "massimo: reboot requested at ") {
 		t.Fatalf("the request: %q", line)
 	}
+	rebootTake = 300 * time.Millisecond
 	err := rebootRequester(path)()
 	if err == nil || !strings.Contains(err.Error(), "did not take the request within 300ms") {
 		t.Fatalf("not taken: %v", err)

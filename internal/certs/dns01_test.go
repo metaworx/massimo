@@ -450,7 +450,8 @@ func TestHookTimeoutEndsTheChildren(t *testing.T) {
 	// its pid included (a minute, as the kit scales it), so that only the
 	// hook's end can end it before the check; the cleanup ends one the
 	// check did not see end.
-	pidWait, gone := testkit.Scale(time.Minute), testkit.Scale(2*time.Second)
+	const goneIn = 2 * time.Second // how long the child may live on after the hook's time
+	pidWait, gone := testkit.Scale(time.Minute), testkit.Scale(goneIn)
 	sleep := int((pidWait + hookWaitDelay + gone + time.Minute).Seconds())
 	os.WriteFile(hook, []byte("#!/bin/sh\nsleep "+strconv.Itoa(sleep)+" &\necho $! > \""+pidFile+"\"\nwait\n"), 0o755)
 	d := &DNS01{hook: hook, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -481,16 +482,15 @@ func TestHookTimeoutEndsTheChildren(t *testing.T) {
 	case <-time.After(testkit.Scale(hookWaitDelay + 3*time.Second)):
 		t.Fatalf("runHook still running %s after its time was up", time.Since(start).Round(time.Millisecond))
 	}
-	if took := time.Since(start); err == nil || took > 3*time.Second {
+	// Ended by the group's kill, runHook returns at once; waiting for the
+	// output the child holds, it would take the product's hookWaitDelay,
+	// which no scale moves, so that is what the time is compared with.
+	if took := time.Since(start); err == nil || took >= hookWaitDelay {
 		t.Fatalf("runHook returned %v after %s, want an error within the time", err, took)
 	}
-	deadline := time.Now().Add(gone)
-	for exec.Command("kill", "-0", strconv.Itoa(pid)).Run() == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("the hook's child outlived the hook's time")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testkit.Eventually(t, "the hook's child to end with the hook's time", func() bool {
+		return exec.Command("kill", "-0", strconv.Itoa(pid)).Run() != nil
+	}, testkit.For(goneIn), testkit.Every(20*time.Millisecond))
 	ended = true
 }
 

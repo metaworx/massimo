@@ -124,18 +124,18 @@ func sweepBuilt(tmp string, now time.Time) {
 }
 
 // removeBuilt removes dir, the built binary's directory, and tries again
-// for builtRemoveFor while it cannot: on Windows a file another process
-// holds open stays until it is let go. A directory it still cannot remove
-// stays, until a later run's sweepBuilt.
+// for builtRemoveFor, scaled, while it cannot: on Windows a file another
+// process holds open stays until it is let go. A directory it still cannot
+// remove stays, until a later run's sweepBuilt.
 func removeBuilt(dir string) error {
-	deadline := time.Now().Add(builtRemoveFor)
-	for {
-		err := os.RemoveAll(dir)
-		if err == nil || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	// TestMain has no t, so the kit's Within: it fails nothing, and the
+	// last error is the answer.
+	var err error
+	testkit.Within(builtRemoveFor, func() bool {
+		err = os.RemoveAll(dir)
+		return err == nil
+	}, testkit.Every(100*time.Millisecond))
+	return err
 }
 
 // startBuiltServe starts serve from the built massimo with args after its

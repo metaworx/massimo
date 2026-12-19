@@ -115,7 +115,7 @@ func freeAddr(t *testing.T) string {
 	return free.Addr().String()
 }
 
-// proxyGreeting dials the proxy at addr until deadline and returns the
+// proxyGreeting dials the proxy at addr for d, scaled, and returns the
 // connection with the first line it reads. A refused dial is tried
 // again while the proxy starts, and so is a connection that ends before
 // its first line (D174-A): make race runs other packages' tests at the
@@ -123,24 +123,30 @@ func freeAddr(t *testing.T) string {
 // the proxy and drop this client, while the proxy tries its own
 // listener again. A line that does not parse, or none by the deadline,
 // ends the tries.
-func proxyGreeting(addr string, deadline time.Time) (net.Conn, cube.Message, error) {
+func proxyGreeting(addr string, d time.Duration) (net.Conn, cube.Message, error) {
+	deadline := time.Now().Add(testkit.Scale(d))
+	var (
+		conn net.Conn
+		m    cube.Message
+	)
 	err := errors.New("no time left to dial")
-	for ; time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		var conn net.Conn
-		if conn, err = net.DialTimeout("tcp", addr, time.Second); err != nil {
-			continue
+	testkit.Within(d, func() bool {
+		var c net.Conn
+		if c, err = net.DialTimeout("tcp", addr, time.Second); err != nil {
+			return false
 		}
-		conn.SetReadDeadline(deadline)
-		var m cube.Message
-		if m, err = cube.NewReader(conn).Read(); err == nil {
-			return conn, m, nil
+		c.SetReadDeadline(deadline)
+		if m, err = cube.NewReader(c).Read(); err == nil {
+			conn = c
+			return true
 		}
-		conn.Close()
-		if !connEnded(err) {
-			break
-		}
+		c.Close()
+		return !connEnded(err) // the tries end on any other error
+	}, testkit.Every(20*time.Millisecond))
+	if conn == nil {
+		return nil, cube.Message{}, err
 	}
-	return nil, cube.Message{}, err
+	return conn, m, nil
 }
 
 // connEnded reports whether err is the end of a connection, closed or
@@ -206,7 +212,7 @@ func TestServeSingleCubeWithoutSerial(t *testing.T) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go srv.Run(runCtx)
-	conn, m, err := proxyGreeting(proxyAddr, time.Now().Add(testkit.Scale(20*time.Second)))
+	conn, m, err := proxyGreeting(proxyAddr, 20*time.Second)
 	if conn != nil {
 		defer conn.Close()
 	}

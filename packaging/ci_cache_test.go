@@ -326,12 +326,14 @@ func TestGoCache(t *testing.T) {
 	}
 
 	gocache := filepath.Join(t.TempDir(), "go-build")
+	before := time.Now().Unix()
 	runGoCache(t, "pull_request", "refs/pull/7/merge", []string{"GOCACHE=" + gocache}, "hold")
+	after := time.Now().Unix()
 	b, err := os.ReadFile(filepath.Join(gocache, "trim.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err != nil || time.Since(time.Unix(n, 0)) > time.Minute {
+	if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err != nil || n < before || n > after {
 		t.Errorf("trim.txt %q, want the time now", b)
 	}
 }
