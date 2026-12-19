@@ -420,6 +420,10 @@ type Options struct {
 	// MASSIMO_KEY_IN_BACKUPS; keyfile.go): the option of the start, never
 	// a setting of the store.
 	KeyInBackups bool
+	// AppContractMin overrides AppContractMin, the app_contract.min of
+	// /healthz, for a test server (serve's hidden -app-contract-min); 0
+	// keeps the constant.
+	AppContractMin int
 	// BackupTLSFiles are the TLS files a server backup carries beside
 	// the store and the settings file (SettingsFile), with their roles,
 	// read at each backup: what serve was started with (internal/serve,
@@ -1641,7 +1645,9 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
 			// whether the list of common passwords is on, which the page's check follows
-			"common_passwords": password.CommonOn()}
+			"common_passwords": password.CommonOn(),
+			// the lowest app contract version the page works with (appcontract.go); it only shows a message
+			"app_contract": map[string]int{"min": s.appContractMin()}}
 		if s.opts.Store != nil {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)

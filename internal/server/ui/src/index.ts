@@ -55,6 +55,7 @@ import { iconsChanged } from "./shared/look";
 import { closePopups, closeTopPopup } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
+import { resultIn, resultOut } from "./shared/result";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
 import { loadIdentities, userPath } from "./shared/account";
@@ -76,6 +77,10 @@ import { mountTooltip } from "./shared/tooltip";
 export interface MassimoParts {
   /** The messages at the page's foot (shared/toast.ts), which showToast of components.js calls. */
   toast: ToastPart;
+  /** A line of the plain page, in its element (shared/result.tsx resultIn; showResult of components.js calls it): the text, a × where the outcome has one, a time where it has one. */
+  result: typeof resultIn;
+  /** Lets go of a line's element that leaves the page (shared/result.tsx resultOut; dropResult of components.js calls it). */
+  resultOut: typeof resultOut;
   /** The page's language changed (app.js applyLanguage): every part draws its texts again. */
   language(): void;
   /** The icons chosen for the window and the radio changed (theme.js redrawSigns): every sign draws them again. */
@@ -258,6 +263,8 @@ register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
 register("fmtShortTime", fmtShortTime);
 register("toast", toastParts);
+register("result", resultIn);
+register("resultOut", resultOut);
 register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);

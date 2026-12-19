@@ -19,21 +19,30 @@
  * name, the class that hides it from a role that may not open it
  * (login.js applyCaps, style.css), and the beginnings of the keys of the
  * settings forms its page holds, whose unsaved state its entry shows
- * (shared/forms.ts).
+ * (shared/forms.ts). The entries of ☰ and who may open each are the shared
+ * list of shared/menupages.ts, which the apps' ⋯ reads too.
  */
 
-import { can, me, profileOf, settingsPageOf, systemOf } from "../shared/me";
+import { me, profileOf } from "../shared/me";
+import { MENU_ENTRIES, type MenuPage } from "../shared/menupages";
 import type { CardAddress, PageView } from "../shared/pages";
+
+/** The page of ☰ with this view: its address and who may open it, which the shared list has (shared/menupages.ts). */
+function menu(view: string): { hash: string; may: () => boolean } {
+  const p = MENU_ENTRIES.find((e) => e.view === view);
+  if (!p) throw new Error("no page of ☰ " + view);
+  return { hash: p.hash, may: () => p.may(me.value) };
+}
 
 /** The pages, Rooms first: what each shows, hidden while another is. */
 export const PAGE_VIEWS: PageView[] = [
   { view: "tiles", hash: "", shows: ["home-notice", "house", "rooms", "unlisted"], hide: "view-hidden" },
-  { view: "log", hash: "#log", shows: ["logview"] },
-  { view: "me", hash: "#me", shows: ["me"] },
-  { view: "system", hash: "#system", shows: ["system"], may: () => settingsPageOf() },
-  { view: "maint", hash: "#maintenance", shows: ["maint-page"], may: () => systemOf() },
-  { view: "info", hash: "#info", shows: ["info-page"], may: () => can("read") },
-  { view: "cube", hash: "#cube", shows: ["cube-page"], may: () => can("cubes") || can("pair") },
+  { view: "log", hash: menu("log").hash, shows: ["logview"] },
+  { view: "me", hash: menu("me").hash, shows: ["me"] },
+  { view: "system", ...menu("system"), shows: ["system"] },
+  { view: "maint", ...menu("maint"), shows: ["maint-page"] },
+  { view: "info", ...menu("info"), shows: ["info-page"] },
+  { view: "cube", ...menu("cube"), shows: ["cube-page"] },
 ];
 
 /** The personal page's cards with addresses of their own. */
@@ -43,25 +52,8 @@ export const CARD_ADDRESSES: CardAddress[] = [
   { hash: "#notify", card: "notify", view: "me" },
 ];
 
-/** A page of ☰. */
-interface MenuPage {
-  view: string;
-  id: string;
-  icon: string;
-  key: string;
-  needs: string;
-  forms: string[];
-}
-
-/** The pages of ☰, in its order: the log, the settings pages, Personal settings. */
-export const MENU_PAGES: MenuPage[] = [
-  { view: "log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [] },
-  { view: "cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"] },
-  { view: "system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"] },
-  { view: "maint", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"] },
-  { view: "info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [] },
-  { view: "me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"] },
-];
+/** The pages of ☰, in its order: the log, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
+export const MENU_PAGES: MenuPage[] = MENU_ENTRIES;
 
 /** The settings pages, in ☰'s order: the four in the middle, which each settings page's row lists. */
 export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.slice(1, 5);

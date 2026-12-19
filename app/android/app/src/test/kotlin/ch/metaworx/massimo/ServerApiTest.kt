@@ -78,7 +78,7 @@ class ServerApiTest {
                     answer(ex, 401, """{"error":"wrong name or password","code":"login_wrong"}""")
                 // the one-time code's way (D15-B): the held session's user has a factor, and the code gives a proof and the next code
                 ex.requestMethod == "GET" && path == "/api/v1/me" && bearer == "session-factor" ->
-                    answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator","second_factor":true}}""")
+                    answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator","second_factor":true},"capabilities":["read","backup"]}""")
                 ex.requestMethod == "POST" && path == "/api/v1/me/second-factor" && bearer == "session-factor" ->
                     JSONObject(body).let {
                         if (it.optString("code") == "limit-code") {
@@ -282,6 +282,9 @@ class ServerApiTest {
         // D15-B: the flag comes from GET /api/v1/me with the held session, the code's call has it as its bearer
         assertTrue(api.whoami(base, Pin(), "session-factor").secondFactor)
         assertFalse(api.whoami(base, Pin(), "session-1").secondFactor)
+        // AP AppPages v1.4, Block 20: what the session may do, and none where the answer has none
+        assertEquals(listOf("read", "backup"), api.whoami(base, Pin(), "session-factor").capabilities)
+        assertEquals(emptyList<String>(), api.whoami(base, Pin(), "session-1").capabilities)
         val got = api.oneTimeCode(base, Pin(), "session-factor", "once-code", "654321")
         assertEquals(ServerApi.OneTimeCode("proof-1", "next-code", "2027-01-10T12:00:00Z"), got)
         assertFalse("a code is never printed", got.toString().contains("next-code") || got.toString().contains("proof-1"))

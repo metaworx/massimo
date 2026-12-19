@@ -4680,6 +4680,22 @@ The server's sign, when it says an update is out, opens it at Software update.
   A Cube without backups has no such fold,
   and the last backup deleted takes it away.
 
+## The app is older than the server needs
+
+In the app (a bridge whose `massimo.version` is a number; none in a browser),
+the server's page compares that number with the `app_contract.min` of the
+`/healthz` answer `checkVersion` reads at each look (AP AppPages v1.4, Block
+22, D30-F), and while the number is below it a note, `This app is older than
+this server needs. Update the app; until then some things may not work.`,
+stays at the top of the page (`#app-old-slot`, `header/AppOld.tsx`, the shared
+`Notice`, `role="note"`): no Hide, and nothing is blocked.
+The page is hidden while signed out, so the sign-in card draws the same note
+(`#login-app-old`, `signin/Card.tsx`) from the same signal (`appMin`,
+`appOld` of `shared/app.ts`, set by `MassimoParts.chrome.appMin`); an app
+before this check ignores the field at its list, and the page still says it.
+The field only shows the message: the unsigned `/healthz` allows, loosens and
+hides nothing.
+
 ## In the apps
 
 The apps for Android and iOS (docs/app.md) open on a page of their own,
@@ -4690,11 +4706,18 @@ each with what it found when it last looked (on the LAN, remote, not reachable,
 a changed certificate) and, as a green badge,
 the user the app is signed in as there, checked at each look,
 grey while the server answers at neither address (a look still running keeps
-what the last one found), a tap opening the server,
+what the last one found), a warning badge **Update the app** where the server's
+`/healthz` names a contract version (`app_contract.min`) above the app's, and
+**This server is too old for this app** once the app needs a feature (none
+yet) that its `features` lack, both again as a line in Server info, said
+before the server is opened and blocking nothing, a tap opening the server,
 the app asking for the fingerprint first where it keeps a login (docs/app.md,
 "Opening from the list"), a cancel opening the server's sign-in card,
 its ⋯ (a long press opens it) with Open as, Sign in another way…,
-Sign out, Forget login…, the settings at a tab and Remove server…;
+Sign out, Forget login…, the settings at a tab and Remove server…, and, for
+a server whose session is held and checked, under a rule the pages of the
+server's ☰ that the session may open ("A server's pages in the row's ⋯",
+below);
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
@@ -4856,8 +4879,8 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice` | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
-| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version` and `chrome.reveal` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
+| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
@@ -4900,7 +4923,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds thirteen entries (docs/app.md,
+That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -4934,11 +4957,16 @@ which answers `true` for a held box and leaves it open); and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
-docs/app.md, "A server's settings"); and `toast`, the messages at the page's
-foot (`shared/toast.ts`, "Toasts").
+docs/app.md, "A server's settings"); `toast`, the messages at the page's
+foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
+page that its script owns, as `showResult` hands it over (`shared/result.tsx`
+`resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
+`resultOut`, which lets go of such a line's element where it leaves the page
+(`resultOut`, a server's settings closed).
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
-`tabs.tsx`, `badge.tsx` and their imports, calls no plain script's global
+`tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
+calls no plain script's global
 but those that page loads (`i18n.js`, `components.js`),
 and imports nothing that writes the web page's state:
 `tools/uibundle` enforces it, and `make ui` fails, naming the global and the
@@ -4968,6 +4996,20 @@ A setting's help keeps the keys of the explanations shown in a host
 that the web page registers (`helpHost` of `shared/help.tsx`, called by
 `index.ts` with `helpOpen` of `app.js`);
 the connect page registers none.
+**A server's pages in the row's ⋯** (AP AppPages v1.4, Block 20, F7, D32-A):
+the six pages of the server's ☰, their addresses, their entries' ids, icons
+and name keys and who may open them, are ONE list, `MENU_ENTRIES` of
+`ui/src/shared/menupages.ts`, which the server's ☰ (`chrome/pages.ts`:
+`MENU_PAGES`, `PAGE_VIEWS`) and the app's ⋯ (`serverhead.tsx`, through
+`menuPagesOf`) both read, so that they cannot differ.
+Who may open a page is asked by the capability tests of `shared/me.ts` (`can`,
+`settingsPageOf`, `systemOf`) of an answer built as `{mode: "users",
+capabilities}` from the server's field `capabilities` (docs/app.md): a
+session is held in users mode only.
+A Go test (`TestMenuPagesMatchTheApp`) holds the addresses equal to the
+fragments the Android adapter's `open` takes (`ServerStore.PAGES`), as
+`TestConnectSpriteMatchesIndex` holds the sprite.
+
 A helper of the plain scripts that a shared part needs moves into shared TS
 and the plain scripts reach it as `MassimoParts.<name>`
 (`fmtShortTime` of `shared/time.ts`); a part never copies it.
@@ -5071,7 +5113,8 @@ in the order the page loads them:
   `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
   the messages at the foot (`showToast`, `hideToast` and
   `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
-  parts have run), a sign's blinking and a plain result line;
+  parts have run), a sign's blinking and a plain result line (`showResult`,
+  which hands its element to `MassimoParts.result`: "Signs, texts and buttons");
   every menu is a part's (`Dropdown`), a floating box of `shared/popup.ts`,
   the connect page's ☰ too (AP AppPages v1.1, Block 6);
 - `app.js`, the core: the state, the storage and the settings with their scopes,
@@ -5215,6 +5258,38 @@ A closed line stays closed when the page draws again,
 and × gives the focus back to the control that caused the line,
 or, where that control is gone or outside the line's card,
 to the title of the card.
+The lines the plain scripts write are the same component:
+`showResult(el, text, ok, state, from)` of `components.js`
+(`from` an element, or a function that finds it when the × is pressed,
+as an `Outcome`'s `from`) hands the element
+to `MassimoParts.result` (`resultIn`, on both pages), which draws the line
+in the element itself, keeping its id and classes and giving its `role`
+to the text:
+the page's message line (`#message`), the Cubes' lines (`#cubes-msg`,
+`#cube-page-msg`) and the line under the devices without a room
+(`#unlisted-msg`), and on the app's connect page `#app-msg` and a server
+panel's `.server-msg` (errors), `#add-msg` (a hint), and `#found-state` and
+`#core-status`, the search's state and the server on the phone's status, which
+are states in the colours of their own classes: `plain`, a sixth parameter of
+`showResult` and the fourth of `resultIn`, leaves a line neither green nor red.
+A text says an error or a success by `ok`, and `state` marks a state or a hint,
+which has neither × nor end: "cannot load" on the message line is one,
+which a read that works takes back (`takeBackState`),
+and so does a write that was not sent, which waited for the sign-in the read follows.
+Any other result stays until its time or its × takes it away,
+or until the page's script takes it back by name,
+as a runner's empty text does, a field's next valid entry,
+a save of App settings that works and leaving them.
+A user who is gone takes back every line the plain scripts wrote
+(`forgetLines`, called by `forgetSession`), so that the next user sees nothing
+of what the page said to the one before, a success's time included,
+which runs only while its line is seen;
+a Cube chosen (`selectCube`) takes back the message line alone,
+since it is about the Cube left;
+a read that works and a reconnect of the stream leave it.
+A server's settings let go of their line as they close (`dropResult`,
+`MassimoParts.resultOut`).
+Before the parts have run it writes the text and the classes as it did.
 The check on a form's **Save** and the bubble below are no result lines.
 
 A short text that says what was done, such as "Copied",
@@ -5416,7 +5491,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)` |
+| `Result`, `resultIn`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too; `resultIn` draws the same line in an element the plain scripts own, at once, the element itself being the line (its classes `hidden`, `ok`, `bad` and `result-closable`, its hold on its own events, its `role` handed to the text, and the text and the × drawn in it): `showResult` of `components.js` calls it as `MassimoParts.result`, on both pages, with a × and the automatic time for a success, a × for an error and neither for a state, and says when the line is closed; `plain` makes the line neither green nor red (a state in the colours of its element's own classes); `resultOut` lets go of the line of an element that leaves the page: its tree is unmounted | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)`; `resultIn(el, res, gone, plain)`, `resultOut(el)` |
 | `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, and is in the error colour (`--bad`: each class a `ResultLine` is drawn with has its own `.bad` rule in `style.css`, but the two that keep other colours, the new box's refusal in its notice and the update question's answer in the warning's), a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `useError` | `badge.tsx` | the error line of a form or a dialog (AP UiCleanup, Block 6), the state a `ResultLine` draws: the error as the `Outcome` of an error, a new one at each error set, so that the same words said again are a new line that a × closed before does not hold shut, and none for an empty text, as a new try takes it away; drawn with `kept` where the line stands empty in its place until it is needed (the password's dialog, the second step's forms, the unlock dialog, My profile's factor), so that its alert stays in the accessibility tree, taking no room (the style gives the empty line no margin); `setError(text, field)` names the field the × gives the focus back to, since a wrong code empties it (and the user may empty a password's) and so turns the submit button, the control last used, off | gives `[error, setError(text, from)]`; `setError("")` for none |
 | `outcomeOf` | `action.ts` | the outcome of a line drawn from a state object, a plan, a result or a stored failure, made again at each drawing: one `Outcome` for as long as the object stands, its text taken anew in the page's language, so that the × and the time kept with an outcome (`Result`) stay with the line drawn again, and a new object is a new line, which a closed one does not hold shut; one line to an object (the restore's refusal and its error, the start from a backup's refusal, a preview refused for now, the update question's refused answer, a restore's end on a Cube's backups) | the object, the `Outcome` made now |
@@ -5976,8 +6051,9 @@ which its Log entry shows at its end too.
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,
 its first row Massimo's mark (the shared `Brand`) and the server's version,
 which `header.js` hands it as `MassimoParts.chrome.version(v)`,
-and its entries from the pages' store (`ui/src/shared/pages.ts`) and who is in
-(`ui/src/shared/me.ts`), worded by its `whoOf`,
+and its entries from the shared list of the pages of ☰
+(`ui/src/shared/menupages.ts`), the pages' store (`ui/src/shared/pages.ts`) and
+who is in (`ui/src/shared/me.ts`), worded by its `whoOf`,
 as the personal page's row words it: Sign out or Forget key,
 and whose Personal settings they are;
 in the app App settings and This server's settings,
