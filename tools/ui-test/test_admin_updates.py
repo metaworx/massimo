@@ -17,7 +17,7 @@ import re
 import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
-from helpers import (fill_pair, open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
+from helpers import (assert_error_colour, close_result, fill_pair, open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
                      scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
                      choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
@@ -1284,9 +1284,9 @@ def test_a_restore_unseen_at_a_resync(page, case):
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
         assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
         assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
+        assert_error_colour(page, CUBE_BOX + " .restore-result")
         # the run's end is one outcome: closed by its ×, it stays closed where Cube backups draws the plan
-        page.locator(CUBE_BOX + " .restore-result .result-x").click()
-        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result').classList.contains('hidden')", 5), "closed"
+        close_result(page, CUBE_BOX + " .restore-result")
         show_view(page, "maint")
         fold = page.locator(FOLD)
         if not fold.evaluate("(d) => d.open"):

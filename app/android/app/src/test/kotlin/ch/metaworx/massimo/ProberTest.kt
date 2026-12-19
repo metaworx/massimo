@@ -59,6 +59,54 @@ class ProberTest {
     }
 
     @Test
+    fun theEyeIsReadFromTheAnswer() {
+        fun reveal(body: String) = prober.interpret("u/", 200, body, null).passwordReveal
+        assertEquals(true, reveal("""{"ok": true, "password_reveal": true}"""))
+        assertEquals(false, reveal("""{"ok": true, "password_reveal": false}"""))
+        assertEquals("a server before the setting: as the server's page reads it, on", true, reveal("""{"ok": true}"""))
+        assertEquals("not a boolean: as the server's page reads it, on", true, reveal("""{"ok": true, "password_reveal": null}"""))
+        assertEquals("not a boolean: on", true, reveal("""{"ok": true, "password_reveal": "false"}"""))
+        assertNull("not ok", reveal("""{"ok": false, "password_reveal": true}"""))
+        assertNull("not a server's answer", reveal("<html>"))
+        assertNull("not 200", prober.interpret("u/", 503, """{"ok": true, "password_reveal": true}""", null).passwordReveal)
+        assertEquals(false, ProbeResult("u/", ok = true, passwordReveal = false).toJson().getBoolean("password_reveal"))
+        assertEquals(true, ProbeResult("u/", ok = true, passwordReveal = true).toJson().getBoolean("password_reveal"))
+        assertFalse(ProbeResult("u/", ok = false).toJson().has("password_reveal"))
+    }
+
+    @Test
+    fun theContractMinAndTheFeaturesAreReadFromTheAnswer() {
+        fun read(body: String) = prober.interpret("u/", 200, body, null)
+        val with = read("""{"ok": true, "app_contract": {"min": 14}, "features": {"key_proof": "1.0", "vwt": "1.1"}}""")
+        assertEquals(14, with.appMin)
+        assertEquals(mapOf("key_proof" to "1.0", "vwt" to "1.1"), with.features)
+        assertEquals("a server before the field: none", 0, read("""{"ok": true}""").appMin)
+        assertEquals(emptyMap<String, String>(), read("""{"ok": true}""").features)
+        assertEquals("no number: none", 0, read("""{"ok": true, "app_contract": {"min": "14"}}""").appMin)
+        assertEquals("not above 0: none", 0, read("""{"ok": true, "app_contract": {"min": 0}}""").appMin)
+        assertEquals("negative: none", 0, read("""{"ok": true, "app_contract": {"min": -2}}""").appMin)
+        assertEquals("not an object: none", 0, read("""{"ok": true, "app_contract": 14}""").appMin)
+        assertEquals("not an object: none", emptyMap<String, String>(), read("""{"ok": true, "features": ["key_proof"]}""").features)
+        val json = with.toJson()
+        assertEquals(14, json.getInt("app_min"))
+        assertEquals("1.1", json.getJSONObject("features").getString("vwt"))
+        assertEquals(0, read("""{"ok": true}""").toJson().getInt("app_min"))
+        assertEquals("an ok answer with none has an empty map", 0, read("""{"ok": true}""").toJson().getJSONObject("features").length())
+        // any answer that is not ok carries none
+        val failed = listOf(
+            prober.interpret("u/", 503, """{"ok": true, "app_contract": {"min": 14}, "features": {"vwt": "1"}}""", null),
+            read("""{"ok": false, "app_contract": {"min": 14}, "features": {"vwt": "1"}}"""),
+            read("<html>"),
+        )
+        for (r in failed) {
+            assertEquals(0, r.appMin)
+            assertEquals(emptyMap<String, String>(), r.features)
+            assertFalse(r.toJson().has("app_min"))
+            assertFalse(r.toJson().has("features"))
+        }
+    }
+
+    @Test
     fun resultAsTheContractWritesIt() {
         val plain = ProbeResult("http://192.168.1.20/", ok = true, node = "n", version = "v").toJson()
         assertFalse(plain.has("fingerprint"))

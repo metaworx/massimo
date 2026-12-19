@@ -25,7 +25,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, assert_password_kept, eye_of, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
+from helpers import (ASK_OPEN, assert_error_x, assert_password_kept, ask_from, eye_of, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
                      safe_route, scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -93,6 +93,8 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
             f"the wrong password said in the dialog: {ask.locator('.password-ask-error').text_content()!r}"
         assert page.evaluate(ASK_OPEN), "the dialog stays"
         assert_password_kept(page, "not-the-password", "a wrong password")
+        assert_error_x(page, "dialog.password-ask .password-ask-error", ["dialog.password-ask .form-cancel", "dialog.password-ask button[type=submit]"],
+                       field="#password-ask-input")
         assert puts == [({"idle_exempt": True}, False)], f"nothing sent again for a wrong password: {puts}"
         with page.expect_response(lambda r: r.request.method == "PUT" and KEY_TOKENS in r.url and r.status == 200):
             answer_ask(page, "owner", OWNER_PASSWORD)
@@ -116,6 +118,36 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
     finally:
         revoke_keys(prefix)
     show_view(page, "tiles")
+
+
+ASKED_AT_ONCE = """async (way) => {
+  const ask = MassimoParts.askPassword({ user: 'owner', way });
+  for (let i = 0; i < 500 && !document.querySelector('dialog.password-ask[open]'); i++) await new Promise((r) => setTimeout(r, 1));
+  const at = document.activeElement && document.activeElement.id;
+  document.querySelector('dialog.password-ask .form-cancel').focus();
+  return at;
+}"""
+
+
+@pytest.mark.parametrize("way,field", [("password", "password-ask-input"), ("first", "password-ask-new"), ("code", "password-ask-one-time")])
+def test_the_field_has_the_focus_as_the_box_is_drawn_not_a_frame_later(page, way, field):
+    """The box gives its field the focus in the drawing that opens it (a
+    layout effect), not a frame later: at the open the field has it, and
+    the focus put at once on another node of the box (as a click there
+    would; the page under the box is inert, so none of its nodes can take
+    the focus, only the box's own and a node an extension added to the
+    body) stays through the frames that follow
+    (GUIDELINES/project/_CONTRACT.md: a part gives the focus in the user's
+    handler or in a layout effect)."""
+    try:
+        at = page.evaluate(ASKED_AT_ONCE, way)
+        assert at == field, f"the field has the focus as the box opens: {at!r}"
+        frames(page)
+        assert page.evaluate("document.activeElement && document.activeElement.classList.contains('form-cancel')"), \
+            "the focus stays on the node it was put on, no effect of the box takes it back"
+    finally:
+        page.locator("dialog.password-ask .form-cancel").click()
+        wait_until(page, "!" + ASK_OPEN, 5)
 
 
 def test_an_old_password_with_the_sign_in_off_is_said(page, case, watch):
@@ -392,23 +424,6 @@ def test_the_box_leads_with_one_line(page, case):
     page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
 
 
-# A control of the page's, in the page's own content and in a corner of the
-# window, with the focus, as the control that asks for the password has it,
-# and a count of the clicks it gets; the ask, not awaited, its answer kept
-# in window.__answer.
-ASKED_FROM = """(user) => {
-  const b = document.createElement('button');
-  b.id = 'ask-opener';
-  b.textContent = 'opener';
-  Object.assign(b.style, { position: 'fixed', left: '0', top: '0', width: '12px', height: '12px', padding: '0' });
-  window.__opened = 0;
-  b.addEventListener('click', () => { window.__opened++; });
-  document.querySelector('main').append(b);
-  b.focus();
-  window.__answer = 'waiting';
-  MassimoParts.askPassword({ user, way: 'password' }).then((a) => { window.__answer = a; });
-}"""
-
 # What the dialog is, and what is inert, read in the page.
 DIALOG_STATE = """() => {
   const d = document.querySelector('dialog.password-ask');
@@ -446,9 +461,7 @@ def test_the_dialog_is_modal_but_not_in_the_top_layer(page, case):
     dialog, the focus back where it was, and the page is not inert any
     more. Fails on the page before: its dialog is :modal, over the top
     layer, and the page has no #page-root."""
-    page.evaluate(ASKED_FROM, "ask-top-layer")
-    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
-    page.locator("#password-ask-input").wait_for(state="visible")
+    ask_from(page, "ask-top-layer")
     assert wait_until(page, "!!document.querySelector('.page-backdrop')", 5), "its backdrop drawn"
     got = page.evaluate(DIALOG_STATE)
     assert got["open"] and not got["modal"], f"open, but not modal as the browser says it (top layer): {got}"
@@ -546,9 +559,7 @@ def test_a_close_request_of_the_browser_closes_the_dialog(page, case):
     Sent here by an Escape that no listener of the page hears; the gesture
     itself, and a browser without closedby, a headless Chromium cannot
     show."""
-    page.evaluate(ASKED_FROM, "ask-close-request")
-    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
-    page.locator("#password-ask-input").wait_for(state="visible")
+    ask_from(page, "ask-close-request")
     assert page.evaluate("document.querySelector('dialog.password-ask').closedBy") == "closerequest", "it takes the browser's close requests"
     page.evaluate(KEYS_TO_THE_BROWSER)
     try:
@@ -566,9 +577,11 @@ def test_an_escape_from_a_node_of_the_body_leaves_the_dialog(page, case):
     password manager's own field) is not the dialog's: it stays, and no
     close request of the browser's is made of the key; one in the dialog
     closes it (AP Dropdowns, Block 20)."""
-    page.evaluate(ASKED_FROM, "ask-escape-outside")
-    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
-    page.locator("#password-ask-input").wait_for(state="visible")
+    # settled before the node takes the focus: dialog.show() gave the field the
+    # focus at the draw, and the form's passive effect gives it again a frame
+    # later, which no signal shows, so that without the draws a late one lands
+    # between the node's focus and the read of it
+    ask_from(page, "ask-escape-outside")
     try:
         page.evaluate("""() => {
           const b = document.createElement('button');
@@ -578,7 +591,8 @@ def test_an_escape_from_a_node_of_the_body_leaves_the_dialog(page, case):
           document.body.append(b);
           b.focus();
         }""")
-        assert page.evaluate("document.activeElement.id") == "ext-field", "the focus in the extension's node"
+        got = page.evaluate("document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null")
+        assert got == "ext-field", f"the focus in the extension's node, not in {got!r}"
         page.keyboard.press("Escape")
         frames(page)
         assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "the dialog stays"
@@ -748,9 +762,7 @@ def test_escape_over_a_later_modal_dialog_closes_that_one_first(page, case):
     Block 20). A guard: the browser kept this order by itself while both
     were modal dialogs; the password dialog is not in the top layer, so
     its own listener has to."""
-    page.evaluate(ASKED_FROM, "ask-top-layer")
-    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
-    page.locator("#password-ask-input").wait_for(state="visible")
+    ask_from(page, "ask-top-layer")
     assert not page.evaluate("document.querySelector('dialog.password-ask').matches(':modal')"), "the password dialog is not in the top layer"
     try:
         page.evaluate(NATIVE_OVER)

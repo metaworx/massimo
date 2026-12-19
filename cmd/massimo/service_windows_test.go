@@ -55,12 +55,15 @@ func TestServiceStopWaitsForServe(t *testing.T) {
 	case <-time.After(testkit.Scale(2 * time.Second)):
 		t.Fatal("the stop did not end serve's context")
 	}
+	// Only the handler's wait for serve takes an interrogation and answers
+	// it with the stop's pending status: once it took this one, it waits,
+	// and has not returned.
+	request(svc.ChangeRequest{Cmd: svc.Interrogate})
 	select {
 	case <-returned:
 		t.Fatal("the handler returned before serve did")
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
-	request(svc.ChangeRequest{Cmd: svc.Interrogate})
 	go serviceEnd()
 	select {
 	case <-returned:

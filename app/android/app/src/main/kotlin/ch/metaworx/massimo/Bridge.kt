@@ -62,6 +62,7 @@ class Bridge(
     private val main: Handler,
     private val proven: Proven = Proven(),
     private val links: (String) -> Link.Read = { Link.follow(it) },
+    private val takenCodes: TakenCodes = TakenCodes(),
 ) {
     /** Host is what the bridge needs of the activity. */
     interface Host {
@@ -205,7 +206,10 @@ class Bridge(
     fun covers(origin: String?): Boolean = guarded(origin) && opened?.let { !it.withheld && keeper.inMemory(it.id) } == true
 
     /** close drops the app key a step still holds, as the activity goes (onDestroy). */
-    fun close() = appKey.dropAll()
+    fun close() {
+        appKey.dropAll()
+        takenCodes.clear()
+    }
 
     /** postCodes posts the revoke codes waiting for the server [id] at [url], the address it was opened at, in the background (D112-A): Open at start's. */
     fun postCodes(id: String, url: String) {
@@ -599,7 +603,21 @@ class Bridge(
                 val pending = string(args, 2)
                 val code = string(args, 3)
                 if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
-                relay(answer) { proved(api.proofSecond(url, s.pin, pending, code)) }
+                relay(answer) { takenCodes.relayed(s.id, code) { proved(api.proofSecond(url, s.pin, pending, code)) } }
+            }
+            // a server's page's own sign-in is sent by the WebView, so the page tells what the server took (contract version 12; AP
+            // AppPages v1.4, Block 17, D31-D): a TOTP code after a request the server took, and whether a code a `2fa_wrong` refused
+            // was taken a moment ago; both for the server the app opened, in memory, answering a boolean alone
+            "codeTaken" -> {
+                val code = string(args, 0)
+                if (code.length > MAX_LABEL) throw bad()
+                takenCodes.took((now ?: throw bad()).id, code)
+                answer.ok(null)
+            }
+            "codeWasTaken" -> {
+                val code = string(args, 0)
+                if (code.length > MAX_LABEL) throw bad()
+                answer.ok(takenCodes.wasTaken((now ?: throw bad()).id, code))
             }
             // whether the user of the session held at the server has a second factor (GET /api/v1/me, D15-B), which the dialog of
             // a user without a password asks the factor's code for; the session never goes to the page
@@ -650,7 +668,7 @@ class Bridge(
     private fun json(s: Server): JSONObject {
         val kept = logins.get(s.id)
         val opening = Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)).field
-        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening).apply {
+        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening, sessions.capabilities(s)).apply {
             // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
             sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
         }
@@ -678,7 +696,8 @@ class Bridge(
     }
 
     // open loads a server's address, or My profile's there with a key
-    // marked (`#profile?key=<id>`, contract version 4), as a tap's rule
+    // marked (`#profile?key=<id>`, contract version 4), or one of the six pages
+    // of the server's ☰ (`ServerStore.PAGES`; AP AppPages v1.4, Block 20), as a tap's rule
     // says (Opening, contract version 5; AP MobileApp, D72-B, D74-A): the
     // page at once, or the fingerprint first, without the key for the
     // session held or with it for a new one, the prompt titled with the

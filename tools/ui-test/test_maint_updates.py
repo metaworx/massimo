@@ -15,7 +15,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, released, replaced, safe_route, show_view, taken, unhold, update_json,
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, released, replaced, safe_route, show_view, show_view_again, taken, unhold, update_json,
                      wait_bubble_at, wait_held, wait_until, expire, sign_off, INFO_PENDING, INFO_UNREAD, RESTART_AVAILABLE, RESTART_BLOCKED,
                      RESTART_UNPARSED, RebootStub, channel_routes, iso_in, reboot_text, settings_change, settings_read, stub_restart,
                      unroute_channel, own_page)
@@ -101,7 +101,7 @@ def test_software_keeps_a_selection_and_its_question_through_a_load(page, case):
         assert want, "a line selected"
         n = len(reads)
         page.evaluate("MassimoParts.software.load(false)")
-        page.evaluate("MassimoParts.pages.showView('maint')")
+        show_view_again(page, "maint")
         assert wait_reads(page, reads, n + 2), f"read twice more ({len(reads) - n})"
         frames(page)
         assert replaced(page, sels) == [], f"the same elements after the loads: {replaced(page, sels)}"
@@ -647,7 +647,7 @@ def test_maintenance_keeps_what_it_holds_through_its_reads(page, case):
         settings_reads = counted(page, "**/api/v1/settings")
         with page.expect_response(lambda r: r.url.endswith("/api/v1/reboot")), \
                 page.expect_response(lambda r: r.url.endswith("/api/v1/restart")):
-            page.evaluate("MassimoParts.pages.showView('maint')")
+            show_view_again(page, "maint")
         # Software's read of the channel and Maintenance's of its settings, both
         assert wait_reads(page, settings_reads, 2), f"both reads of the settings ({len(settings_reads)})"
         answered(page)
@@ -659,9 +659,24 @@ def test_maintenance_keeps_what_it_holds_through_its_reads(page, case):
         page.unroute("**/api/v1/restart")
 
 
+# What the restart's row and the reboot's rows show, read at one moment: a
+# question open, a button given up (the class the page gives it), a reason or a
+# Take the reboot back, shown.
+RESTART_ROW = """(() => ({
+  question: !!document.querySelector('.restart .confirm-box'),
+  hidden: document.getElementById('restart-btn').classList.contains('hidden'),
+  text: document.getElementById('restart-text')?.textContent || '' }))()"""
+REBOOT_ROW = """(() => ({
+  question: !!document.querySelector('.reboot .confirm-box'),
+  hidden: document.getElementById('reboot-btn').classList.contains('hidden'),
+  cancel: !document.getElementById('reboot-cancel').classList.contains('hidden') }))()"""
+
+
 def test_the_restart_question_goes_when_the_restart_is_not_offered(page, case):
-    """The restart asking; Maintenance shown again finds it not offered
-    any more (a terminal's server): the question goes with the button."""
+    """The restart asking; Maintenance shown again, without a click (which
+    would close the question), finds it not offered any more (a
+    terminal's server): the question goes with the button, once the
+    answer is drawn, and the reason is in its place."""
     posts = []
     answer = {"body": RESTART_AVAILABLE}
 
@@ -671,10 +686,10 @@ def test_the_restart_question_goes_when_the_restart_is_not_offered(page, case):
         page.locator("#restart-btn").click()
         page.locator(".restart .confirm-box").wait_for()
         answer["body"] = RESTART_BLOCKED
-        show_view(page, "maint")
-        assert wait_until(page, "!document.querySelector('.restart .confirm-box')", 5), "the question gone"
-        assert page.locator("#restart-btn").is_hidden() and "no service manager" in page.locator("#restart-text").inner_text(), \
-            "the reason in its place"
+        show_view_again(page, "maint")
+        # all of it at once: the answer draws the three together, and the question is open until then
+        assert wait_until(page, f"(s => !s.question && s.hidden && s.text.includes('no service manager'))({RESTART_ROW})", 5), \
+            f"the question gone, the button hidden, the reason in its place: {page.evaluate(RESTART_ROW)}"
         assert not posts
     finally:
         page.unroute("**/api/v1/restart")
@@ -682,17 +697,19 @@ def test_the_restart_question_goes_when_the_restart_is_not_offered(page, case):
 
 def test_the_reboot_question_goes_when_a_reboot_waits(page, case):
     """The reboot asking with its delay; another browser asks for a
-    reboot meanwhile, and Maintenance shown again finds it waiting: the
-    question goes, Take the reboot back is offered."""
+    reboot meanwhile, and Maintenance shown again, without a click (which
+    would close the question), finds it waiting: the question goes with
+    the button, once the answer is drawn, and Take the reboot back is
+    offered."""
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     try:
         show_view(page, "maint")
         page.locator("#reboot-btn").click()
         page.locator(".reboot .confirm-box").wait_for()
         stub.answer = {"available": False, "by": "systemd", "at": iso_in(600), "blocked": "a reboot is waiting", "begun": False}
-        show_view(page, "maint")
-        assert wait_until(page, "!document.querySelector('.reboot .confirm-box')", 5), "the question gone"
-        assert page.locator("#reboot-cancel").is_visible() and page.locator("#reboot-btn").is_hidden(), "the reboot that waits"
+        show_view_again(page, "maint")
+        assert wait_until(page, f"(s => !s.question && s.hidden && s.cancel)({REBOOT_ROW})", 5), \
+            f"the question gone, the button hidden, Take the reboot back shown: {page.evaluate(REBOOT_ROW)}"
         assert not stub.requests, "nothing sent"
     finally:
         stub.close()

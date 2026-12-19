@@ -86,31 +86,37 @@ func serverLog(t *testing.T) *slog.Logger {
 	return logger
 }
 
-// proxyGreeting dials the proxy at addr until deadline and returns the
+// proxyGreeting dials the proxy at addr for d, scaled, and returns the
 // connection with the first line it reads. A refused dial is tried
 // again while the proxy starts, and so is a connection that ends before
 // its first line (D174-A), as where another process listened on the
 // proxy's port before the proxy and dropped this client; the tests hold
 // their proxies' ports now (testkit.Ports). A line that does not parse,
 // or none by the deadline, ends the tries.
-func proxyGreeting(addr string, deadline time.Time) (net.Conn, cube.Message, error) {
+func proxyGreeting(addr string, d time.Duration) (net.Conn, cube.Message, error) {
+	deadline := time.Now().Add(testkit.Scale(d))
+	var (
+		conn net.Conn
+		m    cube.Message
+	)
 	err := errors.New("no time left to dial")
-	for ; time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		var conn net.Conn
-		if conn, err = net.DialTimeout("tcp", addr, time.Second); err != nil {
-			continue
+	testkit.Within(d, func() bool {
+		var c net.Conn
+		if c, err = net.DialTimeout("tcp", addr, time.Second); err != nil {
+			return false
 		}
-		conn.SetReadDeadline(deadline)
-		var m cube.Message
-		if m, err = cube.NewReader(conn).Read(); err == nil {
-			return conn, m, nil
+		c.SetReadDeadline(deadline)
+		if m, err = cube.NewReader(c).Read(); err == nil {
+			conn = c
+			return true
 		}
-		conn.Close()
-		if !connEnded(err) {
-			break
-		}
+		c.Close()
+		return !connEnded(err) // the tries end on any other error
+	}, testkit.Every(20*time.Millisecond))
+	if conn == nil {
+		return nil, cube.Message{}, err
 	}
-	return nil, cube.Message{}, err
+	return conn, m, nil
 }
 
 // connEnded reports whether err is the end of a connection, closed or
@@ -177,7 +183,7 @@ func TestServeSingleCubeWithoutSerial(t *testing.T) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go srv.Run(runCtx)
-	conn, m, err := proxyGreeting(proxyAddr, time.Now().Add(testkit.Scale(20*time.Second)))
+	conn, m, err := proxyGreeting(proxyAddr, 20*time.Second)
 	if conn != nil {
 		defer conn.Close()
 	}
@@ -284,11 +290,7 @@ func TestServeStoreWins(t *testing.T) {
 	srv := server.New(server.Options{Cubes: su.cubes, Store: st, FileCubes: su.fileCubes, Logger: quietLog()})
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	resp, err := http.Get(ts.URL + "/api/v1/cubes")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, listText := testkit.Request(t, ts.URL, http.MethodGet, "/api/v1/cubes", "", "", testkit.Raw())
 	var list []struct {
 		Serial      string `json:"serial"`
 		Source      string `json:"source"`
@@ -297,15 +299,14 @@ func TestServeStoreWins(t *testing.T) {
 			File, Store     any
 		} `json:"file_differs"`
 	}
-	json.NewDecoder(resp.Body).Decode(&list)
+	json.Unmarshal([]byte(listText), &list)
 	if len(list) != 1 || list[0].Source != "ui" || len(list[0].FileDiffers) != 2 || list[0].FileDiffers[0].Field != "name" || list[0].FileDiffers[0].File != "Cellar" ||
 		list[0].FileDiffers[1].Field != "address" || list[0].FileDiffers[1].Variable != "MASSIMO_CUBE_KEQ0000001_ADDRESS" {
 		t.Fatalf("cube list %+v", list)
 	}
-	resp2, _ := http.Get(ts.URL + "/healthz")
+	_, healthText := testkit.Request(t, ts.URL, http.MethodGet, "/healthz", "", "", testkit.Raw())
 	var h map[string]any
-	json.NewDecoder(resp2.Body).Decode(&h)
-	resp2.Body.Close()
+	json.Unmarshal([]byte(healthText), &h)
 	if h["node_id"] != st.NodeID() {
 		t.Fatalf("healthz %v", h)
 	}

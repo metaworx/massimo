@@ -16,7 +16,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactorSecret } from "../api";
-import { Notice } from "./badge";
+import { Notice, ResultLine, useError } from "./badge";
 import { Copy } from "./copy";
 import { Switch } from "./field";
 import { useLang } from "./lang";
@@ -87,7 +87,7 @@ function CodeEntry({ id, submit, send, onCancel, children }: {
   children?: ComponentChildren;
 }) {
   const [value, setValue] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const sending = useBusy();
   const input = useRef<HTMLInputElement>(null);
   const onSubmit = (ev: Event) => {
@@ -101,7 +101,7 @@ function CodeEntry({ id, submit, send, onCancel, children }: {
       } catch (e) {
         const err = e as Refusal;
         if (err.code === "2fa_code_wrong") setValue("");
-        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
+        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message, input.current);
         input.current?.focus();
       }
     });
@@ -110,7 +110,7 @@ function CodeEntry({ id, submit, send, onCancel, children }: {
     <form class="second-form factor-form" onSubmit={onSubmit}>
       <label><span>{t("second.code")}</span> <input ref={input} type="text" id={id} class="mono" name="code" autocomplete="one-time-code"
         inputMode="numeric" maxLength={7} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad second-error" role="alert">{error}</p>
+      <ResultLine cls="small second-error" role="alert" res={error} kept />
       {children}
       <div class="actions">
         <span class="actions-right">

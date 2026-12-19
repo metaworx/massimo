@@ -77,10 +77,7 @@ func streamServer(t *testing.T) (string, chan<- string) {
 // openStream opens the event stream at url and watches it.
 func openStream(t *testing.T, url string) *Watch[Event] {
 	t.Helper()
-	resp, err := http.Get(url)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := Request(t, url, http.MethodGet, "", "", "", Raw(), OpenBody())
 	if resp.StatusCode != 200 {
 		t.Fatalf("stream: %d", resp.StatusCode)
 	}

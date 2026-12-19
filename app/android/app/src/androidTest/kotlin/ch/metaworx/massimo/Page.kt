@@ -6,6 +6,7 @@ package ch.metaworx.massimo
 import android.view.View
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.fail
@@ -105,6 +106,41 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
         if (eval("(() => { const e = document.querySelector($q); if (!e) return false; e.click(); return true; })()", "a click at $selector") != "true") fail("nothing to click at $selector (the page at ${url()})")
     }
 
+    /**
+     * touch taps the element [selector] names with a finger, as a user does: a click that [click] runs in the page has
+     * no user activation, and a page that adds a history entry from one has the WebView's Back skip the entry before it
+     * (Chromium's history manipulation intervention), where a user's tap does not. The element is taken at its middle,
+     * the page's pixels scaled by its device pixel ratio from the WebView's place on the screen, once it has stood
+     * still for [STILL_FRAMES] frames in a row: a box that opens is placed after its toggle, a frame later, and the
+     * page is scrolled to make room for it, so that a finger put where it was read lands on what is not there any more,
+     * or is taken for a scroll and its click is lost (AP AppPages v1.4, Block 15; the menu's Log row).
+     */
+    fun touch(selector: String) {
+        val q = JSONObject.quote(selector)
+        val box = run(
+            """
+            const el = () => document.querySelector($q);
+            const at = () => { const e = el(); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].join(); };
+            let last = at(), still = 0;
+            while (still < $STILL_FRAMES) {
+              await new Promise((done) => requestAnimationFrame(() => done()));
+              const now = at();
+              still = now !== null && now === last ? still + 1 : 0;
+              last = now;
+            }
+            const r = el().getBoundingClientRect();
+            return [(r.left + r.right) / 2 * devicePixelRatio, (r.top + r.bottom) / 2 * devicePixelRatio];
+            """.trimIndent(),
+            "a touch at $selector, once it stands still",
+        ) as? JSONArray
+        if (box == null) {
+            fail("nothing to touch at $selector (the page at ${url()})")
+            return
+        }
+        val origin = onWeb { w -> IntArray(2).also { w.getLocationOnScreen(it) } }
+        if (!Rig.device.click(origin[0] + box.getDouble(0).toInt(), origin[1] + box.getDouble(1).toInt())) fail("the touch at $selector was not delivered")
+    }
+
     /** text is the text of the element [selector] names, "" for none. */
     fun text(selector: String): String {
         val q = JSONObject.quote(selector)
@@ -152,6 +188,7 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
         const val EVAL_S = 15L
         const val POLL_EVAL_S = 5L
         const val REPLACED = "replaced"
+        const val STILL_FRAMES = 12
 
         fun truthy(r: String): Boolean = r != "null" && r != "false" && r != "\"\"" && r != "0" && r != "undefined"
     }

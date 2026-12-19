@@ -16,7 +16,7 @@ from conftest import TOKEN, URL, server_holds_settings
 from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
                      pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_toast, wait_until, sign_in, is_read, own_page, stub_creation,
                      DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed, each_language, mismatch_said_once,
-                     owner_card, requests_noted, toast_gone, toast_unguarded, TOAST)
+                     owner_card, requests_noted, toast_gone, toast_unguarded, toasts_placed, TOAST)
 
 
 def test_a_card_opened_again_at_once_stays(new_context, case, watch, guard):
@@ -696,21 +696,22 @@ def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what
     without it holds it."""
     page, name = created_with(new_context, case, watch, guard, OPEN_SETUP[what])
     done = page.evaluate("t('setup.done', {name: %s})" % json.dumps(name))
-    body = page.locator(TOAST + " .toast-text").inner_text()
-    kind = page.locator(TOAST).get_attribute("data-kind")
+    said = wait_toast(page, done)
+    body, kind = said.text, said.kind
     asked = page.evaluate("window.__toasts")
     assert len(asked) == 1, f"one message: {asked}"
     assert "timeout" not in asked[0]["opts"], f"for its kind's time: {asked}"
     if what == "nothing":
         assert body == done, f"the creation alone: {body}"
         assert kind == "success", f"a success: {kind}"
-        assert page.locator(TOAST + " .toast-action").count() == 0, "nothing to show"
+        assert said.actions == [], "nothing to show"
         return
     if what in TOLD:
         assert body == done + " " + TOLD[what][case.lang], f"what was set up before: {body}"
     assert kind == "question", f"a question, which stays: {kind}"
     action = page.locator(TOAST + " .toast-action")
-    assert action.is_visible() and action.inner_text() == SHOW[case.lang], "with Show"
+    assert toasts_placed(page), "the card has come in: it shows, and its box is its place"
+    assert action.is_visible() and said.actions == [SHOW[case.lang]], "with Show"
     assert page.locator(TOAST + " .toast-close").is_visible(), "and its close button"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     toast, close, show = page.evaluate(RECT, TOAST), page.evaluate(RECT, TOAST + " .toast-close"), page.evaluate(RECT, TOAST + " .toast-action")

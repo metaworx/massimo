@@ -781,7 +781,11 @@ func TestALostCubeIsSearchedForWhileLost(t *testing.T) {
 	m.movedTo3(moved)
 	// Back, it is no longer searched for.
 	testkit.Eventually(t, "the last run to end", func() bool { return noRunGoing(m.s) })
-	time.Sleep(600 * time.Millisecond) // a run asked for before it was back
+	// A run asked for before it was back still comes: its tick, armed at
+	// AddressRetry, is the last. Waiting longer for it is harmless, so the
+	// settle takes the scale; the window after it is what the test checks,
+	// and stays 500 ms.
+	time.Sleep(testkit.Scale(600 * time.Millisecond))
 	settled := m.requests()
 	time.Sleep(500 * time.Millisecond)
 	if n := m.requests(); n != settled {

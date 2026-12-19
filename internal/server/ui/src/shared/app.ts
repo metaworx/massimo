@@ -21,7 +21,27 @@
  * anything.
  */
 
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
+
+/** appVersion is the bridge's contract number (`massimo.version`), null in a browser and where it is no number. */
+export function appVersion(): number | null {
+  // the bridge itself, not appBridge of app.js: the app's own bundle takes no global of the web page's scripts (docs/ui.md)
+  const v = (window as unknown as { massimo?: { version?: unknown } }).massimo?.version;
+  return typeof v === "number" ? v : null;
+}
+
+/**
+ * appMin is the server's `app_contract.min`, the lowest contract number its page works with, as /healthz said it at the
+ * last look (header.js checkVersion hands it to MassimoParts.chrome.appMin), 0 for none (AP AppPages v1.4, Block 22, D30-F).
+ * It only shows a message: the unsigned /healthz is no proof, and nothing is allowed or loosened by it.
+ */
+export const appMin = signal(0);
+
+/** appOld is whether this page runs in an app older than the server needs: its number is below the server's `min`; never in a browser. */
+export const appOld = computed(() => {
+  const v = appVersion();
+  return v !== null && appMin.value > v;
+});
 
 /** toServers goes back to the app's servers, where the page is in the app. */
 export function toServers(): void {

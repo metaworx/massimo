@@ -21,7 +21,7 @@
 import { signal } from "@preact/signals";
 import { useId, useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
-import type { Outcome } from "./action";
+import { type Outcome, outcomeOf } from "./action";
 import { ResultLine } from "./badge";
 import { TextField } from "./field";
 import { Fold } from "./fold";
@@ -360,7 +360,7 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
     <div class="repair-item" data-repair={r.key}>
       <h4 class="repair-name">{t("repair." + r.key)}</h4>
       <p class="muted small repair-help">{t("repair." + r.key + "Help")}</p>
-      {item.result && <p class={"repair-result " + (item.result.ok ? "ok" : "bad")}>{item.result.text}</p>}
+      <ResultLine res={item.result} cls="repair-result" />
       {r.direct && (
         <div class="actions repair-actions">
           <button type="button" {...busyProps("repair-direct", item.state === "running")} onClick={() => runDirect(box, r, item)}>
@@ -422,7 +422,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
           <pre class="mono small">{lines.join("\n")}</pre>
         </Fold>
       )}
-      {p.refused ? <p class="repair-refused bad">{t("repair.refusedNow", { reason: whyText(box, p.refused, p) })}</p> : (
+      {p.refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: whyText(box, p.refused, p) }), ok: false })} /> : (
         <div class="actions repair-actions">
           <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} onClick={ask.ask}>{t("repair.run")}</button>
           {ask.asking && (
