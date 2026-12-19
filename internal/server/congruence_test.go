@@ -726,12 +726,15 @@ func TestMismatchSeededFromTheLog(t *testing.T) {
 	gone := view.Mismatch{Finding: view.MismatchType, Device: "0a0109", Room: 2, CubeType: "radiator_thermostat", ListType: "wall_thermostat"}
 	c := startMismatchCube(t, f.greeting(), nil, func(st *store.Store, cubeID int64) {
 		for _, m := range []view.Mismatch{holds, gone} {
-			st.AddEvent(storedEvent(cubeID, mismatchEvent(nil, m, "found")))
+			seedEvent(t, st, cubeID, mismatchEvent(nil, m, "found"))
 		}
 	})
 	// The first greeting's check, in the pump's turn, which the start
-	// and its wait for the check have passed.
-	if c.event(t, view.MismatchType, "0a0109", "cleared") == nil {
+	// and its wait for the check have passed. Its events wait in the
+	// store's queue for the writer, which may not be up yet and does not
+	// answer a read until it is, so the test waits for the one it needs
+	// before it reads the rest.
+	if !testkit.Within(testkit.Wait, func() bool { return c.event(t, view.MismatchType, "0a0109", "cleared") != nil }) {
 		t.Fatalf("the finding that no longer holds is not cleared: %+v", c.events(t))
 	}
 	n := 0
