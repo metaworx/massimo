@@ -4680,6 +4680,22 @@ The server's sign, when it says an update is out, opens it at Software update.
   A Cube without backups has no such fold,
   and the last backup deleted takes it away.
 
+## The app is older than the server needs
+
+In the app (a bridge whose `massimo.version` is a number; none in a browser),
+the server's page compares that number with the `app_contract.min` of the
+`/healthz` answer `checkVersion` reads at each look (AP AppPages v1.4, Block
+22, D30-F), and while the number is below it a note, `This app is older than
+this server needs. Update the app; until then some things may not work.`,
+stays at the top of the page (`#app-old-slot`, `header/AppOld.tsx`, the shared
+`Notice`, `role="note"`): no Hide, and nothing is blocked.
+The page is hidden while signed out, so the sign-in card draws the same note
+(`#login-app-old`, `signin/Card.tsx`) from the same signal (`appMin`,
+`appOld` of `shared/app.ts`, set by `MassimoParts.chrome.appMin`); an app
+before this check ignores the field at its list, and the page still says it.
+The field only shows the message: the unsigned `/healthz` allows, loosens and
+hides nothing.
+
 ## In the apps
 
 The apps for Android and iOS (docs/app.md) open on a page of their own,
@@ -4690,7 +4706,11 @@ each with what it found when it last looked (on the LAN, remote, not reachable,
 a changed certificate) and, as a green badge,
 the user the app is signed in as there, checked at each look,
 grey while the server answers at neither address (a look still running keeps
-what the last one found), a tap opening the server,
+what the last one found), a warning badge **Update the app** where the server's
+`/healthz` names a contract version (`app_contract.min`) above the app's, and
+**This server is too old for this app** once the app needs a feature (none
+yet) that its `features` lack, both again as a line in Server info, said
+before the server is opened and blocking nothing, a tap opening the server,
 the app asking for the fingerprint first where it keeps a login (docs/app.md,
 "Opening from the list"), a cancel opening the server's sign-in card,
 its ⋯ (a long press opens it) with Open as, Sign in another way…,
@@ -4859,8 +4879,8 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice` | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
-| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version` and `chrome.reveal` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
+| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |

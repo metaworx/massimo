@@ -63,7 +63,7 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 const conn = {
   bridge: null, // window.massimo
   servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, bind, reveal, error}, the state probing, lan, remote, cert or offline
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, reveal, appMin, features, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
@@ -264,6 +264,20 @@ function certOf(r) {
   };
 }
 
+// APP_NEEDS are the features of a server's /healthz that this app needs of it, by name, which a server must list for the app to say
+// nothing of it (AP AppPages v1.4, Block 22, D30-A). The app names a feature when it starts to need one; none today.
+const APP_NEEDS = [];
+
+// versionNote is what a server's last answer says cannot work with this app: old, where the app's contract number (massimo.version)
+// is below the answer's app_contract.min, and lacks, the features of APP_NEEDS the answer's list does not hold. It only shows a
+// message (the unsigned /healthz is no proof) and blocks nothing; an answer that did not come says nothing.
+function versionNote(p) {
+  const answered = p && (p.state === "lan" || p.state === "remote");
+  const number = conn.bridge && typeof conn.bridge.version === "number" ? conn.bridge.version : null;
+  const lacks = answered ? APP_NEEDS.filter((name) => !p.features || !Object.prototype.hasOwnProperty.call(p.features, name)) : [];
+  return { old: !!answered && number !== null && p.appMin > number, lacks };
+}
+
 // probeState reads a server's probe: the first address that answered
 // with the server's node, the LAN one first, with its certificate and the
 // server's version (AP MobileApp v1.7, D163-A); else a certificate that is
@@ -285,7 +299,9 @@ function probeState(s, probed) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true };
+    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
+      // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
+      appMin: Number.isInteger(r.app_min) && r.app_min > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -628,6 +644,10 @@ function fillRow(li, s) {
   const badges = [stateBadge(p.state)];
   // a server without a CA works as before and is marked over plain HTTP, at home too; one with a CA is never there
   if (p.url && plainHTTP(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)
+  const note = versionNote(p);
+  if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));
+  if (note.lacks.length) badges.push(rowBadge(t("connect.state.serverTooOld"), "warn"));
   if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
   rowMenus.get(li).show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
@@ -1467,7 +1487,8 @@ function fillServer(panel, s) {
   const answers = p.state === "lan" || p.state === "remote";
   const other = p.state === "other";
   const plain = answers && plainHTTP(p.url);
-  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain]);
+  const note = answers ? versionNote(p) : { old: false, lacks: [] };
+  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   clear(box);
@@ -1487,6 +1508,8 @@ function fillServer(panel, s) {
     { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
   ]));
   if (plain) box.appendChild(textEl("p", t("connect.info.notPrivate"), "server-fact warn-text server-not-private"));
+  if (note.old) box.appendChild(textEl("p", t("connect.info.updateApp"), "server-fact warn-text server-app-old"));
+  if (note.lacks.length) box.appendChild(textEl("p", t("connect.info.serverTooOld", { features: note.lacks.join(", ") }), "server-fact warn-text server-too-old"));
 }
 
 // infoFacts returns the shared list of facts (ui/src/connect.tsx, facts) that
