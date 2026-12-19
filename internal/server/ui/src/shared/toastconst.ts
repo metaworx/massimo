@@ -65,6 +65,9 @@ export const CROSS_MS = 250;
 /** A card's text is shrunk to no less than this high, in px: a line and a half, so that it shows there is more. */
 export const LEAST_TEXT = 35;
 
+/** The room above the bar, in px, under which the help takes the whole window instead of the room above its button (D94-A). */
+export const HELP_ROOM = 240;
+
 /** The gap between two cards of the column, in px. */
 export const GAP = 8;
 /** Each hidden card of the pile stands this far up and to the right behind the front card, in px. */

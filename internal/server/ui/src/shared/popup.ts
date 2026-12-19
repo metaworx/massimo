@@ -56,7 +56,8 @@
  * where it would end below the window. A box that asks for above (a button at
  * the window's foot, the bar of the messages' pile) is placed so too, in a
  * dialog or not, above its button, scrolling inside where the room there is
- * short. What opens above its button is a
+ * short; with whole (the help of the messages) it takes the whole window
+ * instead, over its button, where the room there is less than whole. What opens above its button is a
  * tooltip (tooltip.tsx), which is no box of the stack: it closes no menu or
  * tip and counts nothing for Back. It is placed by across, which the file
  * exports for it, above its button and centred on it, under it where there is
@@ -105,6 +106,8 @@ export interface Floating {
   align?: "left" | "right" | "center";
   /** With under, the box lies above its button, fixed in the window, and scrolls inside where the room above does not hold it (a button at the window's foot). */
   above?: boolean;
+  /** With above, how many px of room there must be above the button (less the gap and the window's margin) for the box to stay above it: with less the box takes the whole window, over its button, its margin kept. */
+  whole?: number;
 }
 
 /** A box float has taken. */
@@ -388,7 +391,7 @@ function place(o: Open, page: boolean): void {
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
   if (o.f.under && (o.f.above || modalOf(button))) {
-    inWindow(box, button, part, o.f.align, o.f.above);
+    inWindow(box, button, part, o.f.align, o.f.above, o.f.whole);
     part.scrollTop = scrolled;
     return;
   }
@@ -482,12 +485,15 @@ export function modalOf(el: Element | null | undefined): Element | null {
  * if need be, where it would end below that. With above (a button at the
  * window's foot) it lies above its button, GAP over it and no higher than the
  * room above the button less EDGE, LEAST at least, scrolling inside; where
- * even that does not fit it stays EDGE under the window's top.
+ * even that does not fit it stays EDGE under the window's top. With whole,
+ * where that room is less than whole it may take the whole window, EDGE
+ * inside it at the top and the foot, and so lie over its button.
  */
-function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"], above?: boolean): void {
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"], above?: boolean, whole?: number): void {
   box.style.position = "fixed";
   across(box, button, true, align);
-  cap(box, part, above ? button.getBoundingClientRect().top - GAP - EDGE : window.innerHeight - 2 * EDGE);
+  const room = above ? button.getBoundingClientRect().top - GAP - EDGE : window.innerHeight - 2 * EDGE;
+  cap(box, part, above && whole !== undefined && room < whole ? window.innerHeight - 2 * EDGE : room);
   across(box, button, true, align);
   if (above) {
     const up = button.getBoundingClientRect().top - GAP - box.getBoundingClientRect().height;
@@ -574,6 +580,7 @@ export function useFloating(shown: boolean, f: Floating): (page?: boolean) => vo
       under: now.current.under,
       align: now.current.align,
       above: now.current.above,
+      whole: now.current.whole,
     });
     taken.current = floated;
     return () => {

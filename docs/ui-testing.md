@@ -1828,6 +1828,28 @@ Block 7):
   (`own_page(..., init=...)`).
   Timers the page set (the wheel's bounce lets go after 150 ms)
   run when the test runs the clock on, never by themselves.
+- **A box that takes the whole window** (`test_toast_help.py`, AP UiCleanup,
+  Block 13):
+  the help of the messages lies over its "?"
+  where fewer than 240 px are free above it,
+  so a test that checks it makes the window short
+  with `page.set_viewport_size`.
+  The box is placed by the browser's own `resize` event,
+  which comes in a frame of its own,
+  so the test waits for what it checks
+  (`settled` on the box's place, then `toasts_placed`),
+  never for `innerHeight` alone or a pause.
+  That every time stands while the help is open is read from the store
+  (`help` and `counting` of `toast_look`, a card's `elapsed` after the paused
+  clock has run on), not from a line's look;
+  the pointer is moved off the card first, as the pointer resting on the
+  front card's cell holds its time too, and so does the focus the "?"
+  gets back on closing.
+  The text's numbers and words are compared with what the page's own `t()` and
+  `fmtNum` give, and the six languages' texts are compared with each other
+  from the language files, with no page.
+  The contrast test (axe) takes the `page` fixture, not `column`:
+  axe-core's own timers never fire on a paused clock.
 - **A style read after a change** (`animations_done` of `helpers.py`,
   AP Dropdowns v1.3, Block 8):
   a style that a CSS transition leads to, read the moment after the change,

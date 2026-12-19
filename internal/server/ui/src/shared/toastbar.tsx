@@ -4,25 +4,27 @@
 /**
  * @file internal/server/ui/src/shared/toastbar.tsx
  *
- * The bar under the pile's front card (AP UiCleanup, D84-A, D93-A, Block 10
- * and 11): the counts of the cards, one per kind with the kind's sign (of
- * the pile's cards while it is closed, of all cards while it is open), then
- * "send the front message to the back" while it is closed or "Clear all"
- * (toastclear.tsx) while it is open, and at its right end the toggle that
- * opens the pile or closes it; the help "?" comes with Block 13. It stands
- * in PileFront's bar slot (pilefront.tsx) and shows from two cards in the
- * pile, or while the pile is open (toasts.tsx), 42 px high with a mouse and
- * 50 px with touch, with a 4 px gray left edge. Its counts say their words
- * to a screen reader ("2 errors, 1 warning"); where the numbers do not fit
- * side by side they come closer, and then each stands under its sign. The
+ * The bar under the pile's front card (AP UiCleanup, D84-A, D93-A, Block 10,
+ * 11 and 13): the help "?" at its left end (toasthelp.tsx), the counts of
+ * the cards, one per kind with the kind's sign (of the pile's cards while it
+ * is closed, of all cards while it is open), then "send the front message to
+ * the back" while it is closed or "Clear all" (toastclear.tsx) while it is
+ * open, and at its right end the toggle that opens the pile or closes it. It
+ * stands in PileFront's bar slot (pilefront.tsx) and shows from two cards in
+ * the pile, or while the pile is open (toasts.tsx), 42 px high with a mouse
+ * and 50 px with touch, with a 4 px gray left edge. Its counts say their
+ * words to a screen reader ("2 errors, 1 warning"); where the numbers do not
+ * fit side by side they come closer, and then each stands under its sign. The
  * toggle's label says what a press does ("Open all messages", "Close the
  * pile"); its icon is the basket with the chevron turned over where it opens.
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { HelpButton } from "./help";
 import { IconButton } from "./icon";
 import { useLang } from "./lang";
 import { clearButton, clearOpen, toggleClear } from "./toastclear";
+import { HELP_ID, helpButton, helpOpen, toggleHelp } from "./toasthelp";
 import { ToastSign } from "./toastsign";
 import { frame, pileOpen, pileView, stashOff, stashOne, togglePile } from "./toaststore";
 
@@ -51,6 +53,8 @@ export function ToastBar() {
   const open = pileOpen.value;
   return (
     <div class="toast-bar">
+      <HelpButton id={HELP_ID} label={t("toast.help.what")}
+        box={{ open: helpOpen.value, toggle: toggleHelp, buttonRef: helpButton, title: t("toast.help.title"), cls: "toast-one toast-help-btn" }} />
       <span ref={box} class="toast-counts" role="img" aria-label={words(counts)}>
         {counts.map(([kind, n]) => (
           <span key={kind} class="toast-chip" data-kind={kind}>

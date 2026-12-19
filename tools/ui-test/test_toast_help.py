@@ -1,0 +1,405 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+"""The help about the messages at the page's foot (shared/toasthelp.tsx,
+toastbar.tsx, help.tsx, float.tsx, popup.ts; AP UiCleanup, D94-A, D90-A,
+Block 13), written from the plan's rules: the "?" at the left end of the
+bar opens a box above it, its left edge in line with the button's, up to the
+room above the bar and the whole window where less than 240 px are free,
+scrolling inside; it follows the bar, closes with it, and closes by the "?"
+again, by Escape and by a press outside, the focus going back to the "?";
+every time of the messages stands while it is open; its text follows the
+language, the setting "Messages stay until closed", the setting "Shown in
+full" and the system's wish for less motion; it is no card of the column and
+no result line, and it has its contrast.
+
+The page's clock is paused (pause_clock) as in test_toast_column.py: CSS
+transitions and the browser's own events do not run on it, so the state of
+the column is read from the store (toast_look: `help`, `counting`, a card's
+`elapsed`) and a place once the column's transitions are over (toasts_placed).
+The wheel and the keys are the browser's own (mouse.wheel, keyboard.press)."""
+import json
+import pathlib
+import re
+
+import pytest
+
+from conftest import HEIGHT
+from helpers import TOAST, axe_results, click_in, has_focus, motion, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay, toast_unguarded, toasts_placed, wait_until
+
+BAR = "#toasts .toast-bar"
+HELP = "#toasts .toast-bar .help-btn"
+BOX = "#toast-help"
+BODY = "#toast-help .float-body"
+KINDS = ("error", "question", "warning", "success", "info")
+LANGS = ("en", "de", "fr", "it", "nl", "pl")
+I18N = pathlib.Path(__file__).resolve().parents[2] / "internal" / "server" / "ui" / "i18n"
+
+# The box, its button and the window at one look (px), and what its body holds.
+LOOK = """() => {
+  const box = document.getElementById('toast-help'), button = document.querySelector('#toasts .toast-bar .help-btn');
+  const body = box && box.querySelector('.float-body');
+  const r = (e) => { if (!e) return null; const x = e.getBoundingClientRect(); return { x: x.x, y: x.y, right: x.right, bottom: x.bottom, w: x.width, h: x.height }; };
+  return { box: r(box), button: r(button), shown: !!box && !box.classList.contains('hidden') && box.getClientRects().length > 0,
+    body: body && { client: body.clientHeight, scroll: body.scrollHeight, top: body.scrollTop, across: body.scrollWidth - body.clientWidth,
+      overflow: getComputedStyle(body).overflowY },
+    w: innerWidth, h: innerHeight };
+}"""
+
+
+def look(page):
+    return page.evaluate(LOOK)
+
+
+def with_bar(page, *kinds):
+    """Messages that stay, the first the pile's front card, the others folded into the pile: the bar shows (from two cards in the pile)."""
+    texts = toast_pile(page, *(kinds or ("error", "question", "warning", "success")), prefix="M", end=".")
+    assert page.locator(BAR).is_visible(), "the bar shows"
+    return texts
+
+
+def opened(page):
+    """The help opened by a click on the "?": the store says it, the box is drawn and the column placed."""
+    page.locator(HELP).click()
+    assert wait_until(page, "MassimoParts.toast.inspect().help === true", 5), f"the help is open: {toast_look(page)}"
+    page.locator(BOX).wait_for(state="visible")
+    assert toasts_placed(page), "the column is placed"
+
+
+def shut(page, how):
+    """Whether the help has closed (waits for it, 3 s scaled): the store's word and the box, hidden by the class "hidden"."""
+    return wait_until(page, "MassimoParts.toast.inspect().help === false && (() => { const b = document.getElementById('toast-help'); return !b || b.classList.contains('hidden'); })()", 3), how
+
+
+def is_closed(page, how):
+    ok, _ = shut(page, how)
+    assert ok, f"the help closed by {how}: {look(page)} {toast_look(page)}"
+
+
+def text_of(page):
+    return page.evaluate("document.getElementById('toast-help').textContent")
+
+
+def page_t(page, key, **params):
+    return page.evaluate("([k, p]) => t(k, p)", [key, params])
+
+
+def test_the_bar_has_the_help_at_its_left_end(column):
+    """The "?" is the first of the bar's buttons, named after the messages, with the tooltip "About these messages", a button of the bar's
+    size, and it opens a dialog its aria says: collapsed, controlling the box, with the popup's role."""
+    page = column
+    with_bar(page)
+    names = page.locator(f"{BAR} > *").evaluate_all("(e) => e.map((x) => x.tagName + ':' + (x.className.baseVal ?? x.className))")
+    assert "help-btn" in names[0], f"the first in the bar: {names}"
+    button = page.locator(HELP)
+    assert page.locator(f"{BAR} .help-btn").count() == 1, "one help in the bar"
+    assert button.get_attribute("aria-label") == page_t(page, "help.button", label=page_t(page, "toast.help.what")), "named after the messages"
+    assert button.get_attribute("data-tip") == page_t(page, "toast.help.title"), "its tooltip says what it opens"
+    assert [button.get_attribute(a) for a in ("aria-expanded", "aria-controls", "aria-haspopup")] == ["false", "toast-help", "dialog"], "its aria"
+    stash = page.locator(f"{BAR} .toast-stash").bounding_box()
+    got = button.bounding_box()
+    assert abs(got["width"] - stash["width"]) <= 1 and abs(got["height"] - stash["height"]) <= 1, f"as large as the bar's other buttons: {got} {stash}"
+    assert got["x"] < stash["x"], f"the left end: {got} {stash}"
+    assert not look(page)["shown"], "no box drawn before it is asked"
+    assert page.locator(f"{BOX} *").count() == 0, "and none of its text in the page"
+
+
+def test_a_lone_card_has_no_bar_and_so_no_help(column):
+    """The help belongs to the bar: a column with one card shows none, nor a "?"."""
+    page = column
+    toast_stay(page, "Alone.", "error")
+    toast_settle(page)
+    assert not page.locator(BAR).is_visible() and not page.locator(HELP).is_visible(), "no bar, no help"
+
+
+def test_the_help_opens_above_its_button_in_line_with_it_and_inside_the_window(column):
+    """The box lies GAP above the button, its left edge where the button's is and its right edge at the column's (the column's width less the
+    bar's edge), inside the window at both widths, in a dialog of its own named by its title, the focus in its body; it holds a sign of each kind,
+    and no card of the column."""
+    page = column
+    with_bar(page)
+    cards = [c["text"] for c in toast_look(page)["cards"]]
+    opened(page)
+    got = look(page)
+    box, button = got["box"], got["button"]
+    assert got["shown"] and box["bottom"] <= button["y"], f"above its button: {box} {button}"
+    assert 2 <= button["y"] - box["bottom"] <= 8, f"a few px over it: {box} {button}"
+    assert abs(box["x"] - button["x"]) <= 1, f"in line with the button: {box} {button}"
+    column_box = page.locator("#toasts .toast-cell.front").bounding_box()
+    assert abs(box["right"] - (column_box["x"] + column_box["width"])) <= 1, f"as wide as the column from there: {box} {column_box}"
+    assert box["x"] >= 15 and box["right"] <= got["w"] - 15 and box["y"] >= 15, f"inside the window: {box} {got['w']}"
+    assert got["body"]["overflow"] == "auto" and got["body"]["across"] <= 0, f"scrolls inside, never across: {got['body']}"
+    over = page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest('#toast-help'); }", [box["x"] + box["w"] / 2, box["bottom"] - 6])
+    assert over, "the box lies over the closed column's cards (the front card is under its foot), which have z-index up to 700"
+    assert page.locator(BOX).get_attribute("role") == "dialog", "a dialog"
+    title = page.locator(BOX).get_attribute("aria-labelledby")
+    assert page.locator(f"#{title}").inner_text() == page_t(page, "toast.help.title"), "named by its title"
+    assert page.locator(HELP).get_attribute("aria-expanded") == "true", "the button says it is open"
+    assert has_focus(page, BODY, 3), "the focus is in the box's body, which the keyboard scrolls"
+    assert page.locator(BODY).get_attribute("tabindex") == "0", "which is in the Tab order of every browser, as a scroller of Chromium's own is not in an older one"
+    assert page.locator(f"{BOX} .toast-sign").count() >= len(KINDS), "a sign of each kind"
+    assert page.locator(f"{BOX} .toast-card, {BOX} .toast-chip, {BOX} .toast-clock, {BOX} .toast-strip, {BOX} .toast-bar").count() == 0, \
+        "no sample is a card, a count, a time line or a bar of the column"
+    assert [c["text"] for c in toast_look(page)["cards"]] == cards, "no card was added by it"
+    assert page.locator(TOAST).count() == len(cards), "nor drawn"
+
+
+def test_the_help_scrolls_inside_by_the_keyboard_and_the_wheel(column):
+    """Its text is longer than the box: the body scrolls by Page Down and the arrows (the box leaves the keys to itself) and by the wheel, and the
+    page behind does not move; Escape closes it with the focus on the "?"."""
+    page = column
+    with_bar(page)
+    page.evaluate("() => { const d = document.createElement('div'); d.style.height = '3000px'; document.body.appendChild(d); }")
+    opened(page)
+    body = look(page)["body"]
+    assert body["scroll"] > body["client"] + 50, f"more than it shows: {body}"
+    page.keyboard.press("PageDown")
+    assert wait_until(page, "document.querySelector('#toast-help .float-body').scrollTop > 0", 3), f"Page Down scrolls the body: {look(page)['body']}"
+    after_key = look(page)["body"]["top"]
+    page.keyboard.press("ArrowDown")
+    assert wait_until(page, f"document.querySelector('#toast-help .float-body').scrollTop > {after_key}", 3), "and so does the arrow"
+    assert not toast_look(page)["open"], "the pile did not open by the keys"
+    page.evaluate("document.querySelector('#toast-help .float-body').scrollTop = 0")
+    box = page.locator(BOX).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, 200)
+    assert wait_until(page, "document.querySelector('#toast-help .float-body').scrollTop > 0", 3), f"the wheel scrolls the body: {look(page)['body']}"
+    assert page.evaluate("window.scrollY") == 0, "the page behind stays"
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape")
+    assert has_focus(page, HELP, 3), "the focus is back on the ?"
+
+
+def test_a_window_without_room_above_gives_the_box_the_whole_window(column):
+    """Where less than 240 px are free above the "?" the box takes the whole window, 16 px inside it at the top and the foot, over its button,
+    its text scrolling inside; with room it stays above the button."""
+    page = column
+    with_bar(page)
+    roomy = look(page)
+    assert roomy["button"]["y"] > 240 + 20, f"room above the button in the test's window: {roomy['button']}"
+    opened(page)
+    assert look(page)["box"]["bottom"] <= look(page)["button"]["y"], "above the button where there is room"
+    page.set_viewport_size({"width": page.viewport_size["width"], "height": 280})
+    # the window's resize event comes in a frame of the browser's own, and the box is placed by it: waited for by what is checked
+    ok, got = settled(page, lambda: look(page), lambda g: g["h"] == 280 and abs(g["box"]["y"] - 16) <= 1 and abs(g["box"]["bottom"] - (280 - 16)) <= 1)
+    assert ok and toasts_placed(page), f"the box takes the whole window: {got}"
+    got = look(page)
+    box, button = got["box"], got["button"]
+    assert 240 > button["y"] - 20, f"under 240 px of room above the button: {button}"
+    assert abs(box["y"] - 16) <= 1 and abs(box["bottom"] - (280 - 16)) <= 1, f"the whole window, 16 px inside it: {box}"
+    assert box["bottom"] > button["y"], f"over its button: {box} {button}"
+    assert got["body"]["scroll"] > got["body"]["client"], f"scrolling inside: {got['body']}"
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape in a short window")
+    assert has_focus(page, HELP, 3), "the focus is back on the ?"
+
+
+def test_the_help_closes_by_the_button_by_escape_and_by_a_press_outside(column):
+    """The "?" again, Escape and a press outside close it and only it (the pile stays shut, nothing else opens), the focus going back to the "?" where
+    it was in the box or nowhere, and staying on a control that the press went to."""
+    page = column
+    with_bar(page)
+    page.evaluate("""() => { const b = document.createElement('button'); b.id = 'probe'; b.textContent = 'probe'; b.style.cssText = 'position:fixed;left:4px;top:45%;z-index:2000';
+      document.body.appendChild(b); }""")
+    opened(page)
+    page.locator(HELP).click()
+    is_closed(page, "the ? again")
+    assert not toast_look(page)["open"] and page.locator(HELP).get_attribute("aria-expanded") == "false", "closed, and the button says so"
+    opened(page)
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape")
+    assert has_focus(page, HELP, 3) and not toast_look(page)["open"], "the focus back on the ?, the pile shut"
+    opened(page)
+    page.locator("#probe").click()
+    is_closed(page, "a press on another control")
+    assert has_focus(page, "#probe", 3), "the focus stays on the control pressed"
+    assert not toast_look(page)["open"], "the pile is shut"
+    opened(page)
+    page.mouse.click(8, 400)  # the page margin: at 390 px the box covers all but 16 px at each side
+    is_closed(page, "a press on the page")
+    assert has_focus(page, HELP, 3), "the focus back on the ? where the page's text takes none"
+    assert not toast_look(page)["open"], "the pile is shut"
+
+
+def test_a_press_on_a_card_closes_the_help_and_does_not_open_the_pile(column):
+    """The press that takes the box back is not the tap that opens the pile: a tap on a card with the help open only closes the help; the next one
+    opens the pile."""
+    page = column
+    with_bar(page)
+    opened(page)
+    # the front card's left edge lies left of the box, which starts at the button's x, 16 px inside the card's
+    card = page.locator(".toast-cell.front .toast-card").bounding_box()
+    box = look(page)["box"]
+    assert card["x"] + 8 < box["x"] - 2, f"a point of the card the box leaves: {card} {box}"
+    page.mouse.click(card["x"] + 8, card["y"] + card["height"] / 2)
+    is_closed(page, "a press on the card")
+    assert not toast_look(page)["open"], f"the pile stays shut by the press that took the box back: {toast_look(page)}"
+    click_in(page, page.locator(".toast-cell.front .toast-card").bounding_box(), 0.3, 0.5)
+    assert wait_until(page, "MassimoParts.toast.inspect().open === true", 5), "the next press opens the pile"
+
+
+def test_every_time_stands_while_the_help_is_open(column):
+    """The cards' times run while the help is closed, stand while it is open (the store does not count, the card's elapsed time does not grow, the
+    front card does not turn), and run on once it is closed (D90-A)."""
+    page = column
+    with_bar(page)
+    run = lambda ms: page.clock.run_for(ms)
+    first = toast_look(page)
+    run(3000)
+    ran = max(c["elapsed"] for c in toast_look(page)["cards"])
+    assert ran > max(c["elapsed"] for c in first["cards"]) and toast_look(page)["counting"], f"time runs with the help closed: {toast_look(page)}"
+    opened(page)
+    page.mouse.move(0, 0)  # the pointer that pressed the ? rests in the front card's cell, which holds its time as the focus there does
+    run(500)
+    held = toast_look(page)
+    assert held["held"] == [] and held["hold"] is None, f"no card is held by the pointer or the focus: {held}"
+    assert held["help"] and not held["counting"], f"nothing counts: {held}"
+    run(20000)
+    later = toast_look(page)
+    assert [c["elapsed"] for c in later["cards"]] == [c["elapsed"] for c in held["cards"]], f"no time passed in the cards: {later}"
+    assert [c["id"] for c in later["cards"]] == [c["id"] for c in held["cards"]] and later["front"] == held["front"], "the front card did not turn"
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape")
+    page.evaluate("document.activeElement.blur()")  # the focus on the ? is in the front card's cell, which holds its time as any focus in it
+    run(2000)
+    assert wait_until(page, "MassimoParts.toast.inspect().counting === true", 3) and max(c["elapsed"] for c in toast_look(page)["cards"]) > max(c["elapsed"] for c in later["cards"]), \
+        f"time runs on once it is closed: {toast_look(page)}"
+
+
+def test_the_help_closes_with_the_bar(column):
+    """With the last messages gone the bar goes, and the help with it: no box open, no time held."""
+    page = column
+    with_bar(page, "error", "question", "warning")
+    opened(page)
+    page.evaluate("() => { clearToasts(); }")
+    is_closed(page, "the bar going")
+    assert not toast_look(page)["help"], "the store does not hold the times for a box that is gone"
+    assert not page.locator(BAR).is_visible(), "no bar"
+
+
+def test_the_help_follows_the_bar_when_the_window_changes(column):
+    """The window resized, the box is where its "?" is, in line with it and above it."""
+    page = column
+    with_bar(page)
+    opened(page)
+    width = page.viewport_size["width"]
+    # the box is where its button is: in line with it and above it, at the window's new height and back (a resize event comes in a frame of its own)
+    above = lambda h: lambda g: (g["h"] == h and g["shown"] and abs(g["box"]["x"] - g["button"]["x"]) <= 1
+                                 and 2 <= g["button"]["y"] - g["box"]["bottom"] <= 8 and g["button"]["bottom"] <= h)
+    for h in (HEIGHT - 150, HEIGHT):
+        page.set_viewport_size({"width": width, "height": h})
+        ok, got = settled(page, lambda: look(page), above(h))
+        assert ok and toasts_placed(page), f"the box above its button at {h} px: {got}"
+
+
+def test_its_text_says_the_numbers_the_settings_and_the_system_give_it(column, case):
+    """The text names what the app does now: the page's language, the number the pile shows in full (setting "Shown in full"), the time a
+    resting mouse holds and the press that holds (the constants), "Messages stay until closed" in place of how long they stay, and the line about
+    less motion only where the system asks for less."""
+    page = column
+    with_bar(page)
+    num = lambda v, d: page.evaluate("([v, d]) => fmtNum(v, d)", [v, d])
+    opened(page)
+    text = text_of(page)
+    assert page_t(page, "toast.help.title") in text and "{" not in text and "toast.help." not in text, f"words, no placeholder and no key: {text}"
+    assert text.startswith(page_t(page, "toast.help.title")), "the title first"
+    for s in (f"{num(30, 0)} s", f"{num(0.5, 1)} s", f"{num(1, 0)} s", f"{num(15, 0)} s", f"40 %"):
+        assert s in text, f"{s!r} in the text: {text}"
+    assert page_t(page, "toast.help.stay.first", offline=page_t(page, "notify.cube_offline.title")) in text, "how long they stay"
+    assert page_t(page, "toast.help.stayClosed.first") not in text, "not the other"
+    assert page_t(page, "toast.help.line.less") not in text, "no line about less motion"
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape")
+    page.evaluate("setSetting('toastShown', 60)")
+    page.evaluate("setSetting('toastStay', true)")
+    motion(page, "reduce")
+    opened(page)
+    text = text_of(page)
+    assert "60 %" in text and "40 %" not in text, f"the number follows the setting: {text}"
+    assert page_t(page, "toast.help.stayClosed.first") in text and page_t(page, "toast.help.stay.first", offline="x")[:20] not in text, "the other way they stay"
+    assert page_t(page, "toast.help.line.less") in text, "the line about less motion"
+    page.keyboard.press("Escape")
+    is_closed(page, "Escape")
+    page.evaluate("setSetting('toastShown', 40)")
+    page.evaluate("setSetting('toastStay', false)")
+    motion(page, "no-preference")
+
+
+@pytest.mark.cases("1100-en")
+def test_every_language_draws_it_whole_and_inside_the_box(column):
+    """In each of the six languages the open box has every word in the language's own text (no key, no placeholder, no tag left), nothing wider
+    than the box, and its title first."""
+    page = column
+    with_bar(page)
+    for lang in LANGS:
+        page.evaluate(f"() => {{ setSetting('lang', {lang!r}); return changeLanguage({lang!r}).then(applyLanguage); }}")
+        assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
+        opened(page)
+        text = text_of(page)
+        want = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))["toast.help.title"]
+        assert text.startswith(want), f"{lang}: the title first, {want!r}: {text[:80]}"
+        assert not re.search(r"\{|\}|toast\.help\.|<[a-z]+>", text), f"{lang}: nothing of the template is left: {text}"
+        got = look(page)
+        assert got["body"]["across"] <= 0 and got["box"]["x"] >= 15 and got["box"]["right"] <= got["w"] - 15, f"{lang}: inside the window and the box: {got}"
+        page.keyboard.press("Escape")
+        is_closed(page, f"Escape in {lang}")
+    page.evaluate("() => { setSetting('lang', 'auto'); return changeLanguage('auto').then(applyLanguage); }")
+
+
+@pytest.mark.cases("1100-en")
+def test_the_help_has_one_text_in_every_language_with_the_same_places_to_fill():
+    """Every language holds the same toast.help keys as English, each text with the same {placeholders} and the same tags as English's, and
+    none that is left in English (the text of a language is its own)."""
+    en = json.loads((I18N / "en.json").read_text(encoding="utf-8"))
+    keys = sorted(k for k in en if k.startswith("toast.help."))
+    assert len(keys) > 30, f"the help's texts: {keys}"
+    holes = lambda s: sorted(re.findall(r"\{[a-zA-Z]+\}|</?[a-z]+>", s))
+    for lang in LANGS[1:]:
+        data = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+        assert sorted(k for k in data if k.startswith("toast.help.")) == keys, f"{lang}: the same keys"
+        for k in keys:
+            assert holes(data[k]) == holes(en[k]), f"{lang} {k}: the same places to fill and tags: {data[k]!r} against {en[k]!r}"
+            if len(en[k]) > 25:
+                assert data[k] != en[k], f"{lang} {k}: translated"
+
+
+@pytest.mark.parametrize("theme", ("light", "dark"))
+def test_every_text_of_the_help_has_its_contrast(page, theme):
+    """The open box, its text, its samples and its "?" have the contrast axe asks for, light and dark, at each width of the cases.
+    The page's clock runs: axe's own timers would never fire on a paused one."""
+    page.evaluate("(t) => { chooseMode(t); }", theme)
+    assert page.evaluate("document.documentElement.dataset.theme") == theme, "the look is set"
+    for kind in KINDS:
+        toast_stay(page, f"A {kind}.", kind)
+    assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 5) and toast_unguarded(page), "every message is shown, none guarded"
+    page.locator(".toast-hide").click()
+    page.mouse.move(0, 0)
+    assert toast_unguarded(page) and page.locator(BAR).is_visible(), "the cards went into the pile, whose bar shows"
+    opened(page)
+    page.mouse.move(0, 0)
+    assert page.locator(BOX).get_attribute("aria-live") == "off", "a screen reader is not told its text as it opens in the live region"
+    results = axe_results(page, "#toasts")
+    assert results.violations_count == 0, f"axe on the help, {theme}:\n{results.generate_report()}"
+    assert page.locator(f"{BOX} h4").count() >= 5, "its sections were among what axe read"
+    page.evaluate("document.querySelector('#toast-help .float-body').scrollTop = 100000")
+    results = axe_results(page, "#toasts")
+    assert results.violations_count == 0, f"axe on the help's foot, {theme}:\n{results.generate_report()}"
+
+
+def test_a_front_card_the_app_takes_back_while_the_help_is_open_leaves_the_box_by_its_button(column):
+    """The bar belongs to the front card's cell: the app takes the front message back (cancel()) while the help is open, the next card steps in with
+    its own bar and its own "?", and the box, open still and holding every time, floats from that one, in line with it and above it."""
+    page = column
+    page.evaluate("() => { window.__hs = ['error', 'question', 'warning', 'success'].map((k, i) => showToast(`H${i} ${k}.`, { kind: k, timeout: 0 })); }")
+    toast_settle(page)
+    page.locator(".toast-hide").click()
+    page.mouse.move(0, 0)
+    toast_settle(page)
+    assert page.locator(BAR).is_visible(), "the bar shows"
+    opened(page)
+    front = toast_look(page)["front"]
+    page.evaluate("() => { window.__hs[0].cancel(); }")
+    assert wait_until(page, f"MassimoParts.toast.inspect().front !== {front}", 5), f"the front card went: {toast_look(page)}"
+    assert toast_calm(page) and toasts_placed(page), "the new front card is placed, its bar with it"
+    ok, got = settled(page, lambda: look(page), lambda g: g["shown"] and abs(g["box"]["x"] - g["button"]["x"]) <= 0.5 and 2 <= g["button"]["y"] - g["box"]["bottom"] <= 8)
+    assert ok, f"the box above its button, in line with it: {got}"
+    assert toast_look(page)["help"] and page.locator(HELP).get_attribute("aria-expanded") == "true", "open still, every time held"

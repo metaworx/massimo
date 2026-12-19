@@ -1,0 +1,1 @@
+- A "?" in the messages' bar explains the messages and their buttons.

@@ -463,8 +463,8 @@ def test_the_keys_move_through_the_open_pile_and_keep_their_meaning_closed(colum
 
 def test_the_closed_columns_buttons_work_by_the_keyboard_without_opening_the_pile(column):
     """The closed column's own buttons are reached by Tab and pressed without a card being reached, in the order Tab goes: "hide previews" first
-    (it stands before the cards in the page's order, so that it is reached before the previews it hides, not after them), then "send to the back"
-    and the toggle of the front card's bar; none of them opens the pile but the toggle."""
+    (it stands before the cards in the page's order, so that it is reached before the previews it hides, not after them), then the front card's
+    bar: the help "?" at its left end (AP UiCleanup, Block 13), "send to the back" and the toggle; none of them opens the pile but the toggle."""
     page = column
     texts = pile_of(page, "error", "warning", "info", fold=True)
     pile_of(page, "success", "info", prefix="N")
@@ -481,6 +481,8 @@ def test_the_closed_columns_buttons_work_by_the_keyboard_without_opening_the_pil
     page.locator("#probe-before").focus()
     front = toast_look(page)["front"]
     tab(page)
+    assert page.evaluate("document.activeElement.classList.contains('help-btn')"), f"the bar's first button is the help: {page.evaluate(ACTIVE)}"
+    tab(page)
     assert page.evaluate("document.activeElement.classList.contains('toast-stash')"), \
         f"then send to the back: {page.evaluate(ACTIVE)}"
     page.keyboard.press("Enter")
@@ -488,7 +490,7 @@ def test_the_closed_columns_buttons_work_by_the_keyboard_without_opening_the_pil
     assert not is_open(page), "and nothing opened"
     assert toast_calm(page), "the new front card is placed, its bar with it"
     page.locator("#probe-before").focus()
-    tab(page, 2)
+    tab(page, 3)
     assert page.evaluate("document.activeElement.classList.contains('toast-toggle')"), f"the toggle: {page.evaluate(ACTIVE)}"
     page.keyboard.press("Enter")
     assert toast_open(page), "the toggle opens it"

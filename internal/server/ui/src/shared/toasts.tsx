@@ -44,6 +44,7 @@ import { PileFront } from "./pilefront";
 import { ToastBar } from "./toastbar";
 import { ToastCard } from "./toastcard";
 import { ClearBox } from "./toastclear";
+import { HelpBox } from "./toasthelp";
 import { DURATIONS, STEP, styleProperties } from "./toastconst";
 import { mountGestures } from "./toastgesture";
 import { holdFocus } from "./toastinput";
@@ -135,7 +136,7 @@ function HideButton() {
   );
 }
 
-/** Toasts is the column: the layer behind its gaps, each card in its cell, and "hide previews"; open, also the layer that dims the page, the scroll arrows and Clear all's box. */
+/** Toasts is the column: the layer behind its gaps, each card in its cell, and "hide previews"; open, also the layer that dims the page, the scroll arrows and Clear all's box; and the help's box (toasthelp.tsx), open or not. */
 function Toasts() {
   void frame.value;
   const open = pileOpen.value;
@@ -211,6 +212,7 @@ function Toasts() {
       {open && up ? <IconButton symbol="icon-up" cls="icon-btn toast-jump up" iconCls="ni" label={t("toast.scrollUp")} onClick={() => page(true)} /> : null}
       {open && down ? <IconButton symbol="icon-up" cls="icon-btn toast-jump down" iconCls="ni" label={t("toast.scrollDown")} onClick={() => page(false)} /> : null}
       <ClearBox />
+      <HelpBox />
     </>
   );
 }

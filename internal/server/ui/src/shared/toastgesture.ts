@@ -19,6 +19,7 @@
 
 import { effect } from "@preact/signals";
 import { clearOpen } from "./toastclear";
+import { helpOpen } from "./toasthelp";
 import { AFTER_MS, DOUBLE_MS, FRACTIONS, PRESS_MS, SLOP, SWIPE_FADE_TO } from "./toastconst";
 import { byTab, drawing, enteredFrom, inColumn } from "./toastinput";
 import { page, release, ghosted, setView, showCard, theView, toEnd, wheel } from "./toastscroll";
@@ -91,7 +92,7 @@ function tapped(e: MouseEvent): void {
   press = null;
   const target = e.target as Element;
   if (!p || p.moved || p.long || target.closest("button, a, input, select, textarea, label, .float")) return;
-  if (clearOpen.peek()) return; // a press outside the box that Clear all asks with only takes it back (popup.ts)
+  if (clearOpen.peek() || helpOpen.peek()) return; // a press outside the box that Clear all asks with, or the help's, only takes it back (popup.ts)
   if (p.clears) {
     // a press that only drops a selection, also one on the selected text
     getSelection()?.removeAllRanges();
