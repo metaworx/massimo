@@ -32,8 +32,10 @@ draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
 toast_gone, toast_says, wait_toast and close_toasts look at the messages
-at the page's foot and close them; reading_ms is how long reading a text
-takes, as the page times it.
+at the page's foot and close them, wait_toast returning what a message says
+by the page's text (ToastWords), which a card has before it is drawn, where
+its rendered text is none; reading_ms is how long reading a text takes, as
+the page times it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
@@ -3156,6 +3158,47 @@ def answer_ask(page, user, password):
     assert wait_until(page, "!" + ASK_OPEN, 10), "the dialog closes once the password is taken"
 
 
+# A control of the page's, in the page's own content and in a corner of the
+# window, with the focus, as the control that asks for the password has it,
+# and a count of the clicks it gets; the ask, not awaited, its answer kept
+# in window.__answer.
+ASKED_FROM = """(user) => {
+  const b = document.createElement('button');
+  b.id = 'ask-opener';
+  b.textContent = 'opener';
+  Object.assign(b.style, { position: 'fixed', left: '0', top: '0', width: '12px', height: '12px', padding: '0' });
+  window.__opened = 0;
+  b.addEventListener('click', () => { window.__opened++; });
+  document.querySelector('main').append(b);
+  b.focus();
+  window.__answer = 'waiting';
+  MassimoParts.askPassword({ user, way: 'password' }).then((a) => { window.__answer = a; });
+}"""
+
+
+def ask_from(page, user):
+    """The password dialog opened from a control of the page's own
+    (ASKED_FROM: #ask-opener, which has the focus, and window.__answer,
+    window.__opened), asking for user's password, and settled: open, its
+    field visible, and the draws done that carry the form's late focus.
+    dialog.show() gives the field the focus at the draw that opens the
+    dialog, and the form's effect gives it again a frame later (a passive
+    effect, which Preact flushes at the next animation frame and a task
+    after); no signal shows that it ran, since its focus changes nothing
+    on a field that has the focus already. A test that moves the focus to
+    a node outside the dialog right after the open, and reads it, would
+    meet that second focus between its own and its read on a loaded runner
+    (test_an_escape_from_a_node_of_the_body_leaves_the_dialog, 1100-en and
+    390-de on CI, 2026-12-18); the wait is for the draws (frames), never
+    for a time. No other helper opens the dialog this way: answer_ask
+    takes a dialog that is open and answers it, and keeps no control, nor
+    its answer, in the page."""
+    page.evaluate(ASKED_FROM, user)
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    frames(page)
+
+
 # --- a page of its own ------------------------------------------------------
 
 
@@ -3614,24 +3657,57 @@ def toast_gone(page):
 
 def toast_says(page, key, seconds=10):
     """Waits until a message at the page's foot has the text of key in the
-    page's language."""
+    page's language, by the page's text (textContent), which a card has
+    before it is drawn (ToastWords)."""
     return wait_until(page, "[...document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-text')]"
                       f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
+
+
+class ToastWords(str):
+    """What a message at the page's foot says, as wait_toast reads it: the
+    str is the words of the whole message, its title and its text one after
+    the other; heading (its .toast-title, "" where it has none) and text are
+    its parts, actions the labels of its buttons in their order, and kind its
+    kind (the card's data-kind). Every one is the page's text (textContent),
+    as the card has it from the moment it is added, drawn or not. The title is
+    the heading here, since str has a method of that name."""
+
+    def __new__(cls, message, heading, text, actions, kind):
+        words = super().__new__(cls, message)
+        words.heading, words.text, words.actions, words.kind = heading, text, actions, kind
+        return words
+
+
+# One look at the messages at the page's foot for the first that says text, an error where bad and none where not, and of kind where
+# it is not null: its words, by textContent (wait_toast).
+_TOAST_WORDS = """([text, bad, kind]) => {
+  const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>
+    (e.dataset.kind === 'error') === bad && (kind === null || e.dataset.kind === kind)
+    && e.querySelector('.toast-message').textContent.includes(text));
+  if (!card) return null;
+  const one = (sel) => { const e = card.querySelector(sel); return e ? e.textContent : ''; };
+  return { message: one('.toast-message'), heading: one('.toast-title'), text: one('.toast-text'),
+    actions: [...card.querySelectorAll('.toast-action')].map((e) => e.textContent), kind: card.dataset.kind };
+}"""
 
 
 def wait_toast(page, text="", bad=False, kind=None, seconds=5):
     """Waits until a message at the page's foot says text, in its title or
     its text, an error where bad and none where not, and of kind where
-    given, and returns its title and text, read at the same look: a message
-    read goes by itself."""
-    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
-          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
-          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
-          " return card ? card.querySelector('.toast-message').textContent : null; })()")
-    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
+    given, and returns its words (ToastWords), read at the same look: a
+    message read goes by itself. The words are the page's text
+    (textContent), which a card has from the moment it is added: the card
+    need not be drawn, and a new one is not, for the first frames, or for as
+    long as the pointer holds another card back. Its cell is hidden then
+    (visibility: hidden, `waiting`), and what Playwright reads of it by what
+    is rendered (inner_text, is_visible) is nothing. A test that checks what
+    a message says takes its words from here, never by inner_text; one that
+    checks how it looks, its box, its colour or whether it shows, waits for
+    toasts_placed first."""
+    ok, got = settled(page, lambda: page.evaluate(_TOAST_WORDS, [text, bad, kind]), lambda g: g is not None, seconds)
     cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
     assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
-    return got
+    return ToastWords(got["message"], got["heading"], got["text"], got["actions"], got["kind"])
 
 
 def show_toast(page, text, **opts):

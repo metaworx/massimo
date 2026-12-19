@@ -75,7 +75,7 @@ class SessionsTest {
             synchronized(seen) { seen.add("${ex.requestMethod} $path $bearer") }
             val m = ex.requestMethod
             when {
-                m == "GET" && path == "/api/v1/me" && bearer == "session-anna" -> answer(ex, 200, """{"mode":"users","user":{"name":"anna"}}""")
+                m == "GET" && path == "/api/v1/me" && bearer == "session-anna" -> answer(ex, 200, """{"mode":"users","user":{"name":"anna"},"capabilities":["read","log"]}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "session-clock" && ex.requestHeaders.getFirst(KeyProof.HEADER) != null ->
                     answer(ex, 401, """{"error":"off","code":"clock_off","params":{"offset":-90}}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "session-bob" -> answer(ex, 200, """{"mode":"users","user":{"name":"bob"}}""")
@@ -138,8 +138,10 @@ class SessionsTest {
         assertTrue(requests().isEmpty())
         st.put(home(), "session-anna")
         assertNull("not checked yet", st.user(home()))
+        assertNull("no capabilities before the check (AP AppPages v1.4, Block 20, D32-A)", st.capabilities(home()))
         assertEquals("anna", st.check(home(), base))
         assertEquals("anna", st.user(home()))
+        assertEquals("what the check found, no request of its own", listOf("read", "log"), st.capabilities(home()))
         assertEquals(listOf("GET /api/v1/me session-anna"), requests())
         // an address that does not answer leaves the last check
         assertEquals("anna", st.check(home(lan = closed), closed))
@@ -149,7 +151,9 @@ class SessionsTest {
         // a new session holds no check of the one before
         st.put(home(), "session-bob")
         assertNull(st.user(home()))
+        assertNull("nor its capabilities", st.capabilities(home()))
         assertEquals("bob", st.check(home(), base))
+        assertEquals("an answer with none: an empty list, not null", emptyList<String>(), st.capabilities(home()))
     }
 
     // Sessions as the app makes them, with their own say of what a check may contact: https:// addresses alone (AP ServerTrust, Block 1)

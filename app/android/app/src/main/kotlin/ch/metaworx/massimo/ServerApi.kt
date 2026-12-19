@@ -139,7 +139,8 @@ class ServerApi(
      * made from (`token.key_id`, `POST /api/v1/login/key`), 0 for none, the
      * session's own row (`token.id`), its kind (`token.kind`, `session`
      * or `api` for a key the page holds) and when it was made
-     * (`token.created_at`, as the server writes it), and whether the user has a second factor (`user.second_factor`).
+     * (`token.created_at`, as the server writes it), and whether the user has a second factor (`user.second_factor`), and what the session may do
+     * (`capabilities`, an array of names, read only: the ⋯'s server pages, AP AppPages v1.4, Block 20, D32-A).
      */
     data class Me(
         val user: String,
@@ -148,6 +149,7 @@ class ServerApi(
         val kind: String = "",
         val createdAt: String = "",
         val secondFactor: Boolean = false,
+        val capabilities: List<String> = emptyList(),
     )
 
     /**
@@ -213,6 +215,7 @@ class ServerApi(
             token?.let { ServerStore.str(it, "kind") } ?: "",
             token?.let { ServerStore.str(it, "created_at") } ?: "",
             o.optJSONObject("user")?.optBoolean("second_factor") ?: false,
+            o.optJSONArray("capabilities")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotEmpty() } } } ?: emptyList(),
         )
     }
 

@@ -4714,7 +4714,10 @@ before the server is opened and blocking nothing, a tap opening the server,
 the app asking for the fingerprint first where it keeps a login (docs/app.md,
 "Opening from the list"), a cancel opening the server's sign-in card,
 its ⋯ (a long press opens it) with Open as, Sign in another way…,
-Sign out, Forget login…, the settings at a tab and Remove server…;
+Sign out, Forget login…, the settings at a tab and Remove server…, and, for
+a server whose session is held and checked, under a rule the pages of the
+server's ☰ that the session may open ("A server's pages in the row's ⋯",
+below);
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
@@ -4956,9 +4959,11 @@ Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
 docs/app.md, "A server's settings"); and `toast`, the messages at the page's
 foot (`shared/toast.ts`, "Toasts").
+
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
-`tabs.tsx`, `badge.tsx` and their imports, calls no plain script's global
+`tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
+calls no plain script's global
 but those that page loads (`i18n.js`, `components.js`),
 and imports nothing that writes the web page's state:
 `tools/uibundle` enforces it, and `make ui` fails, naming the global and the
@@ -4988,6 +4993,20 @@ A setting's help keeps the keys of the explanations shown in a host
 that the web page registers (`helpHost` of `shared/help.tsx`, called by
 `index.ts` with `helpOpen` of `app.js`);
 the connect page registers none.
+**A server's pages in the row's ⋯** (AP AppPages v1.4, Block 20, F7, D32-A):
+the six pages of the server's ☰, their addresses, their entries' ids, icons
+and name keys and who may open them, are ONE list, `MENU_ENTRIES` of
+`ui/src/shared/menupages.ts`, which the server's ☰ (`chrome/pages.ts`:
+`MENU_PAGES`, `PAGE_VIEWS`) and the app's ⋯ (`serverhead.tsx`, through
+`menuPagesOf`) both read, so that they cannot differ.
+Who may open a page is asked by the capability tests of `shared/me.ts` (`can`,
+`settingsPageOf`, `systemOf`) of an answer built as `{mode: "users",
+capabilities}` from the server's field `capabilities` (docs/app.md): a
+session is held in users mode only.
+A Go test (`TestMenuPagesMatchTheApp`) holds the addresses equal to the
+fragments the Android adapter's `open` takes (`ServerStore.PAGES`), as
+`TestConnectSpriteMatchesIndex` holds the sprite.
+
 A helper of the plain scripts that a shared part needs moves into shared TS
 and the plain scripts reach it as `MassimoParts.<name>`
 (`fmtShortTime` of `shared/time.ts`); a part never copies it.
@@ -5994,8 +6013,9 @@ which its Log entry shows at its end too.
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,
 its first row Massimo's mark (the shared `Brand`) and the server's version,
 which `header.js` hands it as `MassimoParts.chrome.version(v)`,
-and its entries from the pages' store (`ui/src/shared/pages.ts`) and who is in
-(`ui/src/shared/me.ts`), worded by its `whoOf`,
+and its entries from the shared list of the pages of ☰
+(`ui/src/shared/menupages.ts`), the pages' store (`ui/src/shared/pages.ts`) and
+who is in (`ui/src/shared/me.ts`), worded by its `whoOf`,
 as the personal page's row words it: Sign out or Forget key,
 and whose Personal settings they are;
 in the app App settings and This server's settings,
