@@ -1843,8 +1843,10 @@ Block 7):
   (`help` and `counting` of `toast_look`, a card's `elapsed` after the paused
   clock has run on), not from a line's look;
   the pointer is moved off the card first, as the pointer resting on the
-  front card's cell holds its time too, and so does the focus the "?"
-  gets back on closing.
+  front card's cell holds its time too, and a focus on the "?" holds it as
+  long as the pointer or a finger moves, so a test that closes the help by a
+  press goes on to move the mouse and checks that the front card counts
+  (`counted_by_the_moving_mouse` of the file), never blurs the focus first.
   The text's numbers and words are compared with what the page's own `t()` and
   `fmtNum` give, and the six languages' texts are compared with each other
   from the language files, with no page.

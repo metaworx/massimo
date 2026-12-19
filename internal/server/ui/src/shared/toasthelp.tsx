@@ -10,9 +10,14 @@
  * (Float, opened upward, its left edge in line with the button's), up to the
  * room above the bar, or the whole window where less than HELP_ROOM px are
  * free, scrolling inside. It follows the bar through its moves, closes with
- * it, and closes by the "?" again, by Escape and by a press outside, the
- * focus going back to the button where it was in the box or nowhere; all
- * times stand while it is open (D90-A, the store's setHelp).
+ * it, and closes by the "?" again, by Escape, by a press outside and by the
+ * focus leaving it for anything but the "?" (Tab: the box is no modal, and
+ * every time stands while it is open, D90-A, the store's setHelp, so that it
+ * must not stay open behind the focus). Escape gives the focus back to the
+ * button (popup.ts); a press by the mouse or a finger gives it to none, where
+ * a focus on the "?", in the front card's cell, would hold that card's time
+ * for as long as the pointer moves; a focus that was in the box as the bar
+ * goes returns to where it was before it came into the column.
  *
  * Its text says what the messages are, how long they stay, what the user can
  * do with them, what the time line, the pile and the buttons of the bar are:
@@ -53,7 +58,8 @@ function setOpen(on: boolean): void {
   setHelp(on);
 }
 
-// the box goes with the bar: with no "?" to float from there is no help
+// the box goes with the bar: with no "?" to float from there is no help. A focus in the box goes back to the element outside the column that had it
+// before, where that is in the page still, as the column's own controls that go do (toastinput.ts holdFocus: the box is in the column, #toasts)
 effect(() => {
   if (!(pileOpen.value || pileView.value.room > 0)) untracked(() => setOpen(false));
 });
@@ -64,15 +70,13 @@ export function toggleHelp(): void {
 }
 
 /**
- * closeHelp closes the box. The focus goes back to the "?" where it was in the box or nowhere (a press on the page's own text takes none), and
- * stays where it is on a control that the press went to.
+ * closeHelp closes the box and gives the focus to none: it is there for a press (by the mouse or a finger, which leaves no focus on the column:
+ * the "?" is in the front card's cell, and a focus there would hold that card's time for as long as the pointer moves, toaststore.ts frozen), for
+ * the "?" again, and for the focus leaving by Tab (Float's leave), which is not taken back. Escape, and Back in the app, give the focus to the
+ * "?" where it was in the box (popup.ts closeOne), as the keyboard's own.
  */
 export function closeHelp(): void {
-  if (!helpOpen.peek()) return;
-  const at = document.activeElement;
-  const lost = !at || at === document.body || !!document.getElementById(HELP_ID)?.contains(at);
   setOpen(false);
-  if (lost) helpButton.current?.focus({ preventScroll: true });
 }
 
 /** words is the text of key with its tags drawn. */
@@ -161,7 +165,7 @@ export function HelpBox() {
   });
   const titleId = HELP_ID + "-title";
   return (
-    <Float button={helpButton} align="left" above whole={HELP_ROOM} open={open} onClose={closeHelp} focus=".float-body" scrolls quiet id={HELP_ID}
+    <Float button={helpButton} align="left" above whole={HELP_ROOM} open={open} onClose={closeHelp} focus=".float-body" leave scrolls quiet id={HELP_ID}
       role="dialog" labelledBy={titleId} cls="toast-help">
       <h3 id={titleId}>{t("toast.help.title")}</h3>
 
