@@ -444,7 +444,7 @@ func TestKeyOnlyCheckReadsNothingInTheTransaction(t *testing.T) {
 	s, st := r.s, r.st
 	r.plain(t, "viewer1", store.RoleViewer) // its role stays
 	r.plain(t, "viewer2", store.RoleViewer) // its role changes after the read, twice
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(5*time.Second))
 	defer cancel()
 	p, err := s.resolve(ctx, modeUsers, r.keeper, clientFrom{ip: "127.0.0.1"}, nil)
 	if err != nil {
@@ -473,7 +473,7 @@ func TestKeyOnlyCheckReadsNothingInTheTransaction(t *testing.T) {
 		if !errors.As(err, &he) || he.status != 403 || he.code != code || got != (store.Pruned{}) {
 			t.Errorf("%s: %+v %v, want 403 %s", what, got, err, code.name)
 		}
-		if errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+		if errors.Is(err, context.DeadlineExceeded) || time.Since(start) > testkit.Scale(2*time.Second) {
 			t.Errorf("%s: waited %v for the store: %v", what, time.Since(start), err)
 		}
 		if u, _, _ := st.User(ctx, user); !u.HasPassword {
@@ -491,7 +491,7 @@ func TestKeyOnlyCheckReadsNothingInTheTransaction(t *testing.T) {
 	if got, err := st.SetKeyOnly(ctx, "viewer1", 0, unchanged); err != nil || got != (store.Pruned{}) {
 		t.Fatalf("a role as read: %+v %v", got, err)
 	}
-	if time.Since(start) > 2*time.Second {
+	if time.Since(start) > testkit.Scale(2*time.Second) {
 		t.Errorf("a role as read: waited %v", time.Since(start))
 	}
 	if u, _, _ := st.User(ctx, "viewer1"); u.HasPassword {

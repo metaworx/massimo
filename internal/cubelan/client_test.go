@@ -284,9 +284,9 @@ func TestClientWaitsForItsAddress(t *testing.T) {
 	c := New(Options{Dialer: dial})
 	evs := events(t, c)
 	go c.Run(ctx)
-	// No end to wait for: a client without an address waits silently.
-	// A dial it made meanwhile comes before the one to the address, so
-	// that the dials checked once connected hold it.
+	// Built by hand, not through Never: no end exists, a client without an
+	// address waits silently. A dial it made meanwhile comes before the one to
+	// the address, so that the dials checked once connected hold it.
 	time.Sleep(100 * time.Millisecond)
 	if c.Address() != "" {
 		t.Fatalf("an address without SetAddress: %q", c.Address())
@@ -466,6 +466,9 @@ func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	// that returned before the apply would find its reply missing.
 	c.beforeApply = func(m cube.Message) {
 		if m.Type == 'L' || m.Type == 'C' {
+			// Built by hand, not through Gate.Pass: the hook's pause stands in
+			// for a slow apply, and a stall of the runner only makes the test
+			// prove less, never fail.
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
@@ -544,6 +547,9 @@ func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 	if _, err := c.Send(ctx, del); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a lower bound against the fake's
+	// ReplyGap of 100 ms between the three A lines, so a slow runner can only
+	// make took longer.
 	if took := time.Since(start); took < 180*time.Millisecond {
 		t.Fatalf("Send of a t: for three devices returned after %s, before the Cube's third A", took)
 	}
@@ -1664,6 +1670,10 @@ func TestAFailedReconnectIsALoss(t *testing.T) {
 	_, at := evs.Await(t, 0, "first greeting", kind(EventConnected))
 
 	refuse.Store(true)
+	// Built by hand, not through Scale: the Reconnect with every dial refused
+	// runs until this context ends, a window the product waits out; a slow
+	// runner fits fewer dials into it, and the AwaitN below waits for the
+	// two failed retries anyway.
 	rctx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if err := c.Reconnect(rctx); err == nil {

@@ -70,9 +70,9 @@ func TestAHeldConnectionResumes(t *testing.T) {
 	if err := c.Reconnect(ctx); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("Reconnect while held: %v", err)
 	}
-	// No end to wait for: a held client writes nothing and logs nothing
-	// at its polls' ticks.
 	whileHeld := lines.Mark()
+	// Built by hand, not through Never: no end exists, a held client writes
+	// nothing and logs nothing at its polls' ticks.
 	time.Sleep(300 * time.Millisecond)
 	if n := lines.Count(whileHeld, cubewatch.Type('l')); n != 0 {
 		t.Errorf("%d polls written while held", n)
@@ -213,7 +213,8 @@ func TestAHoldEndsOnceTheCubeIsHeard(t *testing.T) {
 	srv.SetSilent(true)
 	defer srv.SetSilent(false)
 	testkit.Eventually(t, "the loss", c.Held)
-	// No end to wait for: the hold's ticks leave no trace while it holds.
+	// Built by hand, not through Never: no end exists, the hold's ticks leave
+	// no trace while it holds.
 	time.Sleep(300 * time.Millisecond)
 	if !c.Held() {
 		t.Fatal("the hold ended though discovery heard nothing")
@@ -225,6 +226,8 @@ func TestAHoldEndsOnceTheCubeIsHeard(t *testing.T) {
 			select {
 			case <-done:
 				return
+			// Built by hand, not through Scale: the pace of a stand-in for
+			// discovery, not a deadline.
 			case <-time.After(20 * time.Millisecond):
 				c.Heard()
 			}

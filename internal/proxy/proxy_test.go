@@ -559,10 +559,10 @@ func graceFromEachLoss(t *testing.T, spent bool) {
 	}
 	testkit.Eventually(t, "the greeting after the first loss", func() bool { return c.Connected() && !c.Lost() })
 	conn, r := greetedClient(t, p, ln)
-	// The first loss's grace, armed by the read the test learnt of, runs
-	// out before the second loss: a pace against the watch's timer, not
-	// scaled (docs/testing.md, "The scale"); where spent, it has run out
-	// already.
+	// Built by hand, not through Scale: the first loss's grace, armed by the
+	// read the test learnt of, runs out before the second loss, a pace against
+	// the watch's timer that is not scaled (docs/testing.md, "The scale");
+	// where spent, it has run out already.
 	<-time.After(time.Until(readAt.Add(p.opts.LostGrace)))
 
 	start := time.Now() // the second loss comes after the Pause, and the close a grace after the loss

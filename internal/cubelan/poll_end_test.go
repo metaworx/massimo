@@ -173,8 +173,8 @@ func TestASendBehindAPollFailsAtTheEnd(t *testing.T) {
 	srv, c := pollWaitingFake(t, ctx)
 	lines := cubewatch.Lines(srv)
 	second := sendAsync(ctx, c, cube.CmdGetNTP)
-	// The Send waits for the turn the poll holds; a moment for it to get
-	// there, which the test cannot see, and which the check below does
+	// Built by hand, not through Eventually: the Send waits for the turn the
+	// poll holds, a moment the test cannot see, and which the check below does
 	// not need: a Send that comes after the end fails the same way.
 	time.Sleep(20 * time.Millisecond)
 	start := time.Now()

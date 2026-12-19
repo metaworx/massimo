@@ -125,6 +125,8 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("serve ended on the stop with %v", err)
 		}
+	// Built by hand, not through Scale: stopWait is the product's own wait for
+	// serve, the one the manager is told, and the test waits out the same time.
 	case <-time.After(stopWait):
 		t.Fatalf("serve did not end within the %s the manager is told", stopWait)
 	}

@@ -38,11 +38,12 @@ func TestQueueCommandWaitsForAPollInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	ticket := q.Enqueue(Command{Lines: []cube.Message{m}})
-	// No end to wait for: a command waiting for the line's turn writes
-	// nothing, and the polls that find the line busy write nothing.
 	select {
 	case res := <-ticket.Done():
 		t.Fatalf("the command ended while the poll waited for its reply: %v", res.Err)
+	// Built by hand, not through Never: no end exists, a command waiting for
+	// the line's turn writes nothing, and the polls that find the line busy
+	// write nothing.
 	case <-time.After(150 * time.Millisecond):
 	}
 	if n := lines.Count(0, cubewatch.Type('s')); n != 0 {

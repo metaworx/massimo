@@ -180,7 +180,10 @@ func TestSearchWaitsForALateAnswer(t *testing.T) {
 				if asked.IsZero() {
 					asked = time.Now()
 				}
-				time.Sleep(time.Until(asked.Add(wait))) // past the wait
+				// Built by hand, not through Scale: the fake holds N and c past
+				// the search's own wait, whose length this test keeps
+				// (docs/testing.md, "The scale").
+				time.Sleep(time.Until(asked.Add(wait)))
 				if op == 'N' {
 					cube.WriteTo(reply('N', []byte{127, 0, 0, 1, 127, 0, 0, 1, 255, 255, 255, 0}), from)
 				} else {
