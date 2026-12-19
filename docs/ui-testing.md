@@ -451,6 +451,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the requests a page sends to a path with the password's proof.
 - `answer_ask`:
   answers the password dialog for a user.
+- `ask_from`:
+  opens the password dialog from a control of the page's own and waits until it is open,
+  its field visible and the form's late focus landed.
+  ("The password dialog settled")
 
 **helpers.py, a page of its own**
 
@@ -1128,6 +1132,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   `tooltip_at` and `lacking_tooltip`.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
+- `ASKED_FROM`:
+  the page script that opens the password dialog from a control of the page's own,
+  which `ask_from` runs.
 - `REPAIR_BUDGET`:
   the budget a repair's preview shows.
 - `STATE_EVENTS_JS`:
@@ -1962,6 +1969,37 @@ the server's and the test's, in order,
   and `wait_held` on one list is asked again after `answer_all`
   or `release_settings` emptied it.
   A new helper of this shape takes its text as a required parameter.
+- **The password dialog settled** (`ask_from` of `helpers.py`, `ASKED_FROM`,
+  `test_password_ask.py`):
+  the dialog that `MassimoParts.askPassword` opens is open,
+  its field visible and focused, at the draw that opens it:
+  `dialog.show()` gives the field the focus there.
+  The form's `useEffect` (`passwordask.tsx`) gives it the focus again,
+  and a passive effect runs after the next animation frame and a task
+  (Preact's `afterPaint`), so that it lands a frame after the dialog is open;
+  no signal shows that it ran, since its focus changes nothing
+  on a field that has the focus already.
+  A test that moves the focus to a node outside the dialog
+  right after the open (a node an extension adds to the body)
+  and then reads it can meet that second focus between its own and its read
+  on a loaded runner:
+  `test_an_escape_from_a_node_of_the_body_leaves_the_dialog` failed so on CI
+  (`assert 'password-ask-input' == 'ext-field'`, 1100-en and 390-de,
+  2026-12-18; both passed in the retry).
+  `ask_from(page, user)` opens the dialog from a control of the page's own,
+  `#ask-opener`, which has the focus and keeps the answer in `window.__answer`,
+  waits until the dialog is open and its field visible,
+  and then for the draws that carry the late focus (`frames`), never for a time.
+  The four tests of `test_password_ask.py` that open the dialog this way take it
+  (the modal and top-layer look, the browser's close request,
+  the Escape from a node of the body, the Escape over a later dialog).
+  The other tests that ask for a password only fill the field,
+  click, or press a key that the dialog hears wherever the focus is,
+  or wait until the field has the focus (`answer_ask`, `wait_until`),
+  so the late focus lands on the field they use or on the document, harmless.
+  The page's own late focus stays as it is:
+  the contract has a part focus in a layout effect,
+  and a change of the part is a decision of its own.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,

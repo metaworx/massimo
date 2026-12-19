@@ -20,9 +20,11 @@ fun interface Logger {
  * holds), when it was made, as GET /api/v1/me answered for it, the key it
  * was made from (`token.key_id`, 0 for none or not known), and a session's
  * revoke code, worked out from the secret ("" for a key the page holds,
- * which gets none: D112-A).
+ * which gets none: D112-A), and what the session may do as the answer
+ * names it (`capabilities`; null where the session was not checked in this
+ * process, a record held from before: AP AppPages v1.4, Block 20, D32-A).
  */
-data class Checked(val user: String, val id: Long, val kind: String, val createdAt: String, val keyId: Long = 0, val code: String = "") {
+data class Checked(val user: String, val id: Long, val kind: String, val createdAt: String, val keyId: Long = 0, val code: String = "", val capabilities: List<String>? = null) {
     override fun toString(): String = "Checked(user=$user, id=$id, kind=$kind, keyId=$keyId)"
 }
 
@@ -409,6 +411,15 @@ class Sessions(
     }
 
     /**
+     * capabilities is what the session held for [s] may do, as the last
+     * check of it found (`GET /api/v1/me`, no request of its own: AP AppPages
+     * v1.4, Block 20, D32-A); null for none held, and for one not checked
+     * since the app started.
+     */
+    fun capabilities(s: Server): List<String>? =
+        synchronized(checked) { if (held(s) != null) checked[s.id]?.capabilities else null }
+
+    /**
      * forget forgets the session held for the server [id], what was checked of it, its record as held, what it was owed
      * (D166-A), and the clock the server found off (D161-C), in one step a check's record cannot come between: the server
      * is removed, or another server was taken on at its addresses (TakeOn, D164-C).
@@ -476,7 +487,7 @@ class Sessions(
                 // Exit's own clearing of the checks and its record of the sessions held
                 if (stopped()) return@synchronized false
                 val code = if (me.kind == KIND_SESSION) RevokeCode.of(token) else ""
-                val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code)
+                val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code, me.capabilities)
                 checked[s.id] = c
                 if (c.kind == KIND_SESSION && c.id > 0) runCatching { left?.hold(s.id, HeldSession(c.user, c.id, c.createdAt, c.code, c.keyId)) }
                 // D168-A: the key the server says the session was made from settles what it is owed, a key the page holds

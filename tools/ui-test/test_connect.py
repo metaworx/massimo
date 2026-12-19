@@ -4972,6 +4972,107 @@ def test_connect_row_menu_follows_what_the_app_holds(new_context, case, watch, g
     assert row(page, "Alpha").locator(".server-panel").count() == 0
 
 
+def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, guard):
+    """A signed-in server's ⋯ offers the server's pages (AP AppPages v1.4,
+    Block 20, F7, D32-A), under its own items and a rule, as the server's ☰
+    lists them, in its order, from the capabilities the app's check of the
+    session kept (`capabilities` of the server): a viewer sees Log, System
+    info and Personal settings, an operator also Maintenance (operators have
+    backup), an owner all six; a server whose session was not checked, and
+    one with none held, show none (the next test). Each item opens the server at its page
+    through the bridge's open, with the icon and the label of the server's
+    ☰, and the ⋯ keeps its tooltip and its long press."""
+    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "cubes", "pair", "roles", "backup", "users", "settings"]
+    servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
+               dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
+               dict(server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, session="olga"), capabilities=owner),
+               server("s5", "Echo", NODE5, lan="http://192.168.1.45:8099/")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"] or s["remote"]: {"node": s["node"]} for s in servers}})
+    for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
+        wait_state(page, name, STATE[case.lang][where])
+    entries = (("log", "#icon-log", "nav.logTitle"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+               ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
+
+    def pages(name):
+        """The row's ⋯ opened: the server's pages it offers, as [view, icon, label] in order, and whether a rule stands before them."""
+        rw = row(page, name)
+        row_item(rw, "settings")
+        got = rw.locator(".menu-items > button[class*='server-menu-page-']").evaluate_all("""(bs) => bs.map((b) => [b.className.match(/server-menu-page-([a-z]+)/)[1],
+          b.querySelector('svg use').getAttribute('href'), b.querySelector('.menu-item-label').textContent])""")
+        rule = rw.locator(".menu-items > hr.menu-sep").count()
+        page.keyboard.press("Escape")
+        rw.locator(".menu-items").wait_for(state="hidden")
+        return got, rule
+
+    assert all(page_text(page, key) != key for _, _, key in entries), "each label is a text, not its key"
+
+    def expect(*views):
+        return [[v, icon, page_text(page, key)] for v, icon, key in entries if v in views]
+    assert pages("Alpha") == (expect("log", "info", "me"), 1), "a viewer: Log, System info, Personal settings"
+    assert pages("Bravo") == (expect("log", "maint", "info", "me"), 1), "an operator: Maintenance too, in the server's order"
+    assert pages("Charlie") == (expect("log", "cube", "system", "maint", "info", "me"), 1), "an owner: all six"
+    assert pages("Echo") == ([], 0), "signed out: none, and no rule"
+
+    # the ⋯'s own items stay above, in their order, and Block 9's tooltip stays on its summary
+    rw = row(page, "Charlie")
+    row_item(rw, "settings")
+    classes = rw.locator(".menu-items > *").evaluate_all("(es) => es.map((e) => e.tagName === 'HR' ? '-' : e.className.split(' ').filter((c) => c.startsWith('server-menu-')).pop())")
+    assert classes[:7] == ["server-menu-open", "server-menu-signin", "server-menu-sign-out", "server-menu-logins", "server-menu-info", "server-menu-settings",
+                           "server-menu-remove"], "the ⋯'s own items first"
+    assert classes[7] == "-" and classes[8:] == ["server-menu-page-" + v for v, _, _ in entries], "then a rule and the server's pages"
+    page.keyboard.press("Escape")
+    assert rw.locator(".server-menu-btn").get_attribute("data-tip") == page_text(page, "connect.rowMenu", name="Charlie"), "the tooltip stays"
+    assert rw.locator(".server-menu-btn").get_attribute("title") is None
+
+    # each item opens the server at its page, as a tap with that place would
+    n = 0
+    for view, _, _ in entries:
+        row_item(row(page, "Charlie"), "page-" + view).click()
+        n += 1
+        assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {n}", 3)
+        assert wait_until(page, "!conn.opening", 3)
+        hash_ = {"maint": "#maintenance"}.get(view, "#" + view)
+        assert bridge_calls(page, "open")[-1] == ["open", "s3", OFFICE_REMOTE + hash_], f"{view} opens the server at {hash_}"
+    row_item(row(page, "Alpha"), "page-info").click()
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {n + 1}", 3)
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_LAN + "#info"], "a viewer's System info"
+    assert wait_until(page, "!conn.opening", 3)
+    # the long press on the row still opens the ⋯, whose last items are the pages
+    row(page, "Bravo").locator(".server-open").dispatch_event("contextmenu")
+    row(page, "Bravo").locator(".server-menu-page-maint").wait_for(state="visible")
+    named_buttons(page, "a ⋯ with the server's pages")
+    assert_axe(page, "a row's ⋯ with the server's pages")
+
+
+def test_connect_row_menu_pages_follow_the_sessions_check(new_context, case, watch, guard):
+    """A server listed with no session shows no page items before the app's
+    check of its session and shows them after it (AP AppPages v1.4, Block 20,
+    D32-A): the app has the session and what it may do only once the check
+    has answered, so the page reads the list again then, a fresh process's
+    first view included; a role changed since the last check shows too, the
+    same user being found."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN), server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto")]
+    config = {"servers": servers, "answers": {s["lan"]: {"node": s["node"]} for s in servers}, "sessionMs": 1500,
+              "sessions": {"s1": "vera", "s2": "otto"}, "checked": {"s1": ["read"], "s2": ["read", "backup"]}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    assert row(page, "Alpha").locator(".session-badge").count() == 0, "the check has not answered"
+    row_item(row(page, "Alpha"), "settings")
+    assert row(page, "Alpha").locator(".server-menu-page").count() == 0, "no pages before the check"
+    page.keyboard.press("Escape")
+    row(page, "Alpha").locator(".session-badge").wait_for()
+    labels = lambda name: row(page, name).locator(".server-menu-page .menu-item-label").all_text_contents()
+    row_item(row(page, "Alpha"), "settings")
+    assert labels("Alpha") == [page_text(page, k) for k in ("nav.logTitle", "nav.infoTitle", "nav.userTitle")], "the viewer's pages after the check"
+    page.keyboard.press("Escape")
+    # Bravo listed with a session and no capabilities, as a changed role would be: its check brings the list
+    assert wait_until(page, "!!conn.servers.find((s) => s.id === 's2').capabilities", 5), "the list read again after the check"
+    row_item(row(page, "Bravo"), "settings")
+    assert "server-menu-page-maint" in row(page, "Bravo").locator(".server-menu-page").evaluate_all("(bs) => bs.map((b) => b.className).join(' ')"), \
+        "the operator's Maintenance after the check"
+    assert page.evaluate("window.__fakeBridge.calls.filter((c) => c[0] === 'session').length") == 2, "one check each, none started by the reads"
+
+
 def test_connect_row_menu_says_how_open_goes_by_the_app(new_context, case, watch, guard):
     """Open as's icon is the app's word (`opening`, within bridge version
     10): a trade owed asks with the key, so the fingerprint; a kept login

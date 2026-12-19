@@ -3158,6 +3158,47 @@ def answer_ask(page, user, password):
     assert wait_until(page, "!" + ASK_OPEN, 10), "the dialog closes once the password is taken"
 
 
+# A control of the page's, in the page's own content and in a corner of the
+# window, with the focus, as the control that asks for the password has it,
+# and a count of the clicks it gets; the ask, not awaited, its answer kept
+# in window.__answer.
+ASKED_FROM = """(user) => {
+  const b = document.createElement('button');
+  b.id = 'ask-opener';
+  b.textContent = 'opener';
+  Object.assign(b.style, { position: 'fixed', left: '0', top: '0', width: '12px', height: '12px', padding: '0' });
+  window.__opened = 0;
+  b.addEventListener('click', () => { window.__opened++; });
+  document.querySelector('main').append(b);
+  b.focus();
+  window.__answer = 'waiting';
+  MassimoParts.askPassword({ user, way: 'password' }).then((a) => { window.__answer = a; });
+}"""
+
+
+def ask_from(page, user):
+    """The password dialog opened from a control of the page's own
+    (ASKED_FROM: #ask-opener, which has the focus, and window.__answer,
+    window.__opened), asking for user's password, and settled: open, its
+    field visible, and the draws done that carry the form's late focus.
+    dialog.show() gives the field the focus at the draw that opens the
+    dialog, and the form's effect gives it again a frame later (a passive
+    effect, which Preact flushes at the next animation frame and a task
+    after); no signal shows that it ran, since its focus changes nothing
+    on a field that has the focus already. A test that moves the focus to
+    a node outside the dialog right after the open, and reads it, would
+    meet that second focus between its own and its read on a loaded runner
+    (test_an_escape_from_a_node_of_the_body_leaves_the_dialog, 1100-en and
+    390-de on CI, 2026-12-18); the wait is for the draws (frames), never
+    for a time. No other helper opens the dialog this way: answer_ask
+    takes a dialog that is open and answers it, and keeps no control, nor
+    its answer, in the page."""
+    page.evaluate(ASKED_FROM, user)
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    frames(page)
+
+
 # --- a page of its own ------------------------------------------------------
 
 
