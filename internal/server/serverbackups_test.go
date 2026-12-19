@@ -134,7 +134,7 @@ func TestServerBackupNoCatchUp(t *testing.T) {
 	armed := func() int64 { return r.s.sb.armed.Load() }
 	testkit.Eventually(t, "the loop's first timer", func() bool { return armed() > 0 }, jobWait)
 	r.clock.Add(6 * time.Minute)
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 0 {
 		t.Fatalf("a missed run made up: %+v", bs)
 	}
@@ -163,7 +163,7 @@ func TestServerBackupSchedule(t *testing.T) {
 	}
 	rearmed("the loop's first timer", 0)
 	r.clock.Add(4 * time.Minute)
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 0 {
 		t.Fatalf("made before the five minutes: %+v", bs)
 	}
@@ -185,7 +185,7 @@ func TestServerBackupSchedule(t *testing.T) {
 	rearmed("the wake of a target added", n)
 	// 03:30 the next day, not before.
 	r.clock.Add(time.Date(2026, 11, 28, 3, 29, 0, 0, time.UTC).Sub(r.clock.Now()))
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 1 {
 		t.Fatalf("made before 03:30: %d", len(bs))
 	}

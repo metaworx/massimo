@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // fakeSMB is a server the SMB target's tests dial instead of one over
@@ -612,14 +614,16 @@ func TestSMBTimeout(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newFakeSMB()
-	s := smbOn(t, f, nil, 50*time.Millisecond)
+	// The connection copies the timeout when it connects, so it is set
+	// with the target: the dial and the stat of Open answer inside it.
+	s := smbOn(t, f, nil, testkit.Scale(50*time.Millisecond))
 	f.hang = func(op, _ string) bool { return op == "write" }
 	start := time.Now()
 	err := s.Put(ctx, "a.zip", strings.NewReader("data"), 4)
-	if err == nil || !strings.Contains(err.Error(), "no answer within 50ms") || !errors.Is(err, context.Canceled) {
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("no answer within %s", s.timeout)) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("a write that hangs: %v", err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > testkit.Scale(5*time.Second) {
 		t.Fatalf("a write that hangs took %s", d)
 	}
 	f.hang = func(op, _ string) bool { return op == "dial" }
