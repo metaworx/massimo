@@ -3117,9 +3117,9 @@ def assert_password_kept(page, password, what, eye=True):
     """The password dialog's field after a wrong password, or the one
     whose code's step ended (AP AppPages v1.4, Block 16): it holds
     password, masked, in focus with the whole text selected, the eye of
-    the page (eye: it has one; the connect page's has none before Block
-    18) offering to show it; then the next typed key replaces the text,
-    so that the field ends holding "x". The caller leaves the eye as it
+    the page (eye: it has one, the server's setting being on; the connect
+    page's has one where /healthz says so, Block 18) offering to show it;
+    then the next typed key replaces the text, so that the field ends holding "x". The caller leaves the eye as it
     submitted: pressed to show the password, it is masked again here."""
     field = "password-ask-input"
     assert wait_until(page, f"document.activeElement && document.activeElement.id === '{field}'", 3), f"{what}: the focus in the field"

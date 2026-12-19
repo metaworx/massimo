@@ -478,6 +478,8 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+`MassimoParts.reveal(on)` sets whether the dialog's password field offers its
+eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 
 ### The list's ☰
 
@@ -668,6 +670,8 @@ the page sees only what follows.
   with no new number (AP AppPages v1.1, Block 5), as `trade` did for version 9;
   so did the server field `opening` (AP AppPages v1.2, Block 12)
   and the pending step's `skew` (Block 13).
+  The probe result's `password_reveal` came within version 12 with no new
+  number (AP AppPages v1.4, Block 18).
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
@@ -761,6 +765,7 @@ the page sees only what follows.
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
+| `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -1551,6 +1556,10 @@ or once the app left the screen, the key is refused with `403 password_needed`,
 never `401` (AP KeyLife v1.3, D30-A).
 The app passes the refusal on in plain words, with its `code` and `params`;
 the connect page's Store login then asks for the password in its dialog,
+with the eye where the server's `/healthz` says so
+(`password_reveal` of the probe's answer of the address the password goes to,
+read at each opening, never stored, and none where no current answer says so;
+the field only shows or hides the eye, whatever its value, and loosens nothing),
 makes its proof (`proofStart`, `proofFinish`) and keeps again with it,
 which the key's request carries as `X-Massimo-Password-Proof`
 (AP MobileApp, D162-A),
