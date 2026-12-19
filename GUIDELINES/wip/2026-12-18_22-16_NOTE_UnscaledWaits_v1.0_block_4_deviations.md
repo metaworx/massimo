@@ -56,6 +56,24 @@ The limits of the guard are in `docs/testing.md`, "Still written by hand".
   takes the comment instead of a rule for it:
   the parent scales the ceiling and tells the child through `MASSIMO_TEST_CHILD_MS`,
   which a parse of the child's file cannot see.
+- The plan has this guard reuse the comment parser of AP RequestHelpers'
+  guard, if that has landed on `main` with one of the same form,
+  so that one parser serves both.
+  It has landed (`tools/helpers/requests_test.go`),
+  and this guard keeps its own parser (`parseBuiltByHand` in `unscaled_test.go`).
+  The two read the one comment form by different rules:
+  RequestHelpers' takes a helper of `internal/testkit` or of the same test package,
+  a reason that is not empty, and the comment directly above;
+  this one takes any function or method the module declares,
+  a reason of three words or more, and the comment on the line or above.
+  A comment that names a helper of the kit or of its package,
+  with three words or more, directly above, satisfies both.
+  One parser for both is not built here:
+  it changes RequestHelpers' rules, which merged first, and is left to a plan of its own.
+- The plan lists a hand polling loop among what the guard finds.
+  The guard has no rule for one:
+  it finds a loop through a literal wait inside it
+  (`time.Sleep`, `time.After`, a timer), and through nothing else.
 
 ## Left open
 
