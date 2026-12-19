@@ -5,6 +5,7 @@
     <string name="webview_outdated">Massimo potrzebuje nowszej wersji Android System WebView. Zaktualizuj ją w sklepie z aplikacjami, a potem ponownie otwórz Massimo.</string>
     <string name="cert_changed_title">Certyfikat się zmienił</string>
     <string name="cert_changed_text">Certyfikat serwera %1$s nie jest tym, któremu zaufałeś, więc Massimo go nie otworzyło. Porównaj nowy odcisk na liście serwerów, zanim mu zaufasz.</string>
+    <string name="link_unhandled">Żadna aplikacja na tym telefonie nie otwiera tego linku. Wpisz zamiast tego klucz widoczny powyżej w swojej aplikacji uwierzytelniającej.</string>
     <string name="download_unsupported">Aplikacja nie potrafi jeszcze zapisywać plików. Aby to pobrać, otwórz interfejs WWW w przeglądarce.</string>
     <string name="back_again">Naciśnij Wstecz jeszcze raz, aby wrócić do listy serwerów</string>
     <string name="err_not_allowed">Ta strona nie może prosić aplikacji o to.</string>

@@ -2464,7 +2464,10 @@ and a change taken after it takes the message away with the line's failure:
   where the read of who is signed in fails meanwhile.
   **Turn on** asks for the password first where it was not just entered (D78-B),
   and shows the new secret as a QR code, as a key in groups of four to type,
-  which copies, and as an `otpauth` link;
+  which copies, and as an `otpauth` link, **Add to an authenticator app on
+  this device** (`factor.openApp`, no product named; a browser opens it where
+  an app has registered the scheme, the Android app hands it to Android,
+  docs/app.md, "The links a server's page passes on");
   the app's first code turns it on,
   with **End my other sessions and keys** beside it, off at first.
   Where the server wants your one-time code before a setup,

@@ -839,6 +839,20 @@ certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
 
+### The links a server's page passes on
+
+A server's page is the server's own,
+so the app takes a link off it to Android only where it is the web,
+mail or a second factor's setup (AP AppPages v1.4, Block 19):
+`http`, `https`, `mailto` and `otpauth` (`Origins.externalScheme`);
+any other scheme (`javascript:`, `intent:`, `file:`) is dropped.
+An `otpauth:` link starts an `ACTION_VIEW` intent only for a tap,
+as the link that adds a server does (`Origins.handsOn`):
+never from a script alone or a redirect.
+Where no app on the phone takes it,
+the app's own toast `link_unhandled` says to enter the key shown on the page instead,
+and the page stays.
+
 ### The codes the server took
 
 A one-time code of a second factor works once,

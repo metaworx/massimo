@@ -872,11 +872,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun external(uri: Uri) {
-        if (uri.scheme !in setOf("http", "https", "mailto")) return
+        if (!Origins.externalScheme(uri.scheme)) return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (e: ActivityNotFoundException) {
-            // no app takes the link
+        } catch (e: RuntimeException) {
+            // no app takes the link (ActivityNotFoundException), or none may be started (SecurityException); the link is
+            // never logged. Only the authenticator's link has the app's own toast say what to do.
+            if (uri.scheme.equals("otpauth", ignoreCase = true)) Toast.makeText(this, R.string.link_unhandled, Toast.LENGTH_LONG).show()
         }
     }
 
