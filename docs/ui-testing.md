@@ -971,6 +971,25 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   or with `seconds` once it has come within them (`settled`):
   the focus a part gives in the drawing that follows a press or a key,
   such as the one Escape or Cancel gives back to the button that asked.
+- `x_room`:
+  what the × of a result line takes: its size, and the line's height and the
+  top of each box under it with the ×, with a spacer of its width and no height
+  and with it away, read at one look.
+  ("A result line's ×")
+- `assert_error_x`:
+  the shown error line of a dialog or a form has its ×, named Close,
+  24 px to press, making nothing taller, and it took the focus from nobody;
+  with `field` or `back` its × is then pressed and the focus is back there.
+  ("A result line's ×")
+- `assert_error_colour`:
+  the shown error line is in the colour of an ordinary result line's error,
+  read in the same page, in light and in dark, and with `dialog` axe finds
+  nothing in the dialog in either.
+  ("A result line's ×")
+- `close_result`:
+  a result line's × pressed and the line closed, waited for as the page
+  closes it, and where `focus` is named the focus given back to it.
+  ("A result line's ×")
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
@@ -1484,6 +1503,50 @@ Block 7):
   where one was drawn anew between its finding and the read, all are read again.
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
+- **A result line's ×** (`x_room`, `assert_error_x` of `helpers.py`;
+  AP UiCleanup, Block 6):
+  the × of a result line (`shared/result.tsx`) makes nothing taller:
+  a line with it is as tall as one with a spacer of its width and no height,
+  and the buttons under an error in a dialog or a form are as far down.
+  Its width is room taken, which a text that fills the line gives up
+  by wrapping one line sooner (at 390 px a long error does),
+  so the comparison with no × at all holds only for a text that does not
+  fill the line (`test_result_line.py`),
+  and the one of a dialog's error is with the width kept.
+  `x_room` reads the line's height and the top of each box asked for
+  in one `page.evaluate`, with the ×, with it made a spacer
+  (not seen, its width, no height) and with it away, and puts it back,
+  so that the page cannot draw between the reads.
+  `assert_error_x` is what a dialog's error test says after it has seen
+  the error: the × is there, named Close by its label and its tooltip,
+  24 px to press, makes nothing taller,
+  and the focus is not in the line and,
+  where the test names the field, still in it.
+  The error comes up with the focus in its field or on the button pressed,
+  and the line, which has no focus of its own, leaves it there.
+  With `field`, or `back` for a control the × gives the focus to that is
+  not where it is now, it presses the × then and asks for the focus there:
+  a wrong code has emptied its field, as the user may a password's, and so
+  turned the submit button off, the control last used, which the focus
+  cannot go back to,
+  so a form's error names its field (`useError`'s `set(text, field)`),
+  and a line whose control is gone or comes after it finds it when the × is
+  pressed (`Outcome.from` as a function).
+  `close_result` is the other half where a test only closes a line:
+  it presses the × and waits for the line to be closed,
+  gone from the page, hidden, or emptied where it is kept,
+  never a click and a wait written out again.
+  `assert_error_colour` is what a test says of the colour of an error line
+  (AP UiCleanup, Block 6): an error that carries the class `bad` has the
+  colour of an ordinary result line's error, not the text's.
+  It is read in the same page, from `p.cubes-msg.bad` set beside the line
+  for the reading and taken away, in light and in dark in turn
+  (the theme put back), so that no colour is written into the test,
+  and the reading means something: the same probe without `bad`
+  is the text's colour, which must differ from it.
+  Each class a result line is drawn with has its own `.bad` rule in the
+  style sheet: a line of a new class is given one, and the test of the flow
+  that shows it a call of this helper.
 - **The repairs' routes** (`RepairStub` of `helpers.py`, by `safe_route`):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;

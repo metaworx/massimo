@@ -3639,6 +3639,108 @@ def has_focus(page, sel, seconds=0):
     return ok
 
 
+def x_room(page, line, boxes=()):
+    """What the × of a result line (shared/result.tsx) takes: its width and
+    height, and the line's height and the top of each of boxes (selectors,
+    the buttons under the line) with the ×, with its width kept and no
+    height (a spacer: not seen, no height, no vertical margin) and with it
+    away altogether, at one look, as {"width", "high", "with", "kept",
+    "without"}; each of the last three {"height", "tops"}. "with" and "kept"
+    differ where the × itself makes the line taller; "kept" and "without"
+    where its width makes a text that fills the line wrap one line sooner.
+    The × is put back as it was."""
+    return page.evaluate("""([s, boxes]) => { const p = document.querySelector(s), b = p.querySelector('.result-x');
+      const read = () => ({height: p.getBoundingClientRect().height, tops: boxes.map((q) => document.querySelector(q).getBoundingClientRect().top)});
+      const box = b.getBoundingClientRect(), withIt = read(), was = b.getAttribute('style');
+      b.style.visibility = 'hidden'; b.style.height = '0'; b.style.marginTop = '0'; b.style.marginBottom = '0';
+      const kept = read();
+      if (was === null) b.removeAttribute('style'); else b.setAttribute('style', was);
+      b.style.display = 'none'; p.classList.remove('result-closable');
+      const without = read();
+      if (was === null) b.removeAttribute('style'); else b.setAttribute('style', was);
+      p.classList.add('result-closable');
+      return {width: box.width, high: box.height, with: withIt, kept, without}; }""", [line, list(boxes)])
+
+
+def close_result(page, line, focus=None):
+    """Presses the × of a result line (shared/result.tsx) and waits for what
+    it does: the line closed, which is gone from the page, hidden, or, where
+    it stands there empty (kept), its text empty and its × away; and where
+    focus (a selector) is given, the focus given back to it, which the page
+    does in the drawing that follows (has_focus). Each says what it waited
+    for."""
+    page.locator(line + " .result-x").click()
+    closed = """((s) => { const p = document.querySelector(s); if (!p) return true; const x = p.querySelector('.result-x');
+      return p.classList.contains('hidden') || (p.querySelector('.result-text').textContent === '' && (!x || x.hidden)); })(%s)""" % json.dumps(line)
+    assert wait_until(page, closed, 5), f"the × of {line} closed the line"
+    if focus:
+        assert has_focus(page, focus, 5), \
+            f"the × of {line} gave the focus back to {focus}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
+
+
+def assert_error_x(page, line, boxes=(), field=None, back=None):
+    """The shown error line of a dialog or a form (AP UiCleanup, Block 6)
+    has its ×, named Close, with the page's tooltip and no title, 24 px to
+    press, and the × makes nothing taller: the line is as tall and each of
+    boxes (the buttons under it) as far down with it as with a spacer of
+    its width and no height (x_room), whatever the text; its width is room,
+    which a text that fills the line at 390 px gives up by wrapping one
+    line sooner; and the line took the focus from nobody: it is not in the
+    line, and where field (a selector) is given it is in that field, which
+    a part that gives it there may take a drawing to do (has_focus). Where
+    field or back is given, the × is pressed then (close_result) and the
+    focus is back in back, else in field: field is where the focus is now,
+    back the control that the × gives it to where that is another; a wrong
+    code has emptied its field by then, and so has the user a password's,
+    and so the submit button, the control last used, is off, which the
+    error then has to name itself. The line is closed after."""
+    close = page.locator(line + " .result-x")
+    assert close.is_visible(), f"{line} has a ×"
+    named = page.evaluate("t('action.close')")
+    assert close.get_attribute("aria-label") == named and close.get_attribute("data-tip") == named and close.get_attribute("title") is None, \
+        f"the × of {line} is named {named!r} by its label and its tooltip"
+    room = x_room(page, line, boxes)
+    assert room["width"] >= 24 and room["high"] >= 24, f"the × of {line} is 24 px to press: {room}"
+    assert room["with"] == room["kept"], f"the × of {line} makes neither the line nor the buttons' place taller: {room}"
+    assert not page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", line), f"the focus is not in {line}"
+    if field:
+        assert has_focus(page, field, 3), f"the focus stays in {field}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
+    if field or back:
+        close_result(page, line, back or field)
+
+
+def assert_error_colour(page, line, dialog=None):
+    """The shown error line (a result line that failed: the class bad) is
+    in the error colour, the colour of an ordinary result line's error,
+    in light and in dark (AP UiCleanup, Block 6): read in the same page
+    from a `p.cubes-msg.bad` set beside it for the reading and taken away,
+    and not the colour of the same text that did not fail (`p.cubes-msg`),
+    so that the reading means something, whatever token the colour is.
+    Where dialog (a selector) is given, axe finds nothing in it in either,
+    with the error shown; the line must be open then. The page's theme is
+    put back as it was."""
+    classes = page.locator(line).get_attribute("class").split()
+    assert "bad" in classes, f"{line} is an error line: {classes}"
+    theme_to = "(t) => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }"
+    probe = """(s) => { const line = document.querySelector(s);
+      const colour = (cls) => { const p = document.createElement('p'); p.className = cls;
+        p.style.cssText = 'position: fixed; visibility: hidden; pointer-events: none'; document.body.append(p);
+        const c = getComputedStyle(p).color; p.remove(); return c; };
+      return {line: getComputedStyle(line).color, error: colour('cubes-msg bad'), plain: colour('cubes-msg')}; }"""
+    was = page.evaluate("document.documentElement.dataset.theme || null")
+    try:
+        for theme in ("light", "dark"):
+            page.evaluate(theme_to, theme)
+            got = page.evaluate(probe, line)
+            assert got["error"] != got["plain"], f"the reading means something in {theme}: an error's colour is not the text's: {got}"
+            assert got["line"] == got["error"], f"{line} is in the error colour in {theme}: {got}"
+            if dialog:
+                results = axe_results(page, dialog)
+                assert results.violations_count == 0, f"axe on {dialog} with its error, in {theme}:\n{results.generate_report()}"
+    finally:
+        page.evaluate(theme_to, was)
+
+
 def open_house(page):
     """The House panel opened with AUTO."""
     page.locator("#house-auto").click()

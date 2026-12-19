@@ -597,7 +597,8 @@ function numberInput(value, min, max, step, onChange) {
 // success has a × and goes by itself, an error has a × and stays, and a
 // state (state: a read that failed, a hint under a field) has neither;
 // from is the control that caused it, which the × gives the focus back
-// to (the one last used where it is not given); plain is a state's neutral
+// to (the one last used where it is not given; a function finds it when the
+// × is pressed); plain is a state's neutral
 // line, with neither the green nor the red of a result, in the colour of
 // its own classes. Before the parts have run it writes the text and the
 // classes alone.
