@@ -311,7 +311,6 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (`MainActivity.followBack`, which `doUpdateVisitedHistory` and `onPageFinished`
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
-  On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
   the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
@@ -323,7 +322,30 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
   Back, with the question open, is its Stay: the question closes, the settings
-  stay with their changes;
+  stay with their changes.
+  On a server's page (AP AppPages v1.4, Block 15; F1 to F3, D29-A) the
+  callback is on for every server's page (`shown` a server's origin, also
+  where nothing is behind it: the server opened at the app's start), off
+  where nothing is shown yet.
+  The app first asks the page, `web.evaluateJavascript` with the script
+  `window.MassimoParts && typeof MassimoParts.closeTop === "function" ?
+  MassimoParts.closeTop() : false`, one ask at a time, a late answer dropped by
+  a sequence number: `true` ends the Back (the ☰, a question or a dialog
+  closed, or a held box found, which stays open; the page's `closeTop` is the
+  web page's own, so a server of an older version answers `false`);
+  any other answer, or none within 1 s, goes on to the step.
+  The step goes back in the WebView's history where the page before the
+  current one is of the server's origin (a page of ☰ pushes its own entry);
+  where it is the list, or there is none, the Back would leave the server: the
+  first shows Android's toast "Press Back again for the server list" and arms
+  for two seconds from the answer, a second Back within them (timed at its
+  press) leaves, back into the list or, with none behind, loading it;
+  any change of the history and a Back that closed something disarm, and a
+  newer toast cancels the older.
+  After three `true` answers in a row, each within two seconds of the one
+  before, Back skips the ask while Backs keep coming within two seconds of the
+  one before, so that a page that always answers `true` cannot trap the user
+  (`ServerBack`);
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,
@@ -456,6 +478,8 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+`MassimoParts.reveal(on)` sets whether the dialog's password field offers its
+eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 
 ### The list's ☰
 
@@ -650,6 +674,9 @@ the page sees only what follows.
   Version 12 (AP ServerTrust, Block 10) adds on the connect page `readLink`,
   `followLink`, `takeLink` and `appLink`, and the event `link`
   ("The link that adds a server").
+  Within version 12, with no new number, a server's page gains `codeTaken` and
+  `codeWasTaken`, and `proofSecond`'s `2fa_wrong` may carry `used: true`
+  (AP AppPages v1.4, Block 17; "The codes the server took").
   Version 10 adds on the connect page `backOpen(open)`, whether the list's page
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
@@ -661,13 +688,15 @@ the page sees only what follows.
   and the pending step's `skew` (Block 13).
   The server field `capabilities` and `open`'s six page fragments came
   within version 12, with no new number (AP AppPages v1.4, Block 20).
+  The probe result's `password_reveal` came within version 12 with no new
+  number (AP AppPages v1.4, Block 18).
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
   - on a server's page, the origin of the address `open` loaded: `version`,
     `token`, `setToken`, `login.status`, `login.keep`, `login.fingerprint`,
-    `connect`, `openServerSettings` and `openAppSettings` alone,
-    for that server alone;
+    `connect`, `openServerSettings`, `openAppSettings`, `codeTaken` and
+    `codeWasTaken` alone, for that server alone;
   - on any other origin, a page the server's page links to: nothing.
 
   The adapter checks the origin of every message against these,
@@ -710,7 +739,7 @@ the page sees only what follows.
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP, the private ranges included (AP ServerTrust, D27-A: the bridge rejects with the words of "Over plain HTTP", nothing is made or sent); refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
 | `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7 in 0.18 and 9 in 0.19, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
 | `proofFinish(id, url, login, ke3)` | the proof, a string, or a pending step | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; for a user with a second factor the pending step in place of the proof, an object `{second, pending, expires_at, recovery_left, skew}` that `proofSecond` answers (within version 10; AP AppPages v1.1, Block 5), where `skew` is the server's clock less the phone's in ms as the app noted it from the answers' `Date` (`KeyProof.offsetMs`; 0 where none is known; AP AppPages, Block 13 (D25-A)), a further step carrying it too; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
-| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address over the trust of the server ("The server's CA"); a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left; a step too old with `2fa_not_started` |
+| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address over the trust of the server ("The server's CA"); a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left, and `used: true` where the code is one this server took from the phone a moment ago ("The codes the server took"); a step too old with `2fa_not_started` |
 | `secondFactor(id, url)` | `true` or `false` | whether the user of the session the app holds for the server has a second factor (within version 10; D15-B): `GET /api/v1/me` with that session, which the page never sees; refused without a session held there |
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
@@ -755,6 +784,7 @@ the page sees only what follows.
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
+| `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -799,6 +829,8 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
 | `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
+| `codeTaken(code)` | `null` | version 12 (AP AppPages v1.4, Block 17, D31-D): the page tells that the server took this TOTP code from it, after a request the server answered without a refusal; six digits once white space is left out, anything else is ignored; kept for this server alone ("The codes the server took") |
+| `codeWasTaken(code)` | `true`, or `false` | whether the app has this code as one the server took less than 90 s ago, which the page asks after a refusal `2fa_wrong`, to say that the code was used; for this server alone |
 
 The page asks `token()` once, at its start, before it asks the server who is in;
 without a token, or with one the server refuses,
@@ -825,6 +857,47 @@ the app pinned what the user compared when the server was added, the
 certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
+
+### The links a server's page passes on
+
+A server's page is the server's own,
+so the app takes a link off it to Android only where it is the web,
+mail or a second factor's setup (AP AppPages v1.4, Block 19):
+`http`, `https`, `mailto` and `otpauth` (`Origins.externalScheme`);
+any other scheme (`javascript:`, `intent:`, `file:`) is dropped.
+An `otpauth:` link starts an `ACTION_VIEW` intent only for a tap,
+as the link that adds a server does (`Origins.handsOn`):
+never from a script alone or a redirect.
+Where no app on the phone takes it,
+the app's own toast `link_unhandled` says to enter the key shown on the page instead,
+and the page stays.
+
+### The codes the server took
+
+A one-time code of a second factor works once,
+and the server refuses a second use as it refuses a wrong code (`2fa_wrong`).
+To say that a refused code was used a moment ago, not wrong
+(AP AppPages v1.4, Block 17, F6, D31-D),
+the app keeps what the server took from this phone, in `TakenCodes`:
+
+- the six digits of a TOTP code the server answered without a refusal;
+  never a recovery code, never a code that was refused;
+- per server (the id the app opened, so that a server's page reaches its own
+  record alone), at most 16 codes, the oldest dropped;
+- for 90 s after the taking,
+  when no step of the server's window of three matches the code any more;
+- in memory alone: never in the server store, a file, a log or the page's
+  storage, and cleared when the bridge closes.
+
+On the connect page the record is the app's own:
+`proofSecond` records the code on success and,
+where the server refuses a code on the record with `2fa_wrong`,
+adds `used: true` to the refusal's `params`.
+A server's page, whose sign-in the WebView sends itself,
+calls `codeTaken` and `codeWasTaken`;
+for an app before them it keeps its own record in the page's memory,
+as a browser does.
+The calls come within contract version 12, which is unreleased: no new number.
 
 ### The events
 
@@ -1516,6 +1589,10 @@ or once the app left the screen, the key is refused with `403 password_needed`,
 never `401` (AP KeyLife v1.3, D30-A).
 The app passes the refusal on in plain words, with its `code` and `params`;
 the connect page's Store login then asks for the password in its dialog,
+with the eye where the server's `/healthz` says so
+(`password_reveal` of the probe's answer of the address the password goes to,
+read at each opening, never stored, and none where no current answer says so;
+the field only shows or hides the eye, whatever its value, and loosens nothing),
 makes its proof (`proofStart`, `proofFinish`) and keeps again with it,
 which the key's request carries as `X-Massimo-Password-Proof`
 (AP MobileApp, D162-A),
