@@ -2315,7 +2315,7 @@
   "factor.qrAlt": "QR-code die Massimo aan je authenticator-app toevoegt",
   "factor.manual": "Of typ deze sleutel in de app:",
   "factor.secret": "de sleutel",
-  "factor.openApp": "Openen in de authenticator-app",
+  "factor.openApp": "Toevoegen aan een authenticator-app op dit apparaat",
   "factor.firstCode": "Voer daarna de 6-cijferige code in die de app toont.",
   "factor.endOthers": "Mijn andere sessies en sleutels beëindigen",
   "factor.endOthersHint": "Je andere apparaten worden afgemeld en je API-sleutels werken niet meer.",

@@ -6,6 +6,7 @@ package ch.metaworx.massimo
 import android.view.View
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.fail
@@ -103,6 +104,28 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
     fun click(selector: String) {
         val q = JSONObject.quote(selector)
         if (eval("(() => { const e = document.querySelector($q); if (!e) return false; e.click(); return true; })()", "a click at $selector") != "true") fail("nothing to click at $selector (the page at ${url()})")
+    }
+
+    /**
+     * touch taps the element [selector] names with a finger, as a user does: a click that [click] runs in the page has
+     * no user activation, and a page that adds a history entry from one has the WebView's Back skip the entry before it
+     * (Chromium's history manipulation intervention), where a user's tap does not. The element is taken at its middle,
+     * the page's pixels scaled by its device pixel ratio from the WebView's place on the screen.
+     */
+    fun touch(selector: String) {
+        val q = JSONObject.quote(selector)
+        val box = eval(
+            "(() => { const e = document.querySelector($q); if (!e) return null; const r = e.getBoundingClientRect(); " +
+                "return [(r.left + r.right) / 2 * devicePixelRatio, (r.top + r.bottom) / 2 * devicePixelRatio]; })()",
+            "a touch at $selector",
+        )
+        val at = JSONTokener(box).nextValue() as? JSONArray
+        if (at == null) {
+            fail("nothing to touch at $selector (the page at ${url()})")
+            return
+        }
+        val origin = onWeb { w -> IntArray(2).also { w.getLocationOnScreen(it) } }
+        if (!Rig.device.click(origin[0] + at.getDouble(0).toInt(), origin[1] + at.getDouble(1).toInt())) fail("the touch at $selector was not delivered")
     }
 
     /** text is the text of the element [selector] names, "" for none. */

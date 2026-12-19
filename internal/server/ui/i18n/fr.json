@@ -2316,7 +2316,7 @@
   "factor.qrAlt": "Code QR qui ajoute Massimo à votre application d’authentification",
   "factor.manual": "Ou saisissez cette clé dans l’application :",
   "factor.secret": "la clé",
-  "factor.openApp": "Ouvrir dans l’application d’authentification",
+  "factor.openApp": "Ajouter à une application d’authentification sur cet appareil",
   "factor.firstCode": "Saisissez ensuite le code à 6 chiffres affiché par l’application.",
   "factor.endOthers": "Fermer mes autres sessions et clés",
   "factor.endOthersHint": "Vos autres appareils sont déconnectés et vos clés API ne fonctionnent plus.",

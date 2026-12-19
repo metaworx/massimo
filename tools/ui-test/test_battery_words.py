@@ -8,7 +8,7 @@ inside the list and the window at 390 px too, where they wrap in the
 list's 240 px as a long badge does; in the log, the level's line with
 the level before in a short word, and the device's flag as the battery
 warning; in the notification settings and a notification's toast."""
-from helpers import TOAST, isolate_log, look_ms, open_details, scroll_width, settled, show_view, toast_gone, wait_log_live, wait_until, Device
+from helpers import TOAST, isolate_log, look_ms, open_details, scroll_width, settled, show_view, toast_gone, wait_log_live, wait_toast, wait_until, Device
 
 WORDS = {
     "en": {
@@ -150,8 +150,8 @@ def test_battery_words_in_the_notifications(page, case):
              "room": 3, "room_name": "Bath", "values": {"level": level}, "time": f"2026-11-23T20:0{i}:00Z", "url": "/"}
         page.evaluate("""(n) => state.events.dispatchEvent(new MessageEvent("notification", { data: JSON.stringify({
           kind: "notification", notification: n }) }))""", n)
-        toast.wait_for(state="visible")
-        assert toast.locator(".toast-title").inner_text() == words[level], f"{kind}: the message's title"
-        assert toast.locator(".toast-text").inner_text() == words["body_" + level], f"{kind}: the message's text"
+        said = wait_toast(page, words["body_" + level])
+        assert said.heading == words[level], f"{kind}: the message's title"
+        assert said.text == words["body_" + level], f"{kind}: the message's text"
         toast.locator(".toast-close").click()
         assert toast_gone(page), "closed"

@@ -110,6 +110,12 @@ data class ProbeResult(
     val tls: Tls? = null,
     val error: String? = null,
     val keyProof: Boolean = false,
+    /**
+     * passwordReveal is `/healthz`'s `password_reveal`, which only shows or hides the password dialog's eye (AP AppPages v1.4,
+     * Block 18): an `ok` answer without it is what a server before the setting says, which the server's page reads as on;
+     * null for any answer that is not `ok` and for a redirect that was not followed.
+     */
+    val passwordReveal: Boolean? = null,
     val movedTo: String? = null,
     val movedForGood: Boolean = false,
     /** unreached: the address, or a redirect's target, gave no `/healthz`, which is no failed proof; not part of [toJson]. */
@@ -121,6 +127,7 @@ data class ProbeResult(
     /** toJson is the result as the connect page reads it (docs/app.md, "A probe result"). */
     fun toJson(): JSONObject {
         val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version).put("key_proof", keyProof)
+        passwordReveal?.let { o.put("password_reveal", it) }
         movedTo?.let { o.put("moved_to", it).put("moved_for_good", movedForGood) }
         if (tls != null) {
             o.put("fingerprint", tls.fingerprint).put("self_signed", tls.selfSigned).put("trusted", tls.trusted)
@@ -271,7 +278,7 @@ class Prober(
         if (pin.ca.isEmpty() && pin.id.isNotEmpty()) {
             val known = pin.followed[origin]
             val followed = known != null && tls != null && (Fingerprint.same(tls.fingerprint, known) || step.tm?.by == PinningTrustManager.By.SYSTEM)
-            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, tls = tls?.copy(trusted = false))
+            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, passwordReveal = null, tls = tls?.copy(trusted = false))
         }
         // another server at the target is none of the saved one's addresses; the saved address is replaced only where
         // the target passed without a question, which is under the server's CA
@@ -437,6 +444,7 @@ class Prober(
         }
         return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls,
             keyProof = o.optJSONObject("features")?.has("key_proof") == true,
+            passwordReveal = o.opt("password_reveal") != false,
         )
     }
 

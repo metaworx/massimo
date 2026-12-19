@@ -12,12 +12,11 @@ import json
 import re
 
 from conftest import api_call
-from helpers import (assert_busy, busy_state, choose_dots, css_hidden, dots_button, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold,
+from helpers import (CUBE_PAGE_PANEL, assert_busy, busy_state, choose_dots, css_hidden, dots_button, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold,
                      wait_held, wait_until)
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
-PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
 OK = '{"ok": true, "budget": {"duty_cycle_pct": 0, "free_memory_slots": 50, "updated_at": "2026-11-23T18:00:00Z"}}'
 NOT_REACHED = "refresh of %s: context deadline exceeded (link offline)"
 
@@ -111,10 +110,10 @@ def test_cube_refresh_in_the_menu(page, case, watch):
     held = Held(page)
     try:
         show_view(page, "cube")
-        panel = page.locator(PAGE_PANEL)
+        panel = page.locator(CUBE_PAGE_PANEL)
         panel.wait_for(state="visible")
         btn = panel.locator(".cube-refresh-btn")
-        dots = PAGE_PANEL + " > summary > details.dots > summary"
+        dots = CUBE_PAGE_PANEL + " > summary > details.dots > summary"
         dots_button(panel, own=True).click()
         assert btn.is_visible() and btn.inner_text() == page.evaluate("t('cubes.refresh')"), "Refresh the Cube"
         assert btn.evaluate("(e) => e.nextElementSibling.classList.contains('repair-open')"), "before Repair…"
@@ -122,7 +121,7 @@ def test_cube_refresh_in_the_menu(page, case, watch):
         choose_dots(panel, ".cube-refresh-btn", own=True)
         assert held.wait(1), "the refresh sent"
         assert panel.locator(".confirm-box").count() == 0, "no question"
-        assert_busy(page, PAGE_PANEL + " .cube-refresh-btn", "Refresh the Cube")
+        assert_busy(page, CUBE_PAGE_PANEL + " .cube-refresh-btn", "Refresh the Cube")
         assert busy_state(page, dots)[1:] == [True, "true"], "⋯ turns with it"
         assert held.serials == ["KEQ0000100"] and held.bodies == [{}], f"the Cube's refresh: {held.serials}"
         held.answer(0)
@@ -130,7 +129,7 @@ def test_cube_refresh_in_the_menu(page, case, watch):
         assert wait_until(page, "document.getElementById('cube-page-msg').textContent === %s" % json.dumps(want), 5), "read again"
         assert "ok" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in green"
         assert page.locator("#cube-page-msg .result-x").is_visible(), "a success has a ×, and goes by itself"
-        assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(PAGE_PANEL + " .cube-refresh-btn"), 5), "back"
+        assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(CUBE_PAGE_PANEL + " .cube-refresh-btn"), 5), "back"
         assert busy_state(page, dots)[1:] == [False, None], "⋯ no longer turns"
         choose_dots(panel, ".cube-refresh-btn", own=True)
         assert held.wait(2), "sent again"
@@ -158,8 +157,8 @@ def test_refresh_needs_restart(page, case):
         assert page.locator("#interval-refresh").is_visible(), "the interval, with settings"
         assert css_hidden(page, ".action-row.refresh-now"), "no Refresh now without restart"
         show_view(page, "cube")
-        page.locator(PAGE_PANEL).wait_for(state="visible")
-        assert page.locator(PAGE_PANEL + " .cube-refresh-btn").count() == 0, "no Refresh on the Cube's panel"
+        page.locator(CUBE_PAGE_PANEL).wait_for(state="visible")
+        assert page.locator(CUBE_PAGE_PANEL + " .cube-refresh-btn").count() == 0, "no Refresh on the Cube's panel"
         page.unroute("**/api/v1/me")
         stub_me(page, ["read", "preferences", "restart", "pair"])
         assert wait_until(page, "document.body.classList.contains('no-settings') && !document.body.classList.contains('no-restart')", 5), \
@@ -168,9 +167,9 @@ def test_refresh_needs_restart(page, case):
         assert page.locator(".action-row.refresh-now").is_visible(), "Refresh now for a manager"
         assert css_hidden(page, ".interval-row:has(#interval-refresh)"), "without the interval"
         show_view(page, "cube")
-        page.locator(PAGE_PANEL).wait_for(state="visible")
-        dots_button(page.locator(PAGE_PANEL), own=True).click()
-        assert page.locator(PAGE_PANEL + " .cube-refresh-btn").is_visible(), "Refresh on the Cube's panel"
+        page.locator(CUBE_PAGE_PANEL).wait_for(state="visible")
+        dots_button(page.locator(CUBE_PAGE_PANEL), own=True).click()
+        assert page.locator(CUBE_PAGE_PANEL + " .cube-refresh-btn").is_visible(), "Refresh on the Cube's panel"
     finally:
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")

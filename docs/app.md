@@ -315,7 +315,6 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (`MainActivity.followBack`, which `doUpdateVisitedHistory` and `onPageFinished`
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
-  On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
   the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
@@ -327,7 +326,30 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
   Back, with the question open, is its Stay: the question closes, the settings
-  stay with their changes;
+  stay with their changes.
+  On a server's page (AP AppPages v1.4, Block 15; F1 to F3, D29-A) the
+  callback is on for every server's page (`shown` a server's origin, also
+  where nothing is behind it: the server opened at the app's start), off
+  where nothing is shown yet.
+  The app first asks the page, `web.evaluateJavascript` with the script
+  `window.MassimoParts && typeof MassimoParts.closeTop === "function" ?
+  MassimoParts.closeTop() : false`, one ask at a time, a late answer dropped by
+  a sequence number: `true` ends the Back (the ☰, a question or a dialog
+  closed, or a held box found, which stays open; the page's `closeTop` is the
+  web page's own, so a server of an older version answers `false`);
+  any other answer, or none within 1 s, goes on to the step.
+  The step goes back in the WebView's history where the page before the
+  current one is of the server's origin (a page of ☰ pushes its own entry);
+  where it is the list, or there is none, the Back would leave the server: the
+  first shows Android's toast "Press Back again for the server list" and arms
+  for two seconds from the answer, a second Back within them (timed at its
+  press) leaves, back into the list or, with none behind, loading it;
+  any change of the history and a Back that closed something disarm, and a
+  newer toast cancels the older.
+  After three `true` answers in a row, each within two seconds of the one
+  before, Back skips the ask while Backs keep coming within two seconds of the
+  one before, so that a page that always answers `true` cannot trap the user
+  (`ServerBack`);
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,
@@ -463,6 +485,8 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+`MassimoParts.reveal(on)` sets whether the dialog's password field offers its
+eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 
 ### The list's ☰
 
@@ -653,6 +677,8 @@ the page sees only what follows.
   with no new number (AP AppPages v1.1, Block 5), as `trade` did for version 9;
   so did the server field `opening` (AP AppPages v1.2, Block 12)
   and the pending step's `skew` (Block 13).
+  The probe result's `password_reveal` came within version 12 with no new
+  number (AP AppPages v1.4, Block 18).
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
@@ -746,6 +772,7 @@ the page sees only what follows.
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
+| `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -818,6 +845,20 @@ the app pinned what the user compared when the server was added, the
 certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
+
+### The links a server's page passes on
+
+A server's page is the server's own,
+so the app takes a link off it to Android only where it is the web,
+mail or a second factor's setup (AP AppPages v1.4, Block 19):
+`http`, `https`, `mailto` and `otpauth` (`Origins.externalScheme`);
+any other scheme (`javascript:`, `intent:`, `file:`) is dropped.
+An `otpauth:` link starts an `ACTION_VIEW` intent only for a tap,
+as the link that adds a server does (`Origins.handsOn`):
+never from a script alone or a redirect.
+Where no app on the phone takes it,
+the app's own toast `link_unhandled` says to enter the key shown on the page instead,
+and the page stays.
 
 ### The codes the server took
 
@@ -1536,6 +1577,10 @@ or once the app left the screen, the key is refused with `403 password_needed`,
 never `401` (AP KeyLife v1.3, D30-A).
 The app passes the refusal on in plain words, with its `code` and `params`;
 the connect page's Store login then asks for the password in its dialog,
+with the eye where the server's `/healthz` says so
+(`password_reveal` of the probe's answer of the address the password goes to,
+read at each opening, never stored, and none where no current answer says so;
+the field only shows or hides the eye, whatever its value, and loosens nothing),
 makes its proof (`proofStart`, `proofFinish`) and keeps again with it,
 which the key's request carries as `X-Massimo-Password-Proof`
 (AP MobileApp, D162-A),

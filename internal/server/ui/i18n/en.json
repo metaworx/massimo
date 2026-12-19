@@ -2314,7 +2314,7 @@
   "factor.qrAlt": "QR code that adds Massimo to your authenticator app",
   "factor.manual": "Or type this key into the app:",
   "factor.secret": "the key",
-  "factor.openApp": "Open in the authenticator app",
+  "factor.openApp": "Add to an authenticator app on this device",
   "factor.firstCode": "Then enter the 6-digit code the app shows.",
   "factor.endOthers": "End my other sessions and keys",
   "factor.endOthersHint": "Your other devices are signed out, and your API keys stop working.",
