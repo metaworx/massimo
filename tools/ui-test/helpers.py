@@ -2367,6 +2367,20 @@ def show_view(page, view):
     page.locator(VIEW_SECTION[view]).wait_for(state="visible")
 
 
+def show_view_again(page, view):
+    """The page of the main area that is shown already, shown again by the
+    page's own call (MassimoParts.pages.showView) and no click: the
+    viewshown event its loaders read again at, with nothing else done.
+    For a test that has a floating question open and needs it open
+    until what the page draws from its reads takes it away: a click
+    outside a floating box closes it (popup.ts), so show_view, which
+    clicks ☰ and its entry, closes the question at the click, before
+    the answer the test waits for has come, and a wait for "the
+    question gone" holds at once."""
+    page.evaluate(f"MassimoParts.pages.showView({view!r})")
+    page.locator(VIEW_SECTION[view]).wait_for(state="visible")
+
+
 # The fake Cube's panel in System settings → Cubes.
 CUBE_PANEL = "#cubes-list .cube-panel[data-serial='KEQ0000100']"
 # The same Cube's panel on its own page (Cube settings), and the route of its clock command.

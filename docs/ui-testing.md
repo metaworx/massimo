@@ -287,6 +287,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page signed in with given capabilities.
 - `show_view`:
   a view of the main area, opened as a user opens it.
+- `show_view_again`:
+  the view shown already, shown again by the page's own call, no click.
+  ("A view shown again, without a click")
 - `open_cube_panel`:
   System settings, Cubes, with the fake Cube's panel open.
 
@@ -2032,6 +2035,37 @@ the server's and the test's, in order,
   and `wait_held` on one list is asked again after `answer_all`
   or `release_settings` emptied it.
   A new helper of this shape takes its text as a required parameter.
+- **A view shown again, without a click** (`show_view_again` of `helpers.py`,
+  `test_the_restart_question_goes_when_the_restart_is_not_offered`):
+  a question that floats from its button (the restart's, the reboot's,
+  Update's) is closed by any click outside it (`popup.ts`),
+  and `show_view`, which clicks ☰ and its entry, is such a click.
+  A test that shows the page again, to have it read its answers anew,
+  and then waits for "the question gone",
+  waits for a state that held at the click, before the answer was drawn:
+  the wait returns at once, and the check after it
+  reads the page before the stub's answer has come.
+  `show_view_again(page, view)` calls the page's own `showView`
+  (the `viewshown` event its loaders read again at) and clicks nothing,
+  so that the question can only go with the answer.
+  The wait is then for all of what the answer draws, in one look:
+  the question gone and the button given up (the class `hidden`),
+  and the reason, or Take the reboot back, in its place.
+  The page draws them in one synchronous step,
+  and the failure's text reads the same parts when the wait gave up.
+  With the answer drawn 0.6 s late (a script that wraps the page's `fetch`,
+  for the proof alone), the old restart and reboot tests failed
+  ("the reason in its place", "the reboot that waits") in 390-de,
+  and the new ones passed in it.
+  The sweep of `tools/ui-test` for a script's `showView` in a test
+  that has a question open found four:
+  the restart and the reboot tests of `test_maint_updates.py`,
+  `test_software_keeps_a_selection_and_its_question_through_a_load`
+  and `test_maintenance_keeps_what_it_holds_through_its_reads`,
+  which had the raw call and take the helper.
+  The other calls of the form (a page a role may not open,
+  a page left and come back to, a card's own form)
+  are about the change of page itself and keep theirs.
 - **The password dialog settled** (`ask_from` of `helpers.py`, `ASKED_FROM`,
   `test_password_ask.py`):
   the dialog that `MassimoParts.askPassword` opens is open,
