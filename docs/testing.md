@@ -184,6 +184,10 @@ The rules:
   a UI test file starts from the recorded Cube
   and leaves the server it shares as it found it.
   What a test shows the page, it tells the page's reads, not the page alone.
+  Where its premise needs a property of a random draw,
+  as a name made of a suggested password's first characters needs its letters,
+  it hands the page the numbers (`STUB_RANDOM` of `test_password_suggest.py`),
+  and never builds on what the dice happened to give.
 - **Where the fake does less than a Cube, the fake learns it**,
   or the test names what it stands in for.
 - **The host's noise is the host's**:
@@ -359,6 +363,7 @@ the one value of a display that counts on, which shows for a second.
 | UI | `safe_route(page, pattern, handler)` | every route of a test's: a request still on its way when its page closes is let go | "One safe route" |
 | UI | `stub_for_life(page, pattern, answer, status, handler)`; `stub_integration_users(page)` | a stub of what the server does not have (an integration's user and its keys and identities): never removed, since a read of an open panel that is still on its way when the route goes meets the server's 404, which the guard fails | "A stub for the page's whole life" |
 | UI | an end of the page's own: a later read through the same route, a timer it has not set | that an action brought nothing | "Nothing came, against an end" |
+| UI | `ask_from(page, user)`; `frames(page)` after another call of a part, for its passive effect | the password dialog opened from a control of the page's own, before a step that moves the focus or reads it: the form's passive effect gives the field the focus a frame after the dialog is open, with no signal that it ran, so the wait is for the draws that carry it (`frames`), never for a time | "The password dialog settled" |
 
 ### The server's own traffic, or an earlier test's leftovers
 

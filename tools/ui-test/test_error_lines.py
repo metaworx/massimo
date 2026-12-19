@@ -12,7 +12,7 @@ dialogs' and forms' errors are checked where their tests make them
 (assert_error_x of the kit)."""
 import json
 
-from helpers import ASK_OPEN, assert_error_colour, assert_error_x, wait_until
+from helpers import ASK_OPEN, assert_error_colour, assert_error_x, frames, wait_until
 
 DIALOG = "dialog.password-ask"
 LINE = f"{DIALOG} .password-ask-error"
@@ -25,9 +25,14 @@ IDLE = """(s) => { const p = document.querySelector(s), text = p.querySelector('
 
 
 def ask_for(page, way):
-    """The password's dialog open, asking for the owner's password by way."""
+    """The password's dialog open, asking for the owner's password by way,
+    and settled as ask_from of the kit has it: its field visible and the
+    draws done, so that no late draw of the box lands in what a case does
+    next; the wait is for the draws, never for a time."""
     page.evaluate("(way) => { MassimoParts.askPassword({ user: 'owner', way }); }", way)
     assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    page.locator("#password-ask-new" if way == "first" else "#password-ask-input").wait_for(state="visible")
+    frames(page)
 
 
 def said(page, text):
