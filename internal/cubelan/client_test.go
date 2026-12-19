@@ -1671,8 +1671,9 @@ func TestAFailedReconnectIsALoss(t *testing.T) {
 
 	refuse.Store(true)
 	// Built by hand, not through Scale: the Reconnect with every dial refused
-	// runs until this context ends, a window the product waits out, which a
-	// slow runner only ends earlier.
+	// runs until this context ends, a window the product waits out; a slow
+	// runner fits fewer dials into it, and the AwaitN below waits for the
+	// two failed retries anyway.
 	rctx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if err := c.Reconnect(rctx); err == nil {

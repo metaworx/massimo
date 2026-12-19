@@ -97,8 +97,8 @@ func TestWatchSettings(t *testing.T) {
 		select {
 		case <-calls:
 			t.Fatalf("%s: a reload", what)
-		// Built by hand, not through Never: watchSettings has no look hook and
-		// no injectable ticker, so no end exists.
+		// Built by hand, not through Never: watchSettings reports a reload
+		// and never a look it took, so no event ends a quiet window.
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
@@ -150,8 +150,8 @@ func TestWatchSettingsFromTheStart(t *testing.T) {
 	select {
 	case <-calls:
 		t.Fatal("the edit made before the watch began: a second reload")
-	// Built by hand, not through Never: watchSettings has no look hook and no
-	// injectable ticker, so no end exists.
+	// Built by hand, not through Never: watchSettings reports a reload and
+	// never a look it took, so no event ends a quiet window.
 	case <-time.After(150 * time.Millisecond):
 	}
 }
