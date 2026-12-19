@@ -64,7 +64,7 @@ func startTurnClient(t *testing.T, opts Options) (*fakecube.Server, *testkit.Wat
 // (AP SendTurn).
 func TestSendWaitsForTheCommandInFlight(t *testing.T) {
 	t.Parallel()
-	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: 5 * time.Second})
+	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: testkit.Scale(5 * time.Second)})
 
 	srv.SetSilent(true)
 	from := lines.Mark()
@@ -99,7 +99,7 @@ func TestSendWaitsForTheCommandInFlight(t *testing.T) {
 // A Send waiting its turn ends with its context, and its line is never
 // written.
 func TestWaitingSendEndsWithItsContext(t *testing.T) {
-	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: 5 * time.Second})
+	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: testkit.Scale(5 * time.Second)})
 
 	srv.SetSilent(true)
 	from := lines.Mark()
@@ -112,7 +112,7 @@ func TestWaitingSendEndsWithItsContext(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting Send: %v, want the context's deadline", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testkit.Scale(time.Second) { // under the scaled reply timeout
 		t.Errorf("waiting Send returned after %v, its context ended after 50 ms", d)
 	}
 	srv.SetSilent(false)
@@ -132,7 +132,7 @@ func TestWaitingSendEndsWithItsContext(t *testing.T) {
 // drops, as the one in flight does.
 func TestWaitingSendEndsWhenTheConnectionDrops(t *testing.T) {
 	t.Parallel()
-	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: 5 * time.Second, Backoff: time.Minute})
+	srv, lines, c, ctx := startTurnClient(t, Options{ReplyTimeout: testkit.Scale(5 * time.Second), Backoff: time.Minute})
 
 	srv.SetSilent(true)
 	from := lines.Mark()
@@ -160,7 +160,7 @@ func TestWaitingSendEndsWhenTheConnectionDrops(t *testing.T) {
 func TestPollSkipsABusyLine(t *testing.T) {
 	t.Parallel()
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
-	srv, lines, c, ctx := startTurnClient(t, Options{PollInterval: 50 * time.Millisecond, ReplyTimeout: 2 * time.Second, Logger: logger})
+	srv, lines, c, ctx := startTurnClient(t, Options{PollInterval: 50 * time.Millisecond, ReplyTimeout: testkit.Scale(2 * time.Second), Logger: logger})
 
 	srv.SetSilent(true)
 	from := lines.Mark()

@@ -63,20 +63,17 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 	// the writer wrote what is pending. A Cube's own log would show the
 	// lines it keeps in memory before it has its row, with ids too.
 	var sn string
-	for deadline := time.Now().Add(testkit.Scale(15 * time.Second)); ; time.Sleep(50 * time.Millisecond) {
+	testkit.Eventually(t, "serve to store the fake Cube's connect", func() bool {
 		select {
 		case err := <-served:
 			t.Fatalf("serve ended before the stop: %v", err)
 		default:
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("serve did not store the fake Cube's connect")
-		}
 		var cubes []struct {
 			Serial string `json:"serial"`
 		}
 		if get("/api/v1/cubes", &cubes) != nil || len(cubes) != 1 || cubes[0].Serial == "" {
-			continue
+			return false
 		}
 		type line struct {
 			CubeSerial string `json:"cube_serial"`
@@ -84,14 +81,21 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 		var events []line
 		if get("/api/v1/log?kind=connected", &events) == nil && slices.ContainsFunc(events, func(e line) bool { return e.CubeSerial == cubes[0].Serial }) {
 			sn = cubes[0].Serial
-			break
+			return true
 		}
-	}
+		return false
+	}, testkit.For(15*time.Second), testkit.Every(50*time.Millisecond))
 
 	// The Cube goes away just before the stop: its disconnect is the last
-	// event, still waiting for the writer's batch when the stop comes.
+	// event, still waiting for the writer's batch when the stop comes. The
+	// cubes' list says the server has seen it go; the log is not read here.
 	fc.Close()
-	time.Sleep(100 * time.Millisecond)
+	testkit.Eventually(t, "serve to see the fake Cube go", func() bool {
+		var cubes []struct {
+			Connected bool `json:"connected"`
+		}
+		return get("/api/v1/cubes", &cubes) == nil && len(cubes) == 1 && !cubes[0].Connected
+	}, testkit.For(15*time.Second), testkit.Every(50*time.Millisecond))
 	// The request is in flight once the server holds it, reading the rest
 	// of its body, which it says with a 100 Continue; the rest comes once
 	// the stop has begun, which the closed listener shows: serve's log is
