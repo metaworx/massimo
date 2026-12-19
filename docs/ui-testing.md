@@ -80,9 +80,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until every message at the page's foot is drawn and placed
   and the column's transitions and animations have ended
   (the time line's, which starts anew at each tick, are not waited for),
-  before a test reads a card's box or colour;
+  before a test reads a card's box or colour, its rendered text,
+  or whether it shows;
   on a page whose clock is paused too, and on one without the column.
-  ("axe, with a message on the page")
+  ("axe, with a message on the page", "A message's words, not its rendered text")
 - `toasts_at_rest`:
   waits until the messages are placed (`toasts_placed`), nothing moves
   and none is guarded or shielded: the store's own state, never slept.
@@ -971,11 +972,20 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `toast_gone`:
   waits until no message is shown at the page's foot.
 - `toast_says`:
-  waits until a message at the foot has the text of a key in the page's language.
+  waits until a message at the foot has the text of a key in the page's language,
+  by the page's text, which a card has before it is drawn.
+  ("A message's words, not its rendered text")
 - `wait_toast`:
   waits until a message says a text, an error or not and of a kind where given,
-  and returns what it says, read at the same look,
-  since a message read goes by itself.
+  and returns what it says (`ToastWords`), read at the same look,
+  since a message read goes by itself;
+  by the page's text, which a card has before it is drawn.
+  ("A message's words, not its rendered text")
+- `ToastWords`:
+  what a message says, as `wait_toast` returns it:
+  a `str` of its words, title and text together,
+  with its `heading`, its `text`, the labels of its buttons (`actions`) and its `kind`.
+  ("A message's words, not its rendered text")
 - `close_toasts`:
   closes every message by its ×, which at 390 px covers what is under it,
   those that lie hidden in the pile too, pressing again for a card
@@ -1602,6 +1612,56 @@ Block 7):
   until the test lets it go),
   and shows that the card is neither at rest nor placed meanwhile
   and that axe finds nothing once it is let go.
+- **A message's words, not its rendered text**
+  (`wait_toast`, `ToastWords`, `toast_says` and `toasts_placed` of `helpers.py`,
+  the idioms list `toast_text.txt`, AP UiCleanup, Block 10):
+  a message is added as a card that waits (`waiting`, the store's word)
+  until it is drawn and measured, and its cell is hidden meanwhile
+  (`.toast-cell.waiting { visibility: hidden; }`):
+  for the first frames of every new card,
+  and for as long as the pointer on a preview holds arrivals back.
+  The card's text is in the page from the moment the card is,
+  but what is rendered of a hidden element is none:
+  Playwright's `inner_text()` reads `''` of it and `is_visible()` is false.
+  `wait_toast` and `toast_says` find the card by its text in the page
+  and return as soon as it is there;
+  `test_profile_failure_in_the_toast[390-en]` read the card's text by `inner_text()` after that
+  and had `''` on CI, where the line said `owner: the store is busy`,
+  and passed on its retry, which fails the run on purpose.
+  A test takes a card's words from where they are,
+  `wait_toast`'s `ToastWords` (the `str` of the whole message,
+  with `heading`, `text`, `actions` and `kind`), by the page's text:
+  no card need be drawn for it, so that it waits for nothing longer.
+  Where a test checks how a card looks, its box, its colour,
+  whether it shows or its rendered whitespace,
+  it waits for `toasts_placed` first, which returns once every card is drawn
+  (`arrivals_wait=True` where an arrival is held back on purpose).
+  That a message is not there is read by the page's text too
+  (`toast_cards(page, text).count()`, `toast_gone`):
+  a card not drawn yet is a message said.
+  The idioms guard counts the `inner_text` of a card's part in a test file,
+  so that every read of what a card says goes through `wait_toast`,
+  a locator's `wait_for()` before it or not.
+  The sweep of `tools/ui-test` for the shape found `test_users.py`
+  (`test_profile_failure_in_the_toast`), `test_discover.py`
+  (`test_search_held_then_answered`), `test_first_owner.py`
+  (`test_the_owner_is_told_what_was_set_up`:
+  the words, and its Show's look after `toasts_placed`)
+  and `test_connect.py` (`test_connect_ca_server_asks_no_certificate_question`,
+  which read `#toasts` as rendered for a text that is not to be there,
+  and so passed on `''`)
+  at risk, and `test_battery_words.py`, `test_notifications.py` and `test_toasts.py`
+  safe (a locator's `wait_for()` first), moved onto `wait_toast` for the one way;
+  the column's own tests (`test_toast_column.py`)
+  read after `settle`, `piled` or `toasts_placed`.
+  `test_a_new_card_has_its_words_before_it_has_rendered_text` reads the first look at a card
+  in the page's own task, where its text is there and its rendered text is none,
+  and `test_a_card_held_back_has_its_words_and_is_drawn_when_it_comes`
+  holds an arrival back by the pointer on a preview, where `wait_toast` has the words,
+  the rendered text is none, `toasts_placed` does not return,
+  and does once the pointer is off;
+  a `wait_toast` that reads the rendered text, or a `toasts_placed` that does not wait,
+  fails the second, and the style sheet without `visibility: hidden` fails both.
 - **A setting the page follows by an event**
   (`motion` of `test_toast_column.py`, `LATE_MEDIA`, AP UiCleanup, Block 10):
   the page follows the system's setting for motion
@@ -2460,6 +2520,10 @@ the server's and the test's, in order,
   its list, `removal_in_finally.txt`, is empty.
   One more counts `Axe()` made in a test file (AP UiCleanup, Block 10):
   its list, `axe_run.txt`, is empty ("axe, with a message on the page").
+  One more counts the rendered text of a message's card,
+  `inner_text` of a selector of the messages at the page's foot
+  or of a part of a card, in a test file:
+  its list, `toast_text.txt`, is empty ("A message's words, not its rendered text").
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

@@ -32,8 +32,10 @@ draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
 toast_gone, toast_says, wait_toast and close_toasts look at the messages
-at the page's foot and close them; reading_ms is how long reading a text
-takes, as the page times it.
+at the page's foot and close them, wait_toast returning what a message says
+by the page's text (ToastWords), which a card has before it is drawn, where
+its rendered text is none; reading_ms is how long reading a text takes, as
+the page times it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
@@ -3614,24 +3616,57 @@ def toast_gone(page):
 
 def toast_says(page, key, seconds=10):
     """Waits until a message at the page's foot has the text of key in the
-    page's language."""
+    page's language, by the page's text (textContent), which a card has
+    before it is drawn (ToastWords)."""
     return wait_until(page, "[...document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-text')]"
                       f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
+
+
+class ToastWords(str):
+    """What a message at the page's foot says, as wait_toast reads it: the
+    str is the words of the whole message, its title and its text one after
+    the other; heading (its .toast-title, "" where it has none) and text are
+    its parts, actions the labels of its buttons in their order, and kind its
+    kind (the card's data-kind). Every one is the page's text (textContent),
+    as the card has it from the moment it is added, drawn or not. The title is
+    the heading here, since str has a method of that name."""
+
+    def __new__(cls, message, heading, text, actions, kind):
+        words = super().__new__(cls, message)
+        words.heading, words.text, words.actions, words.kind = heading, text, actions, kind
+        return words
+
+
+# One look at the messages at the page's foot for the first that says text, an error where bad and none where not, and of kind where
+# it is not null: its words, by textContent (wait_toast).
+_TOAST_WORDS = """([text, bad, kind]) => {
+  const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>
+    (e.dataset.kind === 'error') === bad && (kind === null || e.dataset.kind === kind)
+    && e.querySelector('.toast-message').textContent.includes(text));
+  if (!card) return null;
+  const one = (sel) => { const e = card.querySelector(sel); return e ? e.textContent : ''; };
+  return { message: one('.toast-message'), heading: one('.toast-title'), text: one('.toast-text'),
+    actions: [...card.querySelectorAll('.toast-action')].map((e) => e.textContent), kind: card.dataset.kind };
+}"""
 
 
 def wait_toast(page, text="", bad=False, kind=None, seconds=5):
     """Waits until a message at the page's foot says text, in its title or
     its text, an error where bad and none where not, and of kind where
-    given, and returns its title and text, read at the same look: a message
-    read goes by itself."""
-    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
-          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
-          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
-          " return card ? card.querySelector('.toast-message').textContent : null; })()")
-    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
+    given, and returns its words (ToastWords), read at the same look: a
+    message read goes by itself. The words are the page's text
+    (textContent), which a card has from the moment it is added: the card
+    need not be drawn, and a new one is not, for the first frames, or for as
+    long as the pointer holds another card back. Its cell is hidden then
+    (visibility: hidden, `waiting`), and what Playwright reads of it by what
+    is rendered (inner_text, is_visible) is nothing. A test that checks what
+    a message says takes its words from here, never by inner_text; one that
+    checks how it looks, its box, its colour or whether it shows, waits for
+    toasts_placed first."""
+    ok, got = settled(page, lambda: page.evaluate(_TOAST_WORDS, [text, bad, kind]), lambda g: g is not None, seconds)
     cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
     assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
-    return got
+    return ToastWords(got["message"], got["heading"], got["text"], got["actions"], got["kind"])
 
 
 def show_toast(page, text, **opts):
