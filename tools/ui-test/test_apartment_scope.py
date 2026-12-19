@@ -370,24 +370,24 @@ def cube_calls(page):
     return [(m, u) for m, u in page.requests if CUBE_ROUTE.search(urlsplit(u).path)]
 
 
-def allowed_paths(name):
+def allowed_paths():
     """The paths of the API a user bounded by a stay may call once Block 10 has closed the rest (part 10e; AP Apartments v1.5, Block 10's
-    table), by mode: open (/healthz), public (the sign-in's), self (who is in, its settings, its push, sign-out), maker (the users: its own
-    name's routes stay allowed until part 10c moves them to /me/profile, which then removes them from this list), apartment (an apartment's
-    routes by its uid) and filtered (the log and its alerts, a command by its id)."""
+    table), by mode: open (/healthz), public (the sign-in's), self (who is in, its own account under /me/profile, its settings, its push,
+    sign-out), maker (the users' list alone: the page's calls on its own name moved to /me/profile in part 10c, so that none under
+    /users/{name} is allowed, and no stay holds one for another user), apartment (an apartment's routes by its uid) and filtered (the log and its alerts, a command by its id)."""
     return [re.compile(x) for x in (
         r"/healthz",
         r"/api/v1/(login|key-statements|server-proof|tokens/revoke)(/.*)?",
         r"/api/v1/(me|logout)(/.*)?", r"/api/v1/push/vapid",
-        rf"/api/v1/users(/{re.escape(name)}(/.*)?)?",
+        r"/api/v1/users",
         r"/api/v1/apartments/[^/]+(/.*)?",
         r"/api/v1/log", r"/api/v1/log/alerts(/[^/]+/settle)?", r"/api/v1/commands/[^/]+",
     )]
 
 
-def paths_allowed(page, name):
+def paths_allowed(page):
     """Asserts that every request of the page to the API is on the allowed list (allowed_paths) and says which is not."""
-    ok = allowed_paths(name)
+    ok = allowed_paths()
     off = [(m, urlsplit(u).path) for m, u in page.requests if ("/api/v1/" in urlsplit(u).path or urlsplit(u).path.endswith("/healthz"))
            and not any(r.fullmatch(urlsplit(u).path) for r in ok)]
     assert not off, f"requests to routes a scoped user may not call: {off}"
@@ -406,7 +406,7 @@ def one_poll(page):
     assert wait_until(page, f"+state.lastPoll > {before}", 10), "the poll ran"
 
 
-def scoped_page_reads_no_cube(page, case_name, name):
+def scoped_page_reads_no_cube(page, case_name):
     """What the page of a scoped user does at its start, in a poll, on the log page and with System info's address: asks for no Cube
     route, takes no Cube's ticket, opens no Cube stream, hides System info and the Cube's settings, and reads the log through /log."""
     assert not cube_calls(page), f"{case_name}: the start reads no Cube route: {cube_calls(page)}"
@@ -435,7 +435,7 @@ def scoped_page_reads_no_cube(page, case_name, name):
         assert not page.locator("#log-cubes").is_visible(), f"{case_name}: the log has no Cube choice"
         one_poll(page)
         assert not cube_calls(page), f"{case_name}: the log reads no Cube route: {cube_calls(page)}"
-        paths_allowed(page, name)
+        paths_allowed(page)
     finally:
         page.clock.resume()
 
@@ -454,9 +454,36 @@ def test_a_guest_in_its_apartment_reads_no_cube_route(new_context, guard, watch,
         "the guest is in its apartment, its stream open"
     apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
     assert len(apartment_tickets(page)) == 1, f"the apartment's stream is the one stream: {apartment_tickets(page)}"
-    scoped_page_reads_no_cube(page, "in an apartment", s.name)
+    scoped_page_reads_no_cube(page, "in an apartment")
     assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
     assert apartment_tile(page, s.rooms[0]["room_uid"]).count() == 1, "the apartment's room is still shown"
+
+
+def test_a_guests_my_profile_goes_through_me_profile(new_context, guard, watch, case, after_pages):
+    """A guest with a current stay opens My profile, which reads its record, sessions and keys, identities and second factor, and changes
+    its password, the registration and the record sent: every call of the account is under /api/v1/me/profile, none under
+    /api/v1/users/{name}, and every request of the page is on the allowed list (AP Apartments v1.5, Block 10, part 10c)."""
+    s = Set(case, after_pages)
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    show_view(page, "profile")
+    page.locator("#profile-tokens li[data-id]").first.wait_for()
+    page.locator("#me-factor-title").click()
+    page.locator("#me-factor-on").wait_for()
+    page.locator("#me-password summary").click()
+    page.locator("#me-current").fill(GUEST_PASSWORD)
+    page.locator("#me-new").fill("amber-window-kettle")
+    page.locator("#me-again").fill("amber-window-kettle")
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/me/profile")) as saved:
+        page.locator("#me-password-form button[type=submit]").click()
+    assert saved.value.status == 200, "the password is changed"
+    mine = {(m, urlsplit(u).path) for m, u in page.requests if urlsplit(u).path.startswith("/api/v1/me/profile")}
+    for want in (("GET", "/api/v1/me/profile"), ("GET", "/api/v1/me/profile/tokens"), ("GET", "/api/v1/me/profile/identities"),
+                 ("GET", "/api/v1/me/profile/second-factor"), ("POST", "/api/v1/me/profile/register"), ("PUT", "/api/v1/me/profile")):
+        assert want in mine, f"{want} among {sorted(mine)}"
+    own = [(m, urlsplit(u).path) for m, u in page.requests if f"/api/v1/users/{s.name}" in u]
+    assert not own, f"the guest's page called its own account under /users: {own}"
+    paths_allowed(page)
 
 
 def test_a_guest_with_no_current_stay_reads_no_cube_route(new_context, guard, watch, case, after_pages):
@@ -469,7 +496,7 @@ def test_a_guest_with_no_current_stay_reads_no_cube_route(new_context, guard, wa
     assert not apartment_tickets(page), "no stream of any kind"
     assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
     assert not page.locator("#cube-menu").is_visible(), "the Cube choice has nothing to choose from and is not shown"
-    scoped_page_reads_no_cube(page, "with no stay", s.name)
+    scoped_page_reads_no_cube(page, "with no stay")
     assert page.evaluate("MassimoParts.pages.shown()") == "log", "the log is the page shown"
 
 

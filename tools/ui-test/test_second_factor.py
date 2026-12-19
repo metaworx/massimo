@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, password_user, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -373,12 +373,6 @@ def factor_of(name):
     return api_call("GET", f"api/v1/users/{name}/second-factor")
 
 
-def with_password(name):
-    """A user made anew with a password and no second factor."""
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
-
-
 def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
     """Turn on shows the new secret as a QR code, as text in groups of
     four and as a link; a wrong first code is said and changes nothing; the
@@ -387,7 +381,7 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
     copied, and gone once kept."""
     name = user_name(case, "on")
     try:
-        with_password(name)
+        password_user(name)
         key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["id"]
         watch.expected += [("/second-factor", 403)]
         page = at_my_factor(new_context, guard, watch, name)
@@ -445,7 +439,7 @@ def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, 
     that follows the change fails: the page keeps who was in."""
     name = user_name(case, "me")
     try:
-        with_password(name)
+        password_user(name)
         watch.expected += [("/api/v1/me", 503)]
         page = at_my_factor(new_context, guard, watch, name)
         page.locator("#me-factor-on").click()
@@ -984,7 +978,7 @@ def test_my_profile_has_the_provider_switch(new_context, case, watch, guard, aft
     try:
         _, codes = factor_user(name)
         page = own_page(new_context, guard, watch, ready="card")
-        safe_route(page, f"**/api/v1/users/{name}/identities", lambda route: route.fulfill(status=200, content_type="application/json", body=account))
+        safe_route(page, "**/api/v1/me/profile/identities", lambda route: route.fulfill(status=200, content_type="application/json", body=account))
         password_given(page, name)
         page.locator("#login-code").fill(codes[0])
         page.locator(SUBMIT).click()
@@ -1017,7 +1011,7 @@ def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guar
     name = user_name(case, "slow")
     gone = json.dumps({"error": "no second factor is being set up here", "code": "2fa_enrol_not_started"})
     try:
-        with_password(name)
+        password_user(name)
         watch.expected += [("/second-factor", 409)]
         page = at_my_factor(new_context, guard, watch, name)
         page.locator("#me-factor-on").click()

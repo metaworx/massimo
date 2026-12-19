@@ -25,7 +25,7 @@ NEW = "#me-new"
 
 def profile_shown(page, name="owner"):
     """My profile shown, its user and its sessions and keys read."""
-    with request_taken(page, f"/api/v1/users/{name}/tokens"), request_taken(page, "/api/v1/users/" + name):
+    with request_taken(page, "/api/v1/me/profile/tokens"), request_taken(page, "/api/v1/me/profile"):
         show_view(page, "profile")
     page.locator(NAME).wait_for()
 
@@ -51,7 +51,7 @@ def test_my_profile_keeps_what_is_typed_when_shown_again(page, case):
     sels = [NAME, "#profile-name button[type=submit]", NEW, "#profile-tokens input[name=label]", "#profile-tokens .create-key"]
     mark(page, sels)
     writes = []
-    page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/api/v1/users/" in r.url else None)
+    page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and ("/api/v1/users/" in r.url or "/api/v1/me/profile" in r.url) else None)
     show_view(page, "tiles")
     profile_shown(page)
     assert replaced(page, sels) == [], f"the same elements after the read: {replaced(page, sels)}"
@@ -140,7 +140,7 @@ def test_a_late_read_of_my_profile_reaches_nothing_of_the_next_user(new_context,
     ends; let go once the operator is in, it draws nothing of the owner."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     held = []
-    hold(page, "**/api/v1/users/owner", "GET", held, [])
+    hold(page, "**/api/v1/me/profile", "GET", held, [])
     try:
         show_view(page, "profile")
         assert wait_held(page, held), "the user asked for"
@@ -153,7 +153,7 @@ def test_a_late_read_of_my_profile_reaches_nothing_of_the_next_user(new_context,
         assert page.locator("#profile-tokens li").count() == 0, "nor any session or key"
         assert page.evaluate("document.getElementById('profile-msg').textContent") == "", "nor a message"
     finally:
-        page.unroute("**/api/v1/users/owner")
+        page.unroute("**/api/v1/me/profile")
 
 
 def test_the_app_names_a_linked_account_by_its_provider(new_context, case, watch, guard, provider):

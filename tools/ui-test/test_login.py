@@ -1054,7 +1054,7 @@ def test_profile_marks_a_key(new_context, case, watch, guard):
         def redrawn_unmarked(change, what):
             """change reads My profile's keys again, which its part draws in
             place (AP UiParts, Block 13); then none is marked."""
-            with taken(at, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users/operator/tokens")):
+            with taken(at, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/profile/tokens")):
                 change()
             frames(at)
             assert at.locator(f"#profile-tokens li[data-id='{last}']").count() == 1, f"the keys drawn again: {what}"

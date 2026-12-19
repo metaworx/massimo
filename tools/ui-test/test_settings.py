@@ -99,7 +99,7 @@ def test_my_profile_changes_the_own_display_name(page, case):
     name.fill("Owner " + case.lang)
     assert save.is_enabled(), "a changed name turns Save on"
     held, sent = [], []
-    hold(page, "**/api/v1/users/owner", "PUT", held, sent)
+    hold(page, "**/api/v1/me/profile", "PUT", held, sent)
     try:
         save.click()
         assert wait_held(page, held), "the PUT is sent"
@@ -108,7 +108,7 @@ def test_my_profile_changes_the_own_display_name(page, case):
         for route in held:
             route.continue_()
     finally:
-        unhold(page, "**/api/v1/users/owner", held)
+        unhold(page, "**/api/v1/me/profile", held)
     assert wait_until(page, "!document.getElementById('profile-msg').classList.contains('hidden')", 5), "it says it saved"
     assert api_call("GET", "api/v1/users/owner")["display_name"] == "Owner " + case.lang, "the server has it"
     api_call("PUT", "api/v1/users/owner", {"display_name": was})

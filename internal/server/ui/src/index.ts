@@ -62,7 +62,7 @@ import { forgetRepairs } from "./shared/repair";
 import { forgetLives } from "./shared/lives";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
-import { loadIdentities, userPath } from "./shared/account";
+import { accountPath, loadIdentities } from "./shared/account";
 import { setWebHost } from "./shared/host";
 import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
@@ -125,6 +125,8 @@ export interface MassimoParts {
   session(): number;
   /** Whether the number a plain load took is still the session's: an answer after a sign-out does nothing (UiParts D212). */
   stillSession(n: number): boolean;
+  /** The path of a call on a user's account (shared/account.ts accountPath): login.js sends its password registration and upgrade through it (AP Apartments v1.5, Block 10, part 10c). */
+  accountPath(name: string, rest?: string, own?: boolean): string;
   /** The reader of what more than one plain load asks for, so that none asks while its read is on the way (shared/burst.ts): app.js' devices' configurations and Cubes' daylight-saving rules, providers.js' providers. */
   sharedReader: typeof sharedReader;
   /**
@@ -210,7 +212,7 @@ setWebHost({
     loadMe();
   },
   setFirstPassword: async (user, password) => {
-    await apiRequest("PUT", userPath(user), await registerPassword(user, password));
+    await apiRequest("PUT", accountPath(user), await registerPassword(user, password));
   },
   providers: async (user) => {
     const [ids, enabled] = await Promise.all([loadIdentities(user), loadLoginProviders()]);
@@ -244,6 +246,7 @@ register("serverEvent", (ev: ServerEvent) => {
 });
 register("session", session);
 register("stillSession", stillSession);
+register("accountPath", accountPath);
 register("sharedReader", sharedReader);
 register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped

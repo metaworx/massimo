@@ -1090,8 +1090,7 @@ FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z",
 def factor_off(page):
     """My profile's second factor on (its reads stubbed, so that nothing is
     stored), Turn off chosen, its question open."""
-    name = page.evaluate("state.me.user.name")
-    reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
+    reads_of(page).change("**/api/v1/me/profile", lambda body: dict(body, has_password=True, second_factor=True))
     safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
     show_view(page, "tiles")
     personal("profile")(page)
@@ -1142,8 +1141,7 @@ def device_menu(page):
 def identity_menu(page):
     """My profile with a linked account stubbed, its menu ⋯ open
     (AP Dropdowns v1.3, Block 11), the focus on Remove."""
-    name = page.evaluate("state.me.user.name")
-    constant(page, f"**/api/v1/users/{name}/identities", IDENTITY_STUB)
+    constant(page, "**/api/v1/me/profile/identities", IDENTITY_STUB)
     show_view(page, "tiles")
     personal("profile")(page)
     row = page.locator("#profile-identities .user-identities li[data-id='990003']")

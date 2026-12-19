@@ -218,7 +218,7 @@ def test_change_password_and_second_factor_share_one_fold(new_context, case, wat
             {"secret": "ABCD EFGH IJKL MNOP", "uri": "otpauth://totp/Massimo:test?secret=ABCDEFGHIJKLMNOP", "qr": "data:image/svg+xml;base64,PHN2Zy8+",
              "expires_at": "2099-01-01T00:00:00Z"}))
 
-    stubbed = "**/api/v1/users/operator/second-factor"
+    stubbed = "**/api/v1/me/profile/second-factor"
     routed = safe_route(page, stubbed, begin)
     for fold, address in (("#me-password", "#profile?password"), ("#me-factor", "#profile?factor")):
         assert not page.locator(fold).evaluate("(d) => d.open"), f"{fold}: closed before the address"

@@ -10,7 +10,7 @@ own, removed at the end."""
 import datetime
 
 from conftest import api_call, keys_only_page
-from helpers import (FACTOR_PASSWORD, TOAST, frames, has_focus, open_fold, own_page, page_text, remove_user, settled, show_view, sign_in, toast_says,
+from helpers import (FACTOR_PASSWORD, TOAST, password_user, frames, has_focus, open_fold, own_page, page_text, remove_user, settled, show_view, sign_in, toast_says,
                      wait_until)
 
 OTHER = "amber-window-kettle"
@@ -59,8 +59,7 @@ def test_the_badge_and_a_change_taken_or_refused(new_context, case, watch, guard
     holds. A change with a wrong current password keeps the section open
     with the line, and shows no message."""
     name = f"date-{case.width}-{case.lang}"
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+    password_user(name)
     try:
         first = changed_at(name)
         at = datetime.datetime.fromisoformat(first.replace("Z", "+00:00"))

@@ -203,7 +203,7 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard, watch, after_
         assert user["auth_version"] == 2 and user["has_password"], f"upgraded: {user}"
         crossed = [u for _, u, body in posts if "old-pass" in body]
         assert len(crossed) == 1 and crossed[0].endswith("/api/v1/login"), f"the password crosses once, at the upgrade: {crossed}"
-        assert any(m == "PUT" and u.endswith(f"/api/v1/users/{name}") and '"record"' in body for m, u, body in posts), "the record is sent"
+        assert any(m == "PUT" and u.endswith("/api/v1/me/profile") and '"record"' in body for m, u, body in posts), "the record is sent"
         posts.clear()
         assert sign_in_in(page, name, "old-pass"), "the next sign-in"
         assert not [u for _, u, _ in posts if u.endswith("/api/v1/login")], "by OPAQUE alone"

@@ -532,7 +532,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages
                 return route.continue_()
             put.append(json.loads(route.request.post_data or "{}"))
             route.fulfill(status=200, content_type="application/json", body="{}")
-        safe_route(page, f"**/api/v1/users/{name}", user)
+        safe_route(page, "**/api/v1/me/profile", user)
         page.evaluate(STUB_REGISTER)
         try:
             page.locator("#me-password-form button[type=submit]").click()
@@ -543,7 +543,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages
             says_next(page, "me-new", "words", "after the save, a new start")
         finally:
             page.evaluate(REAL_REGISTER)
-            page.unroute(f"**/api/v1/users/{name}")
+            page.unroute("**/api/v1/me/profile")
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -1231,7 +1231,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    safe_route(page, "**/api/v1/users/owner", user)
+    safe_route(page, "**/api/v1/me/profile", user)
     page.evaluate(STUB_REGISTER)
     try:
         dice_of(page, "me-new").click()
@@ -1245,7 +1245,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
         assert page.evaluate(EYE_STATE, "me-new")["type"] == "password", "a password's field"
     finally:
         page.evaluate(REAL_REGISTER)
-        page.unroute("**/api/v1/users/owner")
+        page.unroute("**/api/v1/me/profile")
     close_fold(page, "#me-password")
     show_view(page, "tiles")
 

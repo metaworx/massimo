@@ -39,7 +39,7 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactorSecret } from "../api";
-import { loadIdentities, userPath } from "../shared/account";
+import { accountPath, loadIdentities } from "../shared/account";
 import { Modal } from "../shared/dialog";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { FormFooter } from "../shared/field";
@@ -217,7 +217,7 @@ function Content({ a }: { a: Asking }) {
   const codeIsPassword = async () =>
     !m?.user?.has_password && !(m?.password_until && Date.parse(m.password_until) > Date.now()) && !(await loadIdentities(name)).length;
   const start = async (body?: { code: string }, proof?: string) => {
-    const secret = await api<SecondFactorSecret>("POST", userPath(name) + "/second-factor", body, proof ? { "X-Massimo-Password-Proof": proof } : undefined);
+    const secret = await api<SecondFactorSecret>("POST", accountPath(name, "/second-factor"), body, proof ? { "X-Massimo-Password-Proof": proof } : undefined);
     setAt({ at: "enrol", secret });
   };
   const setUp = () => run(async () => {
@@ -241,7 +241,7 @@ function Content({ a }: { a: Asking }) {
   const confirm = async (code: string, endOthers: boolean) => {
     keeping.value = true;
     try {
-      const on = await api<{ recovery_codes: string[]; end_failed?: boolean }>("PUT", userPath(name) + "/second-factor", { code, end_others: endOthers });
+      const on = await api<{ recovery_codes: string[]; end_failed?: boolean }>("PUT", accountPath(name, "/second-factor"), { code, end_others: endOthers });
       setAt({ at: "codes", codes: on.recovery_codes, endFailed: !!on.end_failed });
       unlocked().catch(() => {});
     } catch (e) {

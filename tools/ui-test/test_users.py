@@ -389,8 +389,8 @@ def test_profile_failure_in_the_toast(page, case, watch):
     Fails on the page before: the line alone."""
     other = api_call("POST", "api/v1/users/owner/tokens", {"label": f"ui-test-profile-toast-{case.width}-{case.lang}"})
     taken = api_call("POST", "api/v1/users/owner/tokens", {"label": f"ui-test-profile-taken-{case.width}-{case.lang}"})
-    path = f"**/api/v1/users/owner/tokens/{other['id']}"
-    watch.expected.append((f"/api/v1/users/owner/tokens/{other['id']}", 503))  # the refusal is the test's
+    path = f"**/api/v1/me/profile/tokens/{other['id']}"
+    watch.expected.append((f"/api/v1/me/profile/tokens/{other['id']}", 503))  # the refusal is the test's
     routed = safe_route(page, path, lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "the store is busy"}')
                         if route.request.method == "DELETE" else route.fallback())
     try:
@@ -951,7 +951,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard, after_p
         assert form.locator("input[name=idle_exempt]").count() == 0, "Change…: no Keep while unused"
         # the user's own end date, moved signed in, is taken (D4-A)
         form.locator(".token-end-input").fill("2031-02-03T12:30")
-        with page.expect_response(lambda r: r.request.method == "PUT" and f"/users/{name}/tokens/" in r.url and r.status == 200):
+        with page.expect_response(lambda r: r.request.method == "PUT" and "/me/profile/tokens/" in r.url and r.status == 200):
             form.locator("button[type=submit]").click()
         row.locator(".token-end").wait_for()
         # a key with an end date: no No end, no date after it (D10-A)

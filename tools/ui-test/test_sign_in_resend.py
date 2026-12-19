@@ -368,8 +368,8 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
     Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", answer=ok)
-    Refusal(page, "**/api/v1/users/operator/register", "POST")
-    Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
+    register = Refusal(page, "**/api/v1/me/profile/register", "POST")
+    record = Refusal(page, "**/api/v1/me/profile", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
     prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     page.locator(AUTO_TILE).first.locator(".mode-auto").click()
@@ -401,6 +401,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     assert len(prefs.sent) == 1, f"the operator's poll is not sent again: {len(prefs.sent)}"
     assert page.evaluate("state.settings.poll") != 37, "the owner does not get the operator's poll"
     assert not shows_not_sent(page, case), "the page tells the owner nothing of the operator's writes"
+    assert len(register.sent) == 1 and len(record.sent) == 0, f"the password change is not sent again: {register.sent}, {record.sent}"
     open_personal_page(page)
     assert not page.evaluate(said, "me-password-msg"), "nor the password form"
     clear_preferences()

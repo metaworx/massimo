@@ -274,7 +274,7 @@ def check_profile(page, name):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    safe_route(page, f"**/api/v1/users/{name}", user)
+    safe_route(page, "**/api/v1/me/profile", user)
     page.evaluate(STUB_REGISTER)
     out, stop = user_writes(page)
     try:
@@ -303,7 +303,7 @@ def check_profile(page, name):
     finally:
         stop()
         page.evaluate(REAL_REGISTER)
-        page.unroute(f"**/api/v1/users/{name}")
+        page.unroute("**/api/v1/me/profile")
 
 
 def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages):
@@ -1442,7 +1442,7 @@ def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case, after_pag
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    safe_route(page, f"**/api/v1/users/{name}", user)
+    safe_route(page, "**/api/v1/me/profile", user)
     try:
         version = page.evaluate("""async ([name, token]) => {
           const session = { token, upgrade: "proof", user: { name, auth_version: 1 } };
@@ -1452,5 +1452,5 @@ def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case, after_pag
         assert version == 2 and len(put) == 1 and put[0].get("record") and put[0].get("proof") == "proof", \
             f"the short password registered and sent: {version}, {put}"
     finally:
-        page.unroute(f"**/api/v1/users/{name}")
+        page.unroute("**/api/v1/me/profile")
         after_pages(lambda: remove_user(name))

@@ -3163,12 +3163,13 @@ def test_server_page_this_devices_key(new_context, case, watch, guard):
         status = {"can": True, "user": "operator", "ask": "start", "plain": False, "key_id": key["id"]}
         page = own_page(new_context, guard, watch, app={"status": status}, bridge_token=None, more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 1500}}, address=f"#profile?key={gone['id']}", fresh_preferences=True)
         order = []
-        page.on("request", lambda r: order.append(r.method + " " + r.url.split("/api/v1/")[-1]) if "/users/operator/tokens" in r.url else None)
+        page.on("request", lambda r: order.append(r.method + " " + r.url.split("/api/v1/")[-1]) if "/users/operator/tokens" in r.url or "/me/profile/tokens" in r.url else None)
         sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the toast, the row
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
         row.wait_for(timeout=scaled_ms(10))
         wait_toast(page, REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']), kind="info")
         assert order and order[0] == f"DELETE users/operator/tokens/{gone['id']}", f"the list read after the sign-in's revoke: {order}"
+        assert "GET me/profile/tokens" in order[1:], f"the list read through /me/profile: {order}"
         assert page.locator(f"#profile-tokens li[data-id='{gone['id']}']").count() == 0, "the key revoked is not listed"
         assert page.locator("#profile-tokens li.token-marked").count() == 0, "nor marked"
         assert page.evaluate("location.hash") == "#profile", "the key dropped from the address"

@@ -492,7 +492,7 @@ def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
     nothing, Yes revokes."""
     label = f"ui-test-ask-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
-    sent = sent_requests(page, "DELETE", "**/api/v1/users/owner/tokens/*")
+    sent = sent_requests(page, "DELETE", "**/api/v1/me/profile/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
@@ -520,7 +520,7 @@ def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_page
     in view as what is typed makes the form longer."""
     label = f"ui-test-keep-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
-    sent = sent_requests(page, "PUT", "**/api/v1/users/owner/tokens/*")
+    sent = sent_requests(page, "PUT", "**/api/v1/me/profile/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
@@ -568,7 +568,7 @@ def test_a_keys_change_stays_while_it_saves(page, case, after_pages):
     beside it; the save failed, the box is still there with what was typed,
     and they are on again."""
     key = own_key(after_pages, f"ui-test-saving-{case.width}-{case.lang}")
-    url = f"**/api/v1/users/owner/tokens/{key['id']}"
+    url = f"**/api/v1/me/profile/tokens/{key['id']}"
     held, sent = [], []
     hold(page, url, "PUT", held, sent)
     try:

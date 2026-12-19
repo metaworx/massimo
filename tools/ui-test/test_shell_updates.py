@@ -58,14 +58,14 @@ READS = (
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
                "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
-    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
+    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
     ("tiles", ROOMS_SHOWN),
     ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
-    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
+    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1}),
     ("tiles", ROOMS_SHOWN),
 )
@@ -674,7 +674,7 @@ def test_no_read_of_my_profile_while_signing_out(new_context, case, watch, guard
         wait_rooms(page)
         assert wait_until(page, "i18n.lang === 'fr' && !I18N.de", 5), "the page in French, German not loaded"
         users = []
-        page.on("request", lambda r: users.append(r.url) if "/api/v1/users/" in r.url else None)
+        page.on("request", lambda r: users.append(r.url) if "/api/v1/users/" in r.url or "/api/v1/me/profile" in r.url else None)
         held, sent = [], []
         hold(page, "**/ui/i18n/de.json", "GET", held, sent)
         try:

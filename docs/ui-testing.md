@@ -408,6 +408,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the users and keys a test makes**
 
+- `password_user`:
+  a user made anew with a password and no second factor, of version 1 until
+  its first sign-in.
 - `remove_user`:
   a user the test made, gone again.
   ("The near-copies of helpers")
@@ -685,6 +688,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FakeProvider`:
   an OIDC provider that signs in whoever comes.
   ("The helpers the test files shared")
+- `back_at_page`:
+  whether a navigation is the page's again, back from a sign-in provider.
 
 **helpers.py, the password's eye and reopened card**
 

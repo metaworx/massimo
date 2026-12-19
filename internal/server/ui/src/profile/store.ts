@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/profile/store.ts
  *
  * What My profile is drawn from: the signed-in user as the last read
- * that went through gave it (GET /api/v1/users/{name}, each time the
+ * that went through gave it (GET /api/v1/me/profile, each time the
  * personal page is shown and after each change made here), the enabled
  * sign-in providers for its Link buttons, the counter at which its
  * sessions, keys and identities are read again, a link come back from a

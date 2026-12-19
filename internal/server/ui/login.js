@@ -784,7 +784,7 @@ async function upgradePassword(session, password) {
   try {
     const body = await registerPassword(name, password, session.token);
     body.proof = session.upgrade;
-    await apiRequest("PUT", "api/v1/users/" + encodeURIComponent(name), body, { token: session.token });
+    await apiRequest("PUT", MassimoParts.accountPath(name, "", true), body, { token: session.token });
     session.user.auth_version = 2;
   } catch (e) {
     // still of version 1
@@ -799,7 +799,7 @@ async function upgradePassword(session, password) {
 async function registerPassword(name, password, token) {
   const opaque = await opaqueModule();
   const reg = opaque.client.startRegistration({ password });
-  const path = "api/v1/users/" + encodeURIComponent(name) + "/register";
+  const path = MassimoParts.accountPath(name, "/register", !!token);
   const request = { request: reg.registrationRequest };
   const answer = token ? await apiRequest("POST", path, request, { token }) : await api("POST", path, request);
   const done = opaque.client.finishRegistration({

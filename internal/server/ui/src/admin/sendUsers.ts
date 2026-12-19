@@ -22,7 +22,7 @@
  */
 
 import type { User } from "../api";
-import { type Run, userPath } from "../shared/account";
+import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
 import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
@@ -156,7 +156,7 @@ export function saveUser(u: User, body: Record<string, unknown>, password: strin
       if (current !== null) Object.assign(body, await currentPassword(u, current));
       Object.assign(body, await registerPassword(u.name, password));
     }
-    return confirmed((q) => api("PUT", userPath(u.name) + q, body));
+    return confirmed((q) => api("PUT", accountPath(u.name) + q, body));
   };
   return run(u.name, send, t("users.saved", { name: u.name })).then((ok) => {
     if (ok && password && isMe(u.name)) loadMe();
@@ -188,7 +188,7 @@ async function showCode(name: string, got: Given | null | undefined): Promise<vo
 export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean> {
   let left = false;
   return run(u.name, async () => {
-    const got = await api<Given & { revoke_failed?: boolean }>("DELETE", userPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
+    const got = await api<Given & { revoke_failed?: boolean }>("DELETE", accountPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
     left = !!got?.revoke_failed;
     await showCode(u.name, got);
   }, () => t(left ? "users.secondResetKeysLeft" : "users.secondReset", { name: u.name }));
@@ -201,7 +201,7 @@ export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean
  */
 export function makeCode(u: User, replacesPassword: boolean): Promise<boolean> {
   return run(u.name, async () => {
-    await showCode(u.name, await api<Given>("POST", userPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword }));
+    await showCode(u.name, await api<Given>("POST", accountPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword }));
   }, t("users.codeMade", { name: u.name }));
 }
 

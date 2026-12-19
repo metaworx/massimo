@@ -2942,6 +2942,14 @@ def sessions_of(user):
 
 # --- the users and keys a test makes -------------------------------------
 
+def password_user(name, role="operator", password=None):
+    """A user made anew with a password (FACTOR_PASSWORD by default) and no second factor; of version 1 until its first sign-in. The test
+    removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password or FACTOR_PASSWORD})
+
+
 def remove_user(name):
     """A user the test made, gone again; none is fine (a 404)."""
     from conftest import api_call  # conftest imports this file
@@ -3071,8 +3079,7 @@ def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
     (enrol_factor); (its secret, its recovery codes). The test removes the
     user (remove_user)."""
     from conftest import api_call  # conftest imports this file
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
+    password_user(name, role, password)
     session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
     got = enrol_factor(name, session, password=password)
     api_call("POST", "api/v1/logout", token=session)
@@ -4335,6 +4342,12 @@ OIDC_CLIENT_ID = "massimo-ui-test"
 
 
 OIDC_SECRET = "ui-test-secret"
+
+
+def back_at_page(url):
+    """Whether a navigation is the page's again, back from a provider (the callback is a redirect, which the browser does not stop at)."""
+    from conftest import URL  # conftest imports this file
+    return url.startswith(URL.rstrip("/") + "/") and "/api/" not in url
 
 
 class FakeProvider:
