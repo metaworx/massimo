@@ -76,8 +76,8 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { app, readApp, toServers } from "../shared/app";
-import { ResultLine } from "../shared/badge";
+import { app, appOld, readApp, toServers } from "../shared/app";
+import { Notice, ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
 import { hid } from "../shared/cls";
 import { Select } from "../shared/field";
@@ -342,6 +342,7 @@ export function Card() {
     <>
       <BrandName />
       <ServerLine />
+      {appOld.value && <Notice id="login-app-old" cls="app-old small" role="note" text={t("notice.appOld")} />}
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>

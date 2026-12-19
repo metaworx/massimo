@@ -14,6 +14,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -104,11 +107,15 @@ func runServe(args []string) error {
 	// option being the settings file's and no setting of the store.
 	keyInBackups, _ := newSwitchFlag("key-in-backups", env.KeyInBackups, os.Getenv(env.KeyInBackups))
 	fs.Var(keyInBackups, "key-in-backups", "put the key file, identity.key, into the server's backups, so that a restore on a new box needs no other copy of it; without it a backup holds none, the key file is kept elsewhere, and a log warning says so once (default "+env.KeyInBackups+", "+switchHelp("key-in-backups")+"; else off)")
+	// Hidden from -h (the usage below leaves it out): a test server's
+	// app_contract.min of /healthz (AP AppPages v1.4, Block 22); a value
+	// that is no whole number above 0 keeps the constant.
+	appContractMin := fs.String("app-contract-min", os.Getenv(env.AppContractMin), "")
 	hstsFlag := fs.String("hsts", os.Getenv(hstsVar), "with a public certificate, tell browsers to use https:// for its host for this many days (Strict-Transport-Security; default "+hstsVar+", else 365); 0 sends max-age=0, which clears it, and is the way before going back to plain HTTP")
 	snFlag(fs)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, "usage: massimo [-data <dir>] serve [-listen 127.0.0.1:8099] [-addr <ip>] [-proxy <addr>[:<port>]] [-log <file>] [-log-level debug] [-log-format json|plain] [-tls files -tls-cert <pem> -tls-key <pem> | -tls self-signed | -tls acme -tls-names <name> [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>] [-plain-http <list>|all] [-proxy-certs <files>]\n\nKeep every configured Cube connected, serve the JSON API (see internal/server\nfor the routes) and answer as a Cube on the LAN (port 62910 and UDP\ndiscovery), so that other programs and the original software connect to the\nserver instead of the Cube, which serves only one client at a time.\n\nOn an address the LAN reaches, the server announces itself by mDNS as\n_massimo._tcp (-announce), so that massimo discover and the apps find it.\n\nThe Cubes and the server's settings are kept in massimo.db in the data\ndirectory (-data, MASSIMO_DATA, else the current directory). At every start\na Cube of the settings file (MASSIMO_CUBE_<SN>_ADDRESS, _NAME, _PROXY) that\nthe store does not know is added to it; afterwards the store wins, and a\nline of the file that differs is logged.\n\nThe port always speaks TLS. It presents the box's own certificate, which the\nserver's own CA signs for the box's names and -local-names, and which browsers\nwarn about once per device until the CA is installed (massimo tls ca):\ncompare the fingerprint the log shows. With -tls files or -tls acme the names\nof a public certificate get that one instead: from the certificate and key\nfiles, re-read when they change, so a renewal needs no restart; or from\nLet's Encrypt for a DNS name that resolves to this box, validated on port\n443 (TLS-ALPN-01), or on port 80 too with -tls-http :80 (HTTP-01), or with\n-acme-dns-hook through a script that sets the DNS record (DNS-01: no port,\nwildcards), kept and renewed in the data directory's tls/acme/. Browsers are\nthen told to use https:// for those names for a year (-hsts). Plain HTTP on\nthe same port is answered to this computer, to the trusted proxies\n(-trusted-proxies) and to the callers of -plain-http alone.\n\n")
-		fs.PrintDefaults()
+		printDefaultsBut(fs, "app-contract-min")
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -278,7 +285,7 @@ func runServe(args []string) error {
 		TLS: tlsCfg, HSTSDays: hsts, TrustedProxies: trusted, ProxyCerts: certs.ParseProxyCerts(*proxyCerts), PlainHTTP: plain, AllowedHosts: os.Getenv(env.AllowedHosts), Update: upd, Reboot: reboot, Install: installKind(pkg, packaged, currentProcess()),
 		Restart: server.RestartOptions{By: restartFor, Blocked: restartBlocked, Restart: rs.restart}, LogAttrs: []any{"sighup", hup}, Logger: root,
 		Announce: serve.Announce{On: announceOn.on, Auto: !announceOn.set, FixedBy: announceBy, Version: buildVersion(), PublicURL: os.Getenv(env.PublicURL)}, CubeHold: *cubeHold,
-		KeyInBackups: keyInBackups.on}
+		KeyInBackups: keyInBackups.on, AppContractMin: appContractMinOf(*appContractMin)}
 	if *cubeHold <= 0 {
 		cfg.CubeHold = -1 // none
 	}
@@ -386,4 +393,36 @@ func serveUpdateHelper(log *slog.Logger, listen string, tls bool, request, statu
 		log.Warn("updates cannot be started from the API", "reason", blocked)
 	}
 	return start, blocked, nil
+}
+
+// appContractMinOf is the hidden -app-contract-min's number: 0, the
+// constant of internal/server, for what is no whole number above 0.
+func appContractMinOf(v string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 {
+		return 0
+	}
+	return n
+}
+
+// printDefaultsBut is fs.PrintDefaults without the flags named, which are
+// hidden ones: the output is read back and their blocks (the flag's line
+// and the indented lines after it) are left out.
+func printDefaultsBut(fs *flag.FlagSet, hidden ...string) {
+	out := fs.Output()
+	var b strings.Builder
+	fs.SetOutput(&b)
+	fs.PrintDefaults()
+	fs.SetOutput(out)
+	skip := false
+	for _, line := range strings.SplitAfter(b.String(), "\n") {
+		if strings.HasPrefix(line, "  -") {
+			name, _, _ := strings.Cut(strings.TrimPrefix(line, "  -"), " ")
+			name = strings.TrimSpace(name)
+			skip = slices.Contains(hidden, name)
+		}
+		if !skip {
+			fmt.Fprint(out, line)
+		}
+	}
 }

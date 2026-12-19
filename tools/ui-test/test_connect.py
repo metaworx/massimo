@@ -2019,6 +2019,59 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     assert panel.locator(".server-cert-none").inner_text() == page_text(page, "connect.certWaiting"), "not said to be reached over plain HTTP"
 
 
+def test_connect_row_says_what_cannot_work_together(new_context, case, watch, guard):
+    """A server whose /healthz names an app_contract.min above the app's
+    contract number (massimo.version, 12) shows "Update the app" on its
+    row, before it is opened, and the same in Server info; one that lacks
+    a feature the app needs (a need the test adds: the list begins empty)
+    shows "This server is too old for this app" with the feature named;
+    one at the number, or with no field, or whose probe fails, shows
+    neither; and a tap still opens it (AP AppPages v1.4, Block 22,
+    D30-A)."""
+    old = {"node": NODE1, "app_min": 13, "features": {"vwt": "1.0"}}
+    config = {"servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
+                          server("s3", "Level", NODE3, lan="http://192.168.5.2:8099/"), server("s4", "Silent", NODE4, lan="http://192.168.6.2:8099/")],
+              "answers": {HOME_LAN: old, CABIN_LAN: {"node": NODE2}, "http://192.168.5.2:8099/": {"node": NODE3, "app_min": 12, "features": {"vwt": "1.0"}}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    update, too_old = page_text(page, "connect.state.updateApp"), page_text(page, "connect.state.serverTooOld")
+    for name in ("Newer", "Bare", "Level"):
+        wait_state(page, name, st["lan"])
+    wait_state(page, "Silent", st["offline"])
+
+    def flags(name):
+        return row(page, name).locator(".flag").all_inner_texts()
+
+    assert update in flags("Newer") and too_old not in flags("Newer"), f"min above the app's number: {flags('Newer')}"
+    for name in ("Bare", "Level", "Silent"):
+        assert update not in flags(name) and too_old not in flags(name), f"{name} says neither: {flags(name)}"
+
+    # a feature the app needs, which the list lacks: the app's list of needs begins empty, the test adds one
+    page.evaluate("() => { APP_NEEDS.push('vwt'); renderServers(); }")
+    assert too_old in flags("Bare") and update not in flags("Bare"), f"a missing feature: {flags('Bare')}"
+    for name in ("Newer", "Level", "Silent"):
+        assert too_old not in flags(name), f"{name} holds the feature, or none was probed: {flags(name)}"
+
+    # Server info says the same, in words, and the page keeps its axe
+    panel = settings_of(page, "Newer", "info")
+    assert panel.locator(".server-app-old").inner_text() == page_text(page, "connect.info.updateApp")
+    assert panel.locator(".server-too-old").count() == 0
+    assert_axe(page, "Server info of a server that needs a newer app")
+    close_settings(row(page, "Newer"))
+    panel = settings_of(page, "Bare", "info")
+    assert panel.locator(".server-too-old").inner_text() == page_text(page, "connect.info.serverTooOld", features="vwt")
+    assert panel.locator(".server-app-old").count() == 0
+    close_settings(row(page, "Bare"))
+    panel = settings_of(page, "Level", "info")
+    assert panel.locator(".server-app-old, .server-too-old").count() == 0, "neither at the number"
+    close_settings(row(page, "Level"))
+
+    # the message never blocks: a tap opens the server
+    row(page, "Newer").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "the tap opens it"
+    assert [c[1] for c in bridge_calls(page, "open")] == ["s1"]
+
+
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     """While a server does not answer (AP MobileApp, F42, D105-A; the
     bridge's version 6, D112-A): the row's "signed in as …" turns grey, and

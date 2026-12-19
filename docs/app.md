@@ -553,6 +553,19 @@ before: `.server-row`, `button.server-open`, `.server-menu-btn` and
 `.server-menu-<item>`; `.server-name` and `.server-where` stay for the UI tests
 and the styles.
 
+**What cannot work together** is said on the row before the server is opened
+(AP AppPages v1.4, Block 22, D30-A): the probe's `app_min` above the app's
+number (`massimo.version`) puts the badge "Update the app" (warn) beside the
+state's, and a feature the app needs (`APP_NEEDS` of `connect.js`, empty until
+the app starts to need one) that `features` lacks puts "This server is too old
+for this app"; Server info says the same in a line (`.server-app-old`,
+`.server-too-old`, the missing features named).
+Only a server that answered says it, and a tap still opens the server: the
+message never blocks.
+The server's own page says it too, in the app alone, from the `min` of the
+`/healthz` answer it reads at each look (docs/ui.md, "The app is older than the
+server needs").
+
 ## The bridge, `window.massimo`
 
 The adapter defines `window.massimo` before the page's own scripts run:
@@ -672,6 +685,19 @@ the page sees only what follows.
   and the pending step's `skew` (Block 13).
   The probe result's `password_reveal` came within version 12 with no new
   number (AP AppPages v1.4, Block 18).
+  The probe result's `app_min` and `features` came within version 12 with no
+  new number (AP AppPages v1.4, Block 22).
+- **What the number says of a server.**
+  A server names the lowest contract version at which its page works as it is
+  meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
+  `internal/server`), and the app compares it with `massimo.version`.
+  The number is true only while it rises with every app release that changes
+  what the app asks of a server or what a page of it needs, not for bridge
+  changes alone: bridge changes raise it as before, and so do the app releases
+  the rule names.
+  The field is read where the TLS is not proven, so it only shows a message
+  ("Update the app", below): nothing is allowed, loosened or hidden by it, and
+  no step of the app asks it.
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
@@ -766,6 +792,7 @@ the page sees only what follows.
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
 | `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
+| `app_min`, `features` | within version 12 (unreleased; AP AppPages v1.4, Block 22): `app_min` is the answer's `app_contract.min`, the lowest contract version the server's page works with, 0 for none (a server before the field, or one that gives no whole number above 0); `features` is the answer's `features` map, name to version, `{}` where it has none; both present for an `ok` answer alone, absent for any other answer and for a redirect that was not followed. They only show a message: the row says "Update the app" below `app_min`, and "This server is too old for this app" where a feature the app needs (its list begins empty) is missing from `features`; no step of the app follows them (see "A server's row", below) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |

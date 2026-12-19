@@ -18,7 +18,8 @@
 //            none, absent in a bridge before contract version 10}
 //   answers  by URL, how /healthz answers there: {node, version,
 //            fingerprint, self_signed, subject, issuer, names,
-//            not_before, not_after, password_reveal}; a self-signed certificate is
+//            not_before, not_after, password_reveal, app_min, features: the app_contract.min of the answer and its
+//            features map, by address as the rest is}; a self-signed certificate is
 //            trusted only with its fingerprint given; no answer is a
 //            refused connection; an HTTPS answer without the
 //            certificate's details names the host in them. Contract
@@ -109,7 +110,10 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 12 by default; 6
+//   contract the bridge's `version` for both kinds, 12 by default (the number
+//            current when AP AppPages v1.4, Block 22 merged, so that a real
+//            app_contract.min is no notice on every page; a test sets a lower
+//            one for an app older than a server needs); for kind "connect", 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
 //            takeNode, 9 version 10's backOpen, 11 version 12's readLink,
 //            followLink, takeLink and appLink
@@ -290,7 +294,7 @@
 
   if (cfg.kind === "server") {
     const api = {
-      version: cfg.login ? 2 : 1,
+      version: cfg.contract || 12,
       token() {
         call("token");
         return later(rec.token, 20);
@@ -386,12 +390,12 @@
 
   // a config without password_reveal stands for a server with the setting off, which the answer says as false; the real probe reads a /healthz
   // without the field as on (ProberTest), the default here is off so that the other tests' dialogs keep no eye (AP AppPages v1.4, Block 18)
-  const reveal = (a) => ({ password_reveal: a.password_reveal === true });
+  const healthzFields = (a) => ({ password_reveal: a.password_reveal === true, app_min: a.app_min || 0, features: copy(a.features || {}) });
   const answer = (url, fp, id) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
     // a plain address that redirects answers as its target does, over TLS
-    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true, ...reveal(a) };
+    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true, ...healthzFields(a) };
     const host = new URL(a.moved_to || url).hostname;
     const r = {
       url,
@@ -408,7 +412,7 @@
     const saved = id ? server(id) : null;
     const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
     if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
-    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, reveal(a));
+    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, healthzFields(a));
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
   // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
