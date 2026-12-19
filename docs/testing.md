@@ -1485,7 +1485,8 @@ The options:
 |--------|--------------|
 | `withOptions(o)` | the server's options; the start sets their Cubes, a gap of 1 ms where `o.Queue` sets none, and the follow-up's one re-read an hour after a configuration write (`noFollowUp`) where `o.FollowUpDelays` sets none: the product's first, 15 s on, would add a `c:` line to a test that counts the fake's lines on a slow runner; a test that checks a re-read sets its own delays (`fastFollowUps()`, `confirming`) |
 | `editOptions(f)` | changes them, after `withOptions` whatever the order |
-| `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts |
+| `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts, an event of the log through `seedEvent` (below the table) |
+| `storeOn(clock)` | with `stored()`: the store counts its times on `clock`'s, not on the real ones (`storekit.OpenAt(t, dir, now)`, `Open` with the store's clock), for a test whose clock stands in the past: the store keeps its events `log.keep_days`, 30 days, from its own time, and on the real one the events of a first start were pruned as the next start began, once the real day was 30 past the test's; `resetsOn(clock)` sets it |
 | `withGreeting(g)`, `changeGreeting(f)`, `rooms()` | another greeting, a change to it, the rooms fixture (`fakecube.RoomsFixture`) with the commands applied |
 | `withFake(f)`, `withCube(f)` | a change to the fake before it starts, to the Cube's configuration |
 | `withCubes(cfg…)`, `alsoCube(cfg)` | other Cubes in place of the fake's, for a Cube that is late, held or found; one beside it; the start waits for neither |
@@ -1494,6 +1495,22 @@ The options:
 | `quiet()` | a poll once an hour, so none while the test runs, and no refresh |
 | `withLog(level)` | the server's log into `r.log` |
 | `listenOn(ports)` | the proxies' listeners from the ports the test holds ("Ports") |
+
+An event of the log is seeded by `seedEvent(t, st, cubeID, ev)`,
+in the function `seedStore` is given:
+it writes at once (`Store.InsertEvent`) and fails the test on an error.
+`st.AddEvent` only queues the event for the writer that `Run` starts after the seed.
+A watch that reads the log once, at the Cube's first greeting,
+as the slots' and the mismatches' do,
+finds the log without it if that greeting comes before the writer is up,
+and does not read again.
+The writer prunes the events older than `log.keep_days`, 30 days, as it starts,
+the log's newest row excepted:
+a seed dated more than that before the real day takes `storeOn(clock)` too.
+An event the server emits after the start reaches the API's log
+only once the writer is up:
+a test that reads one waits for it, as `waitSlotsEvents` does,
+and does not read the log once.
 
 A test file bundles what all its tests need into an option of its own,
 as `storedRooms`, `resetsOn`, `confirming` and `discovering` do;
@@ -1522,7 +1539,13 @@ each with its reason.
 Go runs the listed tests first, one after the other,
 and the parallel ones once the listed ones have ended,
 as many at a time as `-parallel` says (by default as many as there are CPUs).
-The other packages' tests still run one after the other.
+The other packages are not guarded:
+a test there runs in parallel where its author called `t.Parallel()`,
+as many of `internal/testkit`'s and `packaging`'s do,
+and one after the other where not;
+the serial ones of a package run first, as above.
+Nothing checks them, so a parallel test there follows the same rules (no `t.Setenv`,
+no swapped package variable, no fixed port) on its own.
 
 A test goes on the list where it:
 

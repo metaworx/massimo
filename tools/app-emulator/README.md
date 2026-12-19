@@ -58,6 +58,10 @@ The first run on a machine also fetches the test libraries.
   `tools/app-emulator/sdk.sh fetch` installs the pinned revisions themselves,
   from Google's SDK repository,
   each archive held to the size and the SHA-1 the repository gives;
+  a download that is cut, or that runs below 10 KiB/s for a minute,
+  is tried again where it was cut (`curl -C -`),
+  up to five times, five seconds apart,
+  as `APP_EMU_FETCH_TRIES` and `APP_EMU_FETCH_DELAY` set them;
   it needs the SDK's licence accepted (`sdkmanager --licenses`) and accepts none itself.
   The two downloads are about 350 MB and 720 MB,
   some 3 GB once unpacked.

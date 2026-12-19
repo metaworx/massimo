@@ -933,7 +933,6 @@ func TestS3Stall(t *testing.T) {
 	ctx := context.Background()
 	f, srv := newFakeS3(t)
 	s := s3Target(t, srv, nil)
-	s.stall = 300 * time.Millisecond
 	f.put("massimo/a.zip", make([]byte, 1000))
 	// A server that does not read a body does not see the client go:
 	// the handlers are let go before the server closes.
@@ -963,6 +962,9 @@ func TestS3Stall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Set once Open's HEAD has answered, which must not run into it: a
+	// call reads the stall when it starts.
+	s.stall = testkit.Scale(300 * time.Millisecond)
 	start := time.Now()
 	if _, err := file.ReadAt(make([]byte, size), 0); !errors.Is(err, errS3Stalled) {
 		t.Fatalf("a stalled answer: %v", err)
@@ -970,7 +972,7 @@ func TestS3Stall(t *testing.T) {
 	if err := s.Put(ctx, "b.zip", io.LimitReader(zeros{}, 256<<20), 256<<20); !errors.Is(err, errS3Stalled) {
 		t.Fatalf("a stalled put: %v", err)
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > testkit.Scale(20*time.Second) {
 		t.Fatalf("broken off after %v", d)
 	}
 }
@@ -984,7 +986,7 @@ func TestS3Live(t *testing.T) {
 	if env("ENDPOINT") == "" {
 		t.Skip("MASSIMO_TARGET_TEST_S3_ENDPOINT is not set (make target-test)")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Minute))
 	defer cancel()
 	var rnd [6]byte
 	rand.Read(rnd[:])
