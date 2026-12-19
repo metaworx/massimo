@@ -878,7 +878,7 @@ even for an error or a question, any other number the milliseconds.
 ### The column
 
 Messages show as a few previews over a pile (AP UiCleanup, Block 10;
-the open pile, its gestures and Clear all are Block 11's).
+the open pile, its gestures and Clear all are Block 11's, "The open pile").
 Every arrival is a preview, shown in full above the pile, the newest on top,
 8 px apart; the pile holds the others, as a queue, and its front card stands
 at the foot with a bar under it once two cards lie in the pile.
@@ -886,8 +886,9 @@ Behind the front card up to two frames stand for the hidden cards,
 each stepped 6 px up and to the right, with the colour of its card's kind
 at its left edge; the front card stands 6 px to the left of the margin for
 every hidden card, and keeps its side while the user is on it.
-Above the topmost preview stands **Hide previews**, which puts them into the pile.
-A lone card is the pile's front card, with no bar.
+Above the topmost preview stands **Hide previews**,
+which puts them into the pile.
+A lone card is the pile's front card, with no bar while the pile is closed.
 
 `#toasts` is 16 px from the window's foot and side, outside `#page-root`
 (the password box makes that inert), above the password box's layer;
@@ -955,17 +956,161 @@ A card has no long-press menu where it is touched or pressed by a pen:
 the keyboard and never on a link, and `-webkit-touch-callout: none` stands on
 the card.
 
+### The open pile
+
+The pile opens (AP UiCleanup, D95-A,
+Block 11) as every card in one column in the pile's order, not the time order:
+the front card at the foot, the cards behind it in their queue,
+then the previews, the oldest first, so the newest stands on top;
+every card shows all its text and has no time line, nothing is guarded,
+no time runs, and the page behind is dimmed.
+The bar stays at the foot, 8 px under the lowest card; every gap is 8 px.
+It is a **mode of the column**, not a second one:
+`#toasts` gets the class `open`,
+the cells are the same elements (a card keeps its focus,
+its selection and its pointer's hold), each in the flow of `.toast-view`,
+a column that scrolls from its foot (`column-reverse`) by the browser,
+so that the scroll stays in the column, the page behind never scrolls,
+and a message that comes stands at the top and moves none in view;
+`#toasts.still` keeps anything from sliding while the mode changes.
+At the column's ends it bounces.
+Where cards lie beyond its foot it fades there (12 px).
+
+**Opening.**
+A tap or a click on a card,
+a gap between cards (it flashes the two on its sides,
+the nearer keeping its place), a frame, the bar or the layer behind opens it,
+a lone card's too;
+the card tapped keeps the height it had on the screen as far as it then shows in
+full (a card higher than the window shows its top), has the focus,
+and flashes about a second (`FLASH_MS`;
+a steady outline where less motion is asked for).
+In the open pile a tap anywhere closes it,
+and so do Escape and the toggle in the bar, which is a button:
+**Open all messages** (the basket with its chevron turned up) or **Close the
+pile**.
+Nothing opens or closes it where the press was a hold (`PRESS_MS`), a drag,
+a swipe, a text selection, the second click of a double click,
+within a third of a second of the user closing a card with its ×,
+or on a button, a link or a field (the bar's buttons do only their own job).
+
+**The keyboard**
+(D105-C, D104-A).
+**Hide previews** comes first in the page's order, then the front card's bar,
+so its buttons (send to the back,
+the toggle) and **Hide previews** can be reached and pressed without reaching a
+card.
+A card's own control (its ×, a copy icon,
+its buttons and links) that Tab or Shift+Tab reaches opens the pile,
+a lone card's too; the focus stays on it and the card keeps its place;
+a focus a click or the page gives opens nothing.
+Tab past the open pile's last stop, or Shift+Tab before its first,
+leaves it and closes it;
+Escape closes it and puts the focus back where it was before it entered the
+column.
+In the open pile Up and Down go by one card, Page Up and Page Down by one page,
+Home and End to the ends, the focus with them; closed,
+these keys keep their usual meaning,
+and in a box opened from the bar they are the box's.
+The Tab order is the cells' order in the page: while the pile is closed the
+order of arrival (the cards that lie hidden are not reached),
+in the open pile the order of the screen from its foot up (the front card with
+its bar first, then the cards behind it in their queue, then the previews),
+which a card sent to the back or one that moved on has left behind the
+order of arrival;
+Tab goes up the pile, Shift+Tab down.
+The cells take that order as the pile opens and the order of arrival again as it
+closes.
+Preact moves a cell with `moveBefore` where the browser has it, which keeps the
+focus; a browser without it (an older Chromium, any other that has not got it
+yet) moves it by `insertBefore`, and a node that is moved lets go of the focus
+there, with a `focusout` that has no related target.
+The column then says that it is being drawn (`holdFocus`, `drawing`), so that
+this is no Tab that leaves the pile, and gives the focus back to the control
+that held it.
+The closed column can be entered at the cards that show only, so Shift+Tab into
+a pile with no previews enters at its front card, and the cards above it are
+reached by Tab and the keys.
+Where the control that holds the focus goes or is hidden meanwhile (the toggle
+of a lone card's pile, which the bar leaves as the pile closes, and Clear all's
+button, when the clear closes the pile with the last messages), the focus goes
+to the element outside that had it before it entered the column, where that is
+in the page still, else it is let go of, on the page (`body`), and never stays
+on what is gone (`holdFocus`).
+**Hide previews**, pressed by the keyboard, goes with the previews it hid, and
+the focus goes on to the front card's bar (send to the back, else the toggle)
+before it would go back to where it was.
+While a question box is open the column steps aside, hidden, with the pile open
+as it was and nothing dropped; the pile's keys and its wheel stand off, so that
+they are the box's and the page's, and it has them again when the question has
+gone.
+The wheel's listener, which may cancel a scroll, is on the window only while
+the pile is open.
+
+**Scroll arrows.**
+While cards lie beyond the column's top or its foot an arrow in the look of the
+"back to top" button stands at that end (**Scroll up**, **Scroll down**);
+a press scrolls one page with one card of overlap (to the end where less is
+left).
+A tap where an arrow has just gone does nothing for a second (`GONE_MS`),
+as it would hit the card under it.
+
+**Swipe**
+(D81-A).
+A finger or a pen (a mouse drag selects text) drags a card to the right:
+the card's box follows, the bar and the frames stay,
+and past a third of its width (`FRACTIONS.SWIPE_COMMIT_FRACTION`) it closes,
+else it springs back;
+`touch-action: pan-y pinch-zoom` keeps the page's vertical scroll,
+and no other direction does anything.
+A hold of half a second is a selection, not a swipe.
+
+**Clear all**
+(D86-A).
+While the pile is open the bar's second button,
+the basket with a cross (`icon-basket-clear`), opens a `Float` box above it,
+right-aligned, **Clear messages?**, with a checkbox for each kind present,
+in the order of the kinds, each with its sign and count ("2 errors").
+Every kind is checked but questions, unless only questions are there;
+the box's button says **Clear N messages** and is off with none checked;
+**Cancel**,
+Escape and a press outside close the box and leave the pile as it is,
+the focus back on the button that opened it.
+The pile stays open after a clear and closes with the last card.
+The box is no `confirm-box`: the column does not step aside for it.
+A finger dragged on the box's foot or on a scroll arrow (`touch-action: none`)
+scrolls nothing behind it, and on the box's rows or its title it pans the box's
+body where that has more than it shows (a low window), the page behind
+never moving with it, at the body's ends neither (the body is a scroller with
+`overscroll-behavior: contain`; panning is turned back on below a scroller, so
+`touch-action: none` on the box as a whole would not hold there).
+The wheel turned over the box's parts scrolls neither the column nor the page.
+`Float` and `Floating` take `above` for it (also in a modal dialog, `inWindow`),
+and `Choices` rows in the check look carry a sign (`ChoiceMore.sign`).
+
+**`cancel()` of a message in the open pile** (what showed it took it back)
+leaves its card, marked **Resolved**, its buttons off (its × is not: it closes
+the card), until it is closed; the handle's `done` resolves at once, and the card
+goes when the pile closes.
+A message shown again under the same key meanwhile is live again: the mark
+goes, its buttons are on, and the pile's close leaves it; its handle's `done`
+is a new, pending one (the first was settled by the take-back).
+
 | Part | What it is |
 |---|---|
 | `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each; the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
-| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) |
+| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) while closed, "Clear all" (`icon-basket-clear`) while open, and at its right end the toggle (`icon-basket-open` to open, `icon-basket-pile` to close) |
+| `toastgesture.ts` | The taps, the keys and the swipe of the column: `mountGestures` (once, on `#toasts`), `swipeable` (each card) |
+| `toastscroll.ts` | The open column's scroll: the arrows, a page's move, the card that keeps its place as the pile opens, the bounce at its ends |
+| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button with a `Choices` in the check look |
 | `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
 | `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
 | `toastinput.ts` | What the mouse, the focus and the fingers are doing |
 
 The icons of the bar are Tab Stash's basket (MPL 2.0,
 `third_party/tab-stash-icons/`): `icon-basket-one`, `icon-basket-pile` and
-`icon-basket-clear` of the sprite in `index.html` and `connect.html`, and the
+`icon-basket-clear` of the sprite in `index.html` and `connect.html`,
+`icon-basket-open` (`icon-basket-pile` with its chevron turned over), and the
 chevron twice, `icon-previews-hide`, of "Hide previews".
 
 Messages stack in the order they come; a card has when it came,
@@ -992,12 +1137,13 @@ a plain string is never read for tags, and anything else shows as written.
 Tags count nothing in the reading time and are not copied,
 and a `<br>` copies as a new line.
 
-`showToast` returns the message's handle: its `id` and `key`, `state`
-(`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
-`startTime` and `elapsed`, `cancel()`, which takes it away,
-`done`, which resolves with why it went
-(closed, timed out, answered, cancelled or cleared),
-and `replace()`, declared and not built: it throws.
+`showToast` returns the message's handle: its `id` and `key`,
+`state` (`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
+`startTime` and `elapsed`, `cancel()`,
+which takes it away (in the open pile it leaves the card marked "Resolved" until
+the pile closes), `done`, which resolves with why it went (closed, timed out,
+answered, cancelled or cleared), and `replace()`, declared and not built:
+it throws.
 `hideToast()`, before a question that would reach the window's foot,
 takes away the messages that have a time;
 `clearToasts()`, at a sign-out, every one.
@@ -5499,15 +5645,18 @@ for the first owner's toast and the log's `open_setup` line.
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
 | `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
-| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
-| `arrange`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
-| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen | `ev` |
+| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `openPile`, `closePile`, `togglePile`, `clearKinds`, `pileOpen`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
+| `arrange`, `arrangeOpen`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), and in the open pile its rank, the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
+| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput`, `byTab`, `inColumn`, `enteredFrom`, `holdFocus`, `drawing` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen; whether Tab is down, whether a node is in the column, and the element outside that had the focus before it entered; what settles the focus once the column is drawn again (a cell that moved gets it back, what is gone or hidden hands it to that element, else lets it go, "hide previews" pressed by the keyboard to the front card's bar first); `drawing` says the column is being drawn, which the keyboard's `focusout` listener leaves alone | `ev` |
+| `mountGestures`, `swipeable`, `focusCard` | `toastgesture.ts` | the taps, clicks, keys and Tab of the column (opening and closing the open pile) and a card's swipe to the right | `root`; `el`, `entry` |
+| `moreUp`, `moreDown`, `arrows`, `page`, `keepPlace`, `wheel`, `ghosted` | `toastscroll.ts` | the open column's scroll: where the arrows show, one page's move, the tapped card's kept place, the wheel and the bounce, a click where an arrow has just gone | `up`, `k`, `e` |
+| `ClearBox`, `clearOpen`, `toggleClear`, `closeClear`, `defaults` | `toastclear.tsx` | Clear all's box and its state: the kinds checked by default (all but questions, unless only questions are there) | `present` |
 | `watchOver` | `toastover.ts` | keeps the column's element where it belongs among the boxes (outside `#page-root`, in the topmost modal dialog while one is open) and steps it aside for a question box | `box` |
 | `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS`, `FRACTIONS`, `DURATIONS`, `SHOWN_PERCENTS` and the named times and sizes of the column | `toastconst.ts` | the reading speeds and the bounds of the reading time; the times (5 s, 10 s, 15 s, 0.5 s, 1 s, 0.25 s) and sizes (`GAP`, `STEP`, `EDGES`) of the column; `FRACTIONS`, which a test may set; the durations the style sheet shares | – |
 | `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
 | `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
 | `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
-| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind and "send to the back" | – |
+| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind, "send to the back" or Clear all, and the toggle | – |
 | `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
 | `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |

@@ -849,6 +849,9 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   bottom: calc(16px + var(--toasts-h, 0px));
   z-index: 4;
   transition: bottom 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* the look of the back-to-top button, which the open pile's scroll arrows share (toasts.tsx) */
+.icon-btn.to-top, .icon-btn.toast-jump {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -861,7 +864,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   color: var(--accent-fg);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
 }
-.icon-btn.to-top:hover, .icon-btn.to-top:focus-visible { background: color-mix(in srgb, var(--accent) 85%, var(--fg)); }
+.icon-btn.to-top:hover, .icon-btn.to-top:focus-visible, .icon-btn.toast-jump:hover, .icon-btn.toast-jump:focus-visible { background: color-mix(in srgb, var(--accent) 85%, var(--fg)); }
 .top-btn { display: none; }
 /* ↑ first of the pages while the header is compacted (ui/src/chrome/scroll.ts) */
 body.scrolled .nav .top-btn { display: inline-flex; }
@@ -2923,14 +2926,14 @@ massimo-week-program { display: contents; }
    one value). The front card of the pile is a cell with a bar under it and
    frames behind it. The card's rules are scoped to #toasts where a dialog's
    own rules for its paragraphs and labels would reach a card in it. */
-:root { --toast-btn: 36px; --toast-bar: calc(var(--toast-btn) + 6px); --toast-near: 4px; }
+:root { --toast-btn: 36px; --toast-bar: calc(var(--toast-btn) + 6px); --toast-near: 4px; --toast-w: min(380px, calc(100vw - 44px)); --toast-fade: 12px; }
 @media (pointer: coarse) { :root { --toast-btn: 44px; } }
 .toasts {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 1100;
-  width: min(380px, calc(100vw - 44px));
+  width: var(--toast-w);
   height: 0;
   pointer-events: none;
 }
@@ -3122,9 +3125,110 @@ massimo-week-program { display: contents; }
 .toast-hide-icon { width: 22px; height: 22px; fill: currentColor; stroke: none; }
 .toast-hide[aria-disabled="true"] { cursor: default; border-color: var(--line); }
 .toast-hide[aria-disabled="true"] .toast-hide-icon { opacity: 0.35; }
-/* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script) */
+/* The open pile (toasts.tsx, toastgesture.ts, toastscroll.ts, toastclear.tsx; AP UiCleanup, D95-A, Block 11): a mode of the column, the same cells in the
+   flow of .toast-view, a column that scrolls from its foot (column-reverse: the front card at the foot, the newest at the top, a card that comes at the
+   top moves none in view), each cell's rank its order and its height the script's; the page dimmed behind it, the bar fixed at the window's foot over
+   the front card's cell, no time line, every text in full. The scroll bar is not drawn (the arrows and the keys are there), and the column bounces at
+   its ends (--pull on the cards, not the bar). Nothing slides as the mode changes (.still, which the script takes off once the places are written). */
+.toast-view { display: contents; }
+.toasts.still, .toasts.still * { transition: none !important; }
+/* the dim is the owner's reference page's, .5 and .75 in the dark, a little stronger than a dialog's ::backdrop (.45 in both): the pile is a mode of the whole page, whose cards have to stand out against it */
+.toast-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); pointer-events: auto; touch-action: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toast-scrim { background: rgba(0, 0, 0, 0.75); } }
+:root[data-theme="dark"] .toast-scrim { background: rgba(0, 0, 0, 0.75); }
+.toasts.open { inset: 0; width: auto; height: auto; }
+.toasts.open .toast-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 16px calc(16px + var(--toast-bar) + 8px) 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.toasts.open .toast-view::-webkit-scrollbar { display: none; }
+/* cards lie beyond the foot of the column: it fades into them, the bar's own place and the gap above it left as they are (the bar is in the front card's cell, which the mask holds) */
+.toasts.open.more .toast-view {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 16px - var(--toast-bar) - 8px - var(--toast-fade)), transparent calc(100% - 16px - var(--toast-bar) - 8px)),
+    linear-gradient(#000, #000);
+  mask-image: linear-gradient(#000 calc(100% - 16px - var(--toast-bar) - 8px - var(--toast-fade)), transparent calc(100% - 16px - var(--toast-bar) - 8px)),
+    linear-gradient(#000, #000);
+  -webkit-mask-size: 100% 100%, var(--toast-w) var(--toast-bar);
+  mask-size: 100% 100%, var(--toast-w) var(--toast-bar);
+  -webkit-mask-position: 0 0, right 16px bottom 16px;
+  mask-position: 0 0, right 16px bottom 16px;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+.toasts.open .toast-cell { position: relative; inset: auto; flex: none; width: var(--toast-w); transition: none; }
+.toasts.open .toast-cell.waiting { position: absolute; }
+/* a card that was sliding off as the pile opened closes its place up as it finishes, the card's own gap going with it; a card closed in the open pile
+   has no slide (removeCards gives it no leave there): the cards above it come down at once */
+.toasts.open .toast-cell.leaving {
+  height: 0 !important;
+  margin-top: -8px;
+  transition: opacity var(--toast-slide) ease, translate var(--toast-slide) ease, height var(--toast-move) var(--toast-ease-move), margin-top var(--toast-move) var(--toast-ease-move);
+}
+.toasts.open .toast-cell.leaving.ran { transition: translate var(--toast-ran) var(--toast-ease-ran), height var(--toast-move) var(--toast-ease-move), margin-top var(--toast-move) var(--toast-ease-move); }
+.toasts.open .toast-slot { translate: 0 var(--pull, 0px); transition: none; }
+.toasts.open .toast-shadow, .toasts.open .toast-under, .toasts.open .toast-hide, .toasts.open .toast-clock { display: none; }
+/* the bar: fixed at the window's foot over the column, the cards 8 px above it */
+.toasts.open .toast-barslot {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  left: auto;
+  z-index: 2;
+  width: var(--toast-w);
+  opacity: 1;
+  visibility: inherit;
+  transition: none;
+}
+/* the scroll arrows, where cards lie beyond the column's top or foot: the back-to-top button's look, over the column's middle */
+.toast-jump { position: fixed; right: calc(16px + var(--toast-w) / 2 - 22px); z-index: 3; pointer-events: auto; touch-action: none; }
+.toast-jump.up { top: 8px; }
+.toast-jump.down { bottom: calc(16px + var(--toast-bar) + 8px + 8px); }
+.toast-jump.down .ni { transform: rotate(180deg); }
+/* the card a tap or a key opened the pile by: it has the focus and flashes about a second, a steady outline where less motion is asked for */
+/* over the dimmed page a card keeps a ring of its own colour round it, so that the gray edge of an information card reads against it */
+.toasts.open .toast-card { box-shadow: 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+.toast-card:focus { outline: none; }
+.toast-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.toast-card.flash { animation: toast-flash 1s ease-out; }
+@keyframes toast-flash {
+  from { background-color: color-mix(in srgb, var(--accent) 30%, var(--card)); box-shadow: inset 0 0 0 3px var(--accent), 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+  to { background-color: var(--card); box-shadow: inset 0 0 0 3px transparent, 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+}
+/* a card dragged to the right by a finger or a pen follows it (toastgesture.ts swipeable); a finger that drags it up or down still scrolls the page */
+.toast-card { touch-action: pan-y pinch-zoom; }
+.toast-card.dragging { transition: none; cursor: grabbing; }
+.toast-card:not(.dragging) { transition: translate 0.2s ease, opacity 0.2s ease; }
+/* a card the app took back while the pile was open: marked, its answers off, until it is closed */
+.toast-resolved { margin-left: 0.5em; color: var(--fg); }
+.toast-card.resolved .toast-action { opacity: 0.35; cursor: default; }
+/* Clear all's box, above its button and right-aligned with it, in the column's own width at most */
+/* a finger on the box's foot or on a scroll arrow scrolls nothing behind it (touch-action: none: they are no scroller; tried with a finger, the page
+   behind scrolls without it); on the box's rows or title it pans the body, a scroller with overscroll-behavior: contain, where that has more than it
+   shows, and the page behind never moves with it (Chromium turns panning back on below a scroller, so touch-action: none would not hold there) */
+.float.toast-clear { max-width: min(var(--toast-w), calc(100vw - 32px)); z-index: 6; pointer-events: auto; }
+.float.toast-clear .float-foot { touch-action: none; }
+.toast-clear .float-body { display: flex; flex-direction: column; gap: 8px; }
+.toast-clear-title { margin: 0; font-weight: 600; }
+.toast-clear .checks { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+.toast-clear .checks label { font-weight: 400; min-height: 28px; }
+@media (pointer: coarse) { .toast-clear .checks label { min-height: 44px; } .toast-clear .float-foot button { min-height: 44px; } }
+.toast-clear .checks .toast-sign { margin-left: 2px; }
+/* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script); the flash is a steady outline */
 @media (prefers-reduced-motion: reduce) {
-  .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide { transition: none !important; }
+  .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide, .toast-card { transition: none !important; }
+  .toast-card.flash { animation: none; outline: 2px solid var(--accent); outline-offset: -3px; }
 }
 
 /* the repairs of a room, a device or a Cube (ui/src/shared/repair.tsx): a box under the

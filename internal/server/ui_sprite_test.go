@@ -49,7 +49,7 @@ func TestConnectSpriteMatchesIndex(t *testing.T) {
 		}
 	}
 	// The ones the shared parts of Blocks 5, 7, 8 and 11 draw.
-	for _, id := range []string{"icon-eye", "icon-eye-off", "icon-dice", "icon-info", "icon-help", "icon-check", "icon-servers"} {
+	for _, id := range []string{"icon-eye", "icon-eye-off", "icon-dice", "icon-info", "icon-help", "icon-check", "icon-servers", "icon-up", "icon-basket-open", "icon-basket-pile", "icon-basket-clear"} {
 		if _, ok := connect[id]; !ok {
 			t.Errorf("ui/connect.html has no symbol %s", id)
 		}

@@ -30,6 +30,12 @@
  * a tab of its own and leaves it. Once the card is gone the focus it held
  * goes on: from the keyboard to the × of the card next to it, else to
  * where it was before it entered the messages.
+ *
+ * In the open pile (AP UiCleanup, Block 11) the card shows all its text and
+ * flashes where a tap or the keyboard opened it; a card that the app took
+ * back meanwhile (cancel) says "Resolved", its buttons off, until it is
+ * closed. A finger or a pen drags it to the right to close it (swipeable,
+ * toastgesture.ts).
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -39,11 +45,9 @@ import { useLang } from "./lang";
 import { Link } from "./link";
 import { focusOn } from "./result";
 import { fmtWhen } from "./time";
-import { touchMenu } from "./toastinput";
-import { drawn, frame, heirOf, inSight, lessMotion, lineOf, type Message, plainText, removeMessage, type TagPart, ticks, type ToastEnd, type ToastEntry } from "./toaststore";
-
-/** The element that had the focus before it entered the messages. */
-let entered: HTMLElement | null = null;
+import { swipeable } from "./toastgesture";
+import { enteredFrom, touchMenu } from "./toastinput";
+import { drawn, flashing, frame, heirOf, inSight, lessMotion, lineOf, type Message, plainText, removeMessage, type TagPart, ticks, type ToastEnd, type ToastEntry } from "./toaststore";
 
 /**
  * giveFocus gives the focus on where entry's card, which goes, holds it:
@@ -58,7 +62,7 @@ function giveFocus(card: HTMLElement, entry: ToastEntry): void {
   const heir = keys ? heirOf(entry)?.el : null;
   const opts = { preventScroll: !keys };
   if (focusOn(heir?.querySelector<HTMLElement>(".toast-close"), opts)) return;
-  if (!focusOn(entered, opts)) focusOn(entry.from, opts);
+  if (!focusOn(enteredFrom(), opts)) focusOn(entry.from, opts);
 }
 
 /** Tagged draws the parts of a text with tags, a code with its copy icon. */
@@ -103,6 +107,8 @@ export function ToastCard({ entry, message, at }: { entry: ToastEntry; message: 
   useLayoutEffect(() => {
     drawn(entry, ref.current);
   }, [entry]);
+  // a finger or a pen drags the card to the right to close it
+  useLayoutEffect(() => (ref.current ? swipeable(ref.current, entry) : undefined), [entry]);
   // what a screen reader is told: a card is told once, as it first comes into sight; one that lay hidden in the pile (aria-hidden, in the column's
   // cell) and comes forward is not told again, so it comes without the live role
   const sight = inSight(entry);
@@ -130,21 +136,22 @@ export function ToastCard({ entry, message, at }: { entry: ToastEntry; message: 
   const alert = message.kind === "error" || message.kind === "question";
   const extras = message.buttons.length + message.links.length > 0;
   const copy = () => (message.title ? message.title + "\n" : "") + plainText(message.text, "\n");
-  const stopped = entry.guarded || entry.shielded;
+  // a card that has just moved or come has both its answers and its × off; one the app took back has only its answers off, its × closes it
+  const guard = entry.guarded || entry.shielded;
+  const stopped = guard || !!entry.resolved;
   return (
     <div ref={ref} class={"toast-card" + (extras ? " extras" : "") + (entry.guarded ? " guarded" : "") + (entry.shielded ? " shielded" : "") +
-      (entry.leave ? " leaving" : "")}
+      (entry.leave ? " leaving" : "") + (flashing.value.has(entry.id) ? " flash" : "") + (entry.resolved ? " resolved" : "")}
       data-kind={message.kind} role={entry.told === "quiet" ? undefined : alert ? "alert" : "status"}
-      onFocusIn={(ev) => {
-        const before = ev.relatedTarget as HTMLElement | null;
-        if (!ref.current?.closest("#toasts")?.contains(before)) entered = before;
-      }}
       onContextMenu={(ev) => {
         if (touchMenu(ev)) ev.preventDefault();
       }}>
       <div class={extras ? "toast-in extras" : "toast-in"}>
         <div class="toast-body">
-          <p class="toast-when">{fmtWhen(new Date(at).toISOString())}</p>
+          <p class="toast-when">
+            {fmtWhen(new Date(at).toISOString())}
+            {entry.resolved ? <b class="toast-resolved">{t("toast.resolved")}</b> : null}
+          </p>
           <CopyPair get={copy} label={t("copy.what", { what: t("toast.messageWhat") })}>
             <span ref={text} class={cut ? "toast-message cut" : "toast-message"} style={cut ? { maxHeight: entry.textTo + "px" } : undefined}>
               {message.title ? <strong class="toast-title">{message.title}</strong> : null}
@@ -172,7 +179,7 @@ export function ToastCard({ entry, message, at }: { entry: ToastEntry; message: 
               {message.links.map((l) => <Link key={l.label} url={l.href} text={l.label} cls="toast-link" />)}
             </div>
           ) : null}
-          <IconButton glyph="×" cls="icon-btn toast-close" label={t("action.close")} aria-disabled={stopped ? "true" : undefined}
+          <IconButton glyph="×" cls="icon-btn toast-close" label={t("action.close")} aria-disabled={guard ? "true" : undefined}
             onClick={() => gone("closed")} />
         </div>
       </div>
