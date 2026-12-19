@@ -59,6 +59,22 @@ class ProberTest {
     }
 
     @Test
+    fun theEyeIsReadFromTheAnswer() {
+        fun reveal(body: String) = prober.interpret("u/", 200, body, null).passwordReveal
+        assertEquals(true, reveal("""{"ok": true, "password_reveal": true}"""))
+        assertEquals(false, reveal("""{"ok": true, "password_reveal": false}"""))
+        assertEquals("a server before the setting: as the server's page reads it, on", true, reveal("""{"ok": true}"""))
+        assertEquals("not a boolean: as the server's page reads it, on", true, reveal("""{"ok": true, "password_reveal": null}"""))
+        assertEquals("not a boolean: on", true, reveal("""{"ok": true, "password_reveal": "false"}"""))
+        assertNull("not ok", reveal("""{"ok": false, "password_reveal": true}"""))
+        assertNull("not a server's answer", reveal("<html>"))
+        assertNull("not 200", prober.interpret("u/", 503, """{"ok": true, "password_reveal": true}""", null).passwordReveal)
+        assertEquals(false, ProbeResult("u/", ok = true, passwordReveal = false).toJson().getBoolean("password_reveal"))
+        assertEquals(true, ProbeResult("u/", ok = true, passwordReveal = true).toJson().getBoolean("password_reveal"))
+        assertFalse(ProbeResult("u/", ok = false).toJson().has("password_reveal"))
+    }
+
+    @Test
     fun resultAsTheContractWritesIt() {
         val plain = ProbeResult("http://192.168.1.20/", ok = true, node = "n", version = "v").toJson()
         assertFalse(plain.has("fingerprint"))

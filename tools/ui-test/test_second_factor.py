@@ -540,6 +540,7 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
         secret = page.locator("#me-factor-secret").inner_text()
         assert all(len(g) == 4 for g in secret.split()[:-1]) and len(secret.split()) > 1, f"in groups of four: {secret}"
         assert page.locator(".factor-link").get_attribute("href").startswith("otpauth://totp/"), "the link"
+        assert page.locator(".factor-link").inner_text() == page.evaluate("t('factor.openApp')"), "the link says what it does"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         named_buttons(page, "setting up a second factor")
 

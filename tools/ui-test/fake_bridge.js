@@ -18,7 +18,7 @@
 //            none, absent in a bridge before contract version 10}
 //   answers  by URL, how /healthz answers there: {node, version,
 //            fingerprint, self_signed, subject, issuer, names,
-//            not_before, not_after}; a self-signed certificate is
+//            not_before, not_after, password_reveal}; a self-signed certificate is
 //            trusted only with its fingerprint given; no answer is a
 //            refused connection; an HTTPS answer without the
 //            certificate's details names the host in them. Contract
@@ -384,11 +384,14 @@
     return;
   }
 
+  // a config without password_reveal stands for a server with the setting off, which the answer says as false; the real probe reads a /healthz
+  // without the field as on (ProberTest), the default here is off so that the other tests' dialogs keep no eye (AP AppPages v1.4, Block 18)
+  const reveal = (a) => ({ password_reveal: a.password_reveal === true });
   const answer = (url, fp, id) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
     // a plain address that redirects answers as its target does, over TLS
-    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true };
+    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true, ...reveal(a) };
     const host = new URL(a.moved_to || url).hostname;
     const r = {
       url,
@@ -405,7 +408,7 @@
     const saved = id ? server(id) : null;
     const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
     if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
-    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
+    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, reveal(a));
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
   // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP

@@ -12,10 +12,11 @@ import java.io.File
 
 class OriginsTest {
     // A page hands a link the app takes on to Android by a tap alone (AP ServerTrust, "A link that moved"): the add
-    // question never comes of a page's script or of a redirect.
+    // question never comes of a page's script or of a redirect; an `otpauth:` link of a second factor's setup is held to
+    // the same tap (AP AppPages v1.4, Block 19).
     @Test
     fun aLinkThatAddsAServerNeedsATap() {
-        for ((scheme, host) in listOf("https" to Link.HOST, "https" to "APP.Massimo.Metaworx.CH", "https" to Link.HOST + ".", "massimo" to null, "MASSIMO" to "add")) {
+        for ((scheme, host) in listOf("https" to Link.HOST, "https" to "APP.Massimo.Metaworx.CH", "https" to Link.HOST + ".", "massimo" to null, "MASSIMO" to "add", "otpauth" to "totp", "OTPAUTH" to "totp")) {
             val at = "$scheme $host"
             assertEquals(at, true, Origins.handsOn(scheme, host, tapped = true, redirected = false))
             assertEquals("$at, by a script", false, Origins.handsOn(scheme, host, tapped = false, redirected = false))
@@ -26,6 +27,14 @@ class OriginsTest {
         for ((scheme, host) in listOf("https" to "example.org", "https" to "massimo.metaworx.ch", "mailto" to null)) {
             assertEquals("$scheme $host", true, Origins.handsOn(scheme, host, tapped = false, redirected = true))
         }
+    }
+
+    // Android is handed the web, mail and the authenticator's link, and no other scheme.
+    @Test
+    fun externalSchemesAreTheWebMailAndOtpauth() {
+        for (scheme in listOf("http", "https", "mailto", "otpauth", "OTPAUTH")) assertEquals(scheme, true, Origins.externalScheme(scheme))
+        for (scheme in listOf("javascript", "intent", "file", "massimo", "content", "")) assertEquals(scheme, false, Origins.externalScheme(scheme))
+        assertEquals("a missing scheme", false, Origins.externalScheme(null))
     }
 
     // The bridge's script defines the calls Origins lets each page make, no more and no fewer: a call in the list alone

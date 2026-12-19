@@ -23,7 +23,7 @@ import urllib.error
 
 
 from conftest import api_call
-from helpers import (TOAST, axe_results, choose_dots, commit_field, held_timers, own_id, toast_gone, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+from helpers import (TOAST, axe_results, choose_dots, commit_field, held_timers, own_id, toast_gone, safe_route, scaled_ms, settled, show_view, stub_me, wait_toast, wait_until, FAKE_PUSH, reload_with,
                      page_text)
 
 
@@ -297,9 +297,10 @@ def test_toast(page, case):
     toast = page.locator(TOAST)
     with held_timers(page, "toast"):  # shown until its × is clicked, after axe, not until it is read
         page.evaluate(send, n)
-        toast.wait_for(state="visible")
-        assert toast.locator(".toast-title").inner_text() == page_text(page, "notify.window_open.title")
-        assert toast.locator(".toast-text").inner_text() == page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": "30"})
+        body = page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": "30"})
+        said = wait_toast(page, body)
+        assert said.heading == page_text(page, "notify.window_open.title")
+        assert said.text == body
         assert_axe(page, "the message")
         toast.locator(".toast-close").click()
         assert toast_gone(page), "closed"
@@ -308,8 +309,7 @@ def test_toast(page, case):
     assert toast.count() == 0, "the same notification shows once"
     page.evaluate("""(n) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "notification", notification: n } }))""",
                   notification(45, "2026-11-09T06:57:00Z"))
-    toast.wait_for(state="visible")
-    assert "45" in toast.locator(".toast-text").inner_text(), "the service worker's notification"
+    assert "45" in wait_toast(page, "45").text, "the service worker's notification"
 
 
 def test_device_error_names_the_flag(page, case):
@@ -334,9 +334,9 @@ def test_device_error_names_the_flag(page, case):
         n = {"kind": "device_error", "cube": "KEQ0000100", "device": "0a0103", "serial": "MEQ0000003", "device_name": "Radiator",
              "room": 3, "room_name": "Bath", "values": values, "time": f"2026-11-09T07:0{i}:00Z", "url": "/"}
         page.evaluate(send, n)
-        toast.wait_for(state="visible")
-        assert toast.locator(".toast-title").inner_text() == page_text(page, "notify.device_error.title")
-        assert toast.locator(".toast-text").inner_text() == want, values
+        said = wait_toast(page, want, bad=True)
+        assert said.heading == page_text(page, "notify.device_error.title")
+        assert said.text == want, values
         toast.locator(".toast-close").click()
         assert toast_gone(page), "closed"
 
@@ -446,9 +446,8 @@ def test_service_worker_shows_a_push(page, case, context):
         return (page_text(page, "notify.window_open.title"), page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": str(minutes)}))
 
     want = push(30, "2026-11-09T07:00:00Z")
-    toast = page.locator(TOAST)
-    toast.wait_for(state="visible")
-    assert (toast.locator(".toast-title").inner_text(), toast.locator(".toast-text").inner_text()) == want
+    said = wait_toast(page, want[1])
+    assert (said.heading, said.text) == want
 
     worker.evaluate("""() => {
       self.__shown = [];

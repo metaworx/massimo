@@ -120,6 +120,34 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
     show_view(page, "tiles")
 
 
+ASKED_AT_ONCE = """async (way) => {
+  const ask = MassimoParts.askPassword({ user: 'owner', way });
+  for (let i = 0; i < 500 && !document.querySelector('dialog.password-ask[open]'); i++) await new Promise((r) => setTimeout(r, 1));
+  const at = document.activeElement && document.activeElement.id;
+  document.querySelector('dialog.password-ask .form-cancel').focus();
+  return at;
+}"""
+
+
+@pytest.mark.parametrize("way,field", [("password", "password-ask-input"), ("first", "password-ask-new"), ("code", "password-ask-one-time")])
+def test_the_field_has_the_focus_as_the_box_is_drawn_not_a_frame_later(page, way, field):
+    """The box gives its field the focus in the drawing that opens it (a
+    layout effect), not a frame later: at the open the field has it, and
+    the focus put at once on another node of the box (a click there, as
+    the modal dialog allows no node of the body to take it) stays through
+    the frames that follow (GUIDELINES/project/_CONTRACT.md: a part gives
+    the focus in the user's handler or in a layout effect)."""
+    try:
+        at = page.evaluate(ASKED_AT_ONCE, way)
+        assert at == field, f"the field has the focus as the box opens: {at!r}"
+        frames(page)
+        assert page.evaluate("document.activeElement && document.activeElement.classList.contains('form-cancel')"), \
+            "the focus stays on the node it was put on, no effect of the box takes it back"
+    finally:
+        page.locator("dialog.password-ask .form-cancel").click()
+        wait_until(page, "!" + ASK_OPEN, 5)
+
+
 def test_an_old_password_with_the_sign_in_off_is_said(page, case, watch):
     """With the password sign-in off, the owner's password, of version 1,
     is no longer checked: the dialog says that the password may be of the

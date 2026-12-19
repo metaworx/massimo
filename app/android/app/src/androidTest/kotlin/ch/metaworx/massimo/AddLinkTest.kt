@@ -85,6 +85,20 @@ class AddLinkTest : EmulatorTest() {
         assertTrue(page.url(), page.url().startsWith(t.origin))
     }
 
+    // An otpauth: link is the authenticator's, which the app hands to Android on a tap alone (AP AppPages v1.4, Block 19):
+    // the test APK declares a handler (OtpauthStub), so that a leak of the page's own navigation shows. A tap, which
+    // takes a real click's gesture, and the toast where no app takes the link are the phone check's.
+    @Test
+    fun aServersPageThatNavigatesToAnAuthenticatorLinkByItselfGoesNowhere() {
+        val t = Rig.a
+        val id = add(t, A)
+        tap(id)
+        card(t)
+        page.eval("setTimeout(() => { location.href = 'otpauth://totp/Massimo:KEQ0000000?secret=JBSWY3DPEHPK3PXP&issuer=Massimo'; }, 0); 1", "the page's own navigation")
+        assertFalse("another app came to the front", Wait.within(LOOK_MS) { Rig.device.currentPackageName != Rig.app.packageName })
+        assertTrue(page.url(), page.url().startsWith(t.origin))
+    }
+
     private fun nodeOf(t: Target): String {
         val (code, body) = Host(t).get("healthz", Rig.auditKey)
         assertEquals("GET /healthz at ${t.url}", 200, code)
