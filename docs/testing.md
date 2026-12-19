@@ -121,6 +121,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | UI: an animation or a transition ended before a style, a box or a colour is read | `animations_done(page, sel, but=…)`; `toasts_placed(page)` | [docs/ui-testing.md](ui-testing.md), "A style read after a change"; "axe, with a message on the page" |
 | UI: a system setting the page follows, such as less motion | `motion(page, setting)` of `test_toast_column.py`, with `LATE_MEDIA` | [docs/ui-testing.md](ui-testing.md), "A setting the page follows by an event" |
 | UI: time on the page: its clock run by the test, a timer held, a value's age | `pause_clock(page)`, `held_timers(page, *kinds)`; `reads.age(rid, seconds, already=False)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures"; [docs/ui-testing.md](ui-testing.md), "A timed state held"; "How old the values are" |
+| UI: what a message at the page's foot says, or how its card looks | `wait_toast(page, text, …)`, which returns the message's `ToastWords` (its words by the page's text); `toast_says(page, key)`; `toasts_placed(page)` before a box, a colour or whether it shows | [docs/ui-testing.md](ui-testing.md), "A message's words, not its rendered text" |
 | UI: the page's next event of the stream | `stream.mark()`, `stream.wait(…)` | [docs/ui-testing.md](ui-testing.md), "The stream watched" |
 
 ### The requests of a server test
@@ -391,6 +392,7 @@ A wait that holds before the moment its check is about:
 a state that held before the action, a line the action did not cause,
 a check before the request it checks,
 an answer that Playwright has and the page has not read yet,
+a card the page has added and not drawn yet, read by what is rendered,
 two reads where one moment is compared,
 the one value of a display that counts on, which shows for a second.
 
@@ -409,6 +411,7 @@ the one value of a display that counts on, which shows for a second.
 | UI | `reboot_says(page, answer, want)`, `restart_says(page, code, want)`, `software_says(page, element, want)` of `test_error_texts.py` | a route answered anew on one page and its view shown again: the wait is for the text of this answer, `want`, never for what every answer says, which the first answer's text meets already (`show_view` waits for the view alone) | "A second ask on the same page" |
 | UI | `motion(page, setting)` of `test_toast_column.py`, with `LATE_MEDIA`; `less` of `toast_look` | a system setting emulated with `emulate_media` that the page follows by the browser's `change` event, which a frame of its own brings, late on a slow runner: the test waits until the page shows it, never reads it right after the call or a tick of the page's clock; the other tests that emulate a setting wait for what they check already | "A setting the page follows by an event" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
+| UI | `wait_toast(page, text, …)`, which returns the message's `ToastWords`; `toast_says(page, key)`; `toasts_placed(page)` before a look | what a message at the page's foot says, or how it looks: a card the page has added is hidden until it is drawn (`waiting`, for the first frames, or for as long as the pointer on a preview holds arrivals back), and `inner_text` and `is_visible` read none of it, which a wait that found the card by its text does not wait out: the words by the page's text (`wait_toast`), never `inner_text` of a card's part (`toast_text.txt`), and a look, its box, colour or whether it shows, after `toasts_placed` | "A message's words, not its rendered text" |
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `after_pages(lambda: remove_user(name))`; `answered(page)` before a removal in the test's body | a user or a Cube taken off the server: in a cleanup once the test's pages are closed, never in a `finally` with a page open, whose next read meets a 404; where the test looks at the page after it, once the page's reads are answered | "Data removed under the page" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |

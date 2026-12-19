@@ -219,9 +219,8 @@ function WithPassword({ a }: { a: Asking }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const code = useCodeHere(a.host);
-  // the password's field in focus as it comes, at the start and again where the code's form gave way to it, what it holds
-  // (a wrong password, or the one whose code's step ended) selected, so that typing replaces it and an arrow key edits it (AP AppPages v1.4, Block 16);
-  // given in the drawing that shows the field, not a frame later (a layout effect)
+  // the password's field in focus as the box is drawn (a layout effect, not a frame later), at the start and again where the code's form gave way to it, what it holds
+  // (a wrong password, or the one whose code's step ended) selected, so that typing replaces it and an arrow key edits it (AP AppPages v1.4, Block 16)
   useLayoutEffect(() => {
     if (code.wait) return;
     input.current?.focus();
@@ -277,7 +276,6 @@ function FirstPassword({ a }: { a: Asking }) {
   const againRef = useRef<HTMLInputElement>(null);
   const listWait = useListWait();
   const code = useCodeHere(a.host);
-  // the focus given in the drawing that shows the field, not a frame later (a layout effect)
   useLayoutEffect(() => {
     if (!code.wait) newRef.current?.focus();
   }, [code.wait]);
@@ -384,7 +382,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<{ proof?: string; setup_code: string; setup_code_expires_at?: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     input.current?.focus();
   }, []);
   // whether the user has a factor, which the form then asks the code of too; the host may have to read it first

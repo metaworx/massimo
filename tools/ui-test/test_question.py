@@ -24,12 +24,10 @@ its box stays and New secret and Revoke are off."""
 import pytest
 
 from conftest import URL, api_call
-from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, choose_dots, click_aside, config_tab, dots_button, first_thermostat_room, frames, hold,
-                     in_tile, open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
-                     unhold, wait_held, wait_rooms, wait_until)
+from helpers import (CUBE_CLOCK, CUBE_PAGE_PANEL, DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, choose_dots, click_aside, config_tab, dots_button,
+                     first_thermostat_room, frames, hold, in_tile, open_main_menu, open_personal_page, own_page, question_box, safe_route, scroll_width,
+                     sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until)
 
-PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
-CLOCK = "**/api/v1/cubes/KEQ0000100/clock"
 REBOOT = "**/api/v1/cubes/KEQ0000100/reboot"
 # Forget key's question in the page's bundle, as ☰'s and the personal
 # page's are written there: where an error is made up, none being asked yet.
@@ -97,11 +95,6 @@ SEEN = """(e) => { const r = e.getBoundingClientRect();
   return r.top >= 0 && r.bottom <= innerHeight && e.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); }"""
 
 
-def question(page):
-    """The question open, one at a time."""
-    return page.locator(".float.confirm-box")
-
-
 def focus_comes(page, locator, what):
     """The element of locator gets the focus."""
     ok, _ = settled(page, lambda: locator.evaluate("(e) => e === document.activeElement"), bool)
@@ -134,7 +127,7 @@ def asks_in_place(page, case, around, button, what, kind="warning", press=None):
     answered(page)
     before = around.evaluate(PLACES)
     (press or button.click)()
-    box = question(page)
+    box = question_box(page)
     box.wait_for(state="visible")
     focus_comes(page, box.locator(".confirm-yes"), f"{what}: the focus on the action")
     assert kind_of(box) == kind, f"{what}: {kind}, not {kind_of(box)}"
@@ -167,7 +160,7 @@ def test_a_question_on_cube_settings_moves_no_button(page, case):
     """Set the clocks, Reboot and Remove, items of the Cube's menu ⋯, ask
     under ⋯, and the Cube's head stays as it is, on Cube settings and in
     System settings' list, where the panel's fold stays closed."""
-    for view, panel in (("cube", page.locator(PAGE_PANEL)), ("system", page.locator("#cubes-list .cube-panel[data-serial='KEQ0000100']"))):
+    for view, panel in (("cube", page.locator(CUBE_PAGE_PANEL)), ("system", page.locator("#cubes-list .cube-panel[data-serial='KEQ0000100']"))):
         show_view(page, view)
         head = panel.locator(":scope > summary")
         head.wait_for(state="visible")
@@ -178,7 +171,7 @@ def test_a_question_on_cube_settings_moves_no_button(page, case):
     show_view(page, "tiles")
 
 
-@pytest.mark.parametrize("sel, url, mark, colour", [(".cube-clock-btn", CLOCK, None, "accent"), (".cube-reboot-btn", REBOOT, WARNING_MARK, "warn")],
+@pytest.mark.parametrize("sel, url, mark, colour", [(".cube-clock-btn", CUBE_CLOCK, None, "accent"), (".cube-reboot-btn", REBOOT, WARNING_MARK, "warn")],
                          ids=["normal", "warning"])
 def test_enter_presses_the_action_and_escape_cancels(page, case, sel, url, mark, colour):
     """Set the clocks, where nothing is lost, is normal: no mark, Cancel
@@ -190,9 +183,9 @@ def test_enter_presses_the_action_and_escape_cancels(page, case, sel, url, mark,
     hold(page, url, "POST", held, sent)
     try:
         show_view(page, "cube")
-        panel = page.locator(PAGE_PANEL)
+        panel = page.locator(CUBE_PAGE_PANEL)
         choose_dots(panel, sel, own=True)
-        box = question(page)
+        box = question_box(page)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
         looks_as(page, "the question", mark, [("confirm-no", "card"), ("confirm-yes", colour)])
         assert scroll_width(page) <= case.width, "no horizontal scroll"
@@ -223,10 +216,10 @@ def test_an_enter_held_down_does_not_answer(page, case):
     hold(page, REBOOT, "POST", held, sent)
     try:
         show_view(page, "cube")
-        dots_button(page.locator(PAGE_PANEL), own=True).click()
-        page.locator(PAGE_PANEL + " .cube-reboot-btn").focus()
+        dots_button(page.locator(CUBE_PAGE_PANEL), own=True).click()
+        page.locator(CUBE_PAGE_PANEL + " .cube-reboot-btn").focus()
         page.keyboard.down("Enter")
-        box = question(page)
+        box = question_box(page)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
         for _ in range(3):
             page.keyboard.down("Enter")  # held: the key repeats
@@ -249,8 +242,8 @@ def test_the_second_click_of_a_double_click_does_not_answer(page, case):
     hold(page, REBOOT, "POST", held, sent)
     try:
         show_view(page, "cube")
-        choose_dots(page.locator(PAGE_PANEL), ".cube-reboot-btn", own=True)
-        box = question(page)
+        choose_dots(page.locator(CUBE_PAGE_PANEL), ".cube-reboot-btn", own=True)
+        box = question_box(page)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
         for answer in (".confirm-no", ".confirm-yes"):
             at = box.locator(answer).bounding_box()
@@ -283,7 +276,7 @@ def test_the_password_question_is_a_warning_of_three_answers(page, case):
         page.locator(field).fill("mxtqvzlp")
     dialog = page.locator("dialog.password-ask")
     dialog.locator("button[type=submit]").click()
-    box = question(page)
+    box = question_box(page)
     retry = box.locator(".pw-ask-retry:not(.busy)")
     retry.wait_for()
     focus_comes(page, retry, "the focus on Try again")
@@ -315,7 +308,7 @@ def error_question(new_context, guard, watch):
     assert made and made[0], f"Forget key's question found in the bundle: {made}"
     open_main_menu(page)
     page.locator("#menu-logout").click()
-    return page, question(page)
+    return page, question_box(page)
 
 
 def test_an_error_has_a_red_mark(new_context, case, watch, guard):
@@ -354,8 +347,8 @@ def test_a_warning_is_named_by_its_kind_and_a_normal_question_is_not(page, case)
     Reboot, a warning, by "Warning:" and then its text."""
     show_view(page, "cube")
     for sel, kind in ((".cube-clock-btn", "normal"), (".cube-reboot-btn", "warning")):
-        choose_dots(page.locator(PAGE_PANEL), sel, own=True)
-        box = question(page)
+        choose_dots(page.locator(CUBE_PAGE_PANEL), sel, own=True)
+        box = question_box(page)
         focus_comes(page, box.locator(".confirm-yes"), f"{kind}: the focus on the action")
         assert kind_of(box) == kind, f"{kind}, not {kind_of(box)}"
         named_by(page, box, case, kind, kind)
@@ -380,7 +373,7 @@ def test_the_repairs_open_under_the_facts_and_settings(page, case):
     ⋯, opens in the panel's body, under its facts and settings, and no
     button of the head moves."""
     show_view(page, "cube")
-    panel = page.locator(PAGE_PANEL)
+    panel = page.locator(CUBE_PAGE_PANEL)
     head = panel.locator(":scope > summary")
     head.wait_for(state="visible")
     answered(page)
@@ -393,7 +386,7 @@ def test_the_repairs_open_under_the_facts_and_settings(page, case):
     ok, got = settled(page, lambda: page.evaluate("""([info, form, box]) => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       return { box: r(box).top, info: r(info).bottom, form: r(form).bottom };
-    }""", [PAGE_PANEL + " .cube-info", PAGE_PANEL + " .cube-form", PAGE_PANEL + " .repair-box"]),
+    }""", [CUBE_PAGE_PANEL + " .cube-info", CUBE_PAGE_PANEL + " .cube-form", CUBE_PAGE_PANEL + " .repair-box"]),
                       lambda g: g["box"] >= max(g["info"], g["form"]) - 1)
     assert ok, f"the box under the facts and the settings: {got}"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
@@ -422,17 +415,17 @@ def test_a_question_on_a_devices_form_moves_no_button(page, case):
     asks_in_place(page, case, form, send, "a move", "normal")
     assert select.input_value() == other, "Escape leaves the new room chosen"
     send.click()
-    question(page).locator(".confirm-no").click()
+    question_box(page).locator(".confirm-no").click()
     assert select.input_value() == other, "and so does Cancel"
     send.click()
-    question(page).wait_for(state="visible")
+    question_box(page).wait_for(state="visible")
     click_aside(page)
-    question(page).wait_for(state="detached")
+    question_box(page).wait_for(state="detached")
     assert select.input_value() == other, "and a click outside"
     form.locator("input[name=name]").press("Enter")  # sends the form: the question takes the focus from the field
-    focus_comes(page, question(page).locator(".confirm-yes"), "asked by Enter in a field, the focus on the action")
+    focus_comes(page, question_box(page).locator(".confirm-yes"), "asked by Enter in a field, the focus on the action")
     page.keyboard.press("Escape")
-    question(page).wait_for(state="detached")
+    question_box(page).wait_for(state="detached")
     form.locator(".form-reset").click()
     ok, got = settled(page, select.input_value, lambda v: v == here)
     assert ok, f"Reset puts the room back: {got}"
@@ -444,8 +437,8 @@ def test_the_answers_stay_in_view_where_the_content_scrolls(page, case):
     """Content too long for the window scrolls between the question's text
     and its answers, which stay in view."""
     show_view(page, "cube")
-    choose_dots(page.locator(PAGE_PANEL), ".cube-reboot-btn", own=True)
-    box = question(page)
+    choose_dots(page.locator(CUBE_PAGE_PANEL), ".cube-reboot-btn", own=True)
+    box = question_box(page)
     box.wait_for(state="visible")
     page.evaluate(LONG_CONTENT)
     ok, got = settled(page, lambda: box.evaluate("""(b) => {
@@ -465,11 +458,11 @@ def test_only_a_sign_out_closes_a_question_while_yes_is_sent(new_context, case, 
     it."""
     page = own_page(new_context, guard, watch, token=True, ready="started")  # the requests the sign-out leaves are refused
     held, sent = [], []
-    hold(page, CLOCK, "POST", held, sent)
+    hold(page, CUBE_CLOCK, "POST", held, sent)
     try:
         show_view(page, "cube")
-        choose_dots(page.locator(PAGE_PANEL), ".cube-clock-btn", own=True)
-        box = question(page)
+        choose_dots(page.locator(CUBE_PAGE_PANEL), ".cube-clock-btn", own=True)
+        box = question_box(page)
         box.locator(".confirm-yes").click()
         assert wait_held(page, held), "Yes sends"
         assert box.locator(".confirm-no").is_disabled() and box.locator(".confirm-yes").is_disabled(), "both answers off"
@@ -482,9 +475,9 @@ def test_only_a_sign_out_closes_a_question_while_yes_is_sent(new_context, case, 
         box.wait_for(state="visible")
         sign_out(page)
         assert wait_until(page, DIALOG_OPEN, 5), "signed out"
-        assert question(page).count() == 0, "the sign-out takes the question"
+        assert question_box(page).count() == 0, "the sign-out takes the question"
     finally:
-        unhold(page, CLOCK, held)
+        unhold(page, CUBE_CLOCK, held)
 
 
 def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
@@ -500,7 +493,7 @@ def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
         choose_dots(row, ".revoke-token")
     asks_in_place(page, case, row, dots_button(row), "Revoke", press=revoke)
     revoke()
-    box = question(page)
+    box = question_box(page)
     assert box.locator(".confirm-text").inner_text() == page.evaluate("(l) => t('users.revokeAsk', {label: l})", label), "what it ends"
     box.locator(".confirm-no").click()
     box.wait_for(state="detached")
@@ -615,7 +608,7 @@ def test_a_question_in_a_modal_dialog_is_seen_whole(page, case):
         page.locator(field).fill("mxtqvzlp")
     dialog = page.locator("dialog.password-ask")
     dialog.locator("button[type=submit]").click()
-    box = question(page)
+    box = question_box(page)
     box.locator(".pw-ask-retry:not(.busy)").wait_for()
     ok, _ = settled(page, lambda: page.evaluate(UNCOVERED), bool)
     assert ok, "nothing over the question or cutting it off"
@@ -640,7 +633,7 @@ def test_forget_key_on_the_personal_page_asks(new_context, case, watch, guard):
     forget.wait_for(state="visible")
     asks_in_place(page, case, page.locator(".page-bar:has(#logout-btn)"), forget, "Forget key")
     forget.click()
-    box = question(page)
+    box = question_box(page)
     assert box.locator(".confirm-text").inner_text() == page.evaluate("t('me.forgetKeyAsk')"), "what it does"
     box.locator(".confirm-no").click()
     box.wait_for(state="detached")
@@ -657,7 +650,7 @@ def test_forget_key_in_the_main_menu_asks(new_context, case, watch, guard):
     menu = page.locator("#nav-menu > summary")
     open_main_menu(page)
     page.locator("#menu-logout").click()
-    box = question(page)
+    box = question_box(page)
     box.wait_for(state="visible")
     assert box.locator(".confirm-text").inner_text() == page.evaluate("t('me.forgetKeyAsk')"), "what it does"
     ok, _ = settled(page, lambda: page.evaluate(UNCOVERED), bool)

@@ -63,7 +63,7 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 const conn = {
   bridge: null, // window.massimo
   servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, reveal, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
@@ -274,7 +274,9 @@ function certOf(r) {
 // A server with a CA, pinned or learned, is never reached over plain
 // HTTP (AP ServerTrust, D3-A): a plain address's answer counts for nothing.
 // url is what a tap opens, and send, where the calls go that take what
-// the app holds there, the same address.
+// the app holds there, the same address; reveal is the password_reveal of
+// that address's own answer (AP AppPages v1.4, Block 18), which the password
+// dialog's eye follows (askPassword): never stored, only this probe's.
 function probeState(s, probed) {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
@@ -283,7 +285,7 @@ function probeState(s, probed) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -1223,6 +1225,9 @@ function storeAsked(e, s) {
 function askPassword(id, url, params) {
   const parts = window.MassimoParts;
   if (!parts || typeof parts.askPassword !== "function") return Promise.resolve(null);
+  // the eye, at each opening: where the probe's current answer of the address the password goes to says so, else none (AP AppPages v1.4, Block 18)
+  const p = conn.probes[id] || {};
+  if (typeof parts.reveal === "function") parts.reveal((p.state === "lan" || p.state === "remote") && p.send === url && p.reveal === true);
   return parts.askPassword(params, askHost(id, url));
 }
 

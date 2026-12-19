@@ -61,12 +61,18 @@ object Origins {
      * ServerTrust, "A link that moved"): it goes on by a tap, never by the
      * page's script alone, nor by a redirect. A server's page is not trusted to
      * keep to that. [scheme] and [host] are as Android reads the address, which
-     * its intent filters match.
+     * its intent filters match. An `otpauth:` link (a second factor's setup,
+     * AP AppPages v1.4, Block 19) starts an app of the phone,
+     * so it too goes on by a tap alone.
      */
     fun handsOn(scheme: String?, host: String?, tapped: Boolean, redirected: Boolean): Boolean {
-        val ours = scheme.equals("massimo", ignoreCase = true) || host?.trimEnd('.').equals(Link.HOST, ignoreCase = true)
+        val ours = scheme.equals("massimo", ignoreCase = true) || scheme.equals("otpauth", ignoreCase = true) ||
+            host?.trimEnd('.').equals(Link.HOST, ignoreCase = true)
         return !ours || (tapped && !redirected)
     }
+
+    /** externalScheme reports whether Android is handed a link of this scheme: the web, mail and the authenticator's `otpauth:`. */
+    fun externalScheme(scheme: String?): Boolean = scheme?.lowercase() in setOf("http", "https", "mailto", "otpauth")
 
     // about, exit and keep (contract version 7): the app's version, Exit, and Store login in a server's settings (AP MobileApp, Block 19);
     // proofStart and proofFinish, within version 7 on 0.18 and 9 on 0.19, the two messages of the password's proof Store login asks for
