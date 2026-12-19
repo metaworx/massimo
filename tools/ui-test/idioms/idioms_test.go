@@ -31,6 +31,12 @@ var (
 	plainRouteRE = regexp.MustCompile(`\.route\(`)
 	// axeRunRE is axe-core's Axe() made in a test file, to run it.
 	axeRunRE = regexp.MustCompile(`\bAxe\(\)`)
+	// toastTextRE is the rendered text of a message at the page's foot read
+	// as Playwright's inner_text reads it: a selector of the column (the
+	// kit's TOAST, #toasts) or of a part of a card (its title, text,
+	// message, action, link, body or time) and, later in the line, an
+	// inner_text call.
+	toastTextRE = regexp.MustCompile(`(?:\bTOAST\b|#toasts|\.toast-(?:title|text|message|action|link|body|when))[^\n]*?\.inner_text\(`)
 	// kitDefRE is a function or a class a kit file defines at its top level.
 	kitDefRE = regexp.MustCompile(`^(?:async[ \t]+)?(?:def|class)[ \t]+([A-Za-z]\w*)`)
 	// fixtureNameRE is a fixture decorator that gives the fixture a name of
@@ -565,6 +571,11 @@ func idioms(t *testing.T) []idiom {
 			instead: "axe reads the colour a card has at that moment, and a card that fades in or has its buttons dimmed for a second has another, " +
 				"so that its text fails the contrast: run axe with axe_results of helpers.py, which waits until the messages at the page's foot are at rest",
 			find: matches(axeRunRE)},
+		{what: "rendered text of a message's card", list: "toast_text.txt",
+			instead: "a card that is new, or held back by the pointer on another, is hidden until it is drawn, and what is rendered of it is none, " +
+				"so that inner_text reads '': take what a message says from wait_toast of helpers.py, its words by the page's text, " +
+				"and wait for toasts_placed before a read of how it looks",
+			find: matches(toastTextRE), named: true},
 		{what: "users or Cubes removed in a finally", list: "removal_in_finally.txt",
 			instead: "the page is still open there, and a read it has under way, or one that follows an answer, meets a 404 " +
 				"for what is gone: hand the removal to the after_pages fixture of conftest.py, " +
@@ -691,6 +702,16 @@ func TestFind(t *testing.T) {
 		{matches(axeRunRE), `results = Axe().run(page)`, 1},
 		{matches(axeRunRE), `Axe().run(page, context="#a"); x = Axe().run(p)`, 2},
 		{matches(axeRunRE), `from axe_playwright_python.sync_playwright import Axe; results = axe_results(page); # Axe is run by the kit`, 0},
+		// the rendered text of a message's card
+		{matches(toastTextRE), `assert page.locator(TOAST + " .toast-text").inner_text() == plain`, 1},
+		{matches(toastTextRE), `assert toast.locator(".toast-title").inner_text() == words[level], f"{kind}"`, 1},
+		{matches(toastTextRE), `assert (toast.locator(".toast-title").inner_text(), toast.locator(".toast-text").inner_text()) == want`, 2},
+		{matches(toastTextRE), `assert other not in page.locator("#toasts").inner_text(), "not the other error"`, 1},
+		{matches(toastTextRE), `body = page.locator(TOAST + " .toast-body").inner_text(); page.locator(TOAST).first.inner_text()`, 2},
+		{matches(toastTextRE), `said = wait_toast(page, "x"); said.text == y; page.locator(TOAST + " .toast-text").text_content()`, 0},
+		{matches(toastTextRE), `page.locator(TOAST).count() == 1; page.locator("#toasts .toast-bar").is_visible(); card(page, t).bounding_box()`, 0},
+		{matches(toastTextRE), `select.locator("option").inner_text() == page_text(page, "settings.toastShownPct"); line.locator(".result-text").inner_text()`, 0},
+		{matches(toastTextRE), "page.locator(TOAST)\n    .inner_text()", 0},
 		{matches(plainRouteRE), `page.route("**/api/v1/me", handle)`, 1},
 		{matches(plainRouteRE), `context.route(p, h); ctx.route(p, h)`, 2},
 		{matches(plainRouteRE), `safe_route(page, p, h); page.unroute(p); route.fulfill(status=200); route_matches(p, u)`, 0},
