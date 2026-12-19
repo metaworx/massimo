@@ -18,7 +18,9 @@ package server
 //   - Its stream is a forced resync: the ring's replay has no lower time
 //     bound until Block 11 (apartmentEvents).
 //
-// No route of the Cubes is narrowed here (D53-B): Block 10 does that.
+// No route of the Cubes is narrowed here: their mode is unscoped, which
+// authorize answers as a path no route serves (route_modes.go; AP Apartments
+// v1.5, Block 10, part 10e).
 
 import "go.metaworx.ch/massimo/internal/view"
 

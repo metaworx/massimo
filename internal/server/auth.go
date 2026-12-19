@@ -1522,8 +1522,9 @@ func isStayRoute(r *http.Request) bool {
 // capability. It writes the error response and returns false when the
 // request may not proceed, else the principal. The event stream also
 // opens with ?ticket=<ticket> from issueTicket and, deprecated,
-// ?token=<token>, because browsers open it without headers.
-func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability string) (*principal, bool) {
+// ?token=<token>, because browsers open it without headers. route is the
+// route's scope mode (route_modes.go).
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability string, route routeMode) (*principal, bool) {
 	ctx := r.Context()
 	mode := s.authMode(ctx)
 	if mode == modeOpen || mode == modeLegacy && s.legacyToken() == "" {
@@ -1668,6 +1669,15 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		return p, false // the audit names who was refused
 	}
 	p = q
+	// A scoped principal's answers are not kept, and its route's mode is
+	// applied before the capability, so that the answer is the same whatever
+	// the principal holds (AP Apartments v1.5, Block 10, part 10e).
+	if p.scoped() {
+		w.Header().Set("Cache-Control", "no-store")
+		if !s.modesOff.Load() && s.refuseByMode(w, r, p, route) {
+			return p, false // the audit names who was refused
+		}
+	}
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
 			if p.limited && p.user.Role == store.RoleOwner {

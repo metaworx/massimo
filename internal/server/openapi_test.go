@@ -4,7 +4,9 @@
 package server
 
 import (
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,38 +14,29 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
-// route is one registered /api route: the method, the path pattern and
-// the capability it needs.
+// route is one registered /api route: the method, the path pattern, the
+// capability it needs and its scope mode (route_modes.go).
 type route struct {
 	method, path, capability string
+	mode                     routeMode
 }
 
-// registeredRoutes reads the api( and apiApt( calls of the package's files.
-func registeredRoutes(t *testing.T) []route {
-	t.Helper()
-	code := ""
-	files, _ := filepath.Glob("*.go")
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		code += string(b)
-	}
+// recordedRoutes is the routes register recorded on a constructed server,
+// built once per test binary: New runs routes() and nothing needs to listen
+// (AP Apartments v1.5, Block 10, part 10e).
+var recordedRoutes = sync.OnceValue(func() []route {
+	s := New(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	var out []route
-	for _, m := range regexp.MustCompile(`api(?:Apt)?\("(GET|PUT|POST|DELETE) (/api/v1/[^"]+)", "([a-z.]+)"`).FindAllStringSubmatch(code, -1) {
-		out = append(out, route{method: m[1], path: m[2], capability: m[3]})
-	}
-	if len(out) == 0 {
-		t.Fatal("no route found")
+	for _, ri := range s.routeInfos() {
+		if strings.HasPrefix(ri.Path, "/api/v1/") {
+			out = append(out, route{method: ri.Method, path: ri.Path, capability: ri.Capability, mode: ri.Mode})
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].path != out[j].path {
@@ -52,17 +45,29 @@ func registeredRoutes(t *testing.T) []route {
 		return out[i].method < out[j].method
 	})
 	return out
+})
+
+// registeredRoutes is the list register recorded, a copy: every /api route
+// of a server with its capability and mode, as the registrars gave them.
+func registeredRoutes(t *testing.T) []route {
+	t.Helper()
+	out := slices.Clone(recordedRoutes())
+	if len(out) == 0 {
+		t.Fatal("no route recorded")
+	}
+	return out
 }
 
-// TestOpenAPICoversRoutes checks that every /api route registered in the
-// package (the api( and apiApt( calls of its files) has its operation in
+// TestOpenAPICoversRoutes checks that every /api route registered on the
+// server (the list register recorded) has its operation in
 // docs/api-v1-openapi.yaml with the same capability as x-capability,
 // and the other way round, so the three cannot drift apart.
 func TestOpenAPICoversRoutes(t *testing.T) {
 	t.Parallel()
-	registered := map[string]string{}
+	registered, modes := map[string]string{}, map[string]string{}
 	for _, r := range registeredRoutes(t) {
 		registered[r.method+" "+r.path] = r.capability
+		modes[r.method+" "+r.path] = r.mode.String()
 	}
 	spec, err := os.ReadFile("../../docs/api-v1-openapi.yaml")
 	if err != nil {
@@ -94,7 +99,8 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 		}
 	}
 	walk("", doc)
-	documented := map[string]string{} // "METHOD /path" to x-capability
+	documented := map[string]string{}     // "METHOD /path" to x-capability
+	documentedMode := map[string]string{} // to x-mode, absent where the operation is unscoped
 	seen := map[string]bool{}
 	path, op := "", ""
 	for _, line := range strings.Split(string(spec), "\n") {
@@ -115,6 +121,8 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 			documented[op] = ""
 		case op != "" && strings.HasPrefix(line, "      x-capability: "):
 			documented[op] = strings.TrimSpace(strings.TrimPrefix(line, "      x-capability: "))
+		case op != "" && strings.HasPrefix(line, "      x-mode: "):
+			documentedMode[op] = strings.TrimSpace(strings.TrimPrefix(line, "      x-mode: "))
 		}
 	}
 	if len(documented) == 0 {
@@ -127,6 +135,15 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 			t.Errorf("route %s is not in docs/api-v1-openapi.yaml", r)
 		case dc != c:
 			t.Errorf("route %s needs %q, docs/api-v1-openapi.yaml says x-capability %q", r, c, dc)
+		}
+		// x-mode says the scope mode of an operation that is not unscoped; its
+		// absence says unscoped (AP Apartments v1.5, Block 10, part 10e)
+		wantMode := modes[r]
+		if wantMode == "unscoped" {
+			wantMode = ""
+		}
+		if documentedMode[r] != wantMode {
+			t.Errorf("route %s has the mode %q, docs/api-v1-openapi.yaml says x-mode %q (absent for unscoped)", r, modes[r], documentedMode[r])
 		}
 	}
 	for r := range documented {

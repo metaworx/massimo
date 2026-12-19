@@ -371,18 +371,21 @@ def cube_calls(page):
 
 
 def allowed_paths():
-    """The paths of the API a user bounded by a stay may call once Block 10 has closed the rest (part 10e; AP Apartments v1.5, Block 10's
-    table), by mode: open (/healthz), public (the sign-in's), self (who is in, its own account under /me/profile, its settings, its push,
-    sign-out), maker (the users' list alone: the page's calls on its own name moved to /me/profile in part 10c, so that none under
-    /users/{name} is allowed, and no stay holds one for another user), apartment (an apartment's routes by its uid) and filtered (the log and its alerts, a command by its id)."""
-    return [re.compile(x) for x in (
+    """The paths of the API a user bounded by a stay may call, as Block 10's table gives them (part 10e; AP Apartments v1.5), by mode:
+    open (/healthz), public (the sign-in's), self (who is in, its own account under /me/profile, its settings, its push, sign-out),
+    apartment (an apartment's view and its stream by its uid, none of the routes that manage apartments), and filtered (the log and
+    its alerts, a command by its id). The maker's mode (the users it made, their stays) is no guest's: a guest's page reads none of it, and none
+    under /users/{name} is its own account's (that is /me/profile, part 10c)."""
+    own = [
         r"/healthz",
         r"/api/v1/(login|key-statements|server-proof|tokens/revoke)(/.*)?",
         r"/api/v1/(me|logout)(/.*)?", r"/api/v1/push/vapid",
-        r"/api/v1/users",
-        r"/api/v1/apartments/[^/]+(/.*)?",
+        r"/api/v1/apartments/[^/]+/(rooms|events|events/ticket)",
+        r"/api/v1/apartments/[^/]+/rooms/[^/]+/(config|program|setpoint)",
+        r"/api/v1/apartments/[^/]+/devices/[^/]+/(setpoint|lock)",
         r"/api/v1/log", r"/api/v1/log/alerts(/[^/]+/settle)?", r"/api/v1/commands/[^/]+",
-    )]
+    ]
+    return [re.compile(x) for x in own]
 
 
 def paths_allowed(page):

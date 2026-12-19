@@ -11,8 +11,8 @@ import (
 // The /api/v1/me/profile twins (AP Apartments v1.5, Block 10, part 10b;
 // D46-A; docs/api-v1.md "Your own profile"): every route under
 // /api/v1/users/{name}/ but the user's DELETE, for the caller's own account.
-// With Block 10's route modes (part 10e) a scoped guest meets /users/{name}/…
-// as a 404 for its own name, and needs these to change its password, set up a
+// With the route modes (part 10e) a scoped guest meets /users/{name}/…
+// as a 404 user_unknown for its own name, and needs these to change its password, set up a
 // second factor, link a provider or end a session.
 //
 // A twin is registered with the capability any and the handler of its

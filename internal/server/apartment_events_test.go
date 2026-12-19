@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,7 +28,14 @@ type aptStream = *testkit.Watch[testkit.Event]
 // header gives it.
 func (v viewRig) openApt(t *testing.T, token, query, lastID string) aptStream {
 	t.Helper()
-	req, _ := http.NewRequest("GET", v.ts.URL+"/api/v1/apartments/casa/events"+query, nil)
+	return openAptStream(t, v.ts, "casa", token, query, lastID)
+}
+
+// openAptStream opens the stream of the apartment ref (its key or uid) on
+// any server of the package's rigs, as openApt does for the view rig's casa.
+func openAptStream(t *testing.T, ts *httptest.Server, ref, token, query, lastID string) aptStream {
+	t.Helper()
+	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/apartments/"+ref+"/events"+query, nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -49,7 +57,13 @@ func (v viewRig) openApt(t *testing.T, token, query, lastID string) aptStream {
 // uid the path gives; the status and the ticket.
 func (v viewRig) aptTicketFor(t *testing.T, token, ref string) (int, string) {
 	t.Helper()
-	code, text := callAPI(t, v.ts, "POST", "/api/v1/apartments/"+ref+"/events/ticket", token, "")
+	return aptTicket(t, v.ts, token, ref)
+}
+
+// aptTicket is aptTicketFor on any server of the package's rigs.
+func aptTicket(t *testing.T, ts *httptest.Server, token, ref string) (int, string) {
+	t.Helper()
+	code, text := callAPI(t, ts, "POST", "/api/v1/apartments/"+ref+"/events/ticket", token, "")
 	var out struct{ Ticket string }
 	if code == 200 {
 		if err := json.Unmarshal([]byte(text), &out); err != nil || out.Ticket == "" {

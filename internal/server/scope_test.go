@@ -467,10 +467,11 @@ func TestScopeIsKeptAtTheCallsNow(t *testing.T) {
 	r.stay(t, "casa", anna.Name, -1, fh(1))
 	secret := r.key(t, anna)
 	// the request: resolve reads at the server's time, which is not the wall's
-	// (a route that reads no scope of its own: me reads one more)
+	// (a route that reads no scope of its own: me reads one more; a scoped user
+	// has no /cubes route since the route modes, so the call is its preferences')
 	r.clock.Add(30 * time.Minute)
-	if rec := sendFrom(r.s, "GET", "/api/v1/cubes", lan, secret, ""); rec.Code != 200 {
-		t.Fatalf("cubes: %d", rec.Code)
+	if rec := sendFrom(r.s, "GET", "/api/v1/me/preferences", lan, secret, ""); rec.Code != 200 {
+		t.Fatalf("preferences: %d", rec.Code)
 	}
 	if len(r.nows) != 1 {
 		t.Errorf("a request read %d scopes, want 1", len(r.nows))
@@ -631,7 +632,8 @@ func TestScopeReadErrorRefuses(t *testing.T) {
 // A stream ends at its next keep-alive where its caller's scope is not the
 // one it opened with, by a write; one opened with a ticket carries the scope
 // of its redeem, not of the ticket's issue; an unscoped caller's stream goes
-// on.
+// on. A scoped caller's stream is its apartment's: the route modes close a
+// Cube's to it (AP Apartments v1.5, Block 10, part 10e).
 func TestStreamEndsWhenItsScopeChanges(t *testing.T) {
 	t.Parallel()
 	r := startScope(t)
@@ -643,30 +645,36 @@ func TestStreamEndsWhenItsScopeChanges(t *testing.T) {
 	otherKey := r.key(t, other)
 	plain := r.user(t, "viv", store.RoleViewer, 0)
 	plainKey := r.key(t, plain)
+	// each guest is in an apartment, which its stream is of
+	r.stay(t, "casa", guest.Name, -1, fh(1))
+	gusStay := r.stay(t, "villa", other.Name, -1, fh(1))
 
-	byKey := openStream(t, r.ts, guestKey)
+	byKey := openAptStream(t, r.ts, "casa", guestKey, "", "")
 	unscoped := openStream(t, r.ts, plainKey)
-	untouched := openStream(t, r.ts, otherKey)
-	// a ticket is taken now and redeemed after the guest got a stay
-	ticket := ticketFor(t, r.ts, otherKey, "KEQ0000100")
+	untouched := openAptStream(t, r.ts, "villa", otherKey, "", "")
+	// a ticket is taken now and redeemed after gus's scope changed
+	code, ticket := aptTicket(t, r.ts, otherKey, "villa")
+	if code != 200 {
+		t.Fatalf("gus's ticket: %d", code)
+	}
 	r.keepAlive("nothing changed", []eventStream{byKey, unscoped, untouched}, nil)
 
-	// a write that changes gina's scope: a stay holding now
-	r.stay(t, "casa", guest.Name, -1, fh(1))
-	r.keepAlive("gina's stay began", []eventStream{unscoped, untouched}, []eventStream{byKey})
+	// a write that changes gina's scope: a second stay holding now
+	r.stay(t, "villa", guest.Name, -1, fh(1))
+	r.keepAlive("gina's second stay began", []eventStream{unscoped, untouched}, []eventStream{byKey})
 
-	// gus is put in an apartment before the ticket is redeemed: the stream
-	// the ticket opens has the scope of its redeem and so goes on, and the
-	// one opened before the write ends
-	gusStay := r.stay(t, "villa", other.Name, -1, fh(1))
-	byTicket := openTicketStream(t, r.ts, ticket)
+	// gus is put in a second apartment before the ticket is redeemed: the
+	// stream the ticket opens has the scope of its redeem and so goes on, and
+	// the one opened before the write ends
+	r.stay(t, "casa", other.Name, -1, fh(1))
+	byTicket := openAptStream(t, r.ts, "villa", "", "?ticket="+ticket, "")
 	r.keepAlive("the ticket's stream carries the scope of its redeem", []eventStream{unscoped, byTicket}, []eventStream{untouched})
 
-	// the end of a stay by a write: gus's current stay is ended
+	// the end of a stay by a write: gus's stay of villa is ended
 	if _, _, err := st.EndStay(t.Context(), "villa", other.Name, gusStay.ID, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	r.keepAlive("gus's stay was ended", []eventStream{unscoped}, []eventStream{byTicket})
+	r.keepAlive("gus's stay of villa was ended", []eventStream{unscoped}, []eventStream{byTicket})
 }
 
 // The rank rule of a scoped principal counts its role's set less what the
@@ -742,9 +750,15 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	if got := r.s.toldKinds(t.Context(), bob.ID); !got[failed] {
 		t.Errorf("bob's replay is told %v", got)
 	}
-	// the stream: anna's gets the kind it keeps and not the one it does not
-	aStream, bStream := openStream(t, r.ts, r.key(t, anna)), openStream(t, r.ts, r.key(t, bob))
-	mark, bmark := aStream.Mark(), bStream.Mark()
+	// the stream: bob's, unscoped, is told; anna's is her apartment's, which
+	// carries no notification until Block 11's item 5 brings them (its test
+	// is there), and a Cube's stream is closed to her (route modes)
+	bStream := openStream(t, r.ts, r.key(t, bob))
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket=nope", r.key(t, anna), ""); !muxNotFound(code, text) {
+		t.Errorf("anna's Cube stream: %d %s", code, text)
+	}
+	aStream := openAptStream(t, r.ts, "casa", r.key(t, anna), "", "")
+	bmark, amark := bStream.Mark(), aStream.Mark()
 	n := func(kind string) notify.Notification {
 		return notify.Notification{Kind: kind, Values: map[string]any{"step": "x"}, Time: r.clock.Now(), URL: "/"}
 	}
@@ -752,9 +766,16 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	r.s.deliverNotification(bob.ID, n(failed))
 	r.s.deliverNotification(anna.ID, n(offline))
 	bStream.Await(t, bmark, "bob's notification", testkit.Kind("notification"))
-	aStream.Await(t, mark, "anna's kept kind", testkit.Kind("notification"))
-	if n := aStream.Count(mark, testkit.Kind("notification")); n != 1 {
-		t.Errorf("anna's stream got %d notifications, want the one it keeps", n)
+	if n := bStream.Count(bmark, testkit.Kind("notification")); n != 1 {
+		t.Errorf("bob's stream got %d notifications, want the one", n)
+	}
+	// a keep-alive anna's stream must send comes after any notification sent
+	// before it, so the count below is read once they would have arrived
+	r.keepAlive("anna's stream after the deliveries", []eventStream{aStream, bStream}, nil)
+	// Block 11's item 5 brings the notifications to the apartment's stream, and
+	// with them the kept and the dropped kinds this test held to the Cube's
+	if n := aStream.Count(amark, testkit.Kind("notification")); n != 0 {
+		t.Errorf("anna's apartment stream got %d notifications; Block 11's item 5 brings them", n)
 	}
 	// a scope that is not read tells nobody
 	r.failWith(errors.New("disk gone"))
@@ -795,7 +816,10 @@ func TestScopedOwnerFailsClosed(t *testing.T) {
 	if !p.scoped() || r.s.allowed(p, capOwner, req) || isOwner(p) {
 		t.Errorf("a scoped owner: scoped %v, owner route %v, isOwner %v", p.scoped(), r.s.allowed(p, capOwner, req), isOwner(p))
 	}
-	if rec := sendFrom(r.s, "GET", "/api/v1/server-backup-keys", lan, key, ""); rec.Code != 403 {
+	// the route modes close the route before the capability: the mux's 404 (the
+	// owner-only branch of allowed stays as a defence, which a scoped principal
+	// no longer reaches)
+	if rec := sendFrom(r.s, "GET", "/api/v1/server-backup-keys", lan, key, ""); !muxNotFound(rec.Code, rec.Body.String()) {
 		t.Errorf("an owner-only route as a scoped owner: %d %s", rec.Code, rec.Body.String())
 	}
 	fp := r.principal(t, r.key(t, free))
@@ -930,7 +954,12 @@ func TestActingForRefusesOnTheLinkedUsersScope(t *testing.T) {
 	}
 }
 
-// A stream also ends where its caller goes from no scope to one, and back.
+// A stream also ends where its caller goes from no scope to one, and a
+// scoped caller's Cube stream is closed to it as long as it is scoped: a
+// first stay closes it (the route modes, AP Apartments v1.5, Block 10, part
+// 10e), a coming stay's deletion leaves a scoped caller's apartment stream as
+// it was, and a scoped caller's apartment stream ends where it becomes
+// unscoped, which opens the Cube's stream again.
 func TestStreamEndsWhenAScopeComesAndGoes(t *testing.T) {
 	t.Parallel()
 	r := startScope(t)
@@ -943,15 +972,28 @@ func TestStreamEndsWhenAScopeComesAndGoes(t *testing.T) {
 	// a first stay, to come: unscoped to scoped with the empty set
 	later := r.stay(t, "casa", viewer.Name, 5, fh(6))
 	r.keepAlive("vera's first stay", []eventStream{ovs}, []eventStream{vs})
-	vs = openStream(t, r.ts, r.key(t, viewer))
-	// the coming stay deleted: still scoped (the flag is sticky), the same empty set
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/cubes/KEQ0000100/events", r.key(t, viewer), ""); !muxNotFound(code, text) {
+		t.Errorf("a scoped caller's Cube stream: %d %s", code, text)
+	}
+	// a stay holding now, in villa: its apartment's stream, which the coming
+	// stay's deletion leaves as it is (the scope is the same set)
+	now := r.stay(t, "villa", viewer.Name, -1, fh(1))
+	as := openAptStream(t, r.ts, "villa", r.key(t, viewer), "", "")
 	if _, deleted, err := st.EndStay(t.Context(), "casa", viewer.Name, later.ID, false, 0); err != nil || !deleted {
 		t.Fatalf("the stay deleted: %v %v", deleted, err)
 	}
-	r.keepAlive("the stay was deleted", []eventStream{vs, ovs}, nil)
-	// cleared by an unscoped holder of users: scoped to unscoped
+	r.keepAlive("the coming stay was deleted", []eventStream{as, ovs}, nil)
+	// its stay's row gone and the flag cleared, both before one keep-alive: from a
+	// scope to none (a row held, or the flag, keeps it scoped), so the apartment
+	// stream ends
+	if _, err := storekit.Raw(t, st).ExecContext(t.Context(), `DELETE FROM apartment_users WHERE uuid = ?`, now.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.ClearScoped(t.Context(), viewer.Name, 0); err != nil {
 		t.Fatal(err)
 	}
-	r.keepAlive("vera's flag was cleared", []eventStream{ovs}, []eventStream{vs})
+	r.keepAlive("vera went from scoped to unscoped", []eventStream{ovs}, []eventStream{as})
+	// and the Cube's stream is open to it again
+	vs = openStream(t, r.ts, r.key(t, viewer))
+	r.keepAlive("vera's flag was cleared", []eventStream{vs, ovs}, nil)
 }

@@ -75,6 +75,6 @@ func TestCancelledRequestLogsNoError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil).WithContext(gone)
 	req.Header.Set("Authorization", "Bearer not-a-token")
 	mark := r.log.Mark()
-	r.s.authorize(httptest.NewRecorder(), req, capAny)
+	r.s.authorize(httptest.NewRecorder(), req, capAny, routeSelf)
 	r.log.HasNot(t, mark, "an error line for a request nobody waits for", func(rec testkit.Record) bool { return rec.Level >= slog.LevelError })
 }

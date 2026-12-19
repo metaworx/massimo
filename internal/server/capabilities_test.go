@@ -162,10 +162,31 @@ func errorOf(body string) string {
 	return e.Error
 }
 
-// fillRoute puts test values into a route pattern.
+// fillRoute puts test values into a route pattern. A placeholder it knows
+// has a value that exists for no one (an id, a uuid, a code) or a name the
+// rigs have: the sweeps want the handler's answer to a call, not an effect.
+// {id} is 6 and an apartment's {id} its key casa; the table of the route
+// modes (route_modes_test.go) takes a value of its own for the ids of the
+// own account's tokens, which the sweep must never end.
 func fillRoute(path string) string {
-	r := strings.NewReplacer("{sn}", "KEQ0000100", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1")
+	if strings.Contains(path, "/apartments/{id}") {
+		path = strings.Replace(path, "{id}", "casa", 1)
+	}
+	r := strings.NewReplacer("{sn}", "KEQ0000100", "{rf}", "0a010d", "{id}", "6", "{name}", "someone", "{key}", "night", "{tid}", "1",
+		"{uuid}", "01a28c24-0000-7000-8000-000000000000", "{lang}", "en", "{target}", "01a28c24-0000-7000-8000-000000000001", "{code}", "NOCODE",
+		"{stay}", "01a28c24-0000-7000-8000-000000000002", "{room_uid}", "01a28c24-0000-7000-8000-000000000003", "{device_uid}", "01a28c24-0000-7000-8000-000000000004")
 	return r.Replace(path)
+}
+
+// mustFillRoute is fillRoute that fails where a placeholder is left: a route
+// whose placeholder has no value yet says so, and where to add it.
+func mustFillRoute(t *testing.T, path string) string {
+	t.Helper()
+	out := fillRoute(path)
+	if i := strings.Index(out, "{"); i >= 0 {
+		t.Errorf("route %s: no value for %s in fillRoute (capabilities_test.go)", path, out[i:strings.Index(out[i:], "}")+i+1])
+	}
+	return out
 }
 
 // MASSIMO_API_TOKEN bootstraps the owner, follows the file at later
@@ -264,7 +285,10 @@ func TestRolesAgainstRoutes(t *testing.T) {
 		return 0
 	}
 	sort.SliceStable(routes, func(i, j int) bool { return rank(routes[i]) < rank(routes[j]) })
-	roles := []string{store.RoleViewer, store.RoleIntegration, store.RoleGuest, store.RoleOperator, store.RoleManager, store.RoleOwner}
+	// The guest role is scoped, whatever its stays: its routes answer by their
+	// scope mode, not by their capability, and TestRouteModes walks them (AP
+	// Apartments v1.5, Block 10, part 10e). None of the others is scoped.
+	roles := []string{store.RoleViewer, store.RoleIntegration, store.RoleOperator, store.RoleManager, store.RoleOwner}
 	for _, role := range roles {
 		tok := userToken(t, s.opts.Store, "u-"+role, role)
 		has := map[string]bool{}
@@ -299,15 +323,6 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			// An apartment's route of the Cube route's capability needs apartments
 			// beside it (apartment_view.go): the first of the two the role lacks is named.
 			missing := r.capability
-			// A guest is scoped, whatever its stays (the guest flag), and lacks
-			// apartments: an apartment's route of a capability it holds
-			// answers by its scope, as for an apartment that is not there.
-			if role == store.RoleGuest && has[r.capability] && strings.HasPrefix(r.path, "/api/v1/apartments/") && r.capability != "apartments" {
-				if code != 404 || answerCode(text) != "apartment_unknown" {
-					t.Errorf("guest: %s %s answered %d %s, want 404 apartment_unknown", r.method, r.path, code, text)
-				}
-				continue
-			}
 			if strings.HasPrefix(r.path, "/api/v1/apartments/") && r.capability != "apartments" {
 				if want && !has["apartments"] && role != store.RoleOwner {
 					want = false
@@ -317,12 +332,9 @@ func TestRolesAgainstRoutes(t *testing.T) {
 				}
 			}
 			if strings.Contains(r.path, "/users/{name}/stays") {
-				// the stay routes are guests' for a scoped maker, and an unscoped
-				// caller needs apartments, as before a maker held them (9e)
+				// the stay routes are guests' for a scoped maker (TestRouteModes), and an
+				// unscoped caller needs apartments, as before a maker held them (9e)
 				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
-				if role == store.RoleGuest {
-					want, missing = false, "guests" // scoped: it holds guests or not
-				}
 			}
 			if r.capability == capOwner {
 				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
@@ -451,11 +463,12 @@ func TestRoleRules(t *testing.T) {
 
 	guest := userToken(t, st, "g", store.RoleGuest)
 	st.UpdateUser(ctx, "g", func(u *store.User) error { u.ExpiresAt = time.Now().Add(time.Hour); return nil }, 0)
-	if code, _ := callAPI(t, ts, "GET", "/api/v1/cubes", guest, ""); code != 200 {
+	// a guest is scoped: it reads its own account, not the Cubes (route modes)
+	if code, _ := callAPI(t, ts, "GET", "/api/v1/me", guest, ""); code != 200 {
 		t.Fatalf("guest before the end: %d", code)
 	}
 	st.UpdateUser(ctx, "g", func(u *store.User) error { u.ExpiresAt = time.Now().Add(-time.Minute); return nil }, 0)
-	if code, text := callAPI(t, ts, "GET", "/api/v1/cubes", guest, ""); code != 403 || !strings.Contains(text, "expired") {
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me", guest, ""); code != 403 || !strings.Contains(text, "expired") {
 		t.Fatalf("guest past the end: %d %s", code, text)
 	}
 

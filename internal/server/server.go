@@ -519,7 +519,16 @@ type Server struct {
 	cubes     map[string]*runtime // by serial, lower case
 	order     []string
 	mux       *http.ServeMux
-	handler   http.Handler // the mux, behind the HSTS header with TLS
+	// routeTable is what register recorded of each /api route: its method,
+	// pattern, capability and scope mode (route_modes.go), which the tests
+	// read in place of the source.
+	routeTable []routeInfo
+	// modesOff turns the scope modes off for one server, in the tests alone
+	// (route_modes.go): the twin tests compare a twin with the original a
+	// scoped caller would find 404. No non-test file sets it
+	// (TestModesOffIsTestOnly).
+	modesOff atomic.Bool
+	handler  http.Handler // the mux, behind the HSTS header with TLS
 
 	limiter     failureLimiter
 	authLockout time.Duration // the lockout in effect, for the log
@@ -1750,10 +1759,22 @@ func (s *Server) routes() {
 	// capability it needs (auth.go): the wrapper authenticates, checks the
 	// capability, resolves an apartment's route (apt), and maps the
 	// handler's error to a status.
-	register := func(pattern, capability string, apt aptResolver, h func(http.ResponseWriter, *http.Request) error) {
+	var table []routeInfo
+	register := func(pattern, capability string, mode routeMode, apt aptResolver, h func(http.ResponseWriter, *http.Request) error) {
 		if capability != capNone && capability != capAny && capability != capOwner && !validCapability(capability) {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
+		// public is derived, never a registrar's: the routes with no
+		// principal are the ones of capability none, and no other is
+		// (AP Apartments v1.5, Block 10, part 10e).
+		if (capability == capNone) != (mode == routePublic) {
+			panic(fmt.Sprintf("route %s: mode %s with capability %q", pattern, mode, capability))
+		}
+		if (apt != nil) != (mode == routeApartment) {
+			panic(fmt.Sprintf("route %s: mode %s with a resolver %v", pattern, mode, apt != nil))
+		}
+		method, path, _ := strings.Cut(pattern, " ")
+		table = append(table, routeInfo{Method: method, Path: path, Pattern: pattern, Capability: capability, Mode: mode})
 		action, audited := actions[pattern]
 		twin := profileTwin(pattern)
 		if strings.HasPrefix(pattern, "GET ") {
@@ -1768,7 +1789,7 @@ func (s *Server) routes() {
 				sw = &statusWriter{ResponseWriter: w}
 				w = sw
 			}
-			p, ok := s.authorize(w, r, capability)
+			p, ok := s.authorize(w, r, capability, mode)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
@@ -1840,14 +1861,35 @@ func (s *Server) routes() {
 			}
 		})
 	}
+	// api registers an unscoped route, or a public one where the capability
+	// is none; the others have registrars of their own, one per mode
+	// (routeMode, route_modes.go).
 	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
-		register(pattern, capability, nil, h)
+		mode := routeUnscoped
+		if capability == capNone {
+			mode = routePublic
+		}
+		register(pattern, capability, mode, nil, h)
+	}
+	// apiSelf registers a route of the caller's own account: a scoped
+	// principal reaches it as anyone does, its capability still asked.
+	apiSelf := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeSelf, nil, h)
+	}
+	// apiMaker registers a route of the users a scoped maker made.
+	apiMaker := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeMaker, nil, h)
+	}
+	// apiFiltered registers a route whose handler narrows its answer by
+	// the scope.
+	apiFiltered := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeFiltered, nil, h)
 	}
 	// apiApt registers a route of an apartment: api with the capability
 	// apartments beside the one given and a resolver (apartment_view.go)
 	// that turns the route into the Cube route it stands for.
 	apiApt := func(pattern, capability string, resolve aptResolver, h func(http.ResponseWriter, *http.Request) error) {
-		register(pattern, capability, resolve, h)
+		register(pattern, capability, routeApartment, resolve, h)
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
 	api("GET /api/v1/key-statements", "none", s.keyStatements)
@@ -1861,84 +1903,84 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
-	api("POST /api/v1/login/key", "any", s.loginKey)
-	api("POST /api/v1/logout", "any", s.logout)
-	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)
-	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
+	apiSelf("POST /api/v1/login/key", "any", s.loginKey)
+	apiSelf("POST /api/v1/logout", "any", s.logout)
+	apiSelf("DELETE /api/v1/me/token", "any", s.deleteMyToken)
+	apiSelf("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
-	api("GET /api/v1/me", "any", s.me)
-	api("GET /api/v1/me/stays", "any", s.meStays)
-	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
+	apiSelf("GET /api/v1/me", "any", s.me)
+	apiSelf("GET /api/v1/me/stays", "any", s.meStays)
+	apiSelf("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
-	api("GET /api/v1/commands/{id}", "read", s.getCommand)
-	api("GET /api/v1/me/preferences", "any", s.getPreferences)
-	api("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
-	api("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
-	api("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
+	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
+	apiSelf("GET /api/v1/me/preferences", "any", s.getPreferences)
+	apiSelf("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
+	apiSelf("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
+	apiSelf("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
 	// The rules of what notifies, the key notify (notify.PrefKey), are
 	// part of being notified (AP IntegrationLeftovers, D14-A): routes of
 	// their own, more specific than {key}, with its handlers; reading them
 	// stays any signed-in user's.
-	api("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
-	api("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
-	api("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
-	api("GET /api/v1/push/vapid", "read", s.getVAPID)
-	api("GET /api/v1/me/push", "notifications", s.listPush)
-	api("POST /api/v1/me/push", "notifications", s.addPush)
-	api("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
-	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
-	api("GET /api/v1/users", "users", s.listUsers)
-	api("POST /api/v1/users", "users", s.postUser)
-	api("GET /api/v1/users/{name}", "users", s.getUser)
-	api("PUT /api/v1/users/{name}", "users", s.putUser)
-	api("DELETE /api/v1/users/{name}", "users", s.deleteUser)
-	api("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
-	api("POST /api/v1/users/{name}/tokens", "users", s.postToken)
-	api("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
-	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
-	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
-	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
-	api("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
-	api("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
-	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
-	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
-	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
-	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
-	api("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
-	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
-	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
-	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
-	api("DELETE /api/v1/users/{name}/identities/{id}", "users", s.deleteIdentity)
-	api("POST /api/v1/users/{name}/identities/link/{key}", "users", s.oidcStartLink)
-	api("GET /api/v1/users/{name}/identities/link/pending/{code}", "users", s.getPendingLink)
-	api("POST /api/v1/users/{name}/identities/link/pending/{code}", "users", s.confirmPendingLink)
-	api("DELETE /api/v1/users/{name}/identities/link/pending/{code}", "users", s.cancelPendingLink)
+	apiSelf("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
+	apiSelf("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
+	apiSelf("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
+	apiSelf("GET /api/v1/push/vapid", "read", s.getVAPID)
+	apiSelf("GET /api/v1/me/push", "notifications", s.listPush)
+	apiSelf("POST /api/v1/me/push", "notifications", s.addPush)
+	apiSelf("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
+	apiSelf("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
+	apiMaker("GET /api/v1/users", "users", s.listUsers)
+	apiMaker("POST /api/v1/users", "users", s.postUser)
+	apiMaker("GET /api/v1/users/{name}", "users", s.getUser)
+	apiMaker("PUT /api/v1/users/{name}", "users", s.putUser)
+	apiMaker("DELETE /api/v1/users/{name}", "users", s.deleteUser)
+	apiMaker("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
+	apiMaker("POST /api/v1/users/{name}/tokens", "users", s.postToken)
+	apiMaker("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
+	apiMaker("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
+	apiMaker("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
+	apiMaker("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
+	apiMaker("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
+	apiMaker("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
+	apiMaker("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
+	apiMaker("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
+	apiMaker("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
+	apiMaker("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
+	apiMaker("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
+	apiMaker("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
+	apiMaker("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
+	apiMaker("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
+	apiMaker("DELETE /api/v1/users/{name}/identities/{id}", "users", s.deleteIdentity)
+	apiMaker("POST /api/v1/users/{name}/identities/link/{key}", "users", s.oidcStartLink)
+	apiMaker("GET /api/v1/users/{name}/identities/link/pending/{code}", "users", s.getPendingLink)
+	apiMaker("POST /api/v1/users/{name}/identities/link/pending/{code}", "users", s.confirmPendingLink)
+	apiMaker("DELETE /api/v1/users/{name}/identities/link/pending/{code}", "users", s.cancelPendingLink)
 	// The twins of the routes above for the caller's own account (AP Apartments
 	// v1.5, Block 10, part 10b; profile_twins.go): the capability is any, since a
 	// guest holds none of users, and register sets the name from the principal.
-	api("GET /api/v1/me/profile", "any", s.getUser)
-	api("PUT /api/v1/me/profile", "any", s.putUser)
-	api("GET /api/v1/me/profile/tokens", "any", s.listTokens)
-	api("POST /api/v1/me/profile/tokens", "any", s.postToken)
-	api("PUT /api/v1/me/profile/tokens/{id}", "any", s.putToken)
-	api("POST /api/v1/me/profile/tokens/{id}/rekey", "any", s.rekeyToken)
-	api("DELETE /api/v1/me/profile/tokens/{id}", "any", s.deleteToken)
-	api("POST /api/v1/me/profile/register", "any", s.registerOpaque)
-	api("GET /api/v1/me/profile/second-factor", "any", s.getSecondFactor)
-	api("POST /api/v1/me/profile/second-factor", "any", s.startSecondFactor)
-	api("PUT /api/v1/me/profile/second-factor", "any", s.confirmSecondFactor)
-	api("DELETE /api/v1/me/profile/second-factor", "any", s.deleteSecondFactor)
-	api("POST /api/v1/me/profile/second-factor/recovery", "any", s.renewRecovery)
-	api("POST /api/v1/me/profile/second-factor/code", "any", s.postFactorCode)
-	api("PUT /api/v1/me/profile/second-factor/provider", "any", s.putProviderFactor)
-	api("GET /api/v1/me/profile/identities", "any", s.listIdentities)
-	api("POST /api/v1/me/profile/identities", "any", s.postIdentity)
-	api("PUT /api/v1/me/profile/identities/{id}", "any", s.putIdentity)
-	api("DELETE /api/v1/me/profile/identities/{id}", "any", s.deleteIdentity)
-	api("POST /api/v1/me/profile/identities/link/{key}", "any", s.oidcStartLink)
-	api("GET /api/v1/me/profile/identities/link/pending/{code}", "any", s.getPendingLink)
-	api("POST /api/v1/me/profile/identities/link/pending/{code}", "any", s.confirmPendingLink)
-	api("DELETE /api/v1/me/profile/identities/link/pending/{code}", "any", s.cancelPendingLink)
+	apiSelf("GET /api/v1/me/profile", "any", s.getUser)
+	apiSelf("PUT /api/v1/me/profile", "any", s.putUser)
+	apiSelf("GET /api/v1/me/profile/tokens", "any", s.listTokens)
+	apiSelf("POST /api/v1/me/profile/tokens", "any", s.postToken)
+	apiSelf("PUT /api/v1/me/profile/tokens/{id}", "any", s.putToken)
+	apiSelf("POST /api/v1/me/profile/tokens/{id}/rekey", "any", s.rekeyToken)
+	apiSelf("DELETE /api/v1/me/profile/tokens/{id}", "any", s.deleteToken)
+	apiSelf("POST /api/v1/me/profile/register", "any", s.registerOpaque)
+	apiSelf("GET /api/v1/me/profile/second-factor", "any", s.getSecondFactor)
+	apiSelf("POST /api/v1/me/profile/second-factor", "any", s.startSecondFactor)
+	apiSelf("PUT /api/v1/me/profile/second-factor", "any", s.confirmSecondFactor)
+	apiSelf("DELETE /api/v1/me/profile/second-factor", "any", s.deleteSecondFactor)
+	apiSelf("POST /api/v1/me/profile/second-factor/recovery", "any", s.renewRecovery)
+	apiSelf("POST /api/v1/me/profile/second-factor/code", "any", s.postFactorCode)
+	apiSelf("PUT /api/v1/me/profile/second-factor/provider", "any", s.putProviderFactor)
+	apiSelf("GET /api/v1/me/profile/identities", "any", s.listIdentities)
+	apiSelf("POST /api/v1/me/profile/identities", "any", s.postIdentity)
+	apiSelf("PUT /api/v1/me/profile/identities/{id}", "any", s.putIdentity)
+	apiSelf("DELETE /api/v1/me/profile/identities/{id}", "any", s.deleteIdentity)
+	apiSelf("POST /api/v1/me/profile/identities/link/{key}", "any", s.oidcStartLink)
+	apiSelf("GET /api/v1/me/profile/identities/link/pending/{code}", "any", s.getPendingLink)
+	apiSelf("POST /api/v1/me/profile/identities/link/pending/{code}", "any", s.confirmPendingLink)
+	apiSelf("DELETE /api/v1/me/profile/identities/link/pending/{code}", "any", s.cancelPendingLink)
 	api("POST /api/v1/integrations/requests", "none", s.postIntegrationRequest)
 	api("GET /api/v1/integrations/requests/{id}", "none", s.getIntegrationRequest)
 	api("GET /api/v1/integrations", "integrations", s.getIntegrations)
@@ -1975,9 +2017,9 @@ func (s *Server) routes() {
 	api("GET /api/v1/apartments/{id}/labels", "apartments", s.getLabels(s.apartmentLabelTarget))
 	api("PUT /api/v1/apartments/{id}/labels/{lang}", "apartments", s.putLabel(s.apartmentLabelTarget))
 	api("DELETE /api/v1/apartments/{id}/labels/{lang}", "apartments", s.deleteLabel(s.apartmentLabelTarget))
-	api("POST /api/v1/apartments/{id}/users/{name}/stays", "guests", s.postStay)
-	api("PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.putStay)
-	api("DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.deleteStay)
+	apiMaker("POST /api/v1/apartments/{id}/users/{name}/stays", "guests", s.postStay)
+	apiMaker("PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.putStay)
+	apiMaker("DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.deleteStay)
 	api("GET /api/v1/roles", "roles", s.listRoles)
 	api("POST /api/v1/roles", "roles", s.postRole)
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
@@ -2029,9 +2071,9 @@ func (s *Server) routes() {
 	apiApt("GET /api/v1/apartments/{id}/events", "read", s.resolveApartment, s.apartmentEvents)
 	apiApt("POST /api/v1/apartments/{id}/events/ticket", "read", s.resolveApartment, s.issueApartmentTicket)
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
-	api("GET /api/v1/log", "read", s.getAllLog)
-	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
-	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
+	apiFiltered("GET /api/v1/log", "read", s.getAllLog)
+	apiFiltered("GET /api/v1/log/alerts", "read", s.getLogAlerts)
+	apiFiltered("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
 	api("POST /api/v1/cubes/{sn}/pairing", "pair", s.startPairing)
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
@@ -2055,6 +2097,7 @@ func (s *Server) routes() {
 	s.newBoxRoutes(api)
 	s.uiRoutes(mux)
 	s.mux = mux
+	s.routeTable = table
 	// A write that another site's page sent is refused before it is
 	// routed (docs/api-v1.md, "Authentication"): a browser sends a POST
 	// with a plain-text body without asking the server first, and a

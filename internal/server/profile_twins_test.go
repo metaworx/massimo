@@ -214,6 +214,10 @@ func sameAsOriginal(t *testing.T, ts *httptest.Server, c profileCase, what, name
 func TestProfileTwinsAnswerAsTheirOriginals(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
+	// A scoped caller finds the original 404 (the route modes, AP Apartments
+	// v1.5, Block 10, part 10e; TestRouteModes has those rows): this walk compares
+	// the handlers, so the modes are off on this server, which only a test can do.
+	r.s.modesOff.Store(true)
 	requireFactor(t, r.st, capabilities...)
 	for _, pr := range profileRoles {
 		r.role(t, pr.key, pr.caps...)
@@ -244,6 +248,10 @@ func TestProfileTwinsAnswerAsTheirOriginals(t *testing.T) {
 func TestProfileTwinsAnswerAsTheirOriginalsForScopedCallers(t *testing.T) {
 	t.Parallel()
 	m := startMaker(t)
+	// A scoped caller finds the original 404 (the route modes, AP Apartments
+	// v1.5, Block 10, part 10e; TestRouteModes has those rows): this walk compares
+	// the handlers, so the modes are off on this server, which only a test can do.
+	m.s.modesOff.Store(true)
 	if _, err := m.s.opts.Store.AddRole(t.Context(), store.Role{Key: "resident", Capabilities: []string{"read", "setpoint", "configure", "preferences"}}, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -506,6 +514,10 @@ func stripTimes(v any) string {
 func TestProfileTwinGuestCannotChangeItsRoleOrEnd(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t, passwordNotAsked)
+	// A scoped caller finds the original 404 (the route modes, AP Apartments
+	// v1.5, Block 10, part 10e; TestRouteModes has those rows): this walk compares
+	// the handlers, so the modes are off on this server, which only a test can do.
+	r.s.modesOff.Store(true)
 	guest := userToken(t, r.st, "gast", store.RoleGuest)
 	for _, body := range []string{
 		`{"role":"owner"}`,

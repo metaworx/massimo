@@ -321,6 +321,10 @@ type auditInfo struct {
 	started time.Time
 	p       *principal
 	w       *statusWriter
+	// authorized is whether the request was let through to its handler: a
+	// 404 on one that was not is its route's scope mode's, a refusal
+	// (route_modes.go), not a failure.
+	authorized bool
 	// commandID and commandUUID are the command the request is
 	// (commands.go), 0 for none; skip says the request was answered
 	// from an earlier command and leaves no row.
@@ -472,7 +476,7 @@ func pathTarget(r *http.Request, pattern string) string {
 // answer w records: the body of an authorized one is read ahead and
 // handed on; a refused one's is not read.
 func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action string, authorized bool) (*auditInfo, *http.Request) {
-	a := &auditInfo{action: action, pattern: pattern, path: r.URL.Path, method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w}
+	a := &auditInfo{action: action, pattern: pattern, path: r.URL.Path, method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w, authorized: authorized}
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
@@ -589,6 +593,11 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 		status = http.StatusOK
 	}
 	result := resultOf(status)
+	if !a.authorized && status == http.StatusNotFound {
+		// the mode's 404 of a scoped principal on a route that is not its own
+		// (AP Apartments v1.5, Block 10, part 10e): refused, as a 403 would be
+		result = store.ResultRefused
+	}
 	detail := map[string]any{"method": a.method, "path": a.path, "status": status, "ms": time.Since(a.started).Milliseconds()}
 	if a.bodyLen > 0 {
 		detail["bytes"] = a.bodyLen

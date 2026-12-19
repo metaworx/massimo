@@ -554,9 +554,11 @@ func TestMeThroughAnIntegration(t *testing.T) {
 	if got := via.scopeKeys(); !slices.Equal(got, []string{"casa"}) || via.ScopeUntil == nil || !via.ScopeUntil.Equal(r.clock.Now().Add(time.Hour).Truncate(time.Minute)) || via.HasStays {
 		t.Errorf("a call for a scoped user: %v %v has_stays %v", got, via.ScopeUntil, via.HasStays)
 	}
-	// the linked user's stays are not the call's: the call is refused as an own-account route is
+	// the linked user's stays are not the call's: the call is refused as an
+	// own-account route is (/me/profile; /users/scoped is the mux's 404 to a
+	// linked scoped user since the route modes, AP Apartments v1.5, Block 10, part 10e)
 	for name, h := range map[string]map[string]string{"a linked scoped user": as(haAnna, LevelAdmin), "a linked user that is not scoped": as(haBruno, LevelAdmin), "the integration's own key": nil} {
-		own := sendFromWith(r.s, "GET", "/api/v1/users/scoped", lan, key, "", h)
+		own := sendFromWith(r.s, "GET", "/api/v1/me/profile", lan, key, "", h)
 		rec := sendFromWith(r.s, "GET", "/api/v1/me/stays", lan, key, "", h)
 		if rec.Code != 403 || own.Code != 403 || rec.Body.String() != own.Body.String() {
 			t.Errorf("%s: me/stays %d %s, an own-account route %d %s", name, rec.Code, rec.Body.String(), own.Code, own.Body.String())

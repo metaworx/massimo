@@ -512,16 +512,53 @@ A scope that cannot be read refuses the request,
 it is never taken for no scope.
 An event stream ends at its next keep-alive
 where its caller's scope is not the one it opened with.
-The routes a scoped principal reaches are those of its kept capabilities
-and the routes open to any user;
-Block 10's route scope modes narrow them.
-Four of them narrow by what they answer ("The filtered routes", below):
+Four routes narrow by what they answer ("The filtered routes", below):
 `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`
 and `POST /api/v1/log/alerts/{id}/settle`.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
 ("`me` and a scope", below).
+
+#### The route modes
+
+Each route has one of six modes (AP Apartments v1.5, Block 10, part 10e;
+`x-mode` in the OpenAPI file, absent for `unscoped`).
+The mode is checked for a scoped principal alone, after the caller is known
+and before its capability, so that the answer is the same
+whatever the role holds; an unscoped principal meets none of it.
+
+| Mode | Routes | A scoped principal gets |
+|------|--------|-------------------------|
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (14) | no principal is read; the route as for anyone |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid` (19, and the twins) | the route, its capability still asked; `me/stays` and a twin refuse a call through an integration (`403`) |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
+| `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
+| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
+| `unscoped` | every other route (156): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+
+The `404` of the mode is the mux's own answer for a path no route serves,
+the same status, headers and body, but for one header:
+it carries `Cache-Control: no-store`, as every answer to a scoped principal does,
+the mode's `404`, a `200`, a `4xx` and the apartment's stream among them.
+It is the same for a route whose capability the scope drops,
+for an owner's route and for a target outside the scope
+(a Cube that exists answers as one that does not).
+An unscoped principal's answers carry nothing added.
+A wrong method on a route that exists is the mux's `405` before the mode is
+read, so that the methods of a path are the OpenAPI file's to tell.
+On the deprecated `?token=` stream path the `Deprecation` header is left off
+the `404`.
+
+A write that the mode refuses is an audit row of the principal,
+`refused`, with the route's action and no command,
+as a refusal for a missing capability is.
+A ticket of a Cube's stream taken before its user was scoped is spent
+at its redeem and answered `404` by the mode,
+as the Cube's stream is `unscoped`; the same ticket does not open it twice
+(`401`).
+`POST /api/v1/login/key` stays `self`, so that a scoped user's app signs in;
+a guest's script that read `/api/v1/cubes` finds `404` from this version.
 
 #### The filtered routes
 
@@ -556,7 +593,7 @@ is scoped as that user is.
   a `409` would tell the newest id of the house's log.
   A call through an integration has no account of its own to list.
   `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
-  no `/cubes` route from Block 10, part 10e, on.
+  no `/cubes` route (it is `unscoped`: "The route modes").
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
   each with `settle`, and no other alert,
   not the house's nor those of the users it made.
@@ -2859,8 +2896,19 @@ those whose `invited_by` is its user (through an integration, the user it acts a
   (`401 token_wrong`, as a scope that cannot be read of a user that is gone).
 
 An unscoped holder of `guests` still reaches every guest, as before.
-Which routes a scoped principal reaches at all is Block 10's table;
-the narrowing here is the handlers' own, which that table's `maker` mode names.
+The routes of this section are the `maker` mode's (AP Apartments v1.5,
+Block 10, part 10e; "The route modes"), which refuses before the handlers narrow:
+
+- a scoped principal without `guests` finds each of them, the three stay
+  routes included, as `404`, the mux's own answer for a path no route serves,
+  with `Cache-Control: no-store`; a session whose `guests` waits for its second
+  factor (it is limited) still gets `403 capability_needs_2fa`;
+- on its own name under `/users/{name}/…` (the case of the name does not
+  matter; through an integration, the name of the user it acts as) it gets
+  `404 user_unknown` with the body of a name no user has,
+  and its own account is `/api/v1/me/profile`
+  ("Your own profile"); the stay routes keep `400 stay_outside_yours`
+  for its own name, as for every user it did not make.
 
 `POST /api/v1/users` creates one:
 
@@ -3064,8 +3112,8 @@ D89-A).
 The routes of the caller's own account:
 every route under `/api/v1/users/{name}/` but the user's `DELETE`, 23 in all,
 with `/me/profile` in place of `/users/{name}`.
-With the route modes of Block 10 (part 10e),
-a scoped user meets `/api/v1/users/{name}/…` as `404` for its own name;
+Since the route modes (AP Apartments v1.5, Block 10, part 10e),
+a scoped user meets `/api/v1/users/{name}/…` as `404 user_unknown` for its own name;
 a guest then changes its password, sets up a second factor,
 links a provider or ends a session here.
 
@@ -4036,8 +4084,8 @@ give the stay to that user).
 registered with `guests`, which a scoped maker holds,
 and pass an unscoped holder of `apartments` as before
 (a caller that is not scoped and holds neither is `403 capability_required` for `apartments`,
-a scoped one without `guests` for `guests`;
-an unscoped holder of `guests` alone is `403` for `apartments`).
+a scoped one without `guests` finds the route as `404`, the mux's own answer
+("The route modes"); an unscoped holder of `guests` alone is `403` for `apartments`).
 A scoped holder of `guests` gives, changes and ends stays
 only for a user it made, in an apartment of its scope,
 and within its own stay there:
@@ -4098,11 +4146,12 @@ part 9c):
   which name other rooms and devices, on a room or a device;
   the Cubes' keyed parts, the labels and the radio addresses of its own
   devices stay, as the page works from them;
-- every route of `apartments` (`GET /api/v1/apartments`, `GET`, `PUT`
-  and `DELETE …/apartments/{id}`, its rooms, stays and labels)
-  stays `403 capability_required`,
-  since a scoped user lacks `apartments` whatever the ref.
-Block 10 narrows the Cube routes; this part does not.
+- every route of `apartments` that manages apartments (`GET /api/v1/apartments`,
+  `GET`, `PUT` and `DELETE …/apartments/{id}`, its rooms and labels) is
+  `unscoped` (AP Apartments v1.5, Block 10, part 10e): a scoped user gets `404`,
+  exactly as a path no route serves (the mux's own answer, with
+  `Cache-Control: no-store`), whatever the ref and whatever its role holds;
+  the stay routes are the maker's ("A scoped maker's stays").
 `{id}` is the apartment's key or its `uid`, as everywhere above.
 
 | Route | Stands for | Capability beside `apartments` |
@@ -4144,14 +4193,14 @@ The refusals, besides the Cube route's own:
 
 | Status | Code | Where |
 |---|---|---|
-| `403` | `capability_required` | any route, without `apartments` (`capability` says which is missing) |
+| `403` | `capability_required` | any route, without `apartments` (`capability` says which is missing); a scoped user does not meet it: it needs no `apartments`, and the management routes are `404` to it |
 | `404` | `apartment_unknown` | no apartment of that key or uid |
 | `404` | `apartment_room_absent` | a room route: the apartment holds no such room, the room is lost, hidden, or of a Cube that is not served or not read yet; `room` is the uid as sent |
 | `404` | `device_unknown` | a device route: no live life of that uid (one ended or merged), a device in no room, in a room the apartment does not hold or that the Cube holds in another room, hidden, or of a Cube not read yet; `device` is the uid as sent |
 
 A hidden or unreachable room or device is answered exactly as an unknown one,
 in code, text and parameters, naming the uid as sent and no room number or radio
-address, so that an apartment's caller cannot tell them apart (Block 10).
+address, so that an apartment's caller cannot tell them apart.
 
 The audit row and the command row of a write name what the Cube route's own name:
 the room (`room:<n>`) or the device (`device:<serial>`) and its Cube,
@@ -7047,8 +7096,9 @@ has not been read yet; any other note leaves `life_restore_same`
 and a device in no room is `409 device_room_needed`.
 A caller without `backup` gets `details` without `cube` and `backup_id`,
 the source Cube's serial and the backup's id;
-the restore and the replacement are looked at again with the scopes of
-AP Apartments, Block 10.
+the restore and the replacement are `unscoped` routes (AP Apartments v1.5,
+Block 10, part 10e): a scoped user finds them as `404`, as every route
+under `/api/v1/cubes`.
 The restore covers neither the mode nor the setpoint (D26).
 A replacing device's predecessor that a replacement kept paired in room 0
 is read from its C line, its life ended or not;

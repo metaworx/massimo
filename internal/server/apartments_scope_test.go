@@ -204,13 +204,15 @@ func TestScopedApartmentRoutes(t *testing.T) {
 	if code, text := callAPI(t, v.ts, "PUT", "/api/v1/apartments/casa/rooms/"+v.room["KEQ0000300"][2]+"/setpoint", roKey, `{"mode":"auto"}`); code != 403 || answerCode(text) != "capability_required" {
 		t.Errorf("a read-only guest's setpoint: %d %s", code, text)
 	}
-	// the routes that manage apartments are the capability's, which the scope drops
-	if code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments/casa", ginaKey, ""); code != 403 || answerCode(text) != "capability_required" {
+	// the routes that manage apartments are unscoped (route modes, AP Apartments
+	// v1.5, Block 10, part 10e): a scoped user gets the mux's 404 of a path no
+	// route serves, whatever its capabilities
+	if code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments/casa", ginaKey, ""); !muxNotFound(code, text) {
 		t.Errorf("an apartment's management route: %d %s", code, text)
 	}
 
-	// the list is the management route's, which a scoped user lacks as before
-	if code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments", ginaKey, ""); code != 403 || answerCode(text) != "capability_required" {
+	// and so is the list of apartments
+	if code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments", ginaKey, ""); !muxNotFound(code, text) {
 		t.Errorf("a guest's list of apartments: %d %s", code, text)
 	}
 	var all []map[string]any

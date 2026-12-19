@@ -140,9 +140,16 @@ func TestScopedMakerReachesOnlyTheUsersItMade(t *testing.T) {
 		t.Fatal("zed is gone")
 	}
 
-	// its own name is no user it made, and stays its own: the own-name rights
-	if code, text := callAPI(t, m.ts, "GET", "/api/v1/users/mia", m.miaKey, ""); code != 200 {
-		t.Errorf("its own name: %d %s", code, text)
+	// its own name is no user it made, and is no user's under /users: the body
+	// of a name nobody has (the route modes, AP Apartments v1.5, Block 10, part
+	// 10e); its own account is /me/profile's
+	ownCode, own := callAPI(t, m.ts, "GET", "/api/v1/users/mia", m.miaKey, "")
+	noneCode, none := callAPI(t, m.ts, "GET", "/api/v1/users/nobody", m.miaKey, "")
+	if ownCode != 404 || answerCode(own) != "user_unknown" || noneCode != 404 || strings.ReplaceAll(none, "nobody", "mia") != own {
+		t.Errorf("its own name: %d %s, a name nobody has: %d %s", ownCode, own, noneCode, none)
+	}
+	if code, text := callAPI(t, m.ts, "GET", "/api/v1/me/profile", m.miaKey, ""); code != 200 || !strings.Contains(text, `"mia"`) {
+		t.Errorf("its own account: %d %s", code, text)
 	}
 	// it removes a user it made, and no other
 	if code, text := callAPI(t, m.ts, "DELETE", "/api/v1/users/erin", m.miaKey, ""); code != 200 {
@@ -732,8 +739,8 @@ func TestEndOnlyStayChangeKeepsItsStart(t *testing.T) {
 	}
 }
 
-// What an unscoped caller without the stays' capability, and a scoped one
-// without guests, are told.
+// What an unscoped caller without the stays' capability is told (403 naming
+// it), and a scoped one without guests (the mux's 404).
 func TestStayCapabilityNamed(t *testing.T) {
 	t.Parallel()
 	m := startMaker(t)
@@ -747,7 +754,7 @@ func TestStayCapabilityNamed(t *testing.T) {
 	body := `{"starts_local":"` + m.local(1) + `","ends_local":"` + m.local(2) + `"}`
 	for _, c := range []struct {
 		who, token, want string
-	}{{"unscoped without either", m.key(t, bare), "apartments"}, {"scoped without guests", m.key(t, scopedBare), "guests"}} {
+	}{{"unscoped without either", m.key(t, bare), "apartments"}} {
 		code, text := callAPI(t, m.ts, "POST", "/api/v1/apartments/casa/users/dave/stays", c.token, body)
 		var e struct {
 			Code   string         `json:"code"`
@@ -757,6 +764,11 @@ func TestStayCapabilityNamed(t *testing.T) {
 		if code != 403 || e.Code != "capability_required" || e.Params["capability"] != c.want {
 			t.Errorf("%s: %d %s, want %s", c.who, code, text, c.want)
 		}
+	}
+	// a scoped one without guests: the route is a maker's, and no route of its
+	// own to one without guests (the mux's 404, before the capability)
+	if code, text := callAPI(t, m.ts, "POST", "/api/v1/apartments/casa/users/dave/stays", m.key(t, scopedBare), body); !muxNotFound(code, text) {
+		t.Errorf("scoped without guests: %d %s, want the mux's 404", code, text)
 	}
 }
 

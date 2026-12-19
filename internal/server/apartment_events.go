@@ -302,7 +302,11 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 	}()
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	// a scoped principal's answers are all no-store (authorize; AP Apartments
+	// v1.5, Block 10, part 10e)
+	if !p.scoped() {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	ls.reset()

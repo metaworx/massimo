@@ -19,8 +19,8 @@ package server
 //   - "scoped" is "the scope is not nil"; no check reads len(Rooms).
 //   - a scope that cannot be read refuses the request, never unscoped.
 //
-// Nothing here narrows a route: until Block 10's table a scoped principal
-// reaches what its kept capabilities reach (D53-B).
+// Nothing here narrows a route: the route's scope mode does, in authorize
+// (route_modes.go; AP Apartments v1.5, Block 10, part 10e).
 
 import (
 	"context"

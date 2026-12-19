@@ -6,6 +6,12 @@ info:
     HTTP API of `massimo serve` over one or more eQ-3 MAX! Cubes.
     Reads come from the server's copy of each Cube's state; writes go
     through a per-Cube command queue that respects the radio budget.
+
+    Each operation names the capability it needs as `x-capability` and, where
+    it is not `unscoped`, its scope mode as `x-mode` (`public`, `self`,
+    `maker`, `apartment` or `filtered`); an operation without `x-mode` is
+    `unscoped`, and a scoped user finds it as a path no route serves
+    (docs/api-v1.md, "A scoped user").
   license:
     name: AGPL-3.0-or-later
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -60,6 +66,7 @@ paths:
     get:
       summary: The statements that lead a pinned certificate to the box's CA
       x-capability: none
+      x-mode: public
       description: |
         Without a sign-in. An app that pins the self-signed certificate the
         server served before its own CA finds here the statement that the
@@ -82,6 +89,7 @@ paths:
     post:
       summary: A signed answer that binds the server to the address it is asked at
       x-capability: none
+      x-mode: public
       description: |
         Without a sign-in. An app that pins the box's CA asks it at an
         address whose certificate that CA did not sign. A key for these
@@ -117,6 +125,7 @@ paths:
     post:
       summary: Log in with a name and a password
       x-capability: none
+      x-mode: public
       description: |
         Answers a session token, good for 30 days from its last use,
         which the client sends as the bearer header. A wrong pair counts
@@ -186,6 +195,7 @@ paths:
     post:
       summary: Start a sign-in by OPAQUE
       x-capability: none
+      x-mode: public
       description: |
         The first half of a sign-in of auth_version 2 (RFC 9807,
         ristretto255-SHA512, the messages base64url without padding):
@@ -234,6 +244,7 @@ paths:
     post:
       summary: Finish a sign-in by OPAQUE
       x-capability: none
+      x-mode: public
       description: |
         The client's KE3 for a login started. A match answers the session
         of POST /api/v1/login, or with the purpose proof a proof of the
@@ -282,6 +293,7 @@ paths:
     post:
       summary: Sign in with a one-time code in place of a password
       x-capability: none
+      x-mode: public
       description: |
         Opens the sign-in of a user whose one-time code stands in place of a
         password: a new user's, or one given for a forgotten password. The
@@ -334,6 +346,7 @@ paths:
     post:
       summary: Answer the pending step of a password sign-in
       x-capability: none
+      x-mode: public
       description: |
         The step after a password that gave a pending step: the pending
         step, and either code or skip. A pending step lasts five minutes,
@@ -417,6 +430,7 @@ paths:
     get:
       summary: The providers a user may sign in through
       x-capability: none
+      x-mode: public
       description: |
         The enabled OpenID Connect providers, by key, each with the name
         its sign-in button shows; an empty list on a server without users.
@@ -433,6 +447,7 @@ paths:
     post:
       summary: Start a sign-in through an OpenID Connect provider
       x-capability: none
+      x-mode: public
       description: |
         The provider's authorization URL for a new sign-in (the
         authorization code flow with PKCE S256, a state and a nonce),
@@ -473,6 +488,7 @@ paths:
     get:
       summary: The provider sends the browser back
       x-capability: none
+      x-mode: public
       description: |
         The redirect URI. The code is traded at the provider's token
         endpoint, the id_token's iss, aud, exp and nonce are checked, the
@@ -508,6 +524,7 @@ paths:
     post:
       summary: Finish a sign-in through an OpenID Connect provider
       x-capability: none
+      x-mode: public
       description: |
         The callback's one-time code traded for the session of POST
         /api/v1/login, with the provider's key; from the address the
@@ -546,6 +563,7 @@ paths:
     post:
       summary: A session from the API key that makes the call
       x-capability: any
+      x-mode: self
       description: |
         For the apps' login by fingerprint (docs/app.md): the bearer is
         an API key of the user's own, and the answer the session POST
@@ -588,6 +606,7 @@ paths:
     post:
       summary: End the session that makes the call
       x-capability: any
+      x-mode: self
       description: |
         An API key is not a session and answers 400; it is revoked with
         DELETE /api/v1/me/token as its own bearer, or under the user's
@@ -613,6 +632,7 @@ paths:
     delete:
       summary: Revoke the token that makes the call
       x-capability: any
+      x-mode: self
       description: |
         The bearer is revoked, whatever it is: a session, or an API key
         and the sessions made from it (POST /api/v1/login/key), with the
@@ -655,6 +675,7 @@ paths:
     post:
       summary: End a token by its revoke code
       x-capability: none
+      x-mode: public
       description: |
         For a client that forgot a token without its server answering, as
         the apps do at a sign-out, a turned-off login or a removed server
@@ -702,6 +723,7 @@ paths:
     delete:
       summary: Forget that a password was entered on the caller's session
       x-capability: any
+      x-mode: self
       description: |
         The caller's session's next change that gives access asks for the
         password (docs/api-v1.md, "The password asked again"); the web UI
@@ -716,6 +738,7 @@ paths:
     post:
       summary: Unlock the caller's session with a code
       x-capability: any
+      x-mode: self
       description: |
         Marks the calling session as having passed a second factor, so that
         it is limited no more. A session alone (403 2fa_own_session for an
@@ -761,6 +784,7 @@ paths:
     get:
       summary: Who the caller is and what the caller may do
       x-capability: any
+      x-mode: self
       description: |
         The mode (users, open, token, none), the caller's user, role and
         effective capabilities, with what they include (restart beside
@@ -797,6 +821,7 @@ paths:
     get:
       summary: The caller's own stays, of any date
       x-capability: any
+      x-mode: self
       description: |
         The stays of the signed-in user, past, current and coming, in any
         apartment, by their start (AP Apartments v1.4, Block 9). Dates are
@@ -824,6 +849,7 @@ paths:
     get:
       summary: A command by its id, with its steps
       x-capability: read
+      x-mode: filtered
       description: |
         Every request that changes something is a command (its id is in
         the audit's command_id), and every engine command it put on a
@@ -856,6 +882,7 @@ paths:
     get:
       summary: The signed-in user's preferences, by key
       x-capability: any
+      x-mode: self
       description: |
         The web UI's settings (ui) and colour schemes (schemes), each a
         JSON document; {} when none is kept. 409 without a signed-in user
@@ -880,6 +907,7 @@ paths:
     get:
       summary: One of the signed-in user's preferences
       x-capability: any
+      x-mode: self
       parameters: [{$ref: "#/components/parameters/prefKey"}]
       responses:
         "200":
@@ -901,6 +929,7 @@ paths:
     put:
       summary: Keep one of the signed-in user's preferences on the server
       x-capability: preferences
+      x-mode: self
       description: |
         The body is the value, any JSON document of at most 64 KiB; it
         replaces the key's. Needs preferences, which a guest has not: a
@@ -929,6 +958,7 @@ paths:
     delete:
       summary: Remove one of the signed-in user's preferences
       x-capability: preferences
+      x-mode: self
       description: >-
         Answers ok also when the key was not set. The key notify has routes of its own, which need notifications.
       parameters: [{$ref: "#/components/parameters/prefKey"}]
@@ -952,6 +982,7 @@ paths:
     get:
       summary: The signed-in user's rules of what notifies them
       x-capability: any
+      x-mode: self
       description: >-
         The preference notify as it was put, as for any key; 404 while it is not set, and the defaults apply.
       responses:
@@ -973,6 +1004,7 @@ paths:
     put:
       summary: Keep the signed-in user's rules of what notifies them
       x-capability: notifications
+      x-mode: self
       description: |
         The preference notify, a rule per kind (docs/api-v1.md,
         "Notifications"); a document the rules cannot read is 400. Needs
@@ -999,6 +1031,7 @@ paths:
     delete:
       summary: Remove the signed-in user's rules of what notifies them
       x-capability: notifications
+      x-mode: self
       description: >-
         The defaults apply again. Answers ok also when the rules were not set. An audit row (preference.delete), no
         command.
@@ -1021,6 +1054,7 @@ paths:
     get:
       summary: The server's VAPID public key, which a browser subscribes with
       x-capability: read
+      x-mode: self
       description: |
         The P-256 public key of the server's VAPID key pair (RFC 8292), as
         pushManager.subscribe takes it for applicationServerKey; made at
@@ -1043,6 +1077,7 @@ paths:
     get:
       summary: The signed-in user's push subscriptions
       x-capability: notifications
+      x-mode: self
       description: >-
         Oldest first, without their keys; current marks the one made with the caller's session or key. A call through an
         integration for one of its users lists only those made through that user.
@@ -1062,6 +1097,7 @@ paths:
     post:
       summary: Subscribe a browser or an app to the signed-in user's notifications
       x-capability: notifications
+      x-mode: self
       description: |
         The body is the browser's PushSubscription.toJSON() and a label;
         the subscription belongs to the user and to the caller's session
@@ -1108,6 +1144,7 @@ paths:
     get:
       summary: The signed-in user's browsers to subscribe again after a new push key
       x-capability: notifications
+      x-mode: self
       description: >-
         After the box took a new key (massimo store new-key) every subscription is gone. For each that was a browser's
         own, not one made through an integration, the digest of its address and its label stay until that browser
@@ -1129,6 +1166,7 @@ paths:
     delete:
       summary: Remove one of the signed-in user's push subscriptions
       x-capability: any
+      x-mode: self
       description: >-
         With notifications any of the user's. Without it only one of the caller's own: made with its session or key,
         with the key its session was made from or with the session made from its key. A call through an integration for
@@ -1190,6 +1228,7 @@ paths:
     get:
       summary: List the users
       x-capability: users
+      x-mode: maker
       description: >-
         Every user with users or passwords; else the own user and those the caller may change: with guests the
         guests it reaches, regular ones or, for a call through an integration, that integration's own; with
@@ -1212,6 +1251,7 @@ paths:
     post:
       summary: Create a user
       x-capability: users
+      x-mode: maker
       description: |
         With users, any role; with guests alone, the role guest, and
         through an integration none: a new user is a regular one. A scoped
@@ -1263,6 +1303,7 @@ paths:
     get:
       summary: One user
       x-capability: users
+      x-mode: maker
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
         "200":
@@ -1278,6 +1319,7 @@ paths:
     put:
       summary: Change a user
       x-capability: users
+      x-mode: maker
       description: |
         Any of the fields; absent ones stay. A user changes its own
         display_name and, with current_password, its password, never a
@@ -1326,6 +1368,7 @@ paths:
     delete:
       summary: Remove a user
       x-capability: users
+      x-mode: maker
       description: >-
         The user's tokens are revoked, with the keys its keys made (made_by); its row stays for the audit. An integration's
         user's link to a Massimo user ends with it: its integration's next call for it makes it anew, unlinked. The last
@@ -1358,6 +1401,7 @@ paths:
     post:
       summary: Start a registration by OPAQUE
       x-capability: users
+      x-mode: maker
       description: |
         The first step of a password of auth_version 2: the client's
         registration request for the name is answered with the server's
@@ -1389,6 +1433,7 @@ paths:
     get:
       summary: The user's second factor
       x-capability: users
+      x-mode: maker
       description: The user itself, and whoever sees the user.
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
@@ -1405,6 +1450,7 @@ paths:
     post:
       summary: A new secret to set an authenticator app up with
       x-capability: users
+      x-mode: maker
       description: |
         The user alone (403 2fa_own_only for anyone else). Asks for the
         password: not of a session a password was entered on within 5
@@ -1444,6 +1490,7 @@ paths:
     put:
       summary: Turn the second factor on with its first code
       x-capability: users
+      x-mode: maker
       description: |
         The user alone, with the session or key that asked for the secret.
         Stores the factor and answers ten recovery codes, shown once. The
@@ -1475,6 +1522,7 @@ paths:
     delete:
       summary: Turn the second factor off, or reset another user's
       x-capability: users
+      x-mode: maker
       description: |
         The user, from a session asked for the password, with a code of the
         factor entered on it within 5 minutes or in the body (403
@@ -1526,6 +1574,7 @@ paths:
     put:
       summary: Whether the sign-in through a provider asks the second factor
       x-capability: users
+      x-mode: maker
       description: |
         The user's own, from a signed-in session of theirs (403 2fa_own_only,
         2fa_own_session), asked for the password. On takes a factor (404
@@ -1566,6 +1615,7 @@ paths:
     post:
       summary: A one-time code for another user
       x-capability: users
+      x-mode: maker
       description: |
         Makes a new one-time code, good once and for 7 days, in place of any
         the user had, by a holder of users who outranks the user, from a
@@ -1613,6 +1663,7 @@ paths:
     post:
       summary: New recovery codes
       x-capability: users
+      x-mode: maker
       description: |
         The user alone, from a session asked for the password, with a code
         of the factor entered on it within 5 minutes or in the body (403
@@ -1643,6 +1694,7 @@ paths:
     get:
       summary: The user's sessions and API keys
       x-capability: users
+      x-mode: maker
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
         "200":
@@ -1660,6 +1712,7 @@ paths:
     post:
       summary: Create an API key for the user
       x-capability: users
+      x-mode: maker
       description: >-
         Where the caller has a second factor, or its role requires one, the
         token must have passed it (403 2fa_needed_for_key; AP
@@ -1725,6 +1778,7 @@ paths:
     put:
       summary: Change an API key's life
       x-capability: users
+      x-mode: maker
       description: |
         idle_exempt keeps the key from the idle limit (true) or holds it
         to it again (false), for who manages the key's user alone (AP
@@ -1797,6 +1851,7 @@ paths:
     delete:
       summary: Revoke a session or an API key
       x-capability: users
+      x-mode: maker
       description: |
         A session made from a key goes with the key, and so do the keys
         the key made with itself as the bearer, and theirs (heirs; AP
@@ -1838,6 +1893,7 @@ paths:
     post:
       summary: Give an API key a new secret
       x-capability: users
+      x-mode: maker
       description: |
         A live API key gets a new secret, shown once in token, as POST
         …/tokens shows a new key (AP KeyLife, Block 5; AP MobileApp,
@@ -1898,6 +1954,7 @@ paths:
     get:
       summary: A user's identities at the OpenID Connect providers
       x-capability: users
+      x-mode: maker
       description: |
         Each an e-mail at a provider, waiting for its first sign-in, or
         bound to the provider's subject, with what the provider said of
@@ -1921,6 +1978,7 @@ paths:
     post:
       summary: Assign an e-mail or a user id at a provider to a user
       x-capability: users
+      x-mode: maker
       description: |
         By email, a pre-link: the first sign-in through the provider with
         the e-mail, which the provider says it verified, binds the
@@ -1962,6 +2020,7 @@ paths:
     post:
       summary: Link the user's own account at a provider
       x-capability: users
+      x-mode: maker
       description: |
         The user's own only (403 for another's): a sign-in at the
         provider, as POST /api/v1/login/oidc/{key} starts one, whose
@@ -2008,6 +2067,7 @@ paths:
     get:
       summary: A link come back, before it is stored
       x-capability: users
+      x-mode: maker
       description: |
         The user's own, from the address that started it, for ten minutes:
         the account at the provider and the user's identities at that
@@ -2031,6 +2091,7 @@ paths:
     post:
       summary: Store a link come back
       x-capability: users
+      x-mode: maker
       description: |
         Links the account to the user, replacing the user's other
         identities at the provider; the code is spent.
@@ -2060,6 +2121,7 @@ paths:
     delete:
       summary: Drop a link come back
       x-capability: users
+      x-mode: maker
       description: Nothing is stored; the code is spent.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -2085,6 +2147,7 @@ paths:
     put:
       summary: Change an identity no sign-in has used yet
       x-capability: users
+      x-mode: maker
       description: |
         Its e-mail, which makes it a waiting one, or the user id at the
         provider (subject), which makes it a bound one. One a sign-in used
@@ -2129,6 +2192,7 @@ paths:
     delete:
       summary: Remove one of a user's identities
       x-capability: users
+      x-mode: maker
       description: |
         A user removes its own too, but not the last way it signs in: a
         bound identity where the user has no password and no other bound
@@ -2166,6 +2230,7 @@ paths:
     get:
       summary: The caller's record
       x-capability: any
+      x-mode: self
       description: |
         As GET /api/v1/users/{name}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2185,6 +2250,7 @@ paths:
     put:
       summary: Change the caller's record
       x-capability: any
+      x-mode: self
       description: |
         As PUT /api/v1/users/{name}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2220,6 +2286,7 @@ paths:
     post:
       summary: Start a registration by OPAQUE
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/register, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2246,6 +2313,7 @@ paths:
     get:
       summary: The caller's second factor
       x-capability: any
+      x-mode: self
       description: |
         As GET /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2265,6 +2333,7 @@ paths:
     post:
       summary: A new secret to set an authenticator app up with
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2298,6 +2367,7 @@ paths:
     put:
       summary: Turn the second factor on with its first code
       x-capability: any
+      x-mode: self
       description: |
         As PUT /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2328,6 +2398,7 @@ paths:
     delete:
       summary: Turn the caller's second factor off
       x-capability: any
+      x-mode: self
       description: |
         As DELETE /api/v1/users/{name}/second-factor, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2362,6 +2433,7 @@ paths:
     put:
       summary: Whether the sign-in through a provider asks the second factor
       x-capability: any
+      x-mode: self
       description: |
         As PUT /api/v1/users/{name}/second-factor/provider, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2400,6 +2472,7 @@ paths:
     post:
       summary: A one-time code (refused for the caller's own account)
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/second-factor/code, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2442,6 +2515,7 @@ paths:
     post:
       summary: New recovery codes
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/second-factor/recovery, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2472,6 +2546,7 @@ paths:
     get:
       summary: The caller's sessions and API keys
       x-capability: any
+      x-mode: self
       description: |
         As GET /api/v1/users/{name}/tokens, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2493,6 +2568,7 @@ paths:
     post:
       summary: Create an API key for the caller
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/tokens, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2535,6 +2611,7 @@ paths:
     put:
       summary: Change an API key's life
       x-capability: any
+      x-mode: self
       description: |
         As PUT /api/v1/users/{name}/tokens/{id}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2581,6 +2658,7 @@ paths:
     delete:
       summary: Revoke a session or an API key
       x-capability: any
+      x-mode: self
       description: |
         As DELETE /api/v1/users/{name}/tokens/{id}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2619,6 +2697,7 @@ paths:
     post:
       summary: Give an API key a new secret
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/tokens/{id}/rekey, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2653,6 +2732,7 @@ paths:
     get:
       summary: The caller's identities at the OpenID Connect providers
       x-capability: any
+      x-mode: self
       description: |
         As GET /api/v1/users/{name}/identities, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2673,6 +2753,7 @@ paths:
     post:
       summary: Assign an e-mail or a user id at a provider to the caller
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/identities, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2711,6 +2792,7 @@ paths:
     post:
       summary: Link the caller's account at a provider
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/identities/link/{key}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2751,6 +2833,7 @@ paths:
     get:
       summary: A link come back, before it is stored
       x-capability: any
+      x-mode: self
       description: |
         As GET /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2774,6 +2857,7 @@ paths:
     post:
       summary: Store a link come back
       x-capability: any
+      x-mode: self
       description: |
         As POST /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2805,6 +2889,7 @@ paths:
     delete:
       summary: Drop a link come back
       x-capability: any
+      x-mode: self
       description: |
         As DELETE /api/v1/users/{name}/identities/link/pending/{code}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2834,6 +2919,7 @@ paths:
     put:
       summary: Change an identity no sign-in has used yet
       x-capability: any
+      x-mode: self
       description: |
         As PUT /api/v1/users/{name}/identities/{id}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2878,6 +2964,7 @@ paths:
     delete:
       summary: Remove one of the caller's identities
       x-capability: any
+      x-mode: self
       description: |
         As DELETE /api/v1/users/{name}/identities/{id}, for the caller's own account: the name is the
         caller's, set by the server, and a caller that is no user of the store,
@@ -2915,6 +3002,7 @@ paths:
     post:
       summary: An integration asks to be registered
       x-capability: none
+      x-mode: public
       description: |
         Without a key. Answers the request's id and a six-character code,
         which the integration shows and the owner compares before approving.
@@ -2946,6 +3034,7 @@ paths:
     get:
       summary: An integration collects its key
       x-capability: none
+      x-mode: public
       description: |
         With the request's code. 202 while the request waits; 200 with the
         key once approved, again with a new key (the one before revoked) as
@@ -3535,6 +3624,7 @@ paths:
     get:
       summary: The apartment's rooms with their devices and states
       x-capability: read
+      x-mode: apartment
       description: |
         Needs apartments beside read (AP Apartments v1.4, Block 7); a scoped
         user needs read alone and is answered the rooms of its scope in an
@@ -3565,6 +3655,7 @@ paths:
     get:
       summary: Server-sent events of the apartment's rooms, of every Cube
       x-capability: read
+      x-mode: apartment
       description: |
         Needs apartments beside read (AP Apartments v1.4, Block 7b); a
         scoped user needs read alone and gets its scope's rooms, no replay
@@ -3617,6 +3708,7 @@ paths:
     post:
       summary: A single-use ticket that opens the apartment's event stream
       x-capability: read
+      x-mode: apartment
       description: |
         Needs apartments beside read. Valid for one connection to this
         apartment's stream within a minute, bound to the apartment's uid:
@@ -3641,6 +3733,7 @@ paths:
     put:
       summary: Set mode and setpoint of a whole room of an apartment
       x-capability: setpoint
+      x-mode: apartment
       description: Needs apartments beside setpoint. It runs PUT /cubes/{sn}/rooms/{id}/setpoint of the room's Cube. A room the apartment does not hold, or one of a Cube the server does not serve, is 404 apartment_room_absent; a hidden room is that route's own 404.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody: {$ref: "#/components/requestBodies/Setpoint"}
@@ -3658,6 +3751,7 @@ paths:
     get:
       summary: The settings of a room of an apartment
       x-capability: read
+      x-mode: apartment
       description: Needs apartments beside read. It runs GET /cubes/{sn}/rooms/{id}/config of the room's Cube.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}]
       responses:
@@ -3673,6 +3767,7 @@ paths:
     put:
       summary: Write settings to every thermostat of a room of an apartment
       x-capability: configure
+      x-mode: apartment
       description: Needs apartments beside configure. It runs PUT /cubes/{sn}/rooms/{id}/config of the room's Cube.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody: {$ref: "#/components/requestBodies/Config"}
@@ -3701,6 +3796,7 @@ paths:
     get:
       summary: The week programme of a room of an apartment
       x-capability: read
+      x-mode: apartment
       description: Needs apartments beside read. It runs GET /cubes/{sn}/rooms/{id}/program of the room's Cube.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}]
       responses:
@@ -3718,6 +3814,7 @@ paths:
     put:
       summary: Write the week programme of a whole room of an apartment
       x-capability: configure
+      x-mode: apartment
       description: Needs apartments beside configure. It runs PUT /cubes/{sn}/rooms/{id}/program of the room's Cube, its If-Match included.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: room_uid, in: path, required: true, schema: {type: string}, description: "The room's uid, a room the apartment holds"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/ifMatch"}]
       requestBody:
@@ -3739,6 +3836,7 @@ paths:
     put:
       summary: Set mode and setpoint of one thermostat of an apartment
       x-capability: setpoint
+      x-mode: apartment
       description: Needs apartments beside setpoint. It runs PUT /cubes/{sn}/devices/{rf}/setpoint of the device's Cube. A device that is no live life, or in no room of the apartment, is 404 device_unknown.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: device_uid, in: path, required: true, schema: {type: string}, description: "The uid of a live life of a device in a room of the apartment (Device.uid)"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody: {$ref: "#/components/requestBodies/Setpoint"}
@@ -3755,6 +3853,7 @@ paths:
     put:
       summary: Lock or unlock the buttons of one thermostat of an apartment
       x-capability: lock
+      x-mode: apartment
       description: Needs apartments beside lock. It runs PUT /cubes/{sn}/devices/{rf}/lock of the device's Cube.
       parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: device_uid, in: path, required: true, schema: {type: string}, description: "The uid of a live life of a device in a room of the apartment (Device.uid)"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
@@ -3779,6 +3878,7 @@ paths:
     post:
       summary: Add a stay of a user in an apartment
       x-capability: guests
+      x-mode: maker
       description: |
         Guarded until the access control of Block 12 lands: 501
         scope_not_enforced, nothing written. Then, for an owner, 400
@@ -3833,6 +3933,7 @@ paths:
     put:
       summary: Change a stay's dates
       x-capability: guests
+      x-mode: maker
       description: |
         Guarded as POST is, and a scoped maker is held to the same rule
         (400 stay_outside_yours). Both dates are replaced, as POST reads them;
@@ -3872,6 +3973,7 @@ paths:
     delete:
       summary: End a stay
       x-capability: guests
+      x-mode: maker
       description: |
         Guarded as POST is. A scoped maker ends the stays of a user it made in
         an apartment of its scope, and purge=true is for apartments alone (403).
@@ -6335,6 +6437,7 @@ paths:
     get:
       summary: A page of every Cube's events, oldest first
       x-capability: read
+      x-mode: filtered
       description: |
         A scoped principal gets its own account's lines alone (its failed
         sign-ins, as GET /api/v1/me lists them), no room's line.
@@ -6389,6 +6492,7 @@ paths:
     get:
       summary: The log's warnings and errors that nothing has settled yet
       x-capability: read
+      x-mode: filtered
       description: |
         A scoped principal gets the failed sign-ins on its own name alone,
         each to settle.
@@ -6443,6 +6547,7 @@ paths:
     post:
       summary: Settle an alert that nothing else settles, for everyone
       x-capability: read
+      x-mode: filtered
       description: |
         A scoped principal settles the failed sign-ins on its own name
         alone; any other id is 404 alert_unknown.
