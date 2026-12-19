@@ -30,9 +30,10 @@ func TestSingleClientDialTimesOutOnLinux(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		first.conn.Close()
 	}()
-	// The kernel sends the SYN again after a second; the slot is free by
-	// then.
-	conn, err := net.DialTimeout("tcp", addr, testkit.Scale(3*time.Second))
+	// The kernel sends the SYN again after a second, a third and a seventh;
+	// the slot is free by the first, and a late closer is met by one of the
+	// others, which the dial's time must outlast.
+	conn, err := net.DialTimeout("tcp", addr, testkit.Scale(8*time.Second))
 	if err != nil {
 		t.Fatalf("dial while the slot frees: %v", err)
 	}

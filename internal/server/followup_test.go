@@ -209,7 +209,9 @@ func TestFollowUpAfterAProxyClientsWrite(t *testing.T) {
 	// The fake's S reply left one radiogram pending.
 	testkit.Eventually(t, "the budget reconnect", func() bool { return fc.Connections() == 2 })
 	logs.Await(t, 0, "the budget refresh logged", testkit.Msg("budget refreshed after writes"))
-	time.Sleep(200 * time.Millisecond)
+	// The follow-up ended with the budget refresh: no line is re-read from
+	// here to the second budget reconnect, which the setpoint's write brings.
+	from := received.Mark()
 	before, others := sent()
 	if before > 5 || others != 0 {
 		t.Fatalf("%d re-reads of the device, %d of others", before, others)
@@ -218,7 +220,8 @@ func TestFollowUpAfterAProxyClientsWrite(t *testing.T) {
 	// A room setpoint re-reads nothing, but wants the budget again.
 	conn, r = proxyClient(t, proxyAddr)
 	proxyWrite(t, conn, r, "AARAAAAACgENBgA=")
-	testkit.Eventually(t, "the second budget reconnect", func() bool { return fc.Connections() == 3 })
+	received.Never(t, from, "a re-read between the budget refresh and the second budget reconnect", cubewatch.Type('c'),
+		func() bool { return fc.Connections() == 3 })
 	if after, others := sent(); after != before || others != 0 {
 		t.Fatalf("a setpoint re-read: %d re-reads of the device (%d before), %d of others", after, before, others)
 	}

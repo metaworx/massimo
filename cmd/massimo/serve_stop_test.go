@@ -122,18 +122,18 @@ func sweepBuilt(tmp string, now time.Time) {
 }
 
 // removeBuilt removes dir, the built binary's directory, and tries again
-// for builtRemoveFor while it cannot: on Windows a file another process
-// holds open stays until it is let go. A directory it still cannot remove
-// stays, until a later run's sweepBuilt.
+// for builtRemoveFor, scaled, while it cannot: on Windows a file another
+// process holds open stays until it is let go. A directory it still cannot
+// remove stays, until a later run's sweepBuilt.
 func removeBuilt(dir string) error {
-	deadline := time.Now().Add(testkit.Scale(builtRemoveFor))
-	for {
-		err := os.RemoveAll(dir)
-		if err == nil || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	// TestMain has no t, so the kit's Within: it fails nothing, and the
+	// last error is the answer.
+	var err error
+	testkit.Within(builtRemoveFor, func() bool {
+		err = os.RemoveAll(dir)
+		return err == nil
+	}, testkit.Every(100*time.Millisecond))
+	return err
 }
 
 // startBuiltServe starts serve from the built massimo with args after its
@@ -356,17 +356,8 @@ func TestServeStopEndsEventStreams(t *testing.T) {
 	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t)}, "-token", "test-token", "-proxy", "off")
 	r, _ := s.log.Await(t, 0, "cube added from the settings file", testkit.Msg("cube added from the settings file"), serveWait)
 	sn := r.Attrs["serial"]
-	req, err := http.NewRequest(http.MethodGet, "http://"+s.addr+"/api/v1/cubes/"+sn+"/events", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer test-token")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, "http://"+s.addr, http.MethodGet, "/api/v1/cubes/"+sn+"/events", "test-token", "", testkit.WithoutContentType(), testkit.OpenBody())
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
 		t.Fatalf("the stream answered %s", resp.Status)
 	}
 	events := testkit.StreamWatch(t, resp.Body)

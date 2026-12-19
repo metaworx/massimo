@@ -18,6 +18,8 @@
  */
 
 import type { UpdateInfo } from "../api";
+import { outcomeOf } from "../shared/action";
+import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { useLang } from "../shared/lang";
 import { can } from "../shared/me";
@@ -80,7 +82,7 @@ export function AskButtons({ prefix, version }: { prefix: AskPlace; version: str
             }} />
         )}
       </span>
-      {said && <span id={prefix + "-said"} class="small warn-text" role="status">{said()}</span>}
+      {said && <ResultLine id={prefix + "-said"} cls="small warn-text update-ask-said" role="status" res={outcomeOf(said, { text: said(), ok: false })} />}
     </>
   );
 }

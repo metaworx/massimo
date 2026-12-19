@@ -1049,20 +1049,23 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .sb-restore-dialog p, .sb-restore-dialog .notice { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog .field > label:not(.switch), .sb-restore-dialog label.switch { margin-bottom: 0; }
 /* the password asked again (shared/passwordask.tsx, AP KeyLife v1.3):
-   its words, the field or the providers' buttons, a failure's line,
-   which keeps no place while empty */
+   its words, the field or the providers' buttons, a failure's line (a
+   Result with its ×, kept), which keeps no place while there is none */
 .password-ask h3 { margin: 0 0 8px; }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
 /* the one line that leads the bodies of the password, the provider and none
    (AP Dropdowns v1.4, D50-A): what the change needs, before how to give it */
 .password-ask .password-ask-lead { font-weight: 600; }
-.password-ask .password-ask-error:empty { display: none; }
+.password-ask .password-ask-error:not(.bad) { margin: 0; }
+.password-ask .password-ask-error.bad { color: var(--bad); }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
 /* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
    place and in the password's dialog: the way past a step a link in the
    text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
-.second-form .second-error:empty { display: none; }
+.second-form .second-error:not(.bad) { margin: 0; }
+/* the error of a step's form, in the card, the dialogs and My profile (shared/second.tsx, profile/Factor.tsx, shared/factor.tsx): the error colour, as the lines of the sign-in card have it (AP UiCleanup v1.2, Block 6) */
+.second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }
 .second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
 .second-setup .second-reset { margin: 0 0 10px; }
@@ -1075,7 +1078,8 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 dialog.unlock-ask { width: min(92vw, 440px); }
 .unlock-ask h3 { margin: 0 0 8px; }
 .unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.unlock-ask .unlock-error:empty { display: none; }
+.unlock-ask .unlock-error:not(.bad) { margin: 0; }
+.unlock-ask .unlock-error.bad { color: var(--bad); }
 .unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .unlock-ask .actions { flex-wrap: wrap; }
 .factor-provider { margin-top: 12px; }
@@ -1111,6 +1115,7 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 .sb-host-key .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
 .settings .sb-host-key-actions { justify-content: flex-start; margin: 6px 0 0; }
 .restore-plan { margin-top: 10px; padding: 8px 12px; }
+.restore-result.bad { color: var(--bad); }
 .restore-title { font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 .restore-steps li { margin: 2px 0; }
 .cube-listening { margin: -6px 0 12px; overflow-wrap: anywhere; }
@@ -2569,7 +2574,7 @@ massimo-week-program { display: contents; }
 .no-lock.no-structure.no-repair .room .menu { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
-#login-error.bad, #login-key-error.bad, #login-providers-error.bad { color: var(--bad); }
+#login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }
 /* the first owner's form in the sign-in card (ui/src/signin/Owner.tsx), at
    its own height (AP FirstOwner, D23), Skip for now in a row under it */
 .setup-form { display: flex; flex-direction: column; gap: 8px; }
@@ -3238,7 +3243,7 @@ massimo-week-program { display: contents; }
 .repair-lines summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .repair-actions { justify-content: flex-start; }
 .repair-result.ok { color: var(--ok); }
-.repair-result.bad, .repair-refused { color: var(--bad); }
+.repair-result.bad, .repair-refused, .repair-name-note.bad { color: var(--bad); }
 
 /* A device that has not shown a write by its deadline, in its form of the
    configuration's devices tab (config.js renderDeviceForm). */
@@ -3295,6 +3300,11 @@ massimo-week-program { display: contents; }
 }
 .update-ask-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
 .update-ask-actions button { white-space: nowrap; }
+/* why the last answer was refused, a line under the buttons in the banner and
+   in Software update: a p, which the banner gives a small margin above and none
+   below; the card's `.settings .update p` gives it 4px above and below, the
+   card's own size for its lines */
+.update-ask-said { margin: 4px 0 0; }
 .update-card-ask { margin: 4px 0; overflow-wrap: anywhere; }
 .open-banner-actions button { white-space: nowrap; }
 /* System settings → Users on a server without users (ui/src/admin/Users.tsx) */

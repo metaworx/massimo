@@ -193,6 +193,7 @@ func TestPortPlainHTTP(t *testing.T) {
 	plain := p.client("", nil)
 	get := func(what, method string) *http.Response {
 		t.Helper()
+		// Built by hand, not through testkit.Request: it goes through the port's own client, which follows no redirect, and the 302 is what is checked.
 		req, err := http.NewRequest(method, "http://"+p.addr+"/healthz?x=1", nil)
 		if err != nil {
 			t.Fatal(err)

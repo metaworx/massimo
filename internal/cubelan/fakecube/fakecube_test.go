@@ -507,7 +507,7 @@ func TestInclusionTimeIsTheLowByte(t *testing.T) {
 	if n := c.read(); n.Type != 'N' || n.Data != "" {
 		t.Fatalf("n:0101 brought %s, want the empty N line", n)
 	}
-	if took := time.Since(start); took < 900*time.Millisecond || took > 3*time.Second {
+	if took := time.Since(start); took < 900*time.Millisecond || took > testkit.Scale(3*time.Second) {
 		t.Fatalf("the inclusion ended after %s", took)
 	}
 }

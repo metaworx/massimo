@@ -21,6 +21,7 @@
 import type { CertStatus } from "../api";
 import { mounter, register } from "../shared/region";
 import { batch } from "@preact/signals";
+import { AppOld } from "./AppOld";
 import { Choice } from "./Choice";
 import { nowAgain } from "./clock";
 import { watchFold } from "./fold";
@@ -37,6 +38,7 @@ const mounts = [
   mounter("header-times", () => <ExpertTimes />),
   mounter("tls-slot", () => <TlsNotice />),
   mounter("home-notice", () => <HomeNotice />),
+  mounter("app-old-slot", () => <AppOld />),
 ];
 
 /** The functions the plain code calls, MassimoParts.header. */

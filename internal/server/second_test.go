@@ -161,16 +161,12 @@ func wantRefused(t *testing.T, what string, a secondAnswer, status int, code str
 // of a test's own too: a failure to send is an error, not a stop.
 func (r secondRig) postSecond(t *testing.T, body map[string]any) secondAnswer {
 	b, _ := json.Marshal(body)
-	resp, err := http.Post(r.ts.URL+"/api/v1/login/second", "application/json", strings.NewReader(string(b)))
+	resp, text, err := testkit.TryRequest(r.ts.URL, http.MethodPost, "/api/v1/login/second", "", string(b), testkit.WithoutToken())
 	if err != nil {
 		t.Error(err)
 		return secondAnswer{}
 	}
-	defer resp.Body.Close()
-	var a secondAnswer
-	json.NewDecoder(resp.Body).Decode(&a)
-	a.status = resp.StatusCode
-	return a
+	return readSecond(resp.StatusCode, text)
 }
 
 // atOnce sends n requests at once and returns their answers.

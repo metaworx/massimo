@@ -15,10 +15,14 @@
 //            login, login_key, ask, start, session, trusted_at, unrevoked,
 //            unended, and opening, how a tap opens it: open, ask, login or
 //            trade, worked out as Opening.of does where the test gives
-//            none, absent in a bridge before contract version 10}
+//            none, absent in a bridge before contract version 10,
+//            and capabilities, what the checked session may do, an array
+//            the test gives as the app's check found it, absent for a
+//            session not checked yet (AP AppPages v1.4, Block 20)}
 //   answers  by URL, how /healthz answers there: {node, version,
 //            fingerprint, self_signed, subject, issuer, names,
-//            not_before, not_after, password_reveal}; a self-signed certificate is
+//            not_before, not_after, password_reveal, app_min, features: the app_contract.min of the answer and its
+//            features map, by address as the rest is}; a self-signed certificate is
 //            trusted only with its fingerprint given; no answer is a
 //            refused connection; an HTTPS answer without the
 //            certificate's details names the host in them. Contract
@@ -34,6 +38,11 @@
 //            the app holds (contract version 3): a user's name, null for
 //            one the server refused (forgotten), or "error:<message>";
 //            without an entry the server's session stands
+//   checked  by server id, the capabilities session(id, url) finds the
+//            session may use, as the app's check keeps them (AP AppPages
+//            v1.4, Block 20); servers() has them only for a server whose
+//            session was found, as the adapter's, never from the start
+//   sessionMs how long session(id, url) takes, 20 ms by default
 //   settings the app's settings settings() answers, {appearance}
 //            ("system" by default), or rejects with "error:<message>";
 //            saveSettings keeps what it is given, or rejects with
@@ -109,7 +118,10 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 12 by default; 6
+//   contract the bridge's `version` for both kinds, 12 by default (the number
+//            current when AP AppPages v1.4, Block 22 merged, so that a real
+//            app_contract.min is no notice on every page; a test sets a lower
+//            one for an app older than a server needs); for kind "connect", 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
 //            takeNode, 9 version 10's backOpen, 11 version 12's readLink,
 //            followLink, takeLink and appLink
@@ -158,7 +170,9 @@
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
 // and a server's unrevoked as it was; trust notes trusted_at; open takes
-// a server's lan or remote, alone or with #profile?key=<id>, and refuses
+// a server's lan or remote, alone or with #profile?key=<id> or one of the six
+// pages of the server's ☰ (#log, #cube, #system, #maintenance, #info, #me;
+// AP AppPages v1.4, Block 20), and refuses
 // any other URL; forget (Turn off) and signOut end the server's session;
 // signOut answers {ended} true where it was given an address; open
 // with {signIn: true} opens at once, without a prompt. Turning a
@@ -290,7 +304,7 @@
 
   if (cfg.kind === "server") {
     const api = {
-      version: cfg.login ? 2 : 1,
+      version: cfg.contract || 12,
       token() {
         call("token");
         return later(rec.token, 20);
@@ -386,12 +400,12 @@
 
   // a config without password_reveal stands for a server with the setting off, which the answer says as false; the real probe reads a /healthz
   // without the field as on (ProberTest), the default here is off so that the other tests' dialogs keep no eye (AP AppPages v1.4, Block 18)
-  const reveal = (a) => ({ password_reveal: a.password_reveal === true });
+  const healthzFields = (a) => ({ password_reveal: a.password_reveal === true, app_min: a.app_min || 0, features: copy(a.features || {}) });
   const answer = (url, fp, id) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
     // a plain address that redirects answers as its target does, over TLS
-    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true, ...reveal(a) };
+    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true, ...healthzFields(a) };
     const host = new URL(a.moved_to || url).hostname;
     const r = {
       url,
@@ -408,7 +422,7 @@
     const saved = id ? server(id) : null;
     const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
     if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
-    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, reveal(a));
+    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, healthzFields(a));
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
   // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
@@ -463,12 +477,12 @@
   // one, else at an address that answers, as the app looks for one.
   const reached = (s, url) => !!url || !!((cfg.answers || {})[s.lan] || (cfg.answers || {})[s.remote]);
   // opens reports whether open may load url for s: its lan or remote,
-  // alone or with My profile's fragment that marks a key.
+  // alone or with My profile's fragment that marks a key, or a page of ☰.
   const opens = (s, url) => {
     const at = url.indexOf("#");
     const base = at < 0 ? url : url.slice(0, at);
     if (!base || (base !== s.lan && base !== s.remote)) return false;
-    return at < 0 || /^profile\?key=[1-9][0-9]{0,14}$/.test(url.slice(at + 1));
+    return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
@@ -596,10 +610,12 @@
       if (s && typeof found !== "string") s.session = null; // refused: forgotten
       if (s && typeof found === "string" && !found.startsWith("error:")) {
         s.session = found;
+        // what the app's check found the session may do (`capabilities`): the test's, by server id, else what the server entry has
+        if (cfg.checked && id in cfg.checked) s.capabilities = copy(cfg.checked[id]);
         s.unrevoked = (s.unrevoked || []).filter((k) => k.user !== found); // revoked with that session
         s.unended = (s.unended || []).filter((x) => x.user !== found);
       }
-      return answerOf(found, 20);
+      return answerOf(found, cfg.sessionMs || 20);
     },
     signOut(id, url) {
       call("signOut", id, url);

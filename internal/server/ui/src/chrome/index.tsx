@@ -22,6 +22,7 @@ import { render } from "preact";
 import { showCard, wireCards } from "../shared/card";
 import { definePages } from "../shared/pages";
 import { register } from "../shared/region";
+import { appMin } from "../shared/app";
 import { drawBars } from "./Bar";
 import { drawCards } from "./Cards";
 import { Nav } from "./Menu";
@@ -62,6 +63,14 @@ const chrome = register("chrome", {
   /** reveal takes whether the password fields offer their eye, /healthz's password_reveal, before anyone signs in (header.js checkVersion; AP MobileApp, D84-A). */
   reveal(on: boolean): void {
     if (reveal.peek() !== on) reveal.value = on;
+  },
+  /**
+   * appMin takes /healthz's app_contract.min, the lowest app contract number the page works with, 0 for none, at each look
+   * (header.js checkVersion), so that a server restarted with a higher one shows its notice at the next poll (header/AppOld.tsx,
+   * signin/Card.tsx; AP AppPages v1.4, Block 22, D30-F).
+   */
+  appMin(min: number): void {
+    if (appMin.peek() !== min) appMin.value = min;
   },
   /** commonPasswords takes whether a common password is to be refused, /healthz's common_passwords, before anyone signs in (header.js checkVersion). */
   commonPasswords(on: boolean): void {
