@@ -2,8 +2,8 @@
 
 What Block 7 does that the plan does not say, or says otherwise,
 what it found and leaves open,
-what it leaves to Block 5,
-and in what order its branch merges with the others.
+what Block 5 did with two lines it left,
+and what the merge of main, with Blocks 5 and 6, changed in it.
 
 ## Where the work went differently
 
@@ -53,19 +53,20 @@ and in what order its branch merges with the others.
   Three mutations each fail it: ignoring `plain`, ignoring `as`,
   and writing an empty class attribute where there is no class.
 
-## Left to Block 5
+## Block 5 took the app's two lines
 
 The app's own `#found-state` and `#core-status`
 (`connect.html`, written by `connect.js` through `textContent`)
 are in the plan's table as Block 7's,
 but a plain script can draw a `Result` only through `MassimoParts.result`,
-which Block 5 hands over,
-and `resultIn` there has no neutral mode.
-Block 5 converts the two lines,
-with a `plain` mode on `resultIn`, named as `Result`'s,
-and this branch leaves them as they are,
-`connect.html` and `connect.js` untouched.
-Until that merge the two lines are drawn by hand.
+which Block 5 hands over.
+This branch left them as they were,
+and Block 5 converted them,
+with a neutral `plain` mode on `resultIn`, named as `Result`'s own:
+the branch has them from the merge of main.
+The two meet only in the name:
+`Result`'s `plain` is a property of the part,
+`resultIn`'s a parameter of the plain script's call.
 
 ## Found and left open
 
@@ -93,20 +94,20 @@ and stays as it is:
 - The instrumented Android tests are compiled, not run.
   They read none of the converted lines.
 
-## Merge order
+## The merge of main
 
-- Block 5 first.
-  Its `result.tsx` is refactored (`useLife`, `useTime`, `Cross`, and the line closes `</p>`),
-  so the merge re-applies `as`, `plain`, the optional `cls`
-  and the drawing with `h` on that structure.
-  A trial merge of the two branches conflicts in three places:
-  two hunks of `result.tsx`, the `Result` row of `docs/ui.md`,
-  and `test_result_line.py`, where each adds its tests at the same place
-  (both stay).
-- Blocks 6 and 7 in either order.
-  A trial merge conflicts trivially in four places:
-  the import line of `Restore.tsx`,
-  `badge.tsx`, where `useError` and `StateLine` both follow `ResultLine`,
-  adjacent rows of `docs/ui.md`,
-  and `test_result_line.py`, where each adds its tests at the same place.
-- Block 11 is independent: a trial merge is clean.
+Blocks 5 and 6 are on main, and main is merged into this branch.
+`Result` there is built on Block 5's `useLife` and `useTime`
+(and `Said` and `Cross`, with the line closing as `</p>`),
+and Block 6's `from` of an outcome may be a function that finds the control.
+The merge re-applies `as`, `plain`, the optional `cls`
+and the drawing with `h` on that structure,
+so that a line of Block 7 closes, takes its time and gives the focus back
+as every result line does.
+Its conflicts were five:
+two hunks of `result.tsx`,
+`badge.tsx`, where `StateLine` and Block 6's `useError` both follow `ResultLine`,
+the import line of `Restore.tsx`,
+the `Result` row of `docs/ui.md`,
+and `test_result_line.py`, where each adds its tests at the same place
+(all stay, and the import of the kit is the union of the names they use).
