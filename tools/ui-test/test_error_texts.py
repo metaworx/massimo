@@ -373,7 +373,7 @@ def test_update_cause_said_once(page, case):
             assert text == want, f"the version line, {code}: {text!r}"
             assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the line's words once, {code}: {text!r}"
             assert NO_HEALTH not in text, f"not the server's English, {code}"
-            assert line.evaluate("(el) => el.children.length") == 0, f"the line is text, {code}"
+            assert line.evaluate("(el) => el.querySelector(':scope > .result-text').children.length") == 0, f"the line is text, {code}"
     finally:
         page.unroute(UPDATE)
         show_view(page, "tiles")
@@ -416,13 +416,15 @@ SOFTWARE = {
 }
 
 
-def software_says(page, element, want):
+def software_says(page, element, want, lined=True):
     """Check for updates pressed on the Software page; the text of element
     once it reads want, or what it reads after waiting for it, and how
-    many elements it holds."""
+    many elements it holds: those of its text span where it is a result
+    line (lined), else of the paragraph itself."""
     page.locator("#update-check").click()
     wait_until(page, "(document.getElementById(%s)?.textContent || '') === %s" % (json.dumps(element), json.dumps(want)), 5)
-    return page.evaluate("(id) => { const el = document.getElementById(id); return [el.textContent, el.children.length]; }", element)
+    return page.evaluate("([id, lined]) => { const el = document.getElementById(id); return [el.textContent, (lined ? el.querySelector(':scope > .result-text') : el).children.length]; }",
+                         [element, lined])
 
 
 def test_software_errors_by_cause(page, case):
@@ -460,7 +462,8 @@ def test_software_errors_by_cause(page, case):
             body.clear()
             body.update(plain)
             body.update(change)
-            text, elements = software_says(page, element, want)
+            # the backup's line (#update-backup) is a plain paragraph, the other two are result lines
+            text, elements = software_says(page, element, want, lined=element != "update-backup")
             assert text == want, f"{what}: {text!r}"
             assert elements == 0, f"{what}: the line is text"
     finally:

@@ -20,7 +20,7 @@
  */
 
 import { type Signal, signal } from "@preact/signals";
-import { type ComponentChildren, Fragment, render, type RefObject } from "preact";
+import { type ComponentChildren, Fragment, h, render, type RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Outcome } from "./action";
 import { Countdown, type HoldProps, useHold } from "./countdown";
@@ -198,32 +198,40 @@ function Cross({ hidden, onClick }: { hidden: boolean; onClick: () => void }) {
  * text of its own, so that the line's text stays its message); timeout is
  * how long it stays, seen: 0 no end, -1 the automatic time, else
  * milliseconds.
- * cls is the line's class, id its element's (for a field it describes, or a
- * section's message line the page names), role the text's, which a screen
- * reader is told (status each, alert at once), and not of the × beside it;
+ * cls is the line's class (none where the line had none), id its element's
+ * (for a field it describes, or a section's message line the page names),
+ * role the text's, which a screen reader is told (status each, alert at
+ * once), and not of the × beside it;
  * with kept it stays in its place while there is none, empty, so that the
  * role stays in the accessibility tree; children stand beside the text.
+ * plain draws a line that is neither green nor red (a fact or a hint, not an
+ * outcome: no ok and no bad in its class); as is the line's element where it
+ * is not a paragraph: a list's item (li) or a line of text's span.
  */
-export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
+export function Result({ res, x, timeout = 0, cls, role, id, kept, plain, as, children }: {
   res: Outcome | null | undefined;
   x?: boolean;
   timeout?: number;
-  cls: string;
+  cls?: string;
   role?: "status" | "alert";
   id?: string;
   kept?: boolean;
+  plain?: boolean;
+  as?: "p" | "li" | "span";
   children?: ComponentChildren;
 }) {
-  const ref = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const { life, shown } = useLife(res, x, timeout);
   const { hold, close } = useTime(res, life, shown, timeout, ref, kept);
-  return (
-    <p ref={ref} id={id} class={cls + (shown ? (shown.ok ? " ok" : " bad") : kept ? "" : " hidden") + (x && shown ? " result-closable" : "")}
-      {...hold}>
-      <Said n={life?.n} role={role} text={shown?.text} />
-      {children}
-      {x && res && <Cross hidden={!shown} onClick={close} />}
-    </p>
+  const state = shown ? (plain ? "" : shown.ok ? "ok" : "bad") : kept ? "" : "hidden";
+  const klass = [cls, state, x && shown ? "result-closable" : ""].filter(Boolean).join(" ");
+  // h, not JSX: the tag is one of three, and a ref to an HTMLElement fits none of the three tags' own types
+  return h(
+    as ?? "p",
+    { ref, id, class: klass || undefined, ...hold },
+    <Said n={life?.n} role={role} text={shown?.text} />,
+    children,
+    x && res && <Cross hidden={!shown} onClick={close} />,
   );
 }
 

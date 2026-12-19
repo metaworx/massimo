@@ -13,6 +13,7 @@
  * button that tries again.
  */
 
+import { StateLine } from "../shared/badge";
 import { CopyPair } from "../shared/copy";
 import { Fold } from "../shared/fold";
 import { Link } from "../shared/link";
@@ -27,10 +28,10 @@ function AppLinkBody() {
   const v = appLink.view;
   if (appLink.error) {
     return (
-      <p class="small cubes-msg bad">
-        {t("applink.failed", { error: appLink.error })}{" "}
+      <StateLine text={t("applink.failed", { error: appLink.error })} ok={false} cls="small cubes-msg">
+        {" "}
         <button type="button" id="app-link-retry" {...busyProps("small", appLink.loading)} onClick={() => loadAppLink()}>{t("credits.retry")}</button>
-      </p>
+      </StateLine>
     );
   }
   if (!v) return <p class="muted small">{t("applink.loading")}</p>;

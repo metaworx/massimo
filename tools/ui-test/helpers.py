@@ -4444,7 +4444,8 @@ _RULE_LINE = """(id) => {
   const next = row && row.nextElementSibling;
   if (!l) return {id: d, line: false};
   const use = l.querySelector('use');
-  return {id: d, line: true, role: l.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
+  const said = l.querySelector(':scope > .result-text');  // the line's role is its text's (result.tsx)
+  return {id: d, line: true, role: said.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
           invalid: f.getAttribute('aria-invalid'),
           height: Math.round(l.getBoundingClientRect().height), next: next ? Math.round(next.getBoundingClientRect().top) : null};
 }"""

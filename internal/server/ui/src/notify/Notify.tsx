@@ -21,7 +21,7 @@
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { PushSubscription } from "../api";
-import { Badge, Notice, ResultLine } from "../shared/badge";
+import { Badge, Notice, ResultLine, StateLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { type Limit, NumberField, Switch, TextField, useDraft } from "../shared/field";
 import { GroupTitle } from "../shared/grouptitle";
@@ -112,7 +112,7 @@ function ThisDevice() {
   return (
     <>
       <GroupTitle title={t("notify.thisDevice")} />
-      <p id="notify-device-state" class="small notify-state" role="status">{why || t(on ? "notify.isOn" : notify.renewFailed ? "notify.renewFailed" : "notify.isOff")}</p>
+      <StateLine id="notify-device-state" text={why || t(on ? "notify.isOn" : notify.renewFailed ? "notify.renewFailed" : "notify.isOff")} cls="small notify-state" role="status" />
       <div id="notify-label-row" class={hid(!!why || on).trim() || undefined}>
         <TextField label={t("notify.label")} id="notify-label" name="label" help="notify.label" maxLength={100}
           placeholder={t("notify.labelPlaceholder")} value={notify.label} set={(v) => { notify.label = v; }} />

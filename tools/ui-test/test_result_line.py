@@ -21,8 +21,8 @@ import json
 
 import pytest
 
-from helpers import (AUTO_TILE, UNLISTED_DEVICE, answered, choose_dots, close_result, hold, own_page, pause_clock, reading_ms, released, safe_route, show_view, sign_off,
-                     unhold, unlisted_row, wait_held, wait_until, x_room)
+from helpers import (AUTO_TILE, UNLISTED_DEVICE, answered, choose_dots, close_result, hold, open_fold, own_page, pause_clock, reading_ms, released, safe_route, show_view,
+                     sign_off, unhold, unlisted_row, wait_held, wait_until, x_room)
 
 SETPOINT = "**/api/v1/cubes/*/rooms/*/setpoint"
 SETTINGS = "**/api/v1/settings"
@@ -308,6 +308,60 @@ def test_a_hint_has_no_close(page, case):
         assert page.locator(hint + " .result-x").count() == 0, "and has no ×"
     finally:
         page.clock.resume()
+
+
+def test_a_state_a_part_draws_is_the_shared_line_in_its_own_element(page, case, watch):
+    """A state or a field's hint that a part draws (AP UiCleanup, Block 7)
+    is the shared line with neither × nor time, in the element it stood in:
+    a list that could not be read is the list's item, the app link's that it
+    could not be read the paragraph with its button beside the text; a fact
+    (Maintenance's restart) is neither green nor red, and a line that had no
+    class has none; a field's limit is the span in its row, hidden while the
+    value is in its range."""
+    watch.expected.append(("/tokens", 500))
+    watch.expected.append(("/api/v1/app-link", 500))
+
+    def fail(route):
+        route.fulfill(status=500, content_type="application/json", body='{"error": "broken"}')
+
+    safe_route(page, "**/api/v1/users/*/tokens", lambda route: fail(route) if route.request.method == "GET" else route.fallback())
+    safe_route(page, "**/api/v1/app-link", fail)
+    try:
+        show_view(page, "profile")
+        item = "#profile-tokens .user-tokens > li.bad"
+        page.locator(item).wait_for()
+        assert page.locator(item + " > .result-text").text_content() == "broken", "a list that could not be read: the list's item with the words"
+        assert page.locator(item + " .result-x").count() == 0 and not page.locator(item).evaluate("(e) => e.classList.contains('result-closable')"), \
+            "a state has no ×"
+        show_view(page, "info")
+        open_fold(page, "#app-link-info")
+        retry = "#app-link-info p.cubes-msg.bad > #app-link-retry"
+        page.locator(retry).wait_for()
+        assert page.locator("#app-link-info p.cubes-msg.bad > .result-text").text_content().endswith("broken"), "the app link that could not be read, in a paragraph"
+        assert page.locator("#app-link-info .result-x").count() == 0, "with no ×, its button beside the text"
+        show_view(page, "maint")
+        said = "#restart-text"
+        assert wait_until(page, "!!document.querySelector(%s + ' > .result-text')?.textContent" % json.dumps(said), 5), "the restart's words"
+        kinds = page.evaluate("(s) => { const p = document.querySelector(s); return [p.tagName, p.classList.contains('ok'), p.classList.contains('bad'), p.classList.contains('hidden')]; }", said)
+        assert kinds == ["P", False, False, False], f"a fact is a paragraph, neither green nor red: {kinds}"
+        assert wait_until(page, "!!document.getElementById('update-text')", 5), "the version line"
+        assert not page.evaluate("document.getElementById('update-text').hasAttribute('class')"), "a line with no class has no class attribute"
+        show_view(page, "system")
+        field = page.locator("#key-idle-days")
+        field.wait_for()
+        field.fill("4000")
+        field.press("Tab")
+        limit = "#key-idle-days-limit"
+        assert wait_until(page, "!document.querySelector(%s).classList.contains('hidden')" % json.dumps(limit), 5), "out of its range: the limit shows"
+        kinds = page.evaluate("(s) => { const e = document.querySelector(s); return [e.tagName, e.classList.contains('ok'), e.classList.contains('bad'), e.querySelector(':scope > .result-text').getAttribute('role')]; }", limit)
+        assert kinds == ["SPAN", False, False, "status"], f"the limit is a span in its row, neither green nor red, said as a status: {kinds}"
+        field.fill("")
+        field.press("Tab")
+        assert wait_until(page, "document.querySelector(%s).classList.contains('hidden')" % json.dumps(limit), 5), "in its range again: the limit is hidden"
+    finally:
+        page.unroute("**/api/v1/users/*/tokens")
+        page.unroute("**/api/v1/app-link")
+        show_view(page, "tiles")
 
 
 def test_a_rows_close_gives_the_focus_back_to_its_list(page, case):

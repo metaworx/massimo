@@ -4,9 +4,9 @@
 /**
  * @file internal/server/ui/src/shared/badge.tsx
  *
- * A badge, a notice, a value's age and an action's result line as parts;
- * the plain code still has its own result line, showResult of
- * components.js, which app.js and connect.js call. An age shows how old
+ * A badge, a notice, a value's age, an action's result line and a state's
+ * line as parts; the plain code still has its own result line, showResult
+ * of components.js, which app.js and connect.js call. An age shows how old
  * its value is by the page's minute (minuteNow of shared/clock.ts), which
  * it reads as a signal.
  */
@@ -109,6 +109,31 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
 export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
   const result = !!res && !res.state;
   return <Result res={res} x={result} timeout={result && res?.ok ? -1 : 0} cls={cls} role={role} id={id} kept={kept} />;
+}
+
+/**
+ * StateLine is a line that says a state or a field's hint, no result
+ * (AP UiCleanup, Block 7: "Restarting…", a read that failed, the limit before
+ * a field): a Result (result.tsx) with neither × nor time, that stands until
+ * its text changes, and none while there is none. ok gives it a colour, true
+ * green and false red; left out, it is neither, as a fact or a hint is (no ok
+ * and no bad in its class). cls, role, id and kept are ResultLine's;
+ * children stand beside the text (a button that tries again); as is the
+ * line's element where that is not a paragraph (a list's item, a line of
+ * text's span).
+ */
+export function StateLine({ text, ok, cls, role, id, kept, as, children }: {
+  text: string | null | undefined;
+  ok?: boolean;
+  cls?: string;
+  role?: "status" | "alert";
+  id?: string;
+  kept?: boolean;
+  as?: "p" | "li" | "span";
+  children?: ComponentChildren;
+}) {
+  const res: Outcome | null = text ? { text, ok: ok ?? true, state: true } : null;
+  return <Result res={res} plain={ok === undefined} cls={cls} role={role} id={id} kept={kept} as={as}>{children}</Result>;
 }
 
 /**
