@@ -184,6 +184,10 @@ The rules:
   a UI test file starts from the recorded Cube
   and leaves the server it shares as it found it.
   What a test shows the page, it tells the page's reads, not the page alone.
+  Where its premise needs a property of a random draw,
+  as a name made of a suggested password's first characters needs its letters,
+  it hands the page the numbers (`STUB_RANDOM` of `test_password_suggest.py`),
+  and never builds on what the dice happened to give.
 - **Where the fake does less than a Cube, the fake learns it**,
   or the test names what it stands in for.
 - **The host's noise is the host's**:
