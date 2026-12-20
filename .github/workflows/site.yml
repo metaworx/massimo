@@ -2,9 +2,9 @@ name: Site
 
 # The project's site, https://massimo.metaworx.ch (packaging/README.md,
 # "The site"): the apt repository, the F-Droid repository with its page,
-# the pages of packaging/site and the documentation of every channel,
-# built by packaging/site/build.sh without a key, and deployed to GitHub
-# Pages.
+# the rolling F-Droid repository beside it, the pages of packaging/site and
+# the documentation of every channel, built by packaging/site/build.sh
+# without a key, and deployed to GitHub Pages.
 #
 # release.yml calls it once per run, after the release or the rolling
 # build, and ci.yml's Deploy site for a push to main of the site's
@@ -34,6 +34,18 @@ name: Site
 # carries it, a build that cannot get it, or whose APKs or signer do not
 # check out, ends in exit 1 and deploys nothing, for the same reason as
 # apt's. A listing of the releases that fails is such a failure too.
+#
+# The rolling F-Droid repository (Block 24) is taken the same way in every
+# run, from the newest rolling release's signed index
+# (massimo-fdroid-rolling-index.tar.gz of release/devel or release/nightly,
+# the one made last, its APKs inside it), with no artifact handed over: the
+# job that signs it attaches it to its release before this workflow runs
+# (release.yml's Site waits for it). Its failure policy is the rolling apt
+# suites', not the numbered repository's: where no release carries an index
+# yet, the certificate is not committed, or the index does not check out,
+# the site is built without fdroid/rolling/, with a warning, and deployed;
+# a faulty rolling build takes no site offline. The one exit of 1 it has is
+# a repository's own fault: the certificate committed without its QR code.
 on:
   workflow_call:
     inputs:
@@ -105,8 +117,11 @@ jobs:
           else
             fdroid=(--fdroid-index newest)
           fi
+          # The rolling repository, always from the newest rolling index;
+          # build.sh leaves it out, with a warning, where there is none.
+          rolling=(--fdroid-rolling-index newest)
           rc=0
-          packaging/site/build.sh --out site "${apt[@]}" "${fdroid[@]}" || rc=$?
+          packaging/site/build.sh --out site "${apt[@]}" "${fdroid[@]}" "${rolling[@]}" || rc=$?
           case "$rc" in
           0) echo "built=true" >> "$GITHUB_OUTPUT" ;;
           3) echo "::notice::No release carries the apt index yet: the site stays as it is." ;;
