@@ -57,3 +57,51 @@ func TestRollingFdroidSite(t *testing.T) {
 		}
 	}
 }
+
+// The stand-ins of TestRollingFdroidTestsShareOneVenv: python3 makes a
+// virtual environment whose pip logs, and make logs what it was asked for
+// and the FDROID_VENV it was given.
+const (
+	stubVenvPython = `#!/usr/bin/env bash
+printf 'python3 %s\n' "$*" >>"$STUB_LOG/venv"
+[ "$1 $2" = "-m venv" ] || exit 2
+mkdir -p "$3/bin"
+printf '#!/usr/bin/env bash\nprintf "pip %%s\\n" "$*" >>"$STUB_LOG/venv"\n' >"$3/bin/pip"
+chmod +x "$3/bin/pip"
+`
+	stubVenvMake = `#!/usr/bin/env bash
+printf '%s %s\n' "$*" "${FDROID_VENV:-unset}" >>"$STUB_LOG/make"
+`
+)
+
+// TestRollingFdroidTestsShareOneVenv: ci.yml's step makes ONE virtual
+// environment, installs fdroidserver into it from the hashed requirements
+// and gives it to the three tests as FDROID_VENV, which each makes for
+// itself only where it is run alone, so that the install is not made three
+// times.
+func TestRollingFdroidTestsShareOneVenv(t *testing.T) {
+	deb := stepScript(t, "ci.yml", "Make and sign the F-Droid repositories with throwaway keys")
+	dir, env := rollingTree(t)
+	for name, content := range map[string]string{"bin/python3": stubVenvPython, "bin/make": stubVenvMake} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sdk/build-tools/36.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, "tmp")
+	runRollingStep(t, dir, env, deb, "JAVA_HOME_17_X64="+dir+"/jdk", "ANDROID_HOME="+dir+"/sdk")
+	venv := filepath.Join(tmp, "fdroid-venv")
+	wantVenv := []string{
+		"python3 -m venv " + venv,
+		"pip install --disable-pip-version-check -q --timeout 120 --retries 5 --require-hashes -r packaging/fdroid/requirements.txt",
+	}
+	if got := readLog(t, dir, "venv"); !slices.Equal(got, wantVenv) {
+		t.Errorf("the step made the environment as %q, want %q", got, wantVenv)
+	}
+	wantMake := []string{"fdroid-test " + venv, "fdroid-rolling-test " + venv, "fdroid-rolling-site-test " + venv}
+	if got := readLog(t, dir, "make"); !slices.Equal(got, wantMake) {
+		t.Errorf("the step ran %q, want %q", got, wantMake)
+	}
+}

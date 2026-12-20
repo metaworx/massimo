@@ -1474,8 +1474,10 @@ jobs:
       # (packaging/fdroid/test-rolling-site.sh). Once, on the newer image: it
       # runs on the runner, not in the container, with the runner's JDK 17 for
       # keytool and jarsigner, the SDK's build-tools for aapt2 and apksigner,
-      # and fdroidserver, installed from its hashed requirements. Each make
-      # fails the step by itself, in this order.
+      # and fdroidserver, installed from its hashed requirements into one
+      # virtual environment that the three tests share (FDROID_VENV; each
+      # still makes its own where it is run alone). Each make fails the step
+      # by itself, in this order.
       - name: Make and sign the F-Droid repositories with throwaway keys
         if: matrix.image == 'debian:trixie-slim'
         run: |
@@ -1484,6 +1486,10 @@ jobs:
             echo "::error::the runner image's Android SDK lacks build-tools/36.0.0"
             exit 1
           fi
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 \
+            --require-hashes -r packaging/fdroid/requirements.txt
+          export FDROID_VENV="$RUNNER_TEMP/fdroid-venv"
           make fdroid-test
           make fdroid-rolling-test
           make fdroid-rolling-site-test
