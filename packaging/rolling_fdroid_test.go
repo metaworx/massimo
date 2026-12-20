@@ -283,6 +283,7 @@ done
 [ "${got[*]}" = "${want[*]}" ] || { echo "sign stub: $*" >&2; exit 2; }
 [ "$asset" = "$RUNNER_TEMP/massimo-fdroid-rolling-index.tar.gz" ] || { echo "sign stub: the asset is $asset" >&2; exit 2; }
 [ "${FDROID_KS_PASS:-}" = secret ] || { echo "sign stub: no password" >&2; exit 2; }
+[ -z "${FDROID_KEYSTORE+set}" ] || { echo "sign stub: the keystore's base64 form is in the environment" >&2; exit 2; }
 printf '%s %s %s\n' "$ks" "$(stat -c %a "$ks")" "$(cat "$ks")" >>"$STUB_LOG/sign"
 case "$STUB_SIGN" in
 signed) echo signed >"$asset" ;;

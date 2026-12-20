@@ -1061,7 +1061,9 @@ jobs:
   # an APK stays good. It comes after `rolling` by needs and only where
   # `rolling` published this run's build (its output published): a run that
   # found a newer build there leaves the repository to that one's run, and a
-  # `rolling` that failed has published nothing to index; and only for a
+  # `rolling` that failed before it published has nothing to index (one that
+  # failed in a step after Publish has replaced the release, and its index
+  # is made by the next run's job); and only for a
   # devel or a nightly build, the two kinds `rolling` runs for. It holds
   # back nothing and fails no run (continue-on-error, as Index the F-Droid
   # repository), and without the certificate it makes nothing, as the signing
@@ -1215,6 +1217,12 @@ jobs:
           keys="$(mktemp -d)"
           trap 'rm -rf "${keys:?}"' EXIT
           printf '%s' "$FDROID_KEYSTORE" | base64 -d > "${keys}/fdroid-rolling.p12"
+          # The keystore is in a file now, which is all sign.sh needs: its
+          # base64 form is not left in the environment of sign.sh and of the
+          # programs it starts (gh, python3, aapt2). The password keeps its
+          # route: sign.sh takes it out of its environment at once and gives
+          # it to the three programs that open the keystore.
+          unset FDROID_KEYSTORE
           asset="${RUNNER_TEMP}/massimo-fdroid-rolling-index.tar.gz"
           packaging/fdroid/sign.sh --kind rolling --in fdroid-rolling-index --out fdroid-rolling-signed \
             --keystore "${keys}/fdroid-rolling.p12" --cert app/android/signing/fdroid-rolling-cert.pem \
