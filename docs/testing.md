@@ -1835,3 +1835,10 @@ and the free-port helper stays there, its comment saying why:
   A local variable named like the `net/http` import,
   or any `.Client().Get(` of a type that has a `Client()` method, is reported;
   neither is in the tree.
+- **A shell that a test signals** waits for the test in reads of a second,
+  not in one long `read -t`:
+  a signal that reaches bash just before a read blocks is seen only when that read ends,
+  so the shell's trap would run late by the whole wait
+  (`slotWaits` in `tools/app-emulator/scripts_test.go`).
+  A read for data the test writes to a fifo loses nothing:
+  the data stays queued.
