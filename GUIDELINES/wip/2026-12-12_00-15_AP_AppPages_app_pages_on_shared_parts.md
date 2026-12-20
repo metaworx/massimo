@@ -1,24 +1,25 @@
-# AP AppPages v2.0: The app's page in TSX
+# AP AppPages v2.1: The app's page in TSX
 
 ## TL;DR
 
 The Android app's connect page, `connect.js` (2,797 lines),
-is drawn by parts as the server's page is, a section a block,
-and its state becomes signals.
-Its logic and its start stay plain,
-so AP ServerTrust's rules stay where they are.
-What a user sees and does stays as it is.
+first moves whole into typed modules under `src/connect/`, a section a module,
+its design kept: the same functions and the bridge's calls in the same order
+(D34-D).
+Cases run before and after the move show that nothing changed.
+Then its state becomes signals and its drawing moves into parts,
+a section a block, as the server's page is drawn.
+What a user sees stays as it is, but for the two last blocks.
 
-- state: plain `conn` → signals, the same name (D34, D37)
-- drawing: hand-made DOM → parts, a section a block: the sheets, Login (D35),
-  panel and Info, the list, the cards
-- logic, start, Back: plain, untouched
-- AP ServerTrust: its rules left in place;
-  its Block 11 on the new parts after Blocks 24 and 25 (D36); its D44-A buttons:
-  Block 29
-- merged after 0.19 is cut (D38); the retry's wording: D39
+- port: plain `connect.js` → typed modules, one commit a module (Block 23)
+- state: `conn` → signals, under the same name (D37-A)
+- drawing: hand-made → parts: the sheets, Login (D35-A), panel and Info,
+  the list, the cards
+- AP ServerTrust: its rules moved unedited; its D44-A buttons are Block 30
+  (D39-A); its Block 11 is this plan's Block 31 (D36-B)
+- built on one branch off `main`, checked by manual CI runs;
+  merged after 0.19 is cut (D38-A)
 - v1.4: Blocks 1 to 22 merged; its phone checks and F6's retry carried
-- asked: D34 to D39
 
 ### Blocks
 
@@ -47,18 +48,20 @@ What a user sees and does stays as it is.
 21. A server's ⋯ sits inside its row's frame (merged)
 22. The app and a server's page say what cannot work together,
     before a step fails (merged)
-23. The page's state is signals
-24. The sheets are parts
-25. The Login section is a part
-26. A server's settings panel and its Info are parts
-27. The list is a part
-28. The cards are parts
-29. The server's warning that it cannot be reached gets ServerTrust's buttons
+23. `connect.js` is typed modules
+24. The page's state is signals
+25. The sheets are parts
+26. The Login section is a part
+27. A server's settings panel and its Info are parts
+28. The list is a part
+29. The cards are parts
+30. The server's warning that it cannot be reached gets ServerTrust's buttons
+31. The password confirms the server at the first sign-in
 
 State on 2026-12-20, read against `main` at the merge of #826 (AP UiCleanup's
 Block 13): Blocks 1 to 22 are merged.
-Blocks 23 to 29 are new in v2.0 and none is built.
-D34 to D39 are asked.
+Blocks 23 to 31 are new in v2.0 and v2.1, and none is built.
+D34 to D39 are taken; the next is D40.
 
 ## Discussion
 
@@ -86,8 +89,8 @@ shown its key) and ServerTrust.D8-B (plain HTTP off on every install but for the
 machine itself and trusted proxies).
 ServerTrust.D3-A is "planned as recommended,
 not yet confirmed by the owner" in that plan.
-This plan takes that design as given and leaves its rules where they are
-(Analysis, "AP ServerTrust's rules, left in place").
+This plan takes that design as given and moves its rules unedited
+(Analysis, "AP ServerTrust's rules, moved unedited").
 It decides the trust of no address.
 
 AP ServerTrust hands two things to this plan:
@@ -96,9 +99,9 @@ AP ServerTrust hands two things to this plan:
   (ServerTrust.D4-B, also planned as recommended):
   it "waits for the plan of the roadmap's item 22, and may move into it".
   It needs a sign-in form on the app's own page, which that page has not.
-  D36 asks where it goes.
+  Under D36-B it is this plan's Block 31.
 - ServerTrust.D44-A: "the warning's buttons go to a revision of AP AppPages".
-  They are Block 29.
+  They are Block 30.
 
 The owner also asked whether 0.19 should be cut and frozen before v2.0 is built.
 The answer given was yes, before v2.0's first block merges,
@@ -106,6 +109,23 @@ but the cut waits for ServerTrust's Block 13:
 ServerTrust.D41-A ties its Blocks 4 to 10 and 12, already on `main`,
 to Block 13 in one release, and the release of its Block 14 is ServerTrust.D52.
 D38 writes that in.
+
+v2.0 went to the gate on 2026-12-20 with D34-A recommended:
+the logic left plain and only the drawing moved.
+The owner asked instead whether `connect.js` could be split into typed modules
+at once, its design kept,
+"no visible gain but better modularization and type checking",
+whether its functions could be tested before and after,
+and whether the move goes in one commit or one a module.
+The answer was D34-D, a new option:
+cases written first, run against today's file and again after each step,
+and one commit a module, in one block.
+The owner then took D34-D and the other decisions as recommended,
+D36 to be weighed again under D34-D; it is D36-B (Decisions).
+The owner added that a push of the branch after a commit allows a manual CI run
+of the app's tests, a second layer of verification,
+and asked for every new block to be built on a branch off `main`
+until a question comes up that only the owner can answer.
 
 Block numbers go on from 23,
 since merge and pull request titles cite `AppPages/Block-<n>` with no version
@@ -168,8 +188,7 @@ Recorded here, as v1.4 asked:
 
 ### Decisions
 
-The owner's, on 2026-12-11 to 2026-12-18, and those asked in this revision;
-the next is D40.
+The owner's, on 2026-12-11 to 2026-12-20; the next is D40.
 The full text of D1 to D32 is in v1.4; D33 is recorded here.
 Each is a line, with the block it went into.
 Code and documents cite D7, D10, D14 to D18, D21 to D23, D25,
@@ -271,147 +290,88 @@ The coordinating session's addition:
 a guard so that no shared part reading a global of the web page enters the app's
 bundle (Block 2).
 
-**Asked in v2.0.**
-Each option has its cost, the recommended first with its reason.
+**Taken on 2026-12-20, D34 to D39**
+(asked in v2.0, taken by the owner's `PLAN++` of v2.1:
+D34-D and D36-B as below, the rest as v2.0 recommended).
 New letters never reuse old ones.
 
-- **D34.
-  How far the page moves.**
-  - **A (recommended): the server page's way.**
-    The page's state in signals, every drawing in parts,
-    the logic and the start stay plain in `connect.js`,
-    and AP ServerTrust's rules stay where they are, untouched.
-    The reason: the page's logic has no twin on the server's page,
-    and the twins are all in the drawing (Analysis, "The page today"),
-    so item 22's sharing is in the drawing;
-    the server's page keeps its logic and its start in plain scripts (`app.js`,
-    `header.js`, `login.js`; `AGENTS.md:776-787`),
-    adopts `state` as signals and lets parts draw.
-    Gain: no trust rule and no tested logic rewritten;
-    the same pattern as the server's page.
-    Cost: `connect.js` keeps its logic plain and untyped:
-    of its 2,797 lines about 700 are functions that draw (summed from the table
-    of the page's functions) and move, so about 2,000 stay.
-  - **B: no plain script left.**
-    Each of Blocks 24 to 28 also moves its section's logic into typed modules,
-    and a last block removes `connect.js`.
-    Gain: types over the logic and the bridge's calls;
-    one language for the page.
-    Cost:
-    - about 1,400 lines of tested logic, ServerTrust's rules among them,
-      rewritten with nothing a user sees (D26-A's own reason);
-    - a bridge type held to `bridge.js` and to `fake_bridge.js`'s connect calls;
-    - no TypeScript test runner exists (`make ui-check` is `tsc` and Biome,
-      `Makefile:297-300`),
-      so the logic is tested through `test_connect.py` alone,
-      or a runner is a new tool in CI;
-    - the probe's block would wait for ServerTrust's Block 13,
-      whose `probeState` change it would move;
-    - the block that removes `connect.js` changes its embed
-      (`internal/server/ui.go:44`), `TestUIServed` (`ui_test.go:48`, `:54`),
-      `uiScriptsOffPage` (`:210`, `:82`), `uiPageScripts` (`:237`; `TestUIPage`,
-      `TestUIScriptGlobals` and `TestUITranslations` keep checking
-      `connect.html`), the contract's sentence (`AGENTS.md:787-794`),
-      and declares `opaqueModule` and `keyStretching` in
-      `src/plain/components.d.ts`;
-    - the D44-A block becomes Block 30.
-  - **C: not now.**
-    Item 22 stays on the roadmap; v2.0 holds only the D44-A block.
-    Cost: two ways of drawing a page stay,
-    and ServerTrust's Block 11 builds on today's page or waits on.
-- **D35.
-  The Login section.**
-  - **A (recommended):**
-    its drawing moves too, D26-A is given up.
-    The reason: under D34-A every drawing moves,
-    a hand-made section would leave the panel drawn two ways,
-    and ServerTrust's Block 11 puts its sign-in form beside it.
-    Cost: D26-A's reasons, which the owner would be giving up:
-    the section is bridge state with no twin on the server's page,
-    it is the most-tested and most recently changed part,
-    and the move buys no behaviour (v1.4, D26-A).
-  - **B:**
-    it stays hand-made.
-    Cost: the panel's part holds one plain island,
-    and the page keeps two ways of drawing.
-- **D36.
-  ServerTrust's Block 11**
-  (ServerTrust.D4-B, planned as recommended there,
-  not yet confirmed by the owner).
-  - **A (recommended):**
-    it stays ServerTrust's,
-    its design and its attacker's review as that plan has them
-    (ServerTrust.D16-A).
-    It is built once Blocks 24 and 25 are merged.
-    This plan builds no first sign-in of its own.
-    The reason: its check value is the store's and the server's
-    (`internal/store/opaque.go`),
-    and the owner asked that ServerTrust's design not be easily overturned.
-    Cost: under D38-A, Block 11 lands in 0.20 at the earliest,
-    since Blocks 24 and 25 merge after the cut.
-  - **B:**
-    it joins this plan as a block, its design and review ServerTrust's.
-    Cost: this plan carries a security block it did not design.
-- **D37.
-  What the tests read.**
-  The tests read selectors, and also `conn` and plain functions (Analysis,
-  "What the tests read").
-  - **A (recommended):**
-    `conn` keeps its name and is the model itself, backed by signals,
-    read and written by the tests as the server page's UI tests read `state`
-    (`test_app_too_old.py:53`, `test_icon_choice.py:157`, `conftest.py:1025`,
-    `test_log.py`).
-    The writes made in place are made whole (Block 23).
-    A test's call of a drawing function that a block moves changes in that
-    block; the plain functions the tests call that stay are not touched.
-    Every id, class and data attribute a test reads stays on the element it reads.
-    The reason: the same state under the same name cannot drift,
-    and of the Android classes only `ListTest`'s two writes in place change.
-    Cost: the tests keep reading a plain global, as the server page's do.
-  - **B:**
-    one read-only handle on `MassimoParts`, the tests changed in Block 23.
-    Cost: ten Android classes, the "Android app" session's, changed at once,
-    and a second name for the same state.
-  - UiParts.D220 is about the `MassimoParts.<region>` functions the plain
-    scripts and the tests call, not about the state they read.
-- **D38.
-  When the blocks merge.**
-  - **A (recommended):**
-    Blocks 23 to 28 merge after 0.19 is cut,
-    so that 0.19 ships the page its phone checks were made on and the move
-    settles on `main` for 0.20.
-    The cut waits for ServerTrust's Block 13 (ServerTrust.D41-A).
-    Block 29 merges once ServerTrust's Blocks 13 and 14 are merged,
-    in 0.19 if that is before the cut.
-    Cost: a fix of the app's page on the 0.19 line is written against the old
-    `connect.js`,
-    and its merge up to `main` is a port by hand where the section has moved;
-    ServerTrust's Block 11 lands in 0.20.
-  - **B:**
-    each block merges when it is ready, in 0.19 where it lands before the cut.
-    Cost: the move lands in the release whose phone checks are open.
-- **D39.
-  The retry.**
-  `main` already has the warning:
-  `server.down` reads "The server cannot be reached;
-  tried again every {seconds} s" (`i18n/en.json:45`,
-  the sign's words in `src/header/ServerSign.tsx:38-41`),
-  and the pile opens with "Refresh now",
-  which polls (`src/header/Pile.tsx:39-46`).
-  - **A (recommended):**
-    the pile's "Refresh now" is ServerTrust.D44-A's retry, as it is:
-    no second item, no new text.
-    Cost: D44-A's words "Retry now" are not used.
-  - **B:**
-    while the server is down the item reads "Retry now".
-    Cost: one item with two labels.
-  - **C:**
-    a second item "Retry now".
-    Cost: two items that do the same.
+- **D34-D.
+  `connect.js` moves whole into typed modules first, its design kept.**
+  Block 23 ports the file into modules under `src/connect/`,
+  a section a module of about 100 to 400 lines:
+  every function keeps its name, its body and its calls in their order;
+  the changes are types, imports and exports,
+  and the assertions strict TypeScript asks for.
+  Blocks 24 to 29 then move the state into signals and the drawing into parts,
+  as v2.0 planned them, in TypeScript.
+  The owner's reason: no change a user sees,
+  but smaller files, modules and a type check over the whole page.
+  Gain besides: the bundle owns the model,
+  so the script order v2.0's Block 23 had to work around is gone;
+  ServerTrust's Block 11 is built in TypeScript.
+  Cost: one block of about 2,800 lines,
+  reviewed function by function against the old file;
+  the embed, the Go tests that name `connect.js` and the contract's sentence
+  change;
+  ServerTrust's rules are moved, not rewritten,
+  and the cases before and after show it.
+  Not taken: A (the logic stays plain, the drawing alone moves),
+  B (the logic rewritten into modules section by section,
+  `connect.js` removed last), C (not now).
+- **D35-A.**
+  The Login section's drawing moves too; D26-A is given up.
+  D26-A's reasons are its cost:
+  the section is bridge state with no twin on the server's page,
+  it is the most-tested and most recently changed part,
+  and the move buys no behaviour.
+  Not taken: B (it stays hand-made).
+- **D36-B.**
+  AP ServerTrust's Block 11 (ServerTrust.D4-B) joins this plan as Block 31,
+  its design and its attacker's review as that plan has them
+  (ServerTrust.D16-A).
+  v2.0 recommended A (it stays ServerTrust's);
+  under D34-D the page it adds a form to is the typed modules this plan builds,
+  and ServerTrust's retirement then waits on nothing of this plan.
+  Before Block 31 is built:
+  the owner confirms ServerTrust.D4-B, planned as recommended there,
+  and ServerTrust's plan records the hand-over.
+  Cost: this plan carries a security block it did not design.
+- **D37-A.**
+  `conn` keeps its name and is the model itself,
+  backed by signals from Block 24,
+  read and written by the tests as the server page's UI tests read `state`
+  (`test_app_too_old.py:53`, `test_icon_choice.py:157`, `conftest.py:1025`,
+  `test_log.py`).
+  After Block 23 the bundle puts `conn` and the functions the tests call on
+  `window` under their names.
+  The writes made in place are made whole (Block 24).
+  A test's call of a drawing function that a block moves changes in that
+  block.
+  Every id, class and data attribute a test reads stays on the element it reads.
+  Not taken: B (one read-only handle on `MassimoParts`).
+  UiParts.D220 is about the `MassimoParts.<region>` functions,
+  not about the state the tests read.
+- **D38-A.**
+  Blocks 23 to 29 merge after 0.19 is cut,
+  so that 0.19 ships the page its phone checks were made on,
+  and the move settles on `main` for 0.20.
+  The cut waits for ServerTrust's Block 13 (ServerTrust.D41-A).
+  Block 30 merges once ServerTrust's Blocks 13 and 14 are merged,
+  in 0.19 if that is before the cut.
+  Cost: a fix of the app's page on the 0.19 line is written against the old
+  `connect.js`, and its merge up to `main` is a port by hand;
+  ServerTrust's Block 11, now Block 31, lands in 0.20.
+  Not taken: B (each block merges when it is ready).
+- **D39-A.**
+  The pile's "Refresh now" (`src/header/Pile.tsx:39-46`) is
+  ServerTrust.D44-A's retry, as it is: no second item, no new text.
+  Cost: D44-A's words "Retry now" are not used.
+  Not taken: B ("Retry now" while the server is down), C (a second item).
 
 ### Not this plan's
 
-- ServerTrust's Block 11 (under D36-A) and its trust rules.
+- AP ServerTrust's trust rules: Block 23 moves them unedited,
+  and Block 31 builds ServerTrust.D4-B's design as that plan has it.
 - The server page's own plain scripts (`app.js`, `header.js`, `login.js`):
   the roadmap's item 20 splits long files.
 - The F-Droid recipe: the "Android app" session's.
@@ -558,36 +518,63 @@ The app's page differs on three points:
   since `connect.html` loads `i18n.js` and `components.js` alone.
 
 After the move the app's page follows the server page's pattern,
-in `src/connect/`:
+in `src/connect/`, with no plain script of its own:
 
-- the entry stays `src/connect.tsx` and the bundle `connect-parts.js`;
-  the guard stays;
-- the state is the app's own model, never the web page's `shared/data.ts`,
-  which writes `app.js`'s `state`;
-- regions mount by id into `connect.html`'s skeleton (`mounter`),
-  and the plain logic reaches a part through `MassimoParts`,
-  each part registering its own names as the existing six do;
-- `serverhead.tsx`, `connection.tsx` and `listmenu.tsx` move into `src/connect/`
-  in Block 23.
+- the entry stays `src/connect.tsx` and the bundle `connect-parts.js`,
+  which now holds the logic too; the guard (D16-A) stays;
+- the state is the app's own model, `conn`,
+  never the web page's `shared/data.ts`, which writes `app.js`'s `state`;
+- `connect.html` loads `i18n.js`, `components.js` and `connect-parts.js`;
+  the modules call the builders of `components.js` and the `t` of `i18n.js`
+  as the parts do, declared in `src/plain/*.d.ts`;
+- from Block 25 on, regions mount by id into `connect.html`'s skeleton
+  (`mounter`);
+- `serverhead.tsx`, `connection.tsx` and `listmenu.tsx` move into
+  `src/connect/` in Block 23.
 
-`src/plain/connect.d.ts` declares the plain globals of `connect.js` that the
-parts call, which is what a `plain/*.d.ts` is.
-The guard becomes two-way: `parts.js`, whose page is `index.html`,
-refuses the names `connect.d.ts` declares,
-so that a part of the web page cannot call a `connect.js` global and pass both
-checks (`tools/uibundle/guard.go`, `pageGlobals`).
+During Block 23 the moved sections and the plain rest live side by side.
+The bundle loads first, so a moved section is on `window` under its names
+for the plain rest,
+and calls the plain rest at run time only,
+through names declared in a `src/plain/connect.d.ts` of the block's own.
+Both go in the block's last commit, with `connect.js`,
+and the page's start then runs from the bundle.
 A missing bundle fails closed:
-the APK is refused without it (`app/android/app/build.gradle.kts:238-241`)
-and the page throws at its first part call.
+the APK is refused without it (`app/android/app/build.gradle.kts:238-241`).
 `BundleUi` copies all of `ui/` but its exclusions and needs no change
 (`build.gradle.kts:243`).
+The web page's bundle, `parts.js`, imports nothing of `src/connect/`
+(`TestRegionsKnowNoOtherRegion`, `ui_test.go:849-870`).
 
 The risk of redraw: parts draw on a later tick than the plain code draws today.
-A test that calls a plain function and reads the DOM at once (`keepServer(…)`
+A test that calls a function and reads the DOM at once (`keepServer(…)`
 then `renderServers()`, `test_connect.py:4426,4432`;
 the row count of `LIST_READY`, `EmulatorTest.kt:290-293`) gets a wait,
-as the server page's tests do.
+as the server page's tests do, from Block 25 on.
 Each block names the waits it adds.
+
+### The cases before and after (D34-D)
+
+`connect.js` is a plain script that starts the page as it loads,
+so a test runner outside a browser cannot load today's file.
+The UI suite can:
+`test_connect.py` already calls ten of its functions by name in the page,
+on `fake_bridge.js`.
+A rough scan finds 68 of its 136 functions that touch neither the page nor the
+bridge.
+AP ServerTrust's rules lead them: `plainOutside` (197), `plainHTTP` (209),
+`hasCA` (219), `probeState` (294), `rowMenuState` (608), `caNotGoneOn` (784),
+and `firstPage` (1911).
+`moveableLan` and `knownPlain` are inner functions,
+reached through the functions around them.
+Block 23's first commit writes table-driven cases over them,
+inputs and the answer expected, and runs them against today's file;
+each later commit runs them unchanged.
+They show what the page does now, its quirks too.
+The drawing stays covered as it is, by `test_connect.py` and the Android
+classes.
+A runner of TypeScript tests outside a browser could come later,
+as a new tool in CI; the move does not need it.
 
 ### What the tests read (D37)
 
@@ -651,12 +638,16 @@ A signal sees a write of the whole field and not one in place.
 So the selectors are the contract, and D37-A keeps them.
 The state is read under the name it has.
 
-### AP ServerTrust's rules, left in place
+### AP ServerTrust's rules, moved unedited
 
 Each of these is in `connect.js` today, with its citation.
-Under D34-A no block moves them: they stay in the plain logic, unedited.
-A block that redraws what they decide (the sheet,
-the rows) keeps their texts and tests.
+Block 23 moves them into `src/connect/` with their bodies and citations as
+they are, types added;
+the cases before and after hold them, and the review reads them line by line.
+No later block edits them:
+a block that redraws what they decide (the sheet, the rows)
+keeps their texts and tests.
+Block 31 adds ServerTrust.D4-B's rule beside them.
 
 | Rule | Where | Source |
 |---|---|---|
@@ -674,7 +665,8 @@ the rows) keeps their texts and tests.
 
 The Kotlin side (`Origins.keyAllowed`,
 the bridge's refusals) is not in this plan:
-no block changes Kotlin that decides trust.
+no block changes Kotlin that decides trust but Block 31,
+as ServerTrust designed it.
 
 ### ServerTrust's two hand-overs
 
@@ -699,11 +691,12 @@ the shared parts that draw a sign-in (`shared/passwordask.tsx`,
 What is not: a bridge call that returns the check value,
 and one that signs in over the pinned connection (`connectCalls` has neither);
 the server side is ServerTrust's too.
-Under D36-A this plan gives Block 11 the parts to stand beside:
-the sheets (Block 24) and the Login section (Block 25),
-whose buttons call the plain `storeLogin`, the password's host and `makeProof`.
-Block 11 adds its sign-in form beside them.
-Its design, its check value and its attacker's review stay ServerTrust's.
+Under D36-B Block 11 is this plan's Block 31,
+built after the sheets (Block 25) and the Login section (Block 26),
+whose buttons call `storeLogin`, the password's host and `makeProof`.
+Its form stands beside them.
+Its design, its check value and its attacker's review stay as ServerTrust has
+them.
 
 **ServerTrust.D44-A.**
 On `main` the server's page has the warning: `server.down` (`i18n/en.json:45`),
@@ -726,23 +719,26 @@ A change to `serverCalls` widens what a server's page, a remote one too,
 may ask of the app,
 and starts a scan of the phone's network from a page that is not the app's own;
 that is ServerTrust's trust surface, and it goes to ServerTrust's review first.
-So Block 29 prefers the fragment route, where the connect page searches itself.
+So Block 30 prefers the fragment route, where the connect page searches itself.
 
 ### Collisions
 
-- **AP UiCleanup's Block 8** (one level model for headers) is being built since
-  2026-12-20, as its session told the owner.
-  It changes `connect.html`, `connect.js`, `style.css` and `src/shared/`.
-  Block 23 starts from `main` after it is merged.
+- **AP UiCleanup's Block 8** (#833, a draft: one level model for headers)
+  changes two lines of `connect.js` (`settingsPanel`'s two headings take the
+  class `caption`) and one of `connect.html`,
+  besides `style.css` and `src/shared/`.
+  If it merges first, a merge of `main` into the branch carries the two lines
+  into the module by hand.
 - **AP ServerTrust's Blocks 13 and 14** (branches,
   waiting for the owner's phone check; 14 is stacked on 13).
-  They change `probeState`'s signature and its caller `probeServer`:
+  Block 13 changes `probeState`'s signature and its caller `probeServer`:
   `probeState(s, probed, asked)`,
   and a state of `lan` also for an address that is not among those asked but one
   of the box's home addresses the app learned (ServerTrust.D45-A);
   ten lines of `connect.js`.
-  Block 23's whole writes in `probeServer` (324-345) sit beside the change at
-  328: whichever merges second resolves it.
+  Under D38-A Block 13 merges before Blocks 23 to 29,
+  and a merge of `main` into the branch carries its ten lines into the module
+  by hand, with a case before and after for the new `lan` state.
   They change `Bridge.kt` (`withLearned`, `openAt`, `learnHome`),
   add `RouteTest.kt` to leg 1, and change the server page's `app.js`,
   `header.js` (+82), the six `i18n/*.json`, `style.css`, `src/index.ts`,
@@ -754,49 +750,64 @@ So Block 29 prefers the fragment route, where the connect page searches itself.
   `docs/app.md` (+103) and `docs/ui.md`.
   They do not change `connect.html`, `src/connect.tsx`,
   `components.js` or the three part files.
-  Block 29 changes `ServerSign.tsx`, `header.js`,
+  Block 30 changes `ServerSign.tsx`, `header.js`,
   the `i18n` files and `style.css` too, and so comes after both.
-- **ServerTrust's Block 11** under D36.
 - **The bridge's contract:**
   12 on `main`, unreleased (`docs/app.md:618`, `:937`; `bridge.js:77`);
   the released line is at 7.
-  The move adds no call and no number.
-  Block 29's call, if the owner takes one,
-  would come within 12 while it is unreleased, else with the next number.
-- **The "Android app" session (MobileApp)** shares `Bridge.kt`, `MainActivity.kt`,
-  `Prober.kt` and the androidTest classes with this plan.
-  Under D37-A only `ListTest.kt`'s two writes in place change (Block 23).
+  Blocks 23 to 29 add no call and no number.
+  Block 30's call, if the owner takes one, and Block 31's calls
+  come within 12 while it is unreleased, else with the next number.
+- **The "Android app" session (MobileApp)** shares `Bridge.kt`,
+  `MainActivity.kt`, `Prober.kt` and the androidTest classes with this plan.
+  Under D37-A only `ListTest.kt`'s two writes in place change (Block 24);
+  Block 31 changes `Bridge.kt` and `Origins.kt`.
 - **The contract's sentence** (`AGENTS.md:787-794`) says `connect.js` clones the
   `<template>`s of `connect.html`,
   and that a plain script writes no copy of an element.
-  Blocks 27 and 28 take the templates out;
-  the sentence changes at Block 28's gate.
+  Block 23 names `src/connect/` where it names `connect.js`;
+  Blocks 28 and 29 take the templates out, and Block 29 changes the sentence to
+  match.
+  The owner sees each change in its pull request.
 - **The 0.19 cut**
-  (D38).
+  (D38-A).
 
 ## Implementation Plan
 
 ### Rules of every block
 
-- Each block moves drawing only; the logic it calls stays plain,
-  in `connect.js`.
-  Every function of `connect.js` stays in the file or is named in exactly one block.
-- Each block that takes markup out of `connect.html` rewrites, in that block,
-  every plain user of that markup, and says so.
-- No change a user sees: the same texts and keys, the same ids and classes,
+- Block 23 moves code only: every function keeps its name, its body and its
+  calls in their order, with types, imports and exports added.
+  Every function of today's `connect.js` lands in exactly one module.
+  A lookup the code takes to be there is asserted,
+  so that a missing element throws as it does today;
+  no check is added that skips instead.
+- Blocks 24 to 29 move drawing only: the logic a part calls stays in its module.
+  Each block that takes markup out of `connect.html` rewrites, in that block,
+  every user of that markup, and says so.
+- No change a user sees but in Blocks 30 and 31:
+  the same texts and keys, the same ids and classes,
   the bridge's calls in the same order, the same answers to the tests.
-  A defect found on the way is told to the owner and fixed only on the owner's
-  word, in a commit of its own.
+  A defect found on the way, a type's finding too, is told to the owner and
+  fixed only on the owner's word, in a commit of its own.
 - ServerTrust's rules (Analysis, "AP ServerTrust's rules,
-  left in place") are not edited.
+  moved unedited") are not edited.
+- Line numbers name today's `connect.js`;
+  after Block 23 a function is found by its name in `src/connect/`.
 - Parts draw on a later tick:
-  a test that reads the DOM after a plain call gets a wait,
+  a test that reads the DOM after a call gets a wait,
   and the block names it.
-- Checks: `make ui`, `make ui-check`, the guard,
-  and `go test ./internal/server` for the page's ids.
-  Locally only the `test_connect.py` cases of the moved section,
-  in one case (390-en), at `nice -n 10`, with `MASSIMO_ENV_FILE=/dev/null`.
-  The whole UI suite and the emulator's three legs are CI's.
+- Checks, each by its exit code: `make ui`, `make ui-check`, the guard,
+  `go test ./internal/server` for the page's ids, and the cases before and
+  after.
+  Locally only the UI test files the block touches and the `test_connect.py`
+  cases of the moved section, in one case (390-en), at `nice -n 10`,
+  with `MASSIMO_ENV_FILE=/dev/null`.
+  Then the branch is pushed and CI runs by hand on it
+  (`gh workflow run ci.yml --ref claude/apppages-v2
+  -f only="go ui uitypes android"`):
+  the owner's second layer, with the whole UI suite and the emulator's three
+  legs.
   No `./gradlew --stop`: it kills every Gradle daemon of the user.
 - No changelog fragment where nothing a user sees changes; the commit says so.
 - `docs/ui.md` and `docs/app.md` are kept current in each block,
@@ -806,27 +817,31 @@ So Block 29 prefers the fragment route, where the connect page searches itself.
   "The calls of the connect page" (755), "How the page uses it" (957);
   `docs/ui.md` "Header" (1247), "How the page is built" (5043),
   "The parts" (5106).
-- Code comments cite `AP AppPages v2.0, Block N`.
-- A Sonnet sub-agent builds, an Opus sub-agent reviews from the code alone,
-  and each check runs by its exit code.
+- Code comments cite `AP AppPages v2.1, Block N`.
+- A Sonnet sub-agent builds, an Opus sub-agent reviews from the code alone.
   The owner merges.
 
 ### Order
 
-23 after UiCleanup's Block 8 is merged;
-24 and 25 next (ServerTrust's Block 11 waits for them); 26, 27, 28;
-29 once ServerTrust's Blocks 13 and 14 are both merged.
-Blocks are built one at a time,
-each from `origin/main` after the one before is merged;
-only one pull request is open.
-Under D38-A the next may be built and reviewed before the cut,
-its pull request waiting for it;
-the cost is a rebase of the held branch over what merges meanwhile
-(ServerTrust's Blocks 13 and 14, UiCleanup's Block 8).
-This revision and the roadmap's pointer
-(`docs(roadmap): The app's page in TSX is AP AppPages v2.0`) ride in the first
-pull request that merges, which may be Block 29's under D38-A.
-Block 29's comments cite a revision that is on `main` only then.
+All blocks are built on one branch, `claude/apppages-v2`, off `main`,
+one after the other: 23, 24, 25, 26, 27, 28, 29;
+then 31, once the owner has confirmed ServerTrust.D4-B and ServerTrust's plan
+records the hand-over.
+Block 30 is built once ServerTrust's Blocks 13 and 14 are merged:
+while 0.19 is not yet cut, from `main` on a branch of its own,
+so that it can land in 0.19 (D38-A),
+its fragment then in the old `connect.js` and carried into the modules by hand;
+else on this branch.
+`main` is merged into the branch as UiCleanup's Block 8 and ServerTrust's
+blocks land (Collisions).
+No pull request is opened before the 0.19 cut, since none may merge before it
+(D38-A);
+the branch is pushed and checked by manual CI runs.
+After the cut each block gets its pull request from a branch at its last
+commit, stacked in order (`merge(AppPages/Block-<n>)`); the owner merges.
+This revision, v2.0 before it, and the roadmap's pointer
+(`docs(roadmap): The app's page in TSX is AP AppPages v2.1`)
+ride in Block 23's pull request.
 
 Blocks 1 to 22 are merged; v1.4 has their text,
 and each heading below is one line.
@@ -920,62 +935,99 @@ Merged (#791); v1.4 has it.
 
 Merged (#817); v1.4 has it.
 
-### Block 23: The page's state is signals
+### Block 23: `connect.js` is typed modules
 
-D34-A, D37-A.
-After UiCleanup's Block 8 is merged.
+D34-D, D37-A.
+From `main`; UiCleanup's Block 8 and ServerTrust's Block 13 are carried into
+the modules by hand where they merge first (Collisions).
 
-Its first step decides how `conn` becomes signal-backed with the script order,
-`connect-parts.js` before `connect.js`,
-which `TestUIServed` requires (`ui_test.go:54`):
+The file moves whole into `src/connect/`, a section a module,
+as the file's own `// ---` sections cut it (Analysis, "The page today"),
+each about 100 to 400 lines.
+Every function keeps its name, its body and its calls in their order (Rules).
+Types: a server, a probe, a link, the page's model `conn`,
+and the bridge's connect calls, typed from `connectCalls`
+(`Origins.kt:82-86`) and `bridge.js`;
+`fake_bridge.js` answers as it does.
+`serverhead.tsx`, `connection.tsx` and `listmenu.tsx` move into `src/connect/`
+too.
 
-- either the server page's order:
-  the plain script first and the bundle adopting `conn` after it,
-  as `shared/data.ts:22-45` adopts `state`, with `TestUIServed` changed;
-- or the bundle owning the model and `connect.js` binding it at its top.
+Commits, in order, each passing the checks:
 
-It is chosen by reading what `connect.js` calls of a part at load.
-`conn` keeps its name (D37-A).
-Its element fields (`panel`, `form`, `menu`, `links`) stay plain handles,
-not signals.
+1. The cases before and after (Analysis), in a test file of their own in
+   `tools/ui-test/`, passing against today's `connect.js`.
+2. The base: `conn`, `$`, the constants, `back`, `theBridge`, `serverById`,
+   `can`, `say` and `takeBack`, and the types.
+   The plain rest reads them from `window`; `conn` keeps its name (D37-A).
+3. One commit a section, in the file's order: the addresses, the servers,
+   a server's settings, the password and what follows it, the page links,
+   Back, adding a server, the link, discovery, the server on the phone.
+   A moved section is on `window` for the plain rest,
+   and calls the plain rest through `src/plain/connect.d.ts`.
+4. The start: `connect.js` goes,
+   and `connect.html` loads `connect-parts.js` after `i18n.js` and
+   `components.js`.
+   `src/plain/connect.d.ts` goes with the moved sections' `window` names,
+   but for `conn` and the functions the tests call (D37-A).
+   The embed (`internal/server/ui.go:44`), `TestUIServed` (`ui_test.go:48`,
+   `:54`), `uiScriptsOffPage` (`:210`, `:82`) and `uiPageScripts` (`:237`)
+   change;
+   `TestUIPage` (`ui_test.go:366-383`) learns the ids `src/connect/` looks up,
+   against `connect.html`;
+   `opaqueModule` and `keyStretching` are declared in
+   `src/plain/components.d.ts`;
+   the contract's sentence (`AGENTS.md:787-794`) names `src/connect/` where it
+   names `connect.js`.
 
-Moves: the model, `conn`'s fields (63-90).
-`$`, the constants, `back`, `theBridge`, `serverById`, `can`,
-`say` and `takeBack` stay plain.
-
-- The twelve writes in place (`connect.js` 126, 132, 244, 324, 328, 345, 478,
-  1879, 2095, 2610, 2611, 2620) and the tests' (`ListTest.kt` 212 and 243,
-  `test_connect.py` 4033) are made whole.
-  `TestStateWrittenWhole` (`ui_test.go:964`) learns `conn`'s fields.
-- `serverhead.tsx`, `connection.tsx` and `listmenu.tsx` move into `src/connect/`.
-  `docs/ui.md`'s region table says `src/connect/` is the app page's and not one
-  of the web page's regions (`TestRegionsKnowNoOtherRegion`,
-  `ui_test.go:849-870`, holds while it imports only `shared/` and `model/`).
-- `src/plain/connect.d.ts` declares the plain globals of `connect.js` that the
-  parts call, and the guard is made two-way (Analysis).
-- The check that every id looked up exists (`TestUIPage`,
-  `ui_test.go:366-383`) learns the ids `src/connect/` mounts into,
-  against `connect.html`.
-- The roadmap's item 22 is pointed at this plan,
-  its stale open point replaced by ServerTrust's settlement.
-
-`connect.html` and `components.js` lose nothing.
-No test changes its reads: `conn` keeps its name.
+A commit of its own points the roadmap's item 22 at this plan,
+its stale open point replaced by ServerTrust's settlement.
+No fragment: nothing a user sees changes.
 
 Docs: `docs/ui.md` ("How the page is built", "The parts"),
-`docs/app.md` ("The connect page").
+`docs/app.md` ("The connect page", "The calls of the connect page",
+"How the page uses it").
+
+**Verification:**
+the cases before and after at every commit, unchanged;
+`make ui-check` (strict `tsc` and Biome over the modules) and the guard;
+`TestUIServed`, `TestUIPage`, `TestRegionsKnowNoOtherRegion`,
+`go test ./internal/server`;
+the manual CI run, with the whole UI suite and the emulator's three legs,
+on the block's last commit;
+an Opus review of each module against its old lines,
+ServerTrust's rules line by line;
+no test but the new cases changes.
+
+### Block 24: The page's state is signals
+
+D34-D, D37-A.
+
+`conn`'s data fields become signals in the bundle that owns them since
+Block 23, as `shared/data.ts:22-45` adopts `state` on the server's page.
+Its element fields (`panel`, `form`, `menu`, `links`) stay plain handles,
+not signals.
+`conn` keeps its name (D37-A).
+
+- The twelve writes in place (today's `connect.js` 126, 132, 244, 324, 328,
+  345, 478, 1879, 2095, 2610, 2611, 2620) and the tests' (`ListTest.kt` 212
+  and 243, `test_connect.py` 4033) are made whole.
+  `TestStateWrittenWhole` (`ui_test.go:1000`) reads `src/connect/` already,
+  and learns `conn`'s fields.
+- No drawing moves yet: the functions that draw read the fields as they do now.
+
+`connect.html` and `components.js` lose nothing.
+
+Docs: `docs/ui.md` ("How the page is built"), `docs/app.md` ("The connect page").
 Commit: `refactor(app): The app's page keeps its state in signals`.
 
 **Verification:**
-the guard in both directions and `make ui-check` pass; `TestUIServed`,
-`TestStateWrittenWhole` and `TestUIPage`; `go test ./internal/server`;
-the emulator's three legs on CI; `test_connect.py` in one case;
-a redraw after a plain write of the whole field,
-by a case that reads the DOM after a wait.
+`TestStateWrittenWhole`; the cases before and after;
+a case that writes a field whole and reads it through its signal;
+the manual CI run.
 
-### Block 24: The sheets are parts
+### Block 25: The sheets are parts
 
-D34-A.
+D34-D.
 
 Moves: `#fp-dialog`, `#link-dialog` and `#move-dialog` (`connect.html` 176-205)
 drawn by parts from signals, their ids kept (`#fp-title`, `#fp-text`,
@@ -986,14 +1038,14 @@ drawn by parts from signals, their ids kept (`#fp-title`, `#fp-text`,
 The drawing of `askTrust` (2250), `askLink` (2370) and `moveSheet` (489),
 and the fingerprint helpers `showFingerprint`, `fingerprintCopy`,
 `fingerprintName` and `nameFingerprintSheet`.
-`askTrust`, `askLink` and `askMove` stay plain promises over them,
+`askTrust`, `askLink` and `askMove` stay promises in their modules over them,
 and every ServerTrust rule beside them stays.
 The sheet's fingerprints and Info's `Fingerprint` (`src/connect.tsx` 239-249)
 become one part.
 
-Plain users of the markup rewritten here: `anyOpen` reads `$("fp-dialog").open`,
+Users of the markup rewritten here: `anyOpen` reads `$("fp-dialog").open`,
 `$("move-dialog").open` and `$("link-dialog").open` (`connect.js:2111-2113`);
-it reads their open state through `MassimoParts` in this block,
+it reads their open state from the sheets' part in this block,
 so that Back does not throw on `null.open`.
 `initFingerprintSheet` and `askMove`'s handlers move into the parts.
 
@@ -1017,11 +1069,9 @@ Commit: `refactor(app): The fingerprint, link and move sheets are parts`.
 ServerTrust's rules (`openServer`'s no-question branch, `caNotGoneOn`,
 `knownPlain`) unedited, shown by `git diff` of their lines.
 
-### Block 25: The Login section is a part
+### Block 26: The Login section is a part
 
 D35-A.
-Where the owner takes D35-B, this block does not run,
-and the section stays hand-made.
 
 Moves: the drawing of `fillLogin` (1079-1137) and `showsKeys` (1146-1164).
 The section is a part drawn into the panel;
@@ -1031,10 +1081,10 @@ ids and classes kept (`.server-session`, `.server-login-off`,
 Its buttons call the plain `signOut`, `turnOff`,
 `storeLogin` and `showInProfile`.
 `storeLogin`, the password's host (`askHost`), `makeProof`, `signOut`,
-`forgetLogin`, `showInProfile` and `probed` (1169) stay plain.
-The panel, until Block 26, is plain and mounts the part through `MassimoParts`.
+`forgetLogin`, `showInProfile` and `probed` (1169) stay in their module.
+The panel, until Block 27, is hand-made and mounts the part.
 
-ServerTrust's Block 11 adds its sign-in form beside these parts (D36-A).
+Block 31 adds ServerTrust's sign-in form beside these parts (D36-B).
 This block builds no sign-in form.
 
 `connect.html` and `components.js` lose nothing.
@@ -1042,7 +1092,7 @@ This block builds no sign-in form.
 Tests: `CodesTest`, `KeepTest`, `SessionsTest`,
 `HeldTest` and `ListTest` (`.server-login-*`, `.server-key-*`) run unchanged;
 `test_connect.py`'s Login and Store login cases get a wait where they read the
-section at once; its two calls of `askPassword` stay (the function stays plain).
+section at once; its two calls of `askPassword` stay (the function stays logic).
 
 Docs: `docs/ui.md`, `docs/app.md` ("A server's settings").
 Commit: `refactor(app): The Login section is a part`.
@@ -1053,17 +1103,19 @@ the Store login cases on CI (Block 5's carried check is the owner's, by phone);
 arguments, shown by the unchanged cases;
 the clock note and both factors (Block 13) as before.
 
-### Block 26: A server's settings panel and its Info are parts
+### Block 27: A server's settings panel and its Info are parts
+
+D34-D.
 
 Moves: the drawing of `settingsPanel` (930-972): its head and sections,
 and `showSection`; and Info's drawing: Server (`fillServer`, 1483),
 the app link (`fillAppLink`, 1531),
 the take-on (`fillTakeOn`) and Certificate (`fillCert`, 1665).
 `toggleSettings`, `saveSettings`, `fillFacts`,
-`askAppLink` and `takeOn` stay plain.
+`askAppLink` and `takeOn` stay in their module.
 
 - The panel is one part: head, tabs, the Connection form (`connection`),
-  the Login part (Block 25) and Info.
+  the Login part (Block 26) and Info.
   `.server-panel`, `.server-close`, `.server-tab[data-tab]`,
   `.server-section[data-section]`,
   `.server-certificate` and `.cert-ca` are kept.
@@ -1074,7 +1126,7 @@ the take-on (`fillTakeOn`) and Certificate (`fillCert`, 1665).
 Tests changed here: `test_connect.py`'s calls of `showSection` (5) and its reads
 of `conn.panel` (2123-2299),
 which become a wait for the part and then the same reads.
-`toggleSettings` stays plain; its seven calls are not touched.
+`toggleSettings` stays logic; its seven calls are not touched.
 
 `components.js` loses `dropResult`'s direct call if it is the last (D11-A,
 read at this block).
@@ -1087,7 +1139,9 @@ Commit: `refactor(app): A server's settings panel and its Info are parts`.
 one without and one that changed;
 the settings' unsaved-changes question with "Stay" focused (D14-A).
 
-### Block 27: The list is a part
+### Block 28: The list is a part
+
+D34-D.
 
 Moves: the drawing of the list: `serverRow` (567), `fillRow` (640),
 `renderServers`' drawing (680) and the badges, from the signals.
@@ -1100,7 +1154,7 @@ rows follow their server and probe without `renderServers`' row-by-row update.
 `<template id="tpl-server">` (227-231) goes from `connect.html`,
 and `serverRow`'s `fromTemplate` with it.
 `openServer`, `rowMenuState`, `signOutAll`, `forgetAll`,
-`askRemove` and `removeServer` stay plain, with ServerTrust's rules beside them,
+`askRemove` and `removeServer` stay in their module, with ServerTrust's rules beside them,
 so `hideToast` keeps its callers.
 
 Tests changed here: `test_connect.py`'s calls of `renderServers` (4)
@@ -1115,7 +1169,9 @@ Commit: `refactor(app): The list of servers is a part`.
 20 and 21 have them; Forget all, Sign out of all and Remove still ask first;
 the row's frame (Block 21) as it was, by a screenshot at 390 px in the UI case.
 
-### Block 28: The cards are parts
+### Block 29: The cards are parts
+
+D34-D.
 
 Moves: the Add form (`#add-form`, `#add-address`, `#add-warn`, `#add-msg`,
 the submit), the found list (`#found-list`, `#found-state`, `#search-btn`,
@@ -1124,9 +1180,9 @@ the submit), the found list (`#found-list`, `#found-state`, `#search-btn`,
 `#core-stop`, `#core-start`, `renderCore`).
 `<template id="tpl-found">` (234-236) goes.
 The logic (`addServer`, `addAddress`, `search`, `onFound`, `saveNew`, `initApp`,
-`saveAppearance`, `coreDo`, `initCore`) stays plain and calls the parts.
+`saveAppearance`, `coreDo`, `initCore`) stays in its modules and calls the parts.
 
-Plain users of the markup rewritten here: `init`'s wiring of `#add-form`,
+Users of the markup rewritten here: `init`'s wiring of `#add-form`,
 `#add-address` and `#search-btn` (2772-2778) and `showPage`'s `#add-msg` (1966)
 move into the parts.
 `#probe-btn` stays in the skeleton, its wiring as it is; 15 UI tests read it.
@@ -1136,8 +1192,8 @@ move into the parts.
 `fromTemplate` (last callers `serverRow` and `foundRow`),
 `dropResult` and others as checked then, never from the survey alone.
 
-The contract's sentence on `connect.js` cloning the templates
-(`AGENTS.md:787-794`) changes, and is put to the owner at this block's gate.
+The contract's sentence on the page cloning the templates
+(`AGENTS.md:787-794`) changes to match; the owner sees it in the pull request.
 `docs/ui.md` and `docs/app.md` describe how the app's page is built.
 
 Tests changed here: `test_connect.py`'s calls of `showPage` (2) get a wait;
@@ -1155,18 +1211,17 @@ the owner's phone round over the whole page from the nightly app: the list, Add,
 a link, Login, Info, settings, Back, App settings, the server on the phone;
 nothing looks or acts otherwise.
 
-### Block 29: The server's warning that it cannot be reached gets ServerTrust's buttons
+### Block 30: The server's warning that it cannot be reached gets ServerTrust's buttons
 
-ServerTrust.D44-A, D39.
-After ServerTrust's Blocks 13 and 14 are both merged:
+ServerTrust.D44-A, D39-A.
+After ServerTrust's Blocks 13 and 14 are both merged (Order):
 both change `ServerSign.tsx`, `header.js`, the six `i18n/*.json`,
 `style.css` and `src/index.ts`.
 
 On the server's page (`src/header/ServerSign.tsx`,
 the pile while the server is down):
 
-- the retry, as D39 settles it: the pile's "Refresh now" as it is (A),
-  "Retry now" while the server is down (B), or a second item (C);
+- the retry is the pile's "Refresh now", as it is (D39-A);
 - in the app, "Search the local network" (on a private network alone) and "Back
   to the server list" (`connect()`).
 
@@ -1187,7 +1242,6 @@ under `server.*` (as `server.reload` and `server.openHome`), the keys proposed:
 |---|---|
 | `server.searchNetwork` | Search the local network |
 | `server.backToList` | Back to the server list |
-| `server.retryNow` | Retry now (only under D39-B or D39-C) |
 
 Tests: `test_server_sign.py`, on `fake_bridge.js` (`kind: "server"`),
 and an androidTest case if the app's route changes.
@@ -1204,6 +1258,50 @@ the retry probes again and clears on an answer;
 "Back to the server list" calls `connect()`;
 the search opens the Add page and searches; the owner's phone check.
 
+### Block 31: The password confirms the server at the first sign-in
+
+D36-B: AP ServerTrust's Block 11, under ServerTrust.D4-B and
+ServerTrust.D16-A, its design as that plan has it.
+After Blocks 25 and 26 (Order),
+once the owner has confirmed ServerTrust.D4-B and ServerTrust's plan records
+the hand-over.
+
+From ServerTrust's plan, as it stands:
+
+- The server gives a check value keyed from the OPAQUE session key over
+  the node id and the CA key (`internal/store/opaque.go`), in an exchange
+  that opens no session and returns nothing else.
+- The app's own page has the sign-in form;
+  with a right check value the app pins the CA without a trust question,
+  and signs in over the pinned connection.
+- `docs/app.md`, `docs/api-v1.md`.
+
+Here (Analysis, "ServerTrust's two hand-overs"):
+the form is a part beside the sheets and the Login section, in `src/connect/`,
+on the shared `shared/passwordask.tsx`, `shared/second.tsx` and
+`shared/factor.tsx`; `makeProof` runs the OPAQUE client as it does.
+New: a bridge call that returns the check value and one that signs in over the
+pinned connection (`connectCalls`, `Origins.kt:82-86`; `Bridge.kt`),
+and the server's exchange.
+
+Its first step writes the design out from ServerTrust's plan and analysis:
+the exchange, the calls, the store's key and what a user sees;
+an Opus attacker's review reads it before any code, as ServerTrust.D16-A asks.
+Any call, field or text beyond ServerTrust's design is put to the owner
+before it is built.
+A user sees the first sign-in on the app's own page: a changelog fragment.
+New calls come within contract 12 while it is unreleased,
+else with the next number.
+
+Docs: `docs/app.md`, `docs/api-v1.md`.
+Commit: `feat(app): The password confirms the server at the first sign-in`.
+
+**Verification:**
+a test that a server with another CA and the same password record fails the
+check; that a relay which changes the CA fails it,
+and has read no session token and nothing that opens one;
+the emulator on CI; the owner's phone check.
+
 ### Before the retirement
 
 The plan does not retire until each of these is settled.
@@ -1211,28 +1309,43 @@ The plan does not retire until each of these is settled.
 - The owner's phone checks carried from v1.4: Block 5's; Blocks 6 and 13 again;
   Blocks 15 to 22 from the nightly app.
 - F6's retry.
-- The phone round after Block 28, and Block 29's phone check.
-- ServerTrust told which merged blocks its Block 11 builds on (D36-A).
+- The phone round after Block 29, and the phone checks of Blocks 30 and 31.
+- AP ServerTrust's plan records Block 11's hand-over (D36-B).
 - The roadmap's item 22 removed.
 - The analyses of 2026-12-11 kept or removed at the retirement.
-- D34 to D39 answered.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v2.0, the app's page in TSX`,
-  riding in the first pull request that merges with
-  `docs(roadmap): The app's page in TSX is AP AppPages v2.0`.
-- Block 23: `refactor(app): The app's page keeps its state in signals`.
-- Block 24: `refactor(app): The fingerprint, link and move sheets are parts`.
-- Block 25: `refactor(app): The Login section is a part`.
-- Block 26: `refactor(app): A server's settings panel and its Info are parts`.
-- Block 27: `refactor(app): The list of servers is a part`.
-- Block 28: `refactor(app): The cards of the app's page are parts`.
-- Block 29: `feat(ui): The warning that the server cannot be reached offers the way back`.
+- The plan: `chore(aps): +AppPages v2.0, the app's page in TSX` and
+  `chore(aps): +AppPages v2.1, connect.js as typed modules first`,
+  riding in Block 23's pull request with
+  `docs(roadmap): The app's page in TSX is AP AppPages v2.1`.
+- Block 23: `test(ui): The app page's logic has cases to hold it through its move`,
+  `refactor(app): The app page's <section> is a typed module` a section,
+  and `refactor(app): The app's page is typed modules, connect.js removed`.
+- Block 24: `refactor(app): The app's page keeps its state in signals`.
+- Block 25: `refactor(app): The fingerprint, link and move sheets are parts`.
+- Block 26: `refactor(app): The Login section is a part`.
+- Block 27: `refactor(app): A server's settings panel and its Info are parts`.
+- Block 28: `refactor(app): The list of servers is a part`.
+- Block 29: `refactor(app): The cards of the app's page are parts`.
+- Block 30: `feat(ui): The warning that the server cannot be reached offers the way back`.
+- Block 31: `feat(app): The password confirms the server at the first sign-in`.
 - Pull request titles: `merge(AppPages/Block-<n>): <headline>`.
 
 ## Change History
 
+- v2.1 (2026-12-20): by `PLAN++`.
+  D34-D, a new option the owner asked about, taken:
+  `connect.js` moves whole into typed modules first (Block 23),
+  with cases run before and after;
+  D35-A, D37-A, D38-A and D39-A taken as recommended;
+  D36-B taken, weighed again under D34-D as the owner asked.
+  Block 23 is the move; v2.0's Blocks 23 to 28 are Blocks 24 to 29,
+  its Block 29 is Block 30; Block 31 is AP ServerTrust's Block 11.
+  Built on one branch off `main` and checked by manual CI runs,
+  the pull requests after the 0.19 cut.
+  Not reviewed again before its run; each block is reviewed on Opus.
 - v2.0 (2026-12-20): by `PLAN+`.
   Replaces v1.4 with the roadmap's item 22, starting afresh as the owner asked.
   Carried over: the blocks' numbers (Blocks 1 to 22, merged, a line each),
