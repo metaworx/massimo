@@ -1976,7 +1976,9 @@ Block 7):
   `test_headings.py` walks the states that show each kind
   (Rooms with and without the House tile, a room's configuration and repairs,
   every page of the main area with a user's and an integration's panel open and
-  the update's history, the app's page with a server's Info) and, in each,
+  the update's history, the Cube's repairs open on Cube settings, where the panel
+  stands in no card, and under Cubes, the sign-in card, the app's page with a
+  server's Info) and, in each,
   runs axe's own rule of the order beside it:
   `axe_results(page, options={"runOnly": {"type": "rule", "values": ["heading-order"]}})`.
   A test of a new title walks it there and not by a selector of its own.

@@ -2703,7 +2703,7 @@ def lacking_tooltip(page, where):
 HEADINGS = """(groupBoxes) => {
   const H = 'h1, h2, h3, h4, h5, h6';
   const PAGE = '.page-bar > *, .page-bar .page-title > *, #rooms-title, #logview > .tile-head > *, #servers > .tile-head > *';
-  const CARD = '.section-head > *, .tile-head > *, .tile-head button > *, #add .connect-sub';
+  const CARD = '.section-head > *, .tile-head > *, .tile-head button > *, #add .connect-sub, #cube-page-body > .cube-page-name';
   const OWN = '.server-panel-title, #scheme-editor-title';
   const kindOf = (h) => {
     if (h.matches('.group-title')) return 'group';

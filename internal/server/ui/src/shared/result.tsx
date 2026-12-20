@@ -112,7 +112,7 @@ export function focusOn(el: HTMLElement | null | undefined, opts?: FocusOptions)
 
 /** A line's card, and the card's title. */
 const CARDS = "dialog, .section-card, .tile, .server-panel, .cube-panel, .settings-page";
-const TITLES = ".section-fold, .room-name-btn, h1, h2, h3, summary";
+const TITLES = ".section-fold, .room-name-btn, :is(h1, h2, h3):not(.visually-hidden), summary";
 
 /**
  * giveBack gives the focus to from, the control that caused the line, where

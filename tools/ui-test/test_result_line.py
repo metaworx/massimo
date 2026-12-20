@@ -646,7 +646,7 @@ def test_a_line_in_no_card_gives_the_focus_to_its_control_else_to_the_first_head
         document.querySelector("main").append(b);
       }
     }""")
-    for cause, want in (("cause-shown", "#cause-shown"), ("cause-hidden", "main :is(h1, h2, h3)")):
+    for cause, want in (("cause-shown", "#cause-shown"), ("cause-hidden", "main :is(h1, h2, h3):not(.visually-hidden)")):
         page.evaluate("(id) => { showResult(document.getElementById('message'), 'Not done: ' + id, false, false, document.getElementById(id)); }", cause)
         page.locator(MESSAGE + " .result-x").click()
         assert gone(page, MESSAGE), f"closed ({cause})"
