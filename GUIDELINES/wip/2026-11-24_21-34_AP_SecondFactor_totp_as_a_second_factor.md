@@ -3156,7 +3156,7 @@ the number is not given again, and the list of blocks needs the row.
 
 Ships in 0.19 (the owner, 2026-12-20); built once the owner says `EXEC`.
 
-- [ ] **Goal:** a sign-in that waits for its second step is a line of the log,
+- [x] **Goal:** a sign-in that waits for its second step is a line of the log,
   and the line of the sign-in that ends says how the factor passed (D130-A).
 - **Server:**
   - `systemlog.go`:
