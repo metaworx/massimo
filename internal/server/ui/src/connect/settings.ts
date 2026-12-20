@@ -12,6 +12,7 @@
  */
 
 import { hostOf, parseURL } from "./addresses";
+import { askCan } from "./app";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { fillAppLink, fillCert, fillServer, seenProbe } from "./info";
 import { fillLogin } from "./login";

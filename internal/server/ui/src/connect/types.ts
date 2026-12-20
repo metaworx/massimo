@@ -18,7 +18,7 @@ import type { Kind } from "../shared/question";
 import type { Passed, Step } from "../shared/second";
 import type { ToastHandle } from "../shared/toast";
 import type { ConnectionHandle, ConnectionOptions } from "./connection";
-import type { ListMenuHandle } from "./listmenu";
+import type { ListMenuActions, ListMenuHandle } from "./listmenu";
 import type { ServerHeadActions, ServerHeadHandle } from "./serverhead";
 
 /** A key of the phone that is left valid at a server (`unrevoked`). */
@@ -360,5 +360,9 @@ declare module "../index" {
     facts: (host: HTMLElement, rows: InfoFact[]) => void;
     /** Whether the password dialog offers its eye, which the page sets at each opening. */
     reveal: (on: boolean) => void;
+    /** The list's row of page links, in box, a link chosen told to onPick with its view (connect.tsx). */
+    pageLinks: (box: HTMLElement, onPick: (view: string) => void) => LinksHandle;
+    /** The list's ☰ (listmenu.tsx), its entries calling the actions given. */
+    menu: (host: HTMLElement, act: ListMenuActions) => ListMenuHandle;
   }
 }

@@ -17,7 +17,7 @@ import type { ToastKind } from "../shared/toastkinds";
 import type { MessageText } from "../shared/toaststore";
 import type { Bridge, Conn, Server } from "./types";
 
-export const $ = (id: string) => document.getElementById(id)!;
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id)! as T;
 
 // SEARCH_MS is how long a search for servers on the LAN runs.
 export const SEARCH_MS = 5000;

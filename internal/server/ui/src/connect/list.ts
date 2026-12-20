@@ -12,6 +12,7 @@
 import type { RowBadge } from "../shared/listrow";
 import { hostOf, plainHTTP } from "./addresses";
 import { openServer } from "./open";
+import { pageNow, renderPages } from "./pages";
 import { versionNote } from "./probe";
 import { askRemove } from "./remove";
 import { fillFacts, toggleSettings } from "./settings";

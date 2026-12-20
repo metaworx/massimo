@@ -5172,7 +5172,8 @@ model `conn`, the bridge, Back's state and the messages), `addresses.ts`,
 `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts` (a server's
 settings panel, its tabs and the take-on), `login.ts` (its Login section),
 `password.ts` (the password asked again and its proof), `signout.ts` (sign out
-and forget), `info.ts` (its Info section) and `remove.ts` so far, beside the
+and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts` (the page
+links) and `app.ts` (the app's appearance, ☰ and version) so far, beside the
 three parts the page already had.
 Until the last section has moved, the bundle puts the names the rest of
 `connect.js` reads on `window`, and the rest calls the modules by those names;
