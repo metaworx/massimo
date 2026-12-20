@@ -1,0 +1,9 @@
+Massimo nightly is the Massimo app built from the newest code of the project, for testing. It is an app of its own, beside the Massimo release app: it has its own name and its own signing key, and the two can be installed together on one phone, each with its own list of servers.
+
+Massimo is open-source, self-hosted software for eQ-3 MAX! heating systems, made for the time after the vendor's end of life. The app is its web UI in a native shell, a client of a Massimo server that you run yourself. It contains no server of its own, and it does nothing without one.
+
+This build makes no promise of stability. It comes from the project's main line before a release, so something in it may not work yet. Use the Massimo app for everyday heating, and this one to try what is coming and to tell the project what you find. Where a newer build than the nightly one exists, F-Droid offers it as a beta version, to those who turned beta versions on.
+
+The app connects only to the servers you add to it. It keeps their addresses and your sign-in on your device, in the system's protected storage, and sends them nowhere else. It contains no analytics, no advertising and no tracking.
+
+Massimo is free software under the GNU Affero General Public License, version 3 or later. Website: https://massimo.metaworx.ch. Source code, documents and issues: https://github.com/metaworx/massimo
