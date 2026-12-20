@@ -12,8 +12,10 @@
 import { plainHTTP } from "./addresses";
 import { renderServers, shownDown, shownName } from "./list";
 import { openServer, sayDown } from "./open";
+import { askPassword, asksPassword, storeAsked } from "./password";
 import { loadServers, probeServer } from "./probe";
 import { can, conn, say, serverById } from "./state";
+import { signOut, turnOff } from "./signout";
 import type { LeftKey, LeftSession, Probe, Server } from "./types";
 
 // MAX_KEY_ID is the largest id a key left may have: 15 digits, as My
@@ -237,4 +239,4 @@ async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement | null)
 // PERMANENT until connect.js is gone: the tests call them by name (D37-A; test_connect_logic.py).
 Object.assign(window, { keysLeft, sessionsLeft, hasPending });
 // TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { MAX_KEY_ID, probed });
+Object.assign(window, { probed });

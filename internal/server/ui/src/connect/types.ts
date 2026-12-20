@@ -13,7 +13,9 @@
  * leaves out of an older version is optional.
  */
 
+import type { CodeGiven } from "../shared/host";
 import type { Kind } from "../shared/question";
+import type { Passed, Step } from "../shared/second";
 import type { ToastHandle } from "../shared/toast";
 import type { ConnectionHandle, ConnectionOptions } from "./connection";
 import type { ListMenuHandle } from "./listmenu";
@@ -153,10 +155,59 @@ export interface AppSettings {
 }
 
 /**
- * The answer of a call whose shape the section that uses it types when it moves (AP AppPages v2.1, Block 23): the fields
- * are what docs/app.md names.
+ * The answer of a call whose shape the section that uses it has not typed (AP AppPages v2.1, Block 23): the fields are what
+ * docs/app.md names.
  */
 export type Answer = Record<string, any>;
+
+/** The answer of proofStart: the server's second message of the OPAQUE login, its key stretching and its login's id. */
+export interface ProofStart {
+  ke2: string;
+  ksf?: string;
+  login: string;
+  /** The server still takes the password sign-in of the old kind. */
+  v1?: boolean;
+}
+
+/** The answer of signOut: whether the server ended the session, else whether its revoke code does (`pending`). */
+export interface SignOutAnswer {
+  ended?: boolean;
+  pending?: boolean;
+}
+
+/** The answer of forget: whether the server revoked the key, else why not. */
+export interface ForgetAnswer {
+  revoked?: boolean;
+  refused?: boolean;
+  pending?: boolean;
+  left?: boolean;
+}
+
+/** The answer of forgetAll: the ids of the servers by what came of each one's key. */
+export interface ForgetAllAnswer {
+  revoked?: string[];
+  left?: string[];
+  local?: string[];
+  refused?: string[];
+}
+
+/** The answer of remove: what came of the keys and sessions left at the server. */
+export interface RemoveAnswer {
+  revoked?: boolean;
+  keys?: number[];
+  refused?: number[];
+  sessions?: number[];
+  pending?: boolean;
+  local?: boolean;
+  refusedUnknown?: boolean;
+}
+
+/** The answer of appLink: the link that adds the server to another phone and its code as a PNG's data URL. */
+export interface AppLinkAnswer {
+  link?: string;
+  qr?: string;
+  unsupported?: boolean;
+}
 
 /** The app's bridge, window.massimo (docs/app.md). The calls after version 2 are tested for (can) before they are used. */
 export interface Bridge {
@@ -166,32 +217,32 @@ export interface Bridge {
   push?: unknown;
   servers(): Promise<Server[]>;
   save(server: Partial<Server>): Promise<Server>;
-  remove(id: string, url: string): Promise<Answer>;
+  remove(id: string, url: string): Promise<RemoveAnswer>;
   discover(ms: number): Promise<null>;
   probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[]>;
   trust(id: string, fp: string, added?: boolean): Promise<null>;
   open(id: string, url: string, opts?: { signIn?: boolean }): Promise<boolean>;
-  forget(id: string, url: string): Promise<Answer>;
-  forgetAll(): Promise<Answer>;
+  forget(id: string, url: string): Promise<ForgetAnswer>;
+  forgetAll(): Promise<ForgetAllAnswer>;
   session(id: string, url: string): Promise<string | null>;
-  signOut(id: string, url: string): Promise<Answer>;
+  signOut(id: string, url: string): Promise<SignOutAnswer>;
   signOutAll(): Promise<null>;
   settings(): Promise<AppSettings>;
   saveSettings(s: AppSettings): Promise<AppSettings>;
   about(): Promise<{ version?: string; can?: boolean }>;
   exit(): Promise<null>;
   keep(id: string, url: string, proof?: string): Promise<boolean>;
-  proofStart(id: string, url: string, user: string, ke1: string): Promise<Answer>;
-  proofFinish(id: string, url: string, login: string, ke3: string): Promise<any>;
-  proofSecond(id: string, url: string, pending: any, code: string): Promise<any>;
+  proofStart(id: string, url: string, user: string, ke1: string): Promise<ProofStart>;
+  proofFinish(id: string, url: string, login: string, ke3: string): Promise<string | Step>;
+  proofSecond(id: string, url: string, pending: unknown, code: string): Promise<string | Step | Passed>;
   secondFactor(id: string, url: string): Promise<boolean>;
-  oneTimeCode(id: string, url: string, code: string, factorCode: string): Promise<Answer>;
+  oneTimeCode(id: string, url: string, code: string, factorCode?: string): Promise<CodeGiven>;
   backOpen(open: boolean): Promise<null>;
   takeNode(id: string, node: string): Promise<Server>;
   readLink?(text: string): Promise<Link>;
   followLink?(url: string): Promise<Link>;
   takeLink(): Promise<Link>;
-  appLink(id: string, url: string): Promise<{ link: string; qr: string } | null>;
+  appLink(id: string, url: string): Promise<AppLinkAnswer | null>;
 }
 
 /** What the page holds of a server that discovery found and is not in the list. */

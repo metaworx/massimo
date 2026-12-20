@@ -13,7 +13,9 @@ import type { RowBadge } from "../shared/listrow";
 import { hostOf, plainHTTP } from "./addresses";
 import { openServer } from "./open";
 import { versionNote } from "./probe";
+import { askRemove } from "./remove";
 import { fillFacts, toggleSettings } from "./settings";
+import { menuButton, signOut, turnOff } from "./signout";
 import type { ServerHeadHandle, ServerHeadState } from "./serverhead";
 import { $, can, conn } from "./state";
 import type { Probe, ProbeStateName, Server } from "./types";
@@ -212,4 +214,4 @@ export function renderServers() {
 // PERMANENT until connect.js is gone: the tests call or read them by name (D37-A; test_connect.py, test_connect_logic.py).
 Object.assign(window, { rowBadge, stateBadge, shownName, byName, rowMenuState, shownDown, renderMenu, renderServers });
 // TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { ASKS, rowMenus, showWhere });
+Object.assign(window, { showWhere });

@@ -114,4 +114,4 @@ export function sayDown(s: Server, q: Probe) {
 // PERMANENT until connect.js is gone: the tests call or read them by name (D37-A; test_connect.py, test_connect_logic.py).
 Object.assign(window, { caNotGoneOn });
 // TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { openServer, sayDown });
+Object.assign(window, { sayDown });

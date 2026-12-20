@@ -123,7 +123,7 @@ export function takeBack(id: string) {
 // The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23). The plain script is a classic script
 // that the bundle loads before, and it names these bare.
 // TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { $, SEARCH_MS, DEFAULT_PORT, APPEARANCES, APP_HASH, SETTINGS_HASH, UNREACHABLE_HASH, back, theBridge, can, say, takeBack });
+Object.assign(window, { $, SEARCH_MS, DEFAULT_PORT, APPEARANCES, APP_HASH, SETTINGS_HASH, UNREACHABLE_HASH, back, theBridge, can, say });
 // PERMANENT: the tests read conn and call serverById by their names (D37-A; test_connect.py, test_connect_logic.py, the Android
 // tests' conn.*); conn keeps its name.
 Object.assign(window, { conn, serverById });

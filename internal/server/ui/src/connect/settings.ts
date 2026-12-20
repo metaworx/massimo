@@ -13,6 +13,7 @@
 
 import { hostOf, parseURL } from "./addresses";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
+import { fillAppLink, fillCert, fillServer, seenProbe } from "./info";
 import { fillLogin } from "./login";
 import { keepServer, loadServers, probeServer } from "./probe";
 import { can, conn, say, serverById } from "./state";
@@ -306,4 +307,4 @@ async function takeOn(id: string, node: string, taken: () => void) {
 // PERMANENT until connect.js is gone: the tests call them by name (D37-A; test_connect.py, test_connect_logic.py).
 Object.assign(window, { toggleSettings, showSection, keptValues, connectionDiffers });
 // TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { settingsClosed, closeSettingsAsked });
+Object.assign(window, { closeSettingsAsked });
