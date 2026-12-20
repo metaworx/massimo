@@ -1,4 +1,4 @@
-# AP SecondFactor v1.22: TOTP as a second factor
+# AP SecondFactor v1.23: TOTP as a second factor
 
 ## TL;DR
 
@@ -34,10 +34,13 @@ the place of a password that a new user or a reset does not have.
   reset's finding, never who made it unless an owner, and My profile keeps a
   line of the last reset (Block 32)
 - the sign-in log says when a sign-in waits for its second step and how the
-  factor passed (Block 33, D130-A: a new kind `login_pending`,
+  factor passed (Block 33, D130-A taken: a new kind `login_pending`,
   and `second` on `login`)
-- open: D129 (does the line about the last reset stay until an auditor settles
-  it?), D130 (the form of the new log lines)
+- D124 to D129 and D130-A confirmed by the owner (v1.23); Block 33 ships in
+  0.19, built once the owner says `EXEC`
+- open: the sign-in card's request for a one-time code has no roadmap place
+  yet (recommended: carry it to the roadmap); the plan retires once Block 33 is
+  merged, on the owner's word
 
 ### Blocks
 
@@ -98,9 +101,34 @@ the place of a password that a new user or a reset does not have.
     profile says when the last reset was (Dropdowns.D59-A, D122, D123)
 33. SignInLog (after 32): a sign-in that waits for its second step is a line of
     the log,
-    and the line of the sign-in that ends says how the factor passed (D130-A)
+    and the line of the sign-in that ends says how the factor passed (D130-A,
+    ships in 0.19)
 
 ## Discussion
+
+### Decided at v1.23
+
+The owner, 2026-12-17 and 2026-12-20, nothing built by this revision.
+
+- **D124-A, D125-A, D126-A, D127-A, D128-A and D129-A are confirmed**
+  (2026-12-17).
+  They were built in #766 as recommended; the wording "for the owner to
+  confirm" below and in "Decided at v1.20" and "Asked at v1.21" is read as
+  confirmed.
+- **D130-A is taken** (2026-12-17): the new kind `login_pending`, and `second`
+  on `login`.
+  Block 33 is the plan's to build once the owner says `EXEC`.
+- **Release** (the owner, 2026-12-20, "as recommended"): Block 33 ships in
+  0.19.
+  0.19 is the first release with the second factor, and a pending step that
+  reads as a finished login is a gap in the audit trail from the first day;
+  the block needs no migration and is small.
+  AP AlertsStored, a plan of its own, ships in 0.20.
+- **Still open, for the retirement:** the owner's idea to request a one-time
+  code from the sign-in screen has no place on the roadmap yet (recommended:
+  carry it to the roadmap).
+  The plan retires once Block 33 is merged and the owner says so.
+- No block is renumbered; the next free decision number is D131.
 
 ### Asked at v1.22
 
@@ -138,7 +166,7 @@ open points of the evaluation that followed it, and asked for a log fix.
   `givePasswordProof` writes no sign-in line either, which is right: a proof
   is not a sign-in.
   A wrong code is already a `login_failed` with its `step` (`logWrongCode`).
-  - **A (recommended, for the owner to confirm).**
+  - **A (recommended, taken at v1.23).**
     A new kind `login_pending`, at `info`, audit-only: `{user, remote, step}`,
     `step` being what is asked: `code`,
     `setup_code` (the one-time code after a reset),
@@ -168,8 +196,8 @@ open points of the evaluation that followed it, and asked for a log fix.
   plan "AP AlertsStored" (the open or settled state kept on the log's row), not
   by this one.
 - **D124 to D129 stay as v1.20 and v1.21 wrote them:**
-  built as recommended, for the owner to confirm;
-  none of them is marked confirmed here.
+  built as recommended;
+  the owner confirmed them on 2026-12-17 (v1.23).
 
 ### Asked at v1.21
 
@@ -186,7 +214,7 @@ A review of Blocks 30 to 32 (Opus), 2026-12-15.
     user's next factor.
     After the settle the line goes: it is read from the log (D127-A).
   - B: as v1.20 built it, the line stops at the user's own factor.
-  The owner's answer is pending.
+  The owner confirmed A on 2026-12-17 (v1.23).
 - **Found in the review and fixed in Block 32, no decision:** whoever made a
   reset could settle it by signing in as the user it names, or as any other
   holder of `audit` their role outranks, since the rule only compared the
@@ -261,7 +289,7 @@ Blocks 30 to 32 are one pull request into main, after #660.
 - **Key only writes the finding too** (Dropdowns #746, `logFactorReset` in
   `users_api.go`): it follows the same settle rule, one kind of line, one rule
   (a test holds it).
-- **New in the writing, each built as recommended, for the owner to confirm:**
+- **New in the writing, each built as recommended, confirmed by the owner on 2026-12-17 (v1.23):**
   - **D124-A.**
     The window's cap is 30 minutes from the entry of the password
     (Dropdowns.D49-A suggested it), the idle part the 5 minutes the proof has.
@@ -3126,6 +3154,8 @@ the number is not given again, and the list of blocks needs the row.
 
 ### Block 33: SignInLog
 
+Ships in 0.19 (the owner, 2026-12-20); built once the owner says `EXEC`.
+
 - [ ] **Goal:** a sign-in that waits for its second step is a line of the log,
   and the line of the sign-in that ends says how the factor passed (D130-A).
 - **Server:**
@@ -3229,7 +3259,7 @@ the number is not given again, and the list of blocks needs the row.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.22`
+The plan: `chore(aps): +SecondFactor v1.23`
 
 Block 33:
 
@@ -3363,3 +3393,9 @@ Assisted-by: claude-code:claude-sonnet-5-5
   the idea of asking for a one-time code from the sign-in card stays later,
   its place on the roadmap undecided;
   the alert list's scan limit goes to AP AlertsStored.
+- v1.23 (2026-12-20): by `PLAN++`, the owner's answers: D124-A to D129-A
+  confirmed and D130-A taken (2026-12-17); Block 33 ships in 0.19 and AP
+  AlertsStored in 0.20 (2026-12-20).
+  The request for a one-time code from the sign-in screen stays open, with no
+  roadmap place; the plan retires after Block 33 is merged, on the owner's
+  word.
