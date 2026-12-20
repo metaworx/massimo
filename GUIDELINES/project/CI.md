@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.109.0)
+# Massimo — CI Conventions (v1.110.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2346,6 +2346,10 @@ a site that holds the repository fails without them,
 so `site.yml` puts the runner's JDK 17 on the `PATH` as the F-Droid jobs do.
 The page `/fdroid/` and the home's link to it are built only where the site has
 the repository, which needs the certificate.
+So is the page at the repository's own address, `fdroid/repo/index.html`, which
+shows a browser that opens the address a short pointer to `/fdroid/`: it is the
+site's file and none of the repository's, written after the checks,
+and a repository or an index that brings an `index.html` of its own is refused.
 The page's QR code, `packaging/site/fdroid-qr.svg`, is committed with the certificate,
 and `packaging/fdroid/test.sh`, which CI's Debian package job runs, fails
 where the certificate is committed without it.

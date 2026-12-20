@@ -240,6 +240,11 @@ The rules:
 - **A window the product times is the test's to set**:
   through an option, a hold or a clock of the kit's,
   never by fitting the test's steps into it.
+- **A store that ages its entries by the clock gets its clock from the test.**
+  The test pins it near its fixture dates, never to the real day:
+  a fixture that is fresh today has expired some day later,
+  and the test then fails with no change to the code
+  (the Android app's `RevokeCodeTest` pins `GoneStore`'s clock).
 - **It marks the moment before its action and waits from it**:
   for the line, the event, the request or the answer the action brought,
   not for a state that may have held before it;
