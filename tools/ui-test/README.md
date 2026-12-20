@@ -1403,6 +1403,16 @@ hence `failed_checks_forgotten`.
   they close or give way to another's. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
+- `test_connect_logic.py`, the connect page's logic (`ui/connect.js`),
+  its functions that touch neither the page nor the bridge,
+  called by name in the page on `fake_bridge.js`,
+  in tables of rows, each its arguments, the `conn` fields it reads
+  and the answer expected, so that a failure names the row:
+  AP ServerTrust's rules first (`plainOutside`, `plainHTTP`, `hasCA`,
+  `probeState`, `rowMenuState`, `caNotGoneOn`, `firstPage`),
+  then the addresses, the servers, a server's settings and the words.
+  The answers are today's, quirks included (AP AppPages v2.1, Block 23);
+  they hold the logic through its move into typed modules.
 - `test_notifications.py`, 👤 → Notifications:
   the rules show their defaults, a delay and a switch changed reach the
   owner's preference `notify`, a delay out of bounds is refused, and the page
