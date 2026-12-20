@@ -8,6 +8,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 // signInLine is a line of the log of a sign-in: its kind and level, and
 // what its summary says.
 type signInLine struct {
+	ID      int64
 	Kind    string
 	Level   int
 	Summary map[string]any
@@ -43,7 +45,7 @@ func signInLines(t *testing.T, st *store.Store, user string) []signInLine {
 				t.Fatalf("the data of %s: %v", ev.Kind, err)
 			}
 			if d.Summary["user"] == user {
-				out = append(out, signInLine{Kind: ev.Kind, Level: ev.Level, Summary: d.Summary})
+				out = append(out, signInLine{ID: ev.ID, Kind: ev.Kind, Level: ev.Level, Summary: d.Summary})
 			}
 		}
 	}
@@ -76,6 +78,24 @@ func wantLines(t *testing.T, what string, st *store.Store, user string, want ...
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("%s: the lines are %q, want %q", what, got, want)
+	}
+	// the kinds are read apart: a sign-in's login_pending is written before
+	// its login, so the nth of one has a lower id than the nth of the other
+	var pending, login []signInLine
+	for _, l := range signInLines(t, st, user) {
+		switch l.Kind {
+		case "login_pending":
+			pending = append(pending, l)
+		case "login":
+			login = append(login, l)
+		}
+	}
+	if len(pending) > 0 && len(login) > 0 {
+		for i := range min(len(pending), len(login)) {
+			if pending[i].ID >= login[i].ID {
+				t.Errorf("%s: the login_pending line %d (id %d) is not before its login line (id %d)", what, i, pending[i].ID, login[i].ID)
+			}
+		}
 	}
 }
 
@@ -215,51 +235,77 @@ func TestSignInLogProofWritesNone(t *testing.T) {
 	wantLines(t, "a proof without", r.st, "bob")
 }
 
-// No line of the sign-in carries what was sent: the password, a code, a
-// recovery code, a secret or the pending token.
+// No line the sign-ins wrote carries what was sent: the password, a wrong
+// code, the right app code, a recovery code, a secret, a first code or a
+// pending token. Every line of the log is read, whatever its kind (the
+// factor's own lines, the changes), and the audit's rows.
 func TestSignInLogKeepsNoSecret(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	r.requiring(t, "bob", store.RoleOperator)
 	_, codes := r.withSecond(t, "anna", store.RoleOperator)
+	// the app's code after a wrong one, in one flow
 	step := pendingFor(t, r.ts, "anna", "")
 	wrong := r.wrongCode()
 	answerSecond(t, r.ts, step.Pending, "code", wrong)
 	right := r.code(0)
-	a := answerSecond(t, r.ts, step.Pending, "code", codes[0])
+	a := answerSecond(t, r.ts, step.Pending, "code", right)
+	// a recovery code, in another
+	step2 := pendingFor(t, r.ts, "anna", "")
+	b := answerSecond(t, r.ts, step2.Pending, "code", codes[0])
+	// a first sign-in that sets a factor up
 	setup := setupFor(t, r.ts, "bob")
 	first := r.codeFrom(t, setup.Secret, 0)
-	b := answerSecond(t, r.ts, setup.Pending, "code", first)
-	if a.status != 200 || b.status != 200 {
-		t.Fatalf("the sign-ins: %d %d", a.status, b.status)
-	}
-	var text string
-	for _, kind := range []string{"login_pending", "login", "login_failed"} {
-		for _, ev := range storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: kind, Audit: true, Limit: 100}) {
-			text += string(ev.Data) + "\n"
+	c := answerSecond(t, r.ts, setup.Pending, "code", first)
+	for what, got := range map[string]secondAnswer{"the app's code": a, "the recovery code": b, "the first code": c} {
+		if got.status != 200 || got.Token == "" {
+			t.Fatalf("%s: %d %s", what, got.status, got.text)
 		}
 	}
-	if !strings.Contains(text, "login_pending") && !strings.Contains(text, `"step"`) {
-		t.Fatalf("no lines read: %q", text)
+	var text string
+	var kinds []string
+	for _, ev := range storekit.Events(t, r.st, store.EventQuery{Server: true, Audit: true, Limit: store.MaxEventsPage}) {
+		text += string(ev.Data) + "\n"
+		kinds = append(kinds, ev.Kind)
 	}
+	for _, kind := range []string{"login_pending", "login", "login_failed", "change"} {
+		if !slices.Contains(kinds, kind) {
+			t.Fatalf("no line of the kind %s was read: %v", kind, kinds)
+		}
+	}
+	if !strings.Contains(text, `"step"`) || !strings.Contains(text, `"second"`) {
+		t.Fatalf("the sign-in lines' fields were not read: %q", text)
+	}
+	_, audit := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=200", "secret", "")
+	if !strings.Contains(audit, "/api/v1/login/second") {
+		t.Fatalf("the audit's rows were not read: %q", audit)
+	}
+	text += audit
 	for what, secret := range map[string]string{
-		"the password": secondPassword, "a wrong code": wrong, "a code": right, "a recovery code": codes[0],
-		"the pending token": step.Pending, "the setup's token": setup.Pending, "the secret": setup.Secret,
-		"the first code": first, "the session": a.Token, "the new session": b.Token,
+		"the password": secondPassword, "a wrong code": wrong, "the app's code": right, "a recovery code": codes[0],
+		"a pending token": step.Pending, "the recovery step's token": step2.Pending, "the setup's token": setup.Pending,
+		"the secret": setup.Secret, "the first code": first,
+		"a session": a.Token, "the second session": b.Token, "the third session": c.Token,
 	} {
-		if secret != "" && strings.Contains(text, secret) {
-			t.Errorf("%s is in a line", what)
+		if secret == "" {
+			t.Fatalf("%s was not given", what)
+		}
+		if strings.Contains(text, secret) {
+			t.Errorf("%s is in a line or a row", what)
 		}
 	}
 }
 
 // login_pending is audit-only, at info, and no alert whatever the reader
-// holds; settleRules and the alerts have no rule for it.
+// holds: a holder of audit, of users or guests without it, an owner, a
+// plain user; settleRules has no rule for it. A failed sign-in beside it is
+// an alert the readers who may see it do see, so that the lists are read.
 func TestSignInLogPendingIsNoAlert(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	r.withSecond(t, "anna", store.RoleOperator)
-	pendingFor(t, r.ts, "anna", "")
+	step := pendingFor(t, r.ts, "anna", "")
+	answerSecond(t, r.ts, step.Pending, "code", r.wrongCode())
 	evs := storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: "login_pending", Limit: 10})
 	if len(evs) != 0 {
 		t.Errorf("%d lines of the read visibility", len(evs))
@@ -268,18 +314,134 @@ func TestSignInLogPendingIsNoAlert(t *testing.T) {
 	if len(evs) != 1 || evs[0].Level != store.LevelInfo || evs[0].Visibility != store.VisibilityAudit {
 		t.Fatalf("the lines %+v, want one audit-only line at info", evs)
 	}
-	var alerts logAlertsView
-	if code := getJSON(t, r.ts, "secret", "/api/v1/log/alerts", &alerts); code != 200 {
-		t.Fatalf("GET /api/v1/log/alerts: %d", code)
-	}
-	for _, a := range alerts.Alerts {
-		if a.Kind == "login_pending" {
-			t.Errorf("an alert of login_pending: %+v", a)
+	base := slices.Clone(roleSets[store.RoleOperator])
+	for key, caps := range map[string][]string{"auditor": {"audit"}, "keeper": {"users"}, "guestkeeper": {"guests"}} {
+		if _, err := r.st.AddRole(t.Context(), store.Role{Key: key, Capabilities: append(slices.Clone(base), caps...)}, 0); err != nil {
+			t.Fatal(err)
 		}
+	}
+	readers := map[string]string{"the key": "secret"}
+	for name, role := range map[string]string{"auditor": "auditor", "keeper": "keeper", "guestkeeper": "guestkeeper",
+		"olga": store.RoleOwner, "vera": store.RoleViewer, "otto": store.RoleOperator} {
+		readers[name] = userToken(t, r.st, name, role)
+	}
+	failedSeen := 0
+	for who, token := range readers {
+		var alerts logAlertsView
+		if code := getJSON(t, r.ts, token, "/api/v1/log/alerts", &alerts); code != 200 {
+			t.Fatalf("GET /api/v1/log/alerts as %s: %d", who, code)
+		}
+		for _, a := range alerts.Alerts {
+			switch a.Kind {
+			case "login_pending":
+				t.Errorf("%s: an alert of login_pending: %+v", who, a)
+			case "login_failed":
+				failedSeen++
+			}
+		}
+	}
+	if failedSeen == 0 {
+		t.Error("no reader saw the failed sign-in's alert: the lists were not read as they should be")
 	}
 	if _, ok := settleRules["login_pending"]; ok {
 		t.Error("settleRules has login_pending")
 	}
+}
+
+// A provider's sign-in held for the factor is one login_pending line, step
+// code, and after the code a login line, second code; after a reset it is
+// one with step setup_code and a skip gives second skip; with a one-time
+// code in place of the password, the step after the code (password, then
+// setup) writes no second line.
+func TestSignInLogProvider(t *testing.T) {
+	t.Parallel()
+	t.Run("the factor", func(t *testing.T) {
+		t.Parallel()
+		r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
+		anna, _ := r.withSecond(t, "anna", store.RoleOperator)
+		signIn := viaProvider(t, r, anna)
+		if err := r.st.SetProviderFactor(t.Context(), anna.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		step := signIn()
+		if step.Second != "totp" || step.Pending == "" {
+			t.Fatalf("the provider's step: %d %s", step.status, step.text)
+		}
+		wantLines(t, "the step", r.st, "anna", "login_pending step=code")
+		if a := answerSecond(t, r.ts, step.Pending, "code", r.code(0)); a.status != 200 || a.Token == "" {
+			t.Fatalf("the code: %d %s", a.status, a.text)
+		}
+		wantLines(t, "the code", r.st, "anna", "login_pending step=code", "login second=code")
+	})
+	t.Run("after a reset", func(t *testing.T) {
+		t.Parallel()
+		r := limitedRig(t, func(o *Options) { o.AuthFailures = 100 })
+		anna, _ := r.withSecond(t, "anna", store.RoleOperator)
+		signIn := viaProvider(t, r, anna)
+		if err := r.st.SetProviderFactor(t.Context(), anna.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		code, _, err := r.st.ResetFactor(t.Context(), anna.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := signIn()
+		wantLines(t, "the step", r.st, "anna", "login_pending step=setup_code")
+		if a := answerSecond(t, r.ts, step.Pending, "code", code); a.Second != "enrol" {
+			t.Fatalf("the one-time code: %d %s", a.status, a.text)
+		}
+		if a := r.postSecond(t, map[string]any{"pending": step.Pending, "skip": true}); a.status != 200 || a.Token == "" {
+			t.Fatalf("skip: %d %s", a.status, a.text)
+		}
+		wantLines(t, "skip", r.st, "anna", "login_pending step=setup_code", "login second=skip")
+	})
+	t.Run("a code in place of the password", func(t *testing.T) {
+		t.Parallel()
+		r := limitedRig(t)
+		anna, _ := r.withSecond(t, "anna", store.RoleOperator)
+		signIn := viaProvider(t, r, anna)
+		if err := r.st.SetProviderFactor(t.Context(), anna.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := r.st.ResetFactor(t.Context(), anna.ID); err != nil {
+			t.Fatal(err)
+		}
+		code, _, err := r.st.GivePasswordCode(t.Context(), anna.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := signIn()
+		if a := answerSecond(t, r.ts, step.Pending, "code", code); a.Second != "password" {
+			t.Fatalf("the code: %d %s", a.status, a.text)
+		}
+		if a := r.postSecond(t, map[string]any{"pending": step.Pending, "new_code": true}); a.Second != "enrol" {
+			t.Fatalf("staying with codes: %d %s", a.status, a.text)
+		}
+		if a := r.postSecond(t, map[string]any{"pending": step.Pending, "skip": true}); a.status != 200 || a.Token == "" {
+			t.Fatalf("skip: %d %s", a.status, a.text)
+		}
+		wantLines(t, "the end", r.st, "anna", "login_pending step=setup_code", "login second=skip")
+	})
+}
+
+// A sign-in by OPAQUE (its start counted as a failure, as the password's
+// is) writes the same lines: one pending step, and the login with how the
+// code passed.
+func TestSignInLogOpaque(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	u, _ := r.withSecond(t, "anna", store.RoleOperator)
+	if err := r.st.SetPasswordOpaque(t.Context(), u.Name, secondPassword, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, status, body := opaqueSignIn(t, r.ts, "anna", secondPassword, "")
+	step := readSecond(status, body)
+	wantPending(t, "the finish", step)
+	wantLines(t, "the step", r.st, "anna", "login_pending step=code")
+	if a := answerSecond(t, r.ts, step.Pending, "code", r.code(0)); a.status != 200 || a.Token == "" {
+		t.Fatalf("the code: %d %s", a.status, a.text)
+	}
+	wantLines(t, "the code", r.st, "anna", "login_pending step=code", "login second=code")
 }
 
 // A pending step counts nothing in the lockout, with the line or without:
