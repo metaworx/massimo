@@ -13,6 +13,7 @@ import type { RowBadge } from "../shared/listrow";
 import { hostOf, plainHTTP } from "./addresses";
 import { openServer } from "./open";
 import { versionNote } from "./probe";
+import { fillFacts, toggleSettings } from "./settings";
 import type { ServerHeadHandle, ServerHeadState } from "./serverhead";
 import { $, can, conn } from "./state";
 import type { Probe, ProbeStateName, Server } from "./types";

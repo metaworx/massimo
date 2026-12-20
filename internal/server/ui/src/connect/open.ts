@@ -29,7 +29,7 @@ import type { Probe, Server } from "./types";
 // finds it, or that another server answers there (sayDown; D164-C), which
 // opens nothing. A kept login the server refused, or that the phone no
 // longer opens, is gone from the list afterwards.
-export async function openServer(id: string, opts?: { signIn?: boolean }, hash?: string): Promise<void> {
+export async function openServer(id: string, opts?: { signIn?: boolean } | null, hash?: string): Promise<void> {
   const s = serverById(id);
   const p: Probe = conn.probes[id] || {};
   if (!s || p.state === "probing") return;

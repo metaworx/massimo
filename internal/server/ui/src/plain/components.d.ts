@@ -8,7 +8,11 @@
  * the signs' drawings, the blink of a mark, a menu that drops down with
  * its arrow keys, the clipboard, the bubble of a short text, the result
  * line of an action, a button busy while it sends and a message at the
- * page's foot. The builders of elements stay out: a part draws its own.
+ * page's foot. The builders of elements stay out: a part draws its own,
+ * but for the few of them that a moved section of the connect page
+ * (src/connect/, AP AppPages v2.1, Block 23) still calls: elem, textEl,
+ * button, clear and setOff, and the OPAQUE client of the shared sign-in
+ * code (opaqueModule, keyStretching, NO_KE3).
  */
 
 import type { MessageText, ToastHandle, ToastOptions } from "../shared/toast";
@@ -67,6 +71,32 @@ declare global {
   function showToast(text: MessageText, opts?: ToastOptions): ToastHandle;
   /** Makes the calls of showToast and hideToast kept until the parts were there. */
   function toastsReady(): void;
+  /** Removes every child of an element. */
+  function clear(el: Element): void;
+  /** An element of a tag with a text and a class. */
+  function textEl<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cls?: string): HTMLElementTagNameMap[K];
+  /** An element of a tag with a class and children (elements, or strings, which become text). */
+  function elem<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K];
+  /** The options of a button: a string is the class; an object gives cls, aria (the accessible name), title and, for an icon-only button, icon. */
+  type ButtonOpts = string | { cls?: string; aria?: string; title?: string; icon?: boolean };
+  /** A type=button with a text, its options and a click handler. */
+  function button(label: string, opts?: ButtonOpts, onClick?: (ev: MouseEvent) => void): HTMLButtonElement;
+  /** Turns a button off or on; a busy one keeps turning, and is off or on as set here once its request has answered. */
+  function setOff(btn: HTMLElement | null, off: boolean): void;
+  /** Takes away the messages that have a time, before a question that would reach the foot of the window. */
+  function hideToast(): void;
+  /** The vendored OPAQUE client (ui/vendor/opaque.js), loaded when first needed. */
+  interface OpaqueClient {
+    client: {
+      startLogin(p: { password: string }): { clientLoginState: string; startLoginRequest: string };
+      finishLogin(p: { clientLoginState: string; loginResponse: string; password: string; keyStretching: unknown }): { finishLoginRequest: string } | undefined | null;
+    };
+  }
+  function opaqueModule(): Promise<OpaqueClient>;
+  /** The argon2id a record asks for ("m=19456,t=2,p=1"), in the client's terms. */
+  function keyStretching(ksf: string | undefined): unknown;
+  /** A KE3 the server refuses as a wrong password, which ends a sign-in whose answer the password did not open. */
+  const NO_KE3: string;
   /** Clones the first element of a <template> of the page. */
   function fromTemplate(id: string): HTMLElement;
   /** Saves a blob as a file of the name given. */

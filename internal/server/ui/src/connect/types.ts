@@ -13,8 +13,9 @@
  * leaves out of an older version is optional.
  */
 
+import type { Kind } from "../shared/question";
 import type { ToastHandle } from "../shared/toast";
-import type { ConnectionHandle } from "./connection";
+import type { ConnectionHandle, ConnectionOptions } from "./connection";
 import type { ListMenuHandle } from "./listmenu";
 import type { ServerHeadActions, ServerHeadHandle } from "./serverhead";
 
@@ -24,6 +25,8 @@ export interface LeftKey {
   id: number;
   /** The server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A). */
   refused?: boolean;
+  /** Its revoke code waits to be posted at the next contact (contract version 6). */
+  pending?: boolean;
 }
 
 /** A session of the phone that is left valid at a server (`unended`). */
@@ -31,6 +34,8 @@ export interface LeftSession {
   user: string;
   id: number;
   created_at: string;
+  /** Its revoke code waits to be posted at the next contact (contract version 6). */
+  pending?: boolean;
 }
 
 /** A server as the app keeps it (docs/app.md, "The calls of the connect page": the server's fields). */
@@ -157,6 +162,8 @@ export type Answer = Record<string, any>;
 export interface Bridge {
   /** The contract version the app speaks. */
   version?: number;
+  /** The app's push, absent where it has none (docs/app.md); the page reads whether it is there. */
+  push?: unknown;
   servers(): Promise<Server[]>;
   save(server: Partial<Server>): Promise<Server>;
   remove(id: string, url: string): Promise<Answer>;
@@ -260,6 +267,34 @@ declare global {
   }
 }
 
+/** What MassimoParts.confirm asks (the entry's Confirmation, src/connect.tsx, which no file of this region may import). */
+export interface Confirmation {
+  text: string;
+  yes: string;
+  no?: string;
+  focusNo?: boolean;
+  kind?: Kind;
+  onYes: () => unknown;
+  onNo?: () => void;
+}
+
+/** What MassimoParts.takeOn is given (the entry's TakeOnProps): the form's number, the id of the server answering, and what Take on does. */
+export interface TakeOnArgs {
+  n: number;
+  node: string;
+  onTake: (node: string, taken: () => void) => Promise<void>;
+}
+
+/** What MassimoParts.facts draws, a fact each (the entry's InfoFact). */
+export interface InfoFact {
+  name: string;
+  value: string;
+  mono?: boolean;
+  cls?: string;
+  fingerprint?: { cls: string; name: string };
+  copy?: { cls: string };
+}
+
 /**
  * The parts the connect page's plain code calls on window.MassimoParts, which index.ts types for the web page: the
  * connect page's bundle registers its own beside the shared ones (connect.tsx, register). A part the page's moved code
@@ -268,5 +303,11 @@ declare global {
 declare module "../index" {
   interface MassimoParts {
     serverHead: (host: HTMLElement, actions: ServerHeadActions) => ServerHeadHandle;
+    connection: (host: HTMLElement, o: ConnectionOptions) => ConnectionHandle;
+    confirm: (from: HTMLElement | null, q: Confirmation) => void;
+    takeOn: (host: HTMLElement, p: TakeOnArgs | null) => void;
+    facts: (host: HTMLElement, rows: InfoFact[]) => void;
+    /** Whether the password dialog offers its eye, which the page sets at each opening. */
+    reveal: (on: boolean) => void;
   }
 }

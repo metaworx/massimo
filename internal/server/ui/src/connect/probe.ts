@@ -12,6 +12,7 @@
 
 import { hasCA, plainHTTP } from "./addresses";
 import { renderServers } from "./list";
+import { hasPending } from "./login";
 import { maybeMoveLan } from "./move";
 import { can, conn, say, serverById, takeBack } from "./state";
 import type { Probe, ProbeCert, ProbeResult, Server } from "./types";
