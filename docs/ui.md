@@ -5174,13 +5174,12 @@ settings panel, its tabs and the take-on), `login.ts` (its Login section),
 `password.ts` (the password asked again and its proof), `signout.ts` (sign out
 and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts` (the page
 links), `app.ts` (the app's appearance, ☰ and version), `back.ts`, `trust.ts` (the
-fingerprint sheet), `add.ts` (adding a server) and `link.ts` (the link that adds
-one) and `found.ts` (discovery) so far, beside the three parts the page already
-had.
-Until the last section has moved, the bundle puts the names the rest of
-`connect.js` reads on `window`, and the rest calls the modules by those names;
-`ui/src/plain/connect.d.ts` declares, for the modules, the functions of
-`connect.js` they call, and goes with it.
+fingerprint sheet), `add.ts` (adding a server), `link.ts` (the link that adds
+one), `found.ts` (discovery), `core.ts` (the server on the phone) and
+`fragment.ts` (what the page's address says), beside the three parts the page
+already had; what is left of `connect.js` is its start.
+Until the start has moved, the bundle puts the names the rest of `connect.js`
+reads on `window`, and the rest calls the modules by those names.
 That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and

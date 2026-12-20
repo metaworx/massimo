@@ -39,6 +39,8 @@ import "./connect/addresses";
 import "./connect/app";
 import "./connect/back";
 import "./connect/connection";
+import "./connect/core";
+import "./connect/fragment";
 import "./connect/found";
 import "./connect/info";
 import "./connect/link";

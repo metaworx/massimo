@@ -221,12 +221,31 @@ export interface AppLinkAnswer {
   unsupported?: boolean;
 }
 
+/** The status of the server on the phone (docs/app.md, "The core's status"). */
+export interface CoreStatus {
+  running?: boolean;
+  /** The URL the page opens it at. */
+  address?: string;
+  version?: string;
+  /** Where it stopped by itself. */
+  error?: string;
+}
+
+/** The server on the phone's calls, `massimo.core`, absent where it is not built in. */
+export interface CoreCalls {
+  start(): Promise<CoreStatus>;
+  stop(): Promise<CoreStatus>;
+  status(): Promise<CoreStatus>;
+}
+
 /** The app's bridge, window.massimo (docs/app.md). The calls after version 2 are tested for (can) before they are used. */
 export interface Bridge {
   /** The contract version the app speaks. */
   version?: number;
   /** The app's push, absent where it has none (docs/app.md); the page reads whether it is there. */
   push?: unknown;
+  /** The server on the phone, absent where the app has none built in. */
+  core?: CoreCalls;
   servers(): Promise<Server[]>;
   save(server: Partial<Server>): Promise<Server>;
   remove(id: string, url: string): Promise<RemoveAnswer>;

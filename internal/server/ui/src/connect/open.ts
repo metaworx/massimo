@@ -11,6 +11,7 @@
  */
 
 import { hasCA, hostOf } from "./addresses";
+import { sayUnreachable } from "./fragment";
 import { renderServers, shownName } from "./list";
 import { loadServers, probeServer } from "./probe";
 import { conn, say, serverById } from "./state";
