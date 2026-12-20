@@ -4,8 +4,8 @@
 #
 # Builds the project's site, https://massimo.metaworx.ch (packaging/README.md,
 # "The site"), without a key: the apt repository under apt/, the F-Droid
-# repository under fdroid/repo/ with its page fdroid/, the pages of
-# packaging/site at the root, and the documentation of every channel under
+# repository under fdroid/repo/ with its page fdroid/ and the page at its
+# address, fdroid/repo/index.html, the pages of packaging/site at the root, and the documentation of every channel under
 # docs/<channel>/, made by site.py with the guidelines' md_html.py.
 # site.yml runs it for every run of release.yml; make site,
 # packaging/apt/test.sh and packaging/fdroid/test.sh run it too. The site has
@@ -757,16 +757,21 @@ if [ -d "$site/apt/dists" ]; then
 	suites=$(find "$site/apt/dists" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | paste -sd, - | sed 's/,/, /g')
 fi
 for f in "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/packaging/site/*.js; do
-	# fdroid.html is a template: the page /fdroid/ below.
-	[ "$(basename "$f")" = fdroid.html ] || cp "$f" "$site/"
+	# fdroid.html and fdroid-repo.html are not pages of the root: the pages
+	# /fdroid/ and /fdroid/repo/ below.
+	case "$(basename "$f")" in
+	fdroid.html | fdroid-repo.html) ;;
+	*) cp "$f" "$site/" ;;
+	esac
 done
 
-# The F-Droid repository's page, /fdroid/, and the home's link to it, where
-# the site has the repository; the certificate, whose fingerprint the page
-# shows, is there then (check_fdroid fails without it), and so must be the QR
-# code, drawn from the certificate's fingerprint and committed beside the
-# certificate (packaging/README.md, "The F-Droid repository"). A site without
-# the repository has neither.
+# The F-Droid repository's page, /fdroid/, the home's link to it and the page
+# at the repository's address, /fdroid/repo/, where the site has the repository;
+# the certificate, whose fingerprint the page /fdroid/ shows, is there then
+# (check_fdroid fails without it), and so must be the QR code, drawn from the
+# certificate's fingerprint and committed beside the certificate
+# (packaging/README.md, "The F-Droid repository"). A site without the
+# repository has none of them.
 fdroid_page=0
 if [ -d "$site/fdroid/repo" ]; then
 	fdroid_fp=$(cert_sha256 "$fdroid_cert") || {
@@ -789,6 +794,12 @@ if [ -d "$site/fdroid/repo" ]; then
 		exit 1
 	fi
 	cp "$fdroid_qr" "$site/fdroid/fdroid-qr.svg"
+	# The page at the repository's own address, in place of a 404 for a browser
+	# that opens it. It is the site's file and none of the repository's: it is
+	# written here, after check_fdroid has held the repository to the signed
+	# index (fdroid_layout among the checks, which refuses an index.html of the
+	# repository's own), and is never taken from a directory or a tarball.
+	cp "$root/packaging/site/fdroid-repo.html" "$site/fdroid/repo/index.html"
 	fdroid_page=1
 fi
 # The home's block between BEGIN FDROID and END FDROID is the link.
