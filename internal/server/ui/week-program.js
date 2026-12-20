@@ -291,7 +291,7 @@ class MassimoWeekProgram extends HTMLElement {
       this.changed();
     });
     copy.disabled = p.copyTo.size === 0;
-    const box = k.elem("div", "day-copy", k.textEl("h4", title), row, k.elem("div", "day-bar", all, copy));
+    const box = k.elem("div", "day-copy", k.textEl("h4", title, "caption"), row, k.elem("div", "day-bar", all, copy));
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", title);
     return box;

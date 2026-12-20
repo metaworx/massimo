@@ -123,8 +123,8 @@ function giveBack(line: Element, from: HTMLElement | null | undefined): void {
   const card = line.closest(CARDS);
   if ((!card || card.contains(from ?? null)) && focusOn(from)) return;
   // a line in no card (the page's message line): from is gone or not shown, and the focus goes to the page's first heading
-  // shown, else to the page's main, never to the × that is about to go
-  const title = card ? card.querySelector<HTMLElement>(TITLES) : (firstDrawn(document.querySelectorAll<HTMLElement>("main :is(h1, h2, h3)")) ?? document.querySelector<HTMLElement>("main"));
+  // shown (a title that only a screen reader meets, as Rooms' own, is none), else to the page's main, never to the × that is about to go
+  const title = card ? card.querySelector<HTMLElement>(TITLES) : (firstDrawn(document.querySelectorAll<HTMLElement>("main :is(h1, h2, h3):not(.visually-hidden)")) ?? document.querySelector<HTMLElement>("main"));
   if (!title) return;
   if (!title.matches(CONTROLS) && !title.hasAttribute("tabindex")) {
     title.tabIndex = -1;

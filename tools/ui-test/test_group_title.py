@@ -2,7 +2,7 @@
 # Copyright (C) 2026 The Massimo Authors
 """Section titles and one fold (ui/src/shared/grouptitle.tsx and fold.tsx;
 AP Dropdowns v1.3, Block 8). The title of a section inside a card is one
-heading, an h3 of the class group-title, muted, of one size and weight
+heading, an h4 of the class group-title, muted, of one size and weight
 wherever it is: My profile's Sessions and keys and Linked accounts (and
 those of a user's panel and of an integration's user), Notifications'
 three groups, My settings' Appearance and Maintenance's Server backups.
@@ -18,7 +18,7 @@ from helpers import (INTEGRATION_USERS, OPERATOR_PASSWORD, PHONE_USER, animation
                      safe_route, scroll_settled, scroll_width, settled, show_view, sign_in, stub_integration_users, toggle_fold, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
-TITLE = "h3.group-title"
+TITLE = "h4.group-title"
 
 # What a title looks like, and what it holds; named is, for a title with an end, how many elements of the page have the id its name is
 # read from and whether the title holds it: one, and its own.
@@ -31,13 +31,13 @@ LOOK = """(h) => {
 
 
 def titles(page, locator, want):
-    """Each h3.group-title the locator finds, with the texts want (page
+    """Each h4.group-title the locator finds, with the texts want (page
     keys), in order: its look, one per title."""
     texts = page.evaluate("(keys) => keys.map((k) => t(k))", want)
     locator.first.wait_for(state="visible")
     got = [locator.nth(i).evaluate(LOOK) for i in range(locator.count())]
     assert [g["text"] for g in got] == texts, f"the titles are {texts}, not {[g['text'] for g in got]}"
-    assert all(g["tag"] == "H3" and g["tabindex"] == "-1" for g in got), f"each an h3 that takes the focus by script alone: {got}"
+    assert all(g["tag"] == "H4" and g["tabindex"] == "-1" for g in got), f"each an h4 that takes the focus by script alone: {got}"
     assert all(g["named"] in (None, [1, True]) for g in got), f"a title's name is read from an id that is its own, in the whole page: {got}"
     return got
 
@@ -45,7 +45,7 @@ def titles(page, locator, want):
 def test_every_section_title_is_one_heading(page, case, reads):
     """My profile (Sessions and keys, Linked accounts), a user's panel and an
     integration's user, Notifications, My settings' Appearance and Server
-    backups: each title an h3 of the class and of one size, weight and
+    backups: each title an h4 of the class and of one size, weight and
     colour; the line above it, none above Notifications' first; the old
     classes gone; Appearance's title is alone in the row's first cell, its ⋯
     in the column's cell (AP Dropdowns v1.3, D27-B)."""

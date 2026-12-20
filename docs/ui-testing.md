@@ -116,6 +116,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the icon-only buttons and summaries the page shows now, each with the page's
   tooltip (`data-tip`), a name and no `title`, and what is wrong with any that has not
   ("The tooltip of an icon-only button").
+- `heading_levels`:
+  the headings the page shows now, each of its kind of title by the headers'
+  model (the product's, a page's, a card's, a group's, a caption), with what is wrong
+  with a title that is not the element of its level, a heading of no level of
+  the model, and a level skipped in the page's outline or a dialog's
+  ("The levels of the page's headings").
 - `found_text`:
   the text of the found-Cubes line in a language.
 - `open_found`:
@@ -1186,6 +1192,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the bubble, `boxes`, the folds and `animations_done`.
 - `TOOLTIP`, `TOOLTIP_AT`, `ICON_ONLY`: the page scripts of `tooltip`,
   `tooltip_at` and `lacking_tooltip`.
+- `HEADINGS`, `HEADING_LEVEL`: the page script of `heading_levels`, and the level
+  each kind of title has.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
 - `ASKED_FROM`:
@@ -1947,6 +1955,31 @@ Block 7):
   A test of a button reads its tooltip from `data-tip`, never from `title`.
   The browser's own hover follows a scroll a moment after it
   (`:hover` waited for with `wait_until`), and its scroll event comes with its next frame.
+- **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
+  `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
+  and the help of the messages in `test_toast_help.py`):
+  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  and `heading_levels(page, where)` is the one walk of them:
+  it reads every heading the page draws now, in the order of the page
+  (a heading in a closed fold or not drawn is left out, one that only a screen
+  reader meets is not), takes each for its kind by the page's own classes
+  and places (the product's `h1`, a page's `h2`, a card's `h3`, a group's `.group-title`,
+  a caption's `.caption`; a dialog's, a panel's and the scheme editor's own are
+  a page apart or stay what they are), and answers what it saw (a dict a heading:
+  kind, tag, level, text and its look, for a test that compares the looks of a kind)
+  and what is wrong with it:
+  a title that is not the element of its level (a caption is an `h4`, an `h5`
+  inside a box of `group_boxes`, the repair box), a heading of no kind (a new plain
+  `h4` fails here until it takes `GroupTitle` or `Caption`), a first heading
+  of the page that is not its `h1`, and a level that rises by more than one
+  within the page's outline or a dialog's, where a level may fall by any steps.
+  `test_headings.py` walks the states that show each kind
+  (Rooms with and without the House tile, a room's configuration and repairs,
+  every page of the main area with a user's and an integration's panel open and
+  the update's history, the app's page with a server's Info) and, in each,
+  runs axe's own rule of the order beside it:
+  `axe_results(page, options={"runOnly": {"type": "rule", "values": ["heading-order"]}})`.
+  A test of a new title walks it there and not by a selector of its own.
 - **The stream watched** (`Stream`, the fixture `stream`):
   every page of the page fixture has `PAGE_KIT` before its own scripts,
   which records each event the page's listeners take,

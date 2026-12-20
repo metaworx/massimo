@@ -950,8 +950,8 @@ function settingsPanel(s, tab) {
   const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
   const info = elem("div", "server-section server-info",
-    textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
-    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"),
+    textEl("h4", t("connect.info.server"), "caption server-info-head"), elem("div", "server-node-facts"),
+    textEl("h4", t("connect.info.certificate"), "caption server-info-head"), elem("div", "server-certificate"),
     elem("div", "server-app-link"));
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;

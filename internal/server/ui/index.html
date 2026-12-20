@@ -297,6 +297,11 @@
 
   <!-- partials: cube-page -->
 
+  <!-- Rooms' title, which only a screen reader meets: the page's one h2, above the House tile and the room tiles and
+       Devices without a room, which are cards, h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels"), so that
+       no level is skipped where the House tile is not shown (a Cube without a thermostat) -->
+  <h2 id="rooms-title" class="visually-hidden" data-i18n="nav.roomsTitle">Rooms</h2>
+
   <!-- The House tile: its head, named after the chosen Cube, the mode for the whole house, and its panel for the rooms ticked, a part (ui/src/rooms/House.tsx) in #house-slot; rooms.js shows and hides it. -->
   <section id="house" class="tile house needs-setpoint hidden">
     <div id="house-slot" class="part-slot"></div>
