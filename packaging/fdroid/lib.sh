@@ -227,9 +227,26 @@ fd_key_id() {
 	rm -f "$der"
 }
 
+# fd_spki_id <pem>: the SHA-256 of the SubjectPublicKeyInfo of a PEM certificate
+# or of a PEM public key: the public key alone, so that a certificate issued
+# again over the same key has the id the first one had.
+fd_spki_id() {
+	local der
+	der="$(mktemp)"
+	if ! { openssl x509 -in "$1" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform DER >"$der" 2>/dev/null && [ -s "$der" ]; } &&
+		! { openssl pkey -pubin -in "$1" -outform DER >"$der" 2>/dev/null && [ -s "$der" ]; }; then
+		rm -f "$der"
+		fd_die "$1 is neither a PEM certificate nor a PEM public key"
+	fi
+	sha256sum "$der" | cut -d' ' -f1
+	rm -f "$der"
+}
+
 # fd_not_other_kind <option> <given file> <the other kind's committed file>:
 # the key or certificate given is not the one the OTHER repository kind has
-# committed, where that file is there. Two repositories, two keys of each
+# committed, where that file is there, and has not its public key either: a
+# certificate issued again over the other kind's private key has a digest of
+# its own, and the key is the same. Two repositories, two keys of each
 # kind: a call that gives the rolling repository the numbered key (a wrong
 # path in a workflow, a secret in the wrong place) is refused before anything
 # is signed or trusted, besides the checks that a keystore, an APK and a
@@ -238,6 +255,8 @@ fd_not_other_kind() {
 	[ -f "$3" ] || return 0
 	[ "$(fd_key_id "$2")" != "$(fd_key_id "$3")" ] ||
 		fd_die "$1 $2 is the other repository's ($3), which the $FD_KIND repository must not use"
+	[ "$(fd_spki_id "$2")" != "$(fd_spki_id "$3")" ] ||
+		fd_die "$1 $2 has the public key of the other repository's ($3), which the $FD_KIND repository must not use"
 }
 
 # fd_fetch_apk <repo> <tag> <asset> <release key> <app certificate SHA-256> <dir>:

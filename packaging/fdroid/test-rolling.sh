@@ -14,7 +14,8 @@
 # read back, the nightly as the suggested version and the devel build above it
 # as an unstable one, the APKs inside the index tarball and its list; what
 # sign.sh --kind rolling refuses as TAMPER (each a failure: a keystore of
-# another key, above all the numbered repository's, an APK of the wrong signer or package, a name, a sum or a
+# another key, above all the numbered repository's, a certificate issued again
+# over its key, an APK of the wrong signer or package, a name, a sum or a
 # version that is not the APK's, a list that is not the rule's, an index that
 # suggests another version or carries a field no run makes, a link, a stale index, an index that is not the
 # releases' with no release file newer than it) and what it only warns of as
@@ -581,6 +582,43 @@ sign_refused "the numbered repository's key as the rolling one" "nothing signed"
 sign_refused "the committed certificate of the numbered repository" "must not use" "$pub" --cert "$root/app/android/signing/fdroid-cert.pem"
 sign_refused "the committed certificate of the numbered app" "must not use" "$pub" --app-cert "$root/app/android/signing/app-cert.pem"
 sign_refused "the committed release key of the numbered releases" "must not use" "$pub" --release-key "$root/internal/update/release-key.pem"
+# The other kind's key by its public key too: a certificate issued again over the
+# numbered repository's private key (or the numbered app's) has a digest of its
+# own and the key of the other kind. The other kind's committed files are the
+# scripts' own tree's, so the scripts are copied beside a tree whose committed
+# numbered certificates are the throwaway ones.
+tree=$work/tree
+mkdir -p "$tree/packaging" "$tree/app/android/signing" "$tree/internal/update"
+cp -R "$here" "$tree/packaging/fdroid"
+cp "$keys/fdroid-numbered.pem" "$tree/app/android/signing/fdroid-cert.pem"
+cp "$keys/app-numbered.pem" "$tree/app/android/signing/app-cert.pem"
+cp "$keys/numbered-release.pem" "$tree/internal/update/release-key.pem"
+spki_sha() { openssl x509 -in "$1" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -d' ' -f1; }
+reissue() { # <keystore> <alias> <password variable> <name> <out pem>: a new certificate over the key
+	cp "$1" "$work/reissue.p12"
+	keytool -selfcert -alias "$2" -keystore "$work/reissue.p12" -storetype PKCS12 -storepass:env "$3" \
+		-dname "CN=Massimo CI $4 again" -validity 2 -sigalg SHA256withRSA >/dev/null 2>&1
+	keytool -exportcert -rfc -alias "$2" -keystore "$work/reissue.p12" -storetype PKCS12 -storepass:env "$3" -file "$5" >/dev/null 2>&1
+}
+reissue "$keys/fdroid-numbered.p12" fdroid FDROID_KS_PASS fdroid-numbered "$work/fdroid-numbered-again.pem"
+reissue "$keys/app-numbered.p12" massimo APP_KS_PASS app-numbered "$work/app-numbered-again.pem"
+[ "$(cert_sha "$work/fdroid-numbered-again.pem")" != "$(cert_sha "$keys/fdroid-numbered.pem")" ] || fail "the certificate issued again is the first one"
+[ "$(spki_sha "$work/fdroid-numbered-again.pem")" = "$(spki_sha "$keys/fdroid-numbered.pem")" ] || fail "the certificate issued again has another key"
+[ "$(spki_sha "$work/app-numbered-again.pem")" = "$(spki_sha "$keys/app-numbered.pem")" ] || fail "the app certificate issued again has another key"
+tsign() { # <sign.sh options after --in, --out and the keystore>: the copy's sign.sh
+	"$tree/packaging/fdroid/sign.sh" --kind rolling --in "$pub" --out "$work/refused-out" --keystore "$keys/fdroid-rolling.p12" \
+		--app-cert "$keys/app-rolling.pem" --release-key "$keys/rolling-release.pem" "$@"
+}
+refuses "the numbered certificate as the committed one of the copy" "is the other repository's" tsign --cert "$keys/fdroid-numbered.pem"
+refuses "a certificate issued again over the numbered repository's key" "has the public key of the other repository's" \
+	tsign --cert "$work/fdroid-numbered-again.pem"
+refuses "an app certificate issued again over the numbered app's key" "has the public key of the other repository's" \
+	tsign --cert "$keys/fdroid-rolling.pem" --app-cert "$work/app-numbered-again.pem"
+refuses "publish.sh with a certificate issued again over the numbered repository's key" "has the public key of the other repository's" \
+	"$tree/packaging/fdroid/publish.sh" --kind rolling --out "$work/r15" --cert "$work/fdroid-numbered-again.pem" \
+	--app-cert "$keys/app-rolling.pem" --release-key "$keys/rolling-release.pem" --repo-icon "$root/internal/server/ui/brand/tile-192.png"
+nothing "$work/refused-out"
+nothing "$work/r15"
 FDROID_KS_PASS=not-the-password sign_refused "a wrong password" "is not read from" "$pub"
 FDROID_KS_PASS='' sign_refused "an empty password" "FDROID_KS_PASS is empty" "$pub"
 sign_refused "a certificate that is no RSA key's" "RSA key" "$pub" --cert "$keys/rolling-release.pem"
