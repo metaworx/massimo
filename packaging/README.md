@@ -983,6 +983,13 @@ the next deploy: nothing tells that from a repository never made.
 The page `/fdroid/` (`packaging/site/fdroid.html`, English and German) and the
 home's link to it are part of the site where it has the repository, which needs
 the certificate (the page shows its fingerprint) and the QR code (below).
+The repository's own address, `/fdroid/repo/`,
+shows a small page in place of a 404 (`packaging/site/fdroid-repo.html`,
+English and German,
+with no fingerprint: it points to `/fdroid/`);
+it is the site's file and none of the repository's,
+which `build.sh` writes after the checks above,
+so that a repository or an index that brings an `index.html` of its own is refused.
 
 **The QR code** of the link is a committed SVG, `packaging/site/fdroid-qr.svg`,
 drawn once with `main`'s `internal/qrcode` from the `fdroid.link` link the
@@ -1050,8 +1057,9 @@ It holds:
   of the numbered release whose index was made last, its APKs downloaded by `apks.tsv`
   and every one checked by the sum of the signed index, the jars verified and held to
   the certificate, and `fdroid/`, its page, with the fingerprint of
-  `app/android/signing/fdroid-cert.pem` computed at the build.
-  While no release carries an index the site has neither (the build is not an error);
+  `app/android/signing/fdroid-cert.pem` computed at the build, and
+  `fdroid/repo/index.html`, the page at the repository's address.
+  While no release carries an index the site has none of them (the build is not an error);
   once one does, a build that cannot get it, or finds that it does not check out,
   deploys nothing: `build.sh` ends in exit 1, and the apt repository and the docs are not
   deployed either.

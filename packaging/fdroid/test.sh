@@ -1095,10 +1095,12 @@ echo "fdroid test: what sign.sh passes on: ok"
 # list from files standing in for GitHub's, each checked by the sum the signed
 # index names; the page /fdroid/ with the fingerprint of the throwaway
 # certificate, and a stand-in for the QR code, which is drawn once from main's
-# internal/qrcode; and what the build refuses, each for its own reason: the
-# jars (their signatures, their signer, what they hold), the index against
-# entry.json, the list against the index, the tarball's files, the APKs. No
-# apt repository and no docs here: --no-apt --no-docs.
+# internal/qrcode; the page at the repository's own address, /fdroid/repo/,
+# which is the site's file and no part of the repository; and what the build
+# refuses, each for its own reason: the jars (their signatures, their signer,
+# what they hold), the index against entry.json, the list against the index,
+# the tarball's files, the APKs. No apt repository and no docs here:
+# --no-apt --no-docs.
 site_sh=$root/packaging/site/build.sh
 site_stub=$work/stub-site
 cp -R "$good" "$site_stub"
@@ -1285,6 +1287,41 @@ with open(out, "wb") as f:
     f.write(jar[:-2] + struct.pack("<H", len(rest)) + rest)
 PY
 }
+# repo_page_ok <site>: the page at the repository's address, fdroid/repo/index.html, which a browser that
+# opens the address finds in place of a 404: English and German, the address, a link to /fdroid/ in each
+# language, and no fingerprint (/fdroid/ is the one place of it), no placeholder; the committed template
+# as it is, so that it is the site's own file and none of the repository's; and neither template of the
+# pages /fdroid/ and /fdroid/repo/ at the site's root.
+repo_page_ok() {
+	local site=$1 page=$1/fdroid/repo/index.html t
+	[ -s "$page" ] || fail "$site has no page at the repository's address, fdroid/repo/index.html"
+	grep -q 'id="en"' "$page" || fail "the page at the repository's address has no English"
+	grep -q 'id="de"' "$page" || fail "the page at the repository's address has no German"
+	[ "$(grep -cF '<pre><code>https://massimo.metaworx.ch/fdroid/repo</code></pre>' "$page")" = 2 ] ||
+		fail "the page at the repository's address does not show the address in both languages"
+	[ "$(grep -cF 'href="/fdroid/"' "$page")" = 2 ] ||
+		fail "the page at the repository's address does not link /fdroid/ in both languages"
+	# A fingerprint of either certificate, as a run of 64 hex digits or in pairs with colons, is not in the page.
+	! grep -qE '[0-9A-Fa-f]{64}|([0-9A-Fa-f]{2}:){7}[0-9A-Fa-f]{2}' "$page" ||
+		fail "the page at the repository's address shows a fingerprint: /fdroid/ is its one place"
+	! grep -qF '{{' "$page" || fail "the page at the repository's address keeps a placeholder"
+	cmp -s "$root/packaging/site/fdroid-repo.html" "$page" || fail "the page at the repository's address is not packaging/site/fdroid-repo.html"
+	for t in fdroid.html fdroid-repo.html; do
+		[ ! -e "$site/$t" ] || fail "the template $t is a page at the root of $site"
+	done
+}
+# repo_is <signed repository> <site> <what the failure says>: the site's fdroid/repo is the signed repository,
+# file for file, and one file more, the page at its address, which is the site's own and no file of the
+# repository's: it is taken away (and checked to be the committed template) before the two are compared.
+repo_is() {
+	local rest=$work/repo-is
+	[ ! -e "$1/index.html" ] || fail "the signed repository holds an index.html: the test says nothing"
+	rm -rf "$rest"
+	cp -R "$2/fdroid/repo" "$rest"
+	cmp -s "$root/packaging/site/fdroid-repo.html" "$rest/index.html" || fail "$2 has no page at the repository's address, or not the committed one"
+	rm "$rest/index.html"
+	diff -r "$1" "$rest" >/dev/null || fail "$3"
+}
 page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
 	local site=$1 page=$1/fdroid/index.html
 	[ -s "$page" ] || fail "$site has no page /fdroid/"
@@ -1299,16 +1336,17 @@ page_ok() { # <site>: the page, its link, its QR code and the home's link, the l
 	! grep -qF '{{' "$page" || fail "the page keeps a placeholder"
 	cmp -s "$qr" "$site/fdroid/fdroid-qr.svg" || fail "the page's QR code is not the committed file"
 	grep -qF 'href="https://massimo.metaworx.ch/fdroid/"' "$site/index.html" || fail "the home does not link the page"
+	repo_page_ok "$site"
 	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "a link of the site's pages is dead"
 }
 
 # From the signed repository, as a release's run hands it over.
 build_site "$work/site-a" --fdroid "$signed/fdroid/repo" >"$work/site-a.out"
-diff -r "$signed/fdroid/repo" "$work/site-a/fdroid/repo" >/dev/null || fail "the site's repository is not the signed one"
+repo_is "$signed/fdroid/repo" "$work/site-a" "the site's repository is not the signed one"
 page_ok "$work/site-a"
 # From the index alone, the APKs fetched by the list and every one checked.
 build_site "$work/site-b" --fdroid-index "$asset" >"$work/site-b.out"
-diff -r "$signed/fdroid/repo" "$work/site-b/fdroid/repo" >/dev/null || fail "the repository built from the index alone is not the signed one"
+repo_is "$signed/fdroid/repo" "$work/site-b" "the repository built from the index alone is not the signed one"
 page_ok "$work/site-b"
 echo "fdroid test: the site from the repository and from the index alone: ok"
 
@@ -1327,12 +1365,12 @@ touch -d '2026-12-03 10:00:00 UTC' "$site_stub/releases/release_devel/massimo-fd
 	"$site_stub/releases/v0.19.0-alpha.1/massimo-fdroid-index.tar.gz"
 STUB_DIR=$site_stub build_site "$work/site-c1" --fdroid-index newest >"$work/site-c1.out" 2>&1
 grep -q 'the F-Droid index of v0.17.1$' "$work/site-c1.out" || fail "the newest index is not the one of v0.17.1"
-diff -r "$work/signed-alphas/fdroid/repo" "$work/site-c1/fdroid/repo" >/dev/null || fail "the newest index's repository is not the alphas'"
+repo_is "$work/signed-alphas/fdroid/repo" "$work/site-c1" "the newest index's repository is not the alphas'"
 page_ok "$work/site-c1"
 touch -d '2026-12-04 10:00:00 UTC' "$site_stub/releases/v0.18.0-alpha.3/massimo-fdroid-index.tar.gz"
 STUB_DIR=$site_stub build_site "$work/site-c2" --fdroid-index newest >"$work/site-c2.out" 2>&1
 grep -q 'the F-Droid index of v0.18.0-alpha.3$' "$work/site-c2.out" || fail "the index made last is not the one of v0.18.0-alpha.3"
-diff -r "$signed/fdroid/repo" "$work/site-c2/fdroid/repo" >/dev/null || fail "the newest index's repository is not the signed one"
+repo_is "$signed/fdroid/repo" "$work/site-c2" "the newest index's repository is not the signed one"
 [ "$(repo_apks "$work/site-c1/fdroid/repo")" != "$(repo_apks "$work/site-c2/fdroid/repo")" ] || fail "the two indexes hold the same APKs: the test says nothing"
 echo "fdroid test: the newest index is the one made last: ok"
 
@@ -1609,7 +1647,7 @@ site_refused "an APK the index lists that the directory lacks" "which the F-Droi
 # in a subdirectory, each is refused, though nothing in the index names it.
 repo_copy "$work/layout"
 echo x >"$work/layout/index.html"
-site_refused "a repository directory with a page of its own" "does not write into a repository" --fdroid "$work/layout"
+site_refused "a repository directory with a page of its own" "holds index.html, which sign.sh does not write into a repository" --fdroid "$work/layout"
 repo_copy "$work/layout"
 mkdir "$work/layout/status"
 echo x >"$work/layout/status/running.json"
@@ -1670,6 +1708,10 @@ edit_asset "$asset" "$work/extra-script.tar.gz" 'echo x >fdroid/evil.sh'
 site_refused "an index with a file beside apks.tsv" "does not write into an index" --fdroid-index "$work/extra-script.tar.gz"
 edit_asset "$asset" "$work/extra-icon.tar.gz" 'mkdir -p fdroid/repo/icons; echo x >fdroid/repo/icons/evil.html'
 site_refused "an index with a web page among the icons" "does not write into an index" --fdroid-index "$work/extra-icon.tar.gz"
+# The page at the repository's address is the site's own file, written after the checks: a repository that
+# brings one is refused, whether it is a directory or an index, and nothing is written.
+edit_asset "$asset" "$work/extra-page.tar.gz" 'echo x >fdroid/repo/index.html'
+site_refused "an index with a page of its own at the repository's address" "holds fdroid/repo/index.html, which sign.sh does not write into an index" --fdroid-index "$work/extra-page.tar.gz"
 # apks.tsv and the signed index name the same APKs, each once, with the same
 # sums: one that lacks an APK, names one the index does not, names one twice,
 # or gives one the sum of another file is refused. The last is an APK of
@@ -1709,7 +1751,7 @@ build_site "$work/site-f" --fdroid-index "$work/no-newline.tar.gz" >"$work/site-
 	cat "$work/site-f.out" >&2
 	fail "an apks.tsv whose last line has no newline was refused"
 }
-diff -r "$signed/fdroid/repo" "$work/site-f/fdroid/repo" >/dev/null || fail "the repository built from an apks.tsv without its last newline is not the signed one"
+repo_is "$signed/fdroid/repo" "$work/site-f" "the repository built from an apks.tsv without its last newline is not the signed one"
 # A repository made as the project's will be, which a good one is not to be
 # refused for: the APK has a launcher icon, which fdroid update takes out in
 # every density into icons/ and icons-<density>/, where no sum of the index names
@@ -1736,12 +1778,12 @@ STUB_DIR=$iconic build_site "$work/site-images" --fdroid "$work/signed-images/fd
 	cat "$work/site-images.out" >&2
 	fail "a repository with launcher icons and the metadata's images was refused"
 }
-diff -r "$work/signed-images/fdroid/repo" "$work/site-images/fdroid/repo" >/dev/null || fail "the site's repository with images is not the signed one"
+repo_is "$work/signed-images/fdroid/repo" "$work/site-images" "the site's repository with images is not the signed one"
 STUB_DIR=$iconic build_site "$work/site-images-b" --fdroid-index "$work/images-index.tar.gz" >"$work/site-images-b.out" 2>&1 || {
 	cat "$work/site-images-b.out" >&2
 	fail "an index with launcher icons and the metadata's images was refused"
 }
-diff -r "$work/signed-images/fdroid/repo" "$work/site-images-b/fdroid/repo" >/dev/null || fail "the repository built from an index with images is not the signed one"
+repo_is "$work/signed-images/fdroid/repo" "$work/site-images-b" "the repository built from an index with images is not the signed one"
 # ... and the images of it that the index names are held to its sums, as the main one's are.
 repo_copy_of() { rm -rf "${2:?}"; mkdir "$2"; cp -R "$1/." "$2/"; }
 repo_copy_of "$work/signed-images/fdroid/repo" "$work/images-bad"
@@ -1771,12 +1813,15 @@ rc=0
 "$site_sh" --out "$work/site-usage" --no-apt --no-docs --no-fdroid --fdroid "$signed/fdroid/repo" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "build.sh with --no-fdroid and --fdroid exits $rc, not 2"
 "$site_sh" --out "$work/site-none" --no-apt --no-docs --no-fdroid >/dev/null || fail "build.sh --no-fdroid failed"
-[ ! -e "$work/site-none/fdroid" ] || fail "build.sh --no-fdroid made an fdroid directory"
+[ ! -e "$work/site-none/fdroid" ] || fail "build.sh --no-fdroid made an fdroid directory (and so no fdroid/repo/, and no page in it)"
+for t in fdroid.html fdroid-repo.html; do
+	[ ! -e "$work/site-none/$t" ] || fail "build.sh --no-fdroid put the template $t at the root"
+done
 # The same for the site's build: the JDK's tools speak German here, and what it
 # reads of their output is English by its own asking.
 JAVA_TOOL_OPTIONS='-Duser.language=de -Duser.country=DE' build_site "$work/site-de" --fdroid "$signed/fdroid/repo" >"$work/site-de.out" 2>&1 || {
 	cat "$work/site-de.out" >&2
 	fail "the site's build failed where the JDK's tools speak German"
 }
-diff -r "$signed/fdroid/repo" "$work/site-de/fdroid/repo" >/dev/null || fail "the repository built where the JDK's tools speak German is not the signed one"
+repo_is "$signed/fdroid/repo" "$work/site-de" "the repository built where the JDK's tools speak German is not the signed one"
 echo "fdroid test: what the site's build refuses: ok"
