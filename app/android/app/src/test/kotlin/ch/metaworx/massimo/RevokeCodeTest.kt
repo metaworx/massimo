@@ -43,6 +43,11 @@ class RevokeCodeTest {
     private val posted = mutableListOf<String>() // the codes posted, in their order
     private val answers = HashMap<String, Int>() // by code; 204 for any other
 
+    // The clock of every GoneStore here, so that no test depends on the day it runs: the store drops a session's code 30
+    // days after it was left, and the fixtures below are dated in November 2026. It is set after the latest of those dates
+    // (2026-11-21) and before the earliest is 30 days old (2026-12-20), never to the real day.
+    private val pinned: () -> Instant = { Instant.parse("2026-11-22T12:00:00Z") }
+
     @Before
     fun start() {
         server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
@@ -73,7 +78,7 @@ class RevokeCodeTest {
         assertFalse(RevokeCode.valid(RevokeCode.of("x").uppercase()))
     }
 
-    private fun stores(clock: () -> Instant = Instant::now): Triple<ServerStore, GoneStore, Codes> {
+    private fun stores(clock: () -> Instant = pinned): Triple<ServerStore, GoneStore, Codes> {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"), clock)
         // the probe finds node-a at the fake's address alone
@@ -123,7 +128,7 @@ class RevokeCodeTest {
     fun nothingIsPostedOnceTheListsExitStopped() {
         // AP MobileApp, Block 19 (D91-A): from Exit on the codes wait for the next start
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"), pinned)
         val probe = { urls: List<String>, _: Pin? -> urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") } }
         val exited = AtomicBoolean(false)
         val codes = Codes(servers, gone, api, probe, logged::add, exited::get, contact = { true })
@@ -166,9 +171,9 @@ class RevokeCodeTest {
         assertTrue(posted.isEmpty())
         assertTrue(File(tmp.root, "gone.json").readText().contains(code))
         // another node at its address: nothing posted
-        val other = GoneServer(s.id, "node-b", s.lan, s.remote, s.fp, Instant.now().toString(), listOf(GoneCode(code, false)))
+        val other = GoneServer(s.id, "node-b", s.lan, s.remote, s.fp, pinned().toString(), listOf(GoneCode(code, false)))
         File(tmp.root, "gone.json").delete()
-        GoneStore(File(tmp.root, "gone.json")).add(other.server(), other.codes)
+        GoneStore(File(tmp.root, "gone.json"), pinned).add(other.server(), other.codes)
         codes.postGone()
         assertTrue("an address given to another host spends no code", posted.isEmpty())
         assertEquals(1, gone.list().size)
@@ -206,7 +211,7 @@ class RevokeCodeTest {
     private fun storesIn(dir: String, answers: Map<String, String>, asked: MutableList<Pair<String, String?>>): Triple<ServerStore, GoneStore, Codes> {
         val root = tmp.newFolder(dir)
         val servers = ServerStore(File(root, "servers.json"))
-        val gone = GoneStore(File(root, "gone.json"))
+        val gone = GoneStore(File(root, "gone.json"), pinned)
         val probe = { urls: List<String>, pin: Pin? ->
             synchronized(asked) { urls.forEach { asked.add(it to pin?.fp?.ifEmpty { null }) } }
             urls.map { u -> answers[u]?.let { ProbeResult(u, ok = true, node = it) } ?: ProbeResult(u, ok = false, error = "refused") }
@@ -328,7 +333,7 @@ class RevokeCodeTest {
         assertTrue(blocked.mkdir())
         val failed = runCatching { codes.adopt(servers.get(s.id)!!) }.exceptionOrNull()
         assertTrue("the write's failure told: $failed", failed is java.io.IOException)
-        assertEquals("the codes still in gone.json", listOf(key, session), GoneStore(File(tmp.root, "unwritable/gone.json")).list().single().codes)
+        assertEquals("the codes still in gone.json", listOf(key, session), GoneStore(File(tmp.root, "unwritable/gone.json"), pinned).list().single().codes)
         assertTrue("the entry as it was, in memory", servers.get(s.id)!!.let { it.unrevoked.isEmpty() && it.unended.isEmpty() })
         assertTrue("and on disk", ServerStore(File(tmp.root, "unwritable/servers.json")).get(s.id)!!.codes().isEmpty())
         // writable again: the next save takes them back
@@ -372,15 +377,15 @@ class RevokeCodeTest {
     @Test
     fun aGoneCodeKeepsItsTokenOnDisk() {
         // D117-A: the token beside the code in gone.json; a file without it read as before
-        val g = GoneStore(File(tmp.root, "gone.json"))
+        val g = GoneStore(File(tmp.root, "gone.json"), pinned)
         val session = GoneCode(RevokeCode.of("session"), true, "2026-11-20T10:00:00Z", "anna", 7, "2026-11-20T09:00:00Z")
         g.add(Server("removed", "", "node-a", "http://127.0.0.1:9/", "", "", Server.ASK_START, false), listOf(session))
-        assertEquals(listOf(session), GoneStore(File(tmp.root, "gone.json")).list().single().codes)
+        assertEquals(listOf(session), GoneStore(File(tmp.root, "gone.json"), pinned).list().single().codes)
         assertFalse("no code in its text", session.toString().contains(session.code))
-        val older = """[{"id":"r","node":"node-a","lan":"http://127.0.0.1:9/","remote":"","fp":"","removed_at":"${Instant.now()}",""" +
+        val older = """[{"id":"r","node":"node-a","lan":"http://127.0.0.1:9/","remote":"","fp":"","removed_at":"${pinned()}",""" +
             """"codes":[{"code":"${RevokeCode.of("old")}","session":false,"left_at":""}]}]"""
         File(tmp.root, "gone.json").writeText(older)
-        val read = GoneStore(File(tmp.root, "gone.json")).list().single().codes.single()
+        val read = GoneStore(File(tmp.root, "gone.json"), pinned).list().single().codes.single()
         assertEquals(GoneCode(RevokeCode.of("old"), false), read)
         assertFalse(read.takeable())
     }
@@ -404,7 +409,7 @@ class RevokeCodeTest {
     fun noRemovedServerIsProbedOnceTheListsExitStopped() {
         // AP MobileApp D134-A (G3): the probe of a removed server's addresses is a request too
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"), pinned)
         val probed = java.util.concurrent.atomic.AtomicInteger()
         val probe = { urls: List<String>, _: Pin? ->
             probed.incrementAndGet()
@@ -427,7 +432,7 @@ class RevokeCodeTest {
     fun removeKeepsItsCodesOnceTheListsExitStopped() {
         // AP MobileApp D134-A (G4): the revoke of Remove's codes is not sent; the codes are kept for gone.json
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"), pinned)
         val exited = AtomicBoolean(true)
         val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add, exited::get, contact = { true })
         val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
@@ -445,7 +450,7 @@ class RevokeCodeTest {
     // that finds node-a at every address, so that the answer is the guard's alone; Codes' own default of what it may contact.
     private fun byItself(asked: MutableList<String>, sent: MutableList<String>): Triple<ServerStore, GoneStore, Codes> {
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"), pinned)
         val probe = { urls: List<String>, _: Pin? ->
             synchronized(asked) { asked.addAll(urls) }
             urls.map { ProbeResult(it, ok = true, node = "node-a") }

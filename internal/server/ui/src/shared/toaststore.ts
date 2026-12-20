@@ -20,8 +20,9 @@
  * preview of those that will be gone counts its full time, and the front
  * card waits for it (D79-A, D91-A); a card's own time runs only while it is
  * seen and not held, hidden cards and waiting arrivals count nothing, and no
- * time runs while a card moves (D90-A): the store knows its own moves
- * (moveUntil) and the ticker counts when all rested at its two last ticks.
+ * time runs while a card moves, and none while the help is open (D90-A,
+ * setHelp): the store knows its own moves (moveUntil) and the ticker counts
+ * when all rested at its two last ticks.
  *
  * A move the page makes by itself guards the cards that moved (their buttons
  * do nothing and look dimmed for a moment), the user's own close shields
@@ -197,6 +198,9 @@ export function stayHost(read: () => boolean): void {
   stays = read;
 }
 
+/** messagesStay says whether every message stays until closed now, as the user chose (the help tells which it is, toasthelp.tsx); a signal read where the setting is one. */
+export const messagesStay = (): boolean => stays();
+
 /** How much of the window the previews may take: 40 % until the web page says where to read the setting (shownHost); the apps' connect page has none (D106-A). */
 let shownAt: () => number = () => SHOWN_DEFAULT;
 
@@ -293,6 +297,8 @@ let owed = 0;
 let frozenAll = false;
 /** The column steps aside (a question box is open), the page's window is hidden: no time runs. */
 let aside = false;
+/** The help of the bar is open: all times stand (D90-A, toasthelp.tsx). */
+let helped = false;
 /** Until when something of the column moves, performance.now: no time runs meanwhile (D90-A). */
 let moveUntil = 0;
 /** When the last tick was, whether something moved at it, and whether it counted. */
@@ -766,7 +772,7 @@ export function lineOf(e: ToastEntry): Line | null {
     else share = { part: e.left / e.time, gone: true };
   }
   if (!share || e === planned.waiting) return null;
-  const halted = !counting || moving() || aside;
+  const halted = !counting || moving() || aside || helped;
   return { ...share, idle: halted || !planned.runs.has(e) };
 }
 
@@ -782,6 +788,13 @@ export function setAside(on: boolean): void {
   bump();
 }
 
+/** setHelp tells the store that the help of the bar is open, or has closed (toasthelp.tsx): all times stand meanwhile (D90-A), and the lines are gray. */
+export function setHelp(on: boolean): void {
+  if (helped === on) return;
+  helped = on;
+  bump();
+}
+
 /** The tick: counts the time that has run, once all rested at it and at the tick before, and settles what is due. */
 function tick(): void {
   const t = now();
@@ -794,7 +807,7 @@ function tick(): void {
     return;
   }
   const moved = moving();
-  counting = !moved && !stirring && !aside && !frozenAll && document.visibilityState !== "hidden";
+  counting = !moved && !stirring && !aside && !helped && !frozenAll && document.visibilityState !== "hidden";
   const passed = counting ? Math.min(t - lastTick, 250) : 0;
   stirring = moved;
   lastTick = t;
@@ -1309,6 +1322,7 @@ export function inspect(): {
   bar: boolean;
   less: boolean;
   open: boolean;
+  help: boolean;
 } {
   const cards = messages.peek();
   const counts: Record<string, number> = { waiting: 0, preview: 0, pileHidden: 0, pileVisible: 0 };
@@ -1330,6 +1344,7 @@ export function inspect(): {
     bar: pileView.peek().room > 0 || pileOpen.peek(),
     less: lessMotion.peek(),
     open: pileOpen.peek(),
+    help: helped,
   };
 }
 

@@ -709,13 +709,17 @@ def named_buttons(page, where):
 def ax_name(page, selector, what="name"):
     """The accessible name Chromium gives the element selector finds,
     as a screen reader is told it (its accessibility tree, through CDP);
-    with what="description", its accessible description."""
+    with what="description", its accessible description; with
+    what="ignored", whether the tree leaves the element out altogether
+    (inert, aria-hidden, not drawn), which a screen reader is not told of."""
     cdp = page.context.new_cdp_session(page)
     try:
         cdp.send("Accessibility.enable")
         root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
         node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
         nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
+        if what == "ignored":
+            return bool(nodes[0].get("ignored"))
         return nodes[0].get(what, {}).get("value")
     finally:
         cdp.detach()
@@ -4049,8 +4053,9 @@ def toast_look(page):
     card, the cards held, the oldest held preview, whether something moves and
     whether time counts, the column's height, "hide previews" (its place and
     whether it is off), whether the bar shows and whether less motion is asked
-    for (`less`, as the store follows the system's setting), and whether the pile
-    is open (`open`); each card too whether the app took it back while the pile
+    for (`less`, as the store follows the system's setting), whether the pile
+    is open (`open`) and whether the help of the bar is open, which holds every
+    time (`help`); each card too whether the app took it back while the pile
     was open (`resolved`, which stays until the pile closes) and whether it is
     flashing (`flash`: the second after a tap or the keyboard opened the pile by it)."""
     return page.evaluate("MassimoParts.toast.inspect()")

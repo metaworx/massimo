@@ -240,6 +240,11 @@ The rules:
 - **A window the product times is the test's to set**:
   through an option, a hold or a clock of the kit's,
   never by fitting the test's steps into it.
+- **A store that ages its entries by the clock gets its clock from the test.**
+  The test pins it near its fixture dates, never to the real day:
+  a fixture that is fresh today has expired some day later,
+  and the test then fails with no change to the code
+  (the Android app's `RevokeCodeTest` pins `GoneStore`'s clock).
 - **It marks the moment before its action and waits from it**:
   for the line, the event, the request or the answer the action brought,
   not for a state that may have held before it;
@@ -2073,3 +2078,10 @@ the kit's waits by what each waits for, and the form of the comment.
   a string with `sleep 0.1` in it.
 - **A wait on the wrong moment** where nothing sleeps:
   a step that runs before the state it needs.
+- **A shell that a test signals** waits for the test in reads of a second,
+  not in one long `read -t`:
+  a signal that reaches bash just before a read blocks is seen only when that read ends,
+  so the shell's trap would run late by the whole wait
+  (`slotWaits` in `tools/app-emulator/scripts_test.go`).
+  A read for data the test writes to a fifo loses nothing:
+  the data stays queued.

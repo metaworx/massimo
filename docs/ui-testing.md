@@ -110,7 +110,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   every button of the page has an accessible name.
 - `ax_name`:
   the accessible name Chromium gives an element, as a screen reader is told it,
-  or its accessible description (`what`).
+  its accessible description, or whether the tree leaves it out (`what`:
+  `"description"`, `"ignored"`).
 - `lacking_tooltip`:
   the icon-only buttons and summaries the page shows now, each with the page's
   tooltip (`data-tip`), a name and no `title`, and what is wrong with any that has not
@@ -1892,6 +1893,43 @@ Block 7):
   (`own_page(..., init=...)`).
   Timers the page set (the wheel's bounce lets go after 150 ms)
   run when the test runs the clock on, never by themselves.
+- **A box that takes the whole window** (`test_toast_help.py`, AP UiCleanup,
+  Block 13):
+  the help of the messages lies over its "?"
+  where fewer than 240 px are free above it,
+  so a test that checks it makes the window short
+  with `page.set_viewport_size`.
+  The box is placed by the browser's own `resize` event,
+  which comes in a frame of its own,
+  so the test waits for what it checks
+  (`settled` on the box's place, then `toasts_placed`),
+  never for `innerHeight` alone or a pause.
+  That every time stands while the help is open is read from the store
+  (`help` and `counting` of `toast_look`, a card's `elapsed` after the paused
+  clock has run on), not from a line's look;
+  the pointer is moved off the card first, as the pointer resting on the
+  front card's cell holds its time too, and a focus on the "?" holds it as
+  long as the pointer or a finger moves, so a test that closes the help by a
+  press goes on to move the mouse and checks that the front card counts
+  (`counted_by_the_moving_mouse` of the file), never blurs the focus first.
+  There the box draws a "?" of its own at the place of the bar's, which is
+  `inert` meanwhile: the test compares the two rects to a px (`short_window`
+  and `in_place` of the file), the computed look and the aria of both, and
+  reads that one only is told to a screen reader from the browser's tree
+  (`ax_name` with `"ignored"`), since Playwright's role queries do not leave an
+  inert element out.
+  The press by the mouse and by Enter or Space on the box's "?" are told apart
+  as above (the front card counts on after the first; the focus is on the bar's
+  "?" after the second).
+  The app's Back is `MassimoParts.closeTop()` in the page
+  (`test_back_closes_the_help_as_escape_does`, with and without room above).
+  A Tab from the box's last control leaves the page, where no focus event
+  reaches it, so the test leaves the box by Shift+Tab.
+  The text's numbers and words are compared with what the page's own `t()` and
+  `fmtNum` give, and the six languages' texts are compared with each other
+  from the language files, with no page.
+  The contrast test (axe) takes the `page` fixture, not `column`:
+  axe-core's own timers never fire on a paused clock.
 - **A style read after a change** (`animations_done` of `helpers.py`,
   AP Dropdowns v1.3, Block 8):
   a style that a CSS transition leads to, read the moment after the change,
