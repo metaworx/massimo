@@ -245,6 +245,22 @@ export interface Bridge {
   appLink(id: string, url: string): Promise<AppLinkAnswer | null>;
 }
 
+/** What the fingerprint sheet is asked (askTrust): the address, the old and the new fingerprint, whether the new one is a CA key's, and a redirect's. */
+export interface TrustSheet {
+  /** The address of the server the sheet is for. */
+  url?: string;
+  /** The fingerprint trusted until now, "" or none for a first one. */
+  old?: string;
+  /** The server's now, or its CA key's with ca. */
+  fresh?: string;
+  /** Fresh is the fingerprint of the key of the box's CA that signed the certificate. */
+  ca?: boolean;
+  /** The address a redirect led here from. */
+  from?: string;
+  /** A redirect's target whose certificate the phone trusts, where the question is the address. */
+  trusted?: boolean;
+}
+
 /** What the page holds of a server that discovery found and is not in the list. */
 export interface FoundServer {
   name: string;

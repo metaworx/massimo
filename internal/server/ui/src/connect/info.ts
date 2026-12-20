@@ -12,6 +12,7 @@
 
 import { hasCA, hostOf, plainHTTP } from "./addresses";
 import { versionNote } from "./probe";
+import { keyForm } from "./trust";
 import { can, conn } from "./state";
 import type { AppLinkAnswer, InfoFact, Probe, Server } from "./types";
 

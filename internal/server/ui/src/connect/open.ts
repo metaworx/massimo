@@ -14,6 +14,7 @@ import { hasCA, hostOf } from "./addresses";
 import { renderServers, shownName } from "./list";
 import { loadServers, probeServer } from "./probe";
 import { conn, say, serverById } from "./state";
+import { askTrust } from "./trust";
 import type { Probe, Server } from "./types";
 
 // openServer opens a server in the app at the address its probe found,

@@ -11,13 +11,15 @@
  */
 
 
+import type { Link } from "../connect/types";
+
 declare global {
-  /** Whether fp is a CA key's fingerprint (`SHA256:` and base64), not a certificate's. */
-  function keyForm(fp: string | undefined): boolean;
+  /** Adds the server of a link, after asking; whether it was added. */
+  function addLink(link: Link): Promise<boolean>;
+  /** Brings the found servers up to date, and says how the search goes. */
+  function renderFound(): void;
   /** Asks the app to look for servers on the LAN. */
   function search(): Promise<void>;
-  /** The fingerprint sheet: resolves true where the user trusts the certificate. */
-  function askTrust(p: { url?: string; old?: string; fresh?: string; ca?: boolean; from?: string; trusted?: boolean }): Promise<boolean>;
   /** Probes the server again and says in a message that it does not answer, where it still does not. */
   function sayUnreachable(id: string): Promise<void>;
 }

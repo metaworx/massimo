@@ -11,8 +11,8 @@
  * page's foot. The builders of elements stay out: a part draws its own,
  * but for the few of them that a moved section of the connect page
  * (src/connect/, AP AppPages v2.1, Block 23) still calls: elem, textEl,
- * button, clear and setOff, and the OPAQUE client of the shared sign-in
- * code (opaqueModule, keyStretching, NO_KE3).
+ * button, clear, setOff, setBusy and the copy builders (copyable, copyLabel, copyIcon, copyEl), and the OPAQUE client of the
+ * shared sign-in code (opaqueModule, keyStretching, NO_KE3).
  */
 
 import type { MessageText, ToastHandle, ToastOptions } from "../shared/toast";
@@ -81,6 +81,16 @@ declare global {
   type ButtonOpts = string | { cls?: string; aria?: string; title?: string; icon?: boolean };
   /** A type=button with a text, its options and a click handler. */
   function button(label: string, opts?: ButtonOpts, onClick?: (ev: MouseEvent) => void): HTMLButtonElement;
+  /** Marks a button as sending, or ends that: off, with a spinner and aria-busy while on; no button does nothing. */
+  function setBusy(btn: HTMLElement | null, on: boolean): void;
+  /** Makes an element copy what get() returns on a click, Enter or Space, named by label (with foot, the bubble at the window's foot); the element. */
+  function copyable<E extends HTMLElement>(el: E, get: () => string, label: string, opts?: { foot?: boolean }): E;
+  /** Names a copyable element: what it copies, for a screen reader and as its tooltip. */
+  function copyLabel(el: HTMLElement | null, label: string): void;
+  /** A small button with the copy icon that copies what get() returns; label names what it copies. */
+  function copyIcon(get: () => string, label: string, opts?: { foot?: boolean }): HTMLElement;
+  /** A text that copies itself, as a mono span, and with icon a copy icon after it; label names what. */
+  function copyEl(text: string, opts?: { label?: string; icon?: boolean; cls?: string }): HTMLElement;
   /** Turns a button off or on; a busy one keeps turning, and is off or on as set here once its request has answered. */
   function setOff(btn: HTMLElement | null, off: boolean): void;
   /** Takes away the messages that have a time, before a question that would reach the foot of the window. */
