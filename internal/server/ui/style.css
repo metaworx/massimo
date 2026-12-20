@@ -2810,7 +2810,7 @@ massimo-week-program { display: contents; }
    MobileApp, D92-A), phone first. */
 .connect-top > .brand { flex: 0 1 auto; margin-right: auto; }
 .connect-main { display: grid; gap: 16px; max-width: 1100px; }
-/* the ☰'s first row, the app's version (ui/src/listmenu.tsx), with its
+/* the ☰'s first row, the app's version (ui/src/connect/listmenu.tsx), with its
    copy icon at the row's end */
 .servers-menu .menu-version { margin: 2px 4px 0 10px; }
 .servers-menu .menu-version #menu-version { min-width: 0; overflow-wrap: anywhere; }
@@ -2818,7 +2818,7 @@ massimo-week-program { display: contents; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-/* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
+/* a server's row: its head (ui/src/connect/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
 /* the row's frame is the head's (AP AppPages v1.4, Block 21, F12): one border, one radius, one fill round the open button and the ⋯, which have none of their own; the open button fills the head, the ⋯ is its right end, as tall as the row, set apart by a hairline, its button centred in it. The corners are the parts', not the head's overflow, so that the ⋯'s tooltip (data-tip) and its list are never cut. The open button shows its hover by its name's colour, as the room's name does (a tint behind the address and badges would lower their contrast); the ⋯ tints, hovered or open, inside the frame. */
 .server-head { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
@@ -2837,7 +2837,7 @@ massimo-week-program { display: contents; }
 .menu.nav-menu.servers-menu { position: relative; flex: none; }
 .cert-value { overflow-wrap: anywhere; }
 .server-row > .server-panel { flex-basis: 100%; }
-/* a server's settings in three sections (ui/src/connection.tsx, AP
+/* a server's settings in three sections (ui/src/connect/connection.tsx, AP
    MobileApp D111-A): the head, the server's name and ✕; the row of tabs
    as System settings' page row looks (.page-link), never folded to icons,
    their names alone, the one shown filled, the three on one line at a
@@ -2858,7 +2858,7 @@ massimo-week-program { display: contents; }
 .server-tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn-mark); box-shadow: 0 0 0 2px var(--card); }
 .server-cert .cert-address { margin: 0 0 10px; }
 /* Info's two parts, Server and Certificate, each under its heading
-   (connect.js settingsPanel, ui/src/connection.tsx, AP MobileApp v1.7, D163-A) */
+   (connect.js settingsPanel, ui/src/connect/connection.tsx, AP MobileApp v1.7, D163-A) */
 .server-info-head { margin: 0 0 8px; }
 /* one name column for Server's list and Certificate's, so that their values start alike */
 @media (min-width: 481px) {

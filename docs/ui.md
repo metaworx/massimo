@@ -5175,9 +5175,9 @@ AP AppPages v1.1, Block 11);
 `takeOn`, the form of the take-on of another server, the shared `TypedConfirm`
 (AP AppPages v1.1, Block 7);
 `menu`, the list's ☰, the shared `Dropdown`, `MenuItem` and `VersionRow`
-(`ui/src/listmenu.tsx`, AP AppPages v1.1, Block 6; docs/app.md, "The list's ☰");
+(`ui/src/connect/listmenu.tsx`, AP AppPages v1.1, Block 6; docs/app.md, "The list's ☰");
 `serverHead`, a server's row head, the shared `RowHead` (`main` `"button"`)
-with the ⋯'s `Dots` and `MenuItem`s and `useHandover` (`ui/src/serverhead.tsx`,
+with the ⋯'s `Dots` and `MenuItem`s and `useHandover` (`ui/src/connect/serverhead.tsx`,
 AP AppPages v1.2, Block 12; Block 14, D27-D; docs/app.md, the servers of
 the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
@@ -5198,7 +5198,7 @@ Back on a server's page runs `MassimoParts.closeTop()` in the page shown,
 which answers `true` for a held box and leaves it open); and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
-`FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
+`FormFooter` with a `useDraft` of each field (`ui/src/connect/connection.tsx`,
 docs/app.md, "A server's settings"); `toast`, the messages at the page's
 foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
 page that its script owns, as `showResult` hands it over (`shared/result.tsx`

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/listmenu.tsx
+ * @file internal/server/ui/src/connect/listmenu.tsx
  *
  * The apps' connect page's ☰ (AP AppPages v1.1, Block 6): the shared
  * Dropdown, MenuItem and VersionRow, at the logo's right, where a server's
@@ -22,11 +22,11 @@
 
 import { render } from "preact";
 import { signal } from "@preact/signals";
-import { Icon } from "./shared/icon";
-import { useLang } from "./shared/lang";
-import { Dropdown, MENU_BUTTONS, MenuItem } from "./shared/menu";
-import { register } from "./shared/region";
-import { VersionRow } from "./shared/server";
+import { Icon } from "../shared/icon";
+import { useLang } from "../shared/lang";
+import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
+import { register } from "../shared/region";
+import { VersionRow } from "../shared/server";
 
 /** What the ☰ holds: the app's version ("" for none), and which of its entries do something now. */
 export interface ListMenuState {

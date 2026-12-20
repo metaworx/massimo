@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/serverhead.tsx
+ * @file internal/server/ui/src/connect/serverhead.tsx
  *
  * A server's row on the apps' connect page draws the shared list row's
  * head (RowHead of shared/listrow.tsx; AP AppPages, Block 14, D27-D), which
@@ -40,14 +40,14 @@
 import { render } from "preact";
 import { signal } from "@preact/signals";
 import { useRef } from "preact/hooks";
-import { Badge } from "./shared/badge";
-import { useHandover } from "./shared/handover";
-import { Icon } from "./shared/icon";
-import { useLang } from "./shared/lang";
-import { type RowBadge, RowHead } from "./shared/listrow";
-import { MenuItem } from "./shared/menu";
-import { menuPagesOf } from "./shared/menupages";
-import { register } from "./shared/region";
+import { Badge } from "../shared/badge";
+import { useHandover } from "../shared/handover";
+import { Icon } from "../shared/icon";
+import { useLang } from "../shared/lang";
+import { type RowBadge, RowHead } from "../shared/listrow";
+import { MenuItem } from "../shared/menu";
+import { menuPagesOf } from "../shared/menupages";
+import { register } from "../shared/region";
 
 /** How Open goes, the icon of "Open as": the fingerprint asked first, the kept login's key at once, a held session's person; "" for an app that does not say (a blank place). */
 export type OpenHow = "fingerprint" | "key" | "person" | "";

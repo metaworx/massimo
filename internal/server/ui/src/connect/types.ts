@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+/**
+ * @file internal/server/ui/src/connect/types.ts
+ *
+ * The types of the apps' connect page (AP AppPages v2.1, Block 23): a server
+ * as the app keeps it, a probe result of the bridge and what the page keeps
+ * of a probe, the link an intent carried, the bridge's calls (docs/app.md,
+ * "The calls of the connect page"; the names are Origins.kt's connectCalls),
+ * and the model of the page, conn (state.ts). The types are the shapes the
+ * plain script connect.js used all along, written down; a field the app
+ * leaves out of an older version is optional.
+ */
+
+import type { ToastHandle } from "../shared/toast";
+import type { ConnectionHandle } from "./connection";
+import type { ListMenuHandle } from "./listmenu";
+import type { ServerHeadActions, ServerHeadHandle } from "./serverhead";
+
+/** A key of the phone that is left valid at a server (`unrevoked`). */
+export interface LeftKey {
+  user: string;
+  id: number;
+  /** The server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A). */
+  refused?: boolean;
+}
+
+/** A session of the phone that is left valid at a server (`unended`). */
+export interface LeftSession {
+  user: string;
+  id: number;
+  created_at: string;
+}
+
+/** A server as the app keeps it (docs/app.md, "The calls of the connect page": the server's fields). */
+export interface Server {
+  /** The adapter's; absent before the first save. */
+  id: string;
+  name: string;
+  node: string;
+  /** The address on the LAN, a URL ending in /, or "". */
+  lan: string;
+  /** The address from elsewhere, a URL ending in /, or "". */
+  remote: string;
+  /** The pinned fingerprint, "" for none. */
+  fp: string;
+  ca_fingerprint?: string;
+  ca_learned?: boolean;
+  /** The user whose key the phone keeps for the login by fingerprint, "" for none. */
+  login?: string;
+  login_key?: number;
+  login_bound?: boolean;
+  ask?: string;
+  push?: boolean;
+  start?: boolean;
+  /** The user of the session the app holds, null for none or none checked yet. */
+  session?: string | null;
+  trusted_at?: string;
+  unrevoked?: LeftKey[];
+  unended?: LeftSession[];
+  /** How a tap would open the server, the rule of Opening.of; absent from an app before it. */
+  opening?: string;
+  /** What the session held may do, as its last check found; absent for none. */
+  capabilities?: string[];
+  /** The offset in seconds while the server's last check found the phone's time off. */
+  clock_off?: number;
+}
+
+/** A probe result of the bridge (docs/app.md, "A probe result"). */
+export interface ProbeResult {
+  /** The URL probed, as given. */
+  url?: string;
+  moved_to?: string;
+  moved_for_good?: boolean;
+  ok?: boolean;
+  node?: string;
+  version?: string;
+  key_proof?: boolean;
+  password_reveal?: boolean;
+  app_min?: number;
+  features?: Record<string, number>;
+  fingerprint?: string;
+  self_signed?: boolean;
+  subject?: string;
+  issuer?: string;
+  names?: string[];
+  not_before?: string;
+  not_after?: string;
+  ca?: string;
+  ca_names?: string[];
+  ca_addresses?: string[];
+  ca_excluded?: string[];
+  trusted?: boolean;
+  error?: string;
+}
+
+/** What a probe result tells of the certificate at its address (certOf). */
+export interface ProbeCert {
+  fingerprint: string;
+  self_signed: boolean;
+  subject: string;
+  issuer: string;
+  names: string[];
+  not_before: string;
+  not_after: string;
+  ca: string;
+  ca_names: string[];
+  ca_excluded: string[];
+}
+
+/** The states of a probe: probing while it runs, lan and remote where the server answered, cert, other and offline. */
+export type ProbeStateName = "probing" | "lan" | "remote" | "cert" | "other" | "offline";
+
+/** What the page keeps of a server's probe, conn.probes by server id (probeState, probeServer). */
+export interface Probe {
+  state?: ProbeStateName;
+  /** The state of the last probe, kept while one runs (shownDown). */
+  was?: ProbeStateName;
+  /** All of the last probe, kept while one runs (seenProbe). */
+  last?: Probe;
+  /** What a tap opens. */
+  url?: string;
+  /** Where the calls go that take what the app holds there: the same address. */
+  send?: string;
+  cert?: ProbeCert | null;
+  bind?: boolean;
+  version?: string;
+  reveal?: boolean;
+  appMin?: number;
+  features?: Record<string, number>;
+  /** For the state cert: the certificate's fingerprint, and the CA's. */
+  fingerprint?: string;
+  ca?: string;
+  /** For the state cert: the address a redirect started at, "" for none. */
+  from?: string;
+  /** For the state other: the node that answers there. */
+  node?: string;
+  error?: string;
+}
+
+/** A link that adds a server (readLink, followLink, takeLink): its data, or an error ("newer", "bad", "empty"), null for none. */
+export type Link = { node?: string; ca?: string; name?: string; addresses?: string[]; error?: undefined } | { error: string } | null;
+
+/** The app's settings. */
+export interface AppSettings {
+  appearance: string;
+}
+
+/**
+ * The answer of a call whose shape the section that uses it types when it moves (AP AppPages v2.1, Block 23): the fields
+ * are what docs/app.md names.
+ */
+export type Answer = Record<string, any>;
+
+/** The app's bridge, window.massimo (docs/app.md). The calls after version 2 are tested for (can) before they are used. */
+export interface Bridge {
+  /** The contract version the app speaks. */
+  version?: number;
+  servers(): Promise<Server[]>;
+  save(server: Partial<Server>): Promise<Server>;
+  remove(id: string, url: string): Promise<Answer>;
+  discover(ms: number): Promise<null>;
+  probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[]>;
+  trust(id: string, fp: string, added?: boolean): Promise<null>;
+  open(id: string, url: string, opts?: { signIn?: boolean }): Promise<boolean>;
+  forget(id: string, url: string): Promise<Answer>;
+  forgetAll(): Promise<Answer>;
+  session(id: string, url: string): Promise<string | null>;
+  signOut(id: string, url: string): Promise<Answer>;
+  signOutAll(): Promise<null>;
+  settings(): Promise<AppSettings>;
+  saveSettings(s: AppSettings): Promise<AppSettings>;
+  about(): Promise<{ version?: string; can?: boolean }>;
+  exit(): Promise<null>;
+  keep(id: string, url: string, proof?: string): Promise<boolean>;
+  proofStart(id: string, url: string, user: string, ke1: string): Promise<Answer>;
+  proofFinish(id: string, url: string, login: string, ke3: string): Promise<any>;
+  proofSecond(id: string, url: string, pending: any, code: string): Promise<any>;
+  secondFactor(id: string, url: string): Promise<boolean>;
+  oneTimeCode(id: string, url: string, code: string, factorCode: string): Promise<Answer>;
+  backOpen(open: boolean): Promise<null>;
+  takeNode(id: string, node: string): Promise<Server>;
+  readLink?(text: string): Promise<Link>;
+  followLink?(url: string): Promise<Link>;
+  takeLink(): Promise<Link>;
+  appLink(id: string, url: string): Promise<{ link: string; qr: string } | null>;
+}
+
+/** What the page holds of a server that discovery found and is not in the list. */
+export interface FoundServer {
+  name: string;
+  url: string;
+  node: string;
+}
+
+/** What the plain code holds of the row of page links it mounted (MassimoParts.pageLinks). */
+export interface LinksHandle {
+  show: (current: string, settings: boolean) => void;
+}
+
+/** The model of the page, conn (state.ts): each field with what it holds. */
+export interface Conn {
+  /** window.massimo. */
+  bridge: Bridge | null;
+  /** As the app keeps them. */
+  servers: Server[];
+  /** By server id; the state probing, lan, remote, cert, other or offline. */
+  probes: Record<string, Probe>;
+  /** By server id: the latest probe, whose answer alone counts. */
+  probeSeq: Record<string, number>;
+  /** By node: the URL discovery found it at. */
+  seen: Record<string, string>;
+  /** The move sheet shows (askMove). */
+  moveAsking: boolean;
+  /** "<id> <url>": a move answered Not now, not asked again until the page loads again. */
+  moveNo: Set<string>;
+  /** By node: the name discovery heard for it, "" for none. */
+  heard: Record<string, string>;
+  /** The servers discovery found that are not in the list. */
+  found: FoundServer[];
+  searching: boolean;
+  searchError: string;
+  /** The page chosen, "servers", "add" or "app"; null for the first page (firstPage), which a server saved or removed moves. */
+  page: string | null;
+  /** The row of page links (MassimoParts.pageLinks), once drawn. */
+  links: LinksHandle | null;
+  /** The app's settings, as settings() said. */
+  app: AppSettings;
+  /** The id of the server whose settings are open. */
+  open: string | null;
+  /** A server being opened, its prompt perhaps shown (openServer). */
+  opening: boolean;
+  /** Their form. */
+  panel: HTMLElement | null;
+  /** Its tabs and Connection's form, which MassimoParts.connection draws (connection.tsx). */
+  form: ConnectionHandle | null;
+  /** The panels open, "settings" for a server's (closeTop). */
+  panels: string[];
+  /** The phone has a strong biometric enrolled, as about() said (Store login). */
+  can: boolean;
+  /** The app's version, as about() said (the ☰'s first row), "" for none. */
+  version: string;
+  /** The list's ☰ (MassimoParts.menu), once drawn. */
+  menu: ListMenuHandle | null;
+  /** The messages that say a server does not answer, by its id (say), which its probe takes back. */
+  toast: Record<string, ToastHandle>;
+  /** A link an intent carried is being asked about (takeLinks). */
+  linking: boolean;
+  /** One may wait with the app since it was last asked (takeLinks). */
+  linkWaits: boolean;
+  /** The list of servers is read: a link may be checked against it. */
+  listed: boolean;
+}
+
+declare global {
+  interface Window {
+    /** The app's bridge, undefined in a browser. */
+    massimo?: Bridge;
+  }
+}
+
+/**
+ * The parts the connect page's plain code calls on window.MassimoParts, which index.ts types for the web page: the
+ * connect page's bundle registers its own beside the shared ones (connect.tsx, register). A part the page's moved code
+ * calls is typed here by name as the moved code needs it.
+ */
+declare module "../index" {
+  interface MassimoParts {
+    serverHead: (host: HTMLElement, actions: ServerHeadActions) => ServerHeadHandle;
+  }
+}

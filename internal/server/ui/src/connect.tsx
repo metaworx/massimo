@@ -16,11 +16,11 @@
  * another server, the shared TypedConfirm (AP AppPages v1.1, Block 7;
  * docs/app.md), the list's row of page links as MassimoParts.pageLinks
  * (Block 11), the server settings' tabs and Connection's form as
- * MassimoParts.connection (src/connection.tsx, Block 8), the password's
+ * MassimoParts.connection (src/connect/connection.tsx, Block 8), the password's
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
  * (Block 5), the dialog's eye as MassimoParts.reveal(on) (Block 18), and
- * the list's ☰ as MassimoParts.menu (src/listmenu.tsx, Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
- * (src/serverhead.tsx, Blocks 12 and 14), and the messages at the page's
+ * the list's ☰ as MassimoParts.menu (src/connect/listmenu.tsx, Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
+ * (src/connect/serverhead.tsx, Blocks 12 and 14), and the messages at the page's
  * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4), and the
  * lines of the page's own elements, which showResult of components.js hands
  * to MassimoParts.result and lets go of with MassimoParts.resultOut
@@ -34,9 +34,10 @@ import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
-import "./connection";
-import "./listmenu";
-import "./serverhead";
+import "./connect/connection";
+import "./connect/listmenu";
+import "./connect/serverhead";
+import "./connect/state";
 import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";

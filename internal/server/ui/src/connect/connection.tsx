@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/connection.tsx
+ * @file internal/server/ui/src/connect/connection.tsx
  *
  * A server's settings on the apps' connect page (AP AppPages v1.1,
  * Block 8): the row of tabs, Connection, Login and Info, and Connection's
@@ -17,17 +17,17 @@
  * elements by the classes and ids it always did: .server-tab[data-tab],
  * .server-section[data-section] with the class hidden and
  * .server-connection. Remove server is no part of the panel: the row's ⋯
- * asks it (AP AppPages v1.2, Block 12; src/serverhead.tsx).
+ * asks it (AP AppPages v1.2, Block 12; src/connect/serverhead.tsx).
  */
 
 import { render } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type Signal, signal } from "@preact/signals";
-import { ResultLine } from "./shared/badge";
-import { FormFooter, Select, Switch, TextField, useDraft } from "./shared/field";
-import { Sign } from "./shared/icon";
-import { Tabs } from "./shared/tabs";
-import { register } from "./shared/region";
+import { ResultLine } from "../shared/badge";
+import { FormFooter, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Sign } from "../shared/icon";
+import { Tabs } from "../shared/tabs";
+import { register } from "../shared/region";
 
 /** What the app keeps of a server, as Connection's fields show it. */
 export interface Kept {

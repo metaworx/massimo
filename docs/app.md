@@ -58,7 +58,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the app asking for the fingerprint first where a login is kept,
   as `open`'s rule says (below), a long press opens the row's ⋯;
   a row is the shared list row's head (AP AppPages, Block 14, D27-D;
-  `MassimoParts.serverHead` of `ui/src/serverhead.tsx`, which draws `RowHead`,
+  `MassimoParts.serverHead` of `ui/src/connect/serverhead.tsx`, which draws `RowHead`,
   below): one button (`button.server-open`) with the servers icon (decorative,
   `aria-hidden`, so that a screen reader reads the name first), the name
   (`.server-name`) and the badges after it on its line, and the address under
@@ -184,7 +184,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
     the tabs and the form are drawn by the shared parts
-    (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
+    (`MassimoParts.connection` of `ui/src/connect/connection.tsx`, AP AppPages v1.1,
     Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
     each field a draft of what is kept (`useDraft`): a field the user has not
     changed takes what is kept where it changed meanwhile (a name discovery
@@ -494,7 +494,7 @@ eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 ### The list's ☰
 
 `MassimoParts.menu(host, actions)` (AP AppPages v1.1, Block 6;
-`ui/src/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
+`ui/src/connect/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
 header at the logo's right (`#list-menu`), with the shared `Dropdown`,
 `MenuItem` and `VersionRow` (docs/ui.md), and returns a handle: `show(state)`
 says what it holds, `{version, signOutAll, forgetAll, exit}`, the app's
@@ -517,7 +517,7 @@ the questions are asked from.
 ### A server's settings
 
 `MassimoParts.connection(host, options)`
-(AP AppPages v1.1, Block 8; `ui/src/connection.tsx`)
+(AP AppPages v1.1, Block 8; `ui/src/connect/connection.tsx`)
 draws a server's settings' row of tabs and Connection's form into `host`,
 an element the page's script made and put in the panel
 with its head, Login and Info:
@@ -547,7 +547,7 @@ The page's script keeps the sections of Login and Info.
 A server's row draws the shared list row's head (`RowHead` of
 `ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui.md;
 AP AppPages, Block 14, D27-D):
-`MassimoParts.serverHead(host, actions)` of `ui/src/serverhead.tsx` draws
+`MassimoParts.serverHead(host, actions)` of `ui/src/connect/serverhead.tsx` draws
 `RowHead` with `main` `"button"` as elements, for
 the ⋯'s items keep their icons, `busy` and the hand-over of the row; the page
 gives it the name, the address (`""` where it is the name) and the badges as
