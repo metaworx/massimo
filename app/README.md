@@ -22,7 +22,7 @@ and behaves as an app made for Android 16.
 Three flavours: `foss`, the F-Droid build, and `play`, the Google Play build,
 the same app until Block 11 gives `play` Google's push distributor,
 both with the application id `ch.metaworx.massimo`; and `nightly`,
-`foss` as the nightly build publishes it on GitHub,
+`foss` as the devel and the nightly build publish it on GitHub,
 `ch.metaworx.massimo.nightly`, "Massimo nightly",
 an app of its own that installs beside the release (AP MobileApp, D18-A).
 Its icon is the mark's one-colour layer,
@@ -138,8 +138,9 @@ the nearest tag of the branch's own release line (`packaging/line`) where it has
 so that an older line's release merged upward,
 which `git describe` would find nearer, cannot bring the code down,
 and Android refuses a lower one; else the nearest tag there is.
-The nightly build gives its version to Gradle as `-Pmassimo.version` and
-`-Pmassimo.versionCode`; a debug build's versionName ends in `-dev`.
+The nightly and the devel build give their version to Gradle as `-Pmassimo.version` and
+`-Pmassimo.versionCode`, the same for both builds of one commit;
+a debug build's versionName ends in `-dev`.
 `packaging/app-version.sh check` says whether the file is its tag's,
 and the CI job Android app runs it.
 
@@ -153,7 +154,7 @@ index of the project's own F-Droid repository, never an app:
 |---|---|---|---|
 | the app signing key, alias `massimo` | the released APK, which every phone and F-Droid's `AllowedAPKSigningKeys` know it by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
 | Google Play's upload key, alias `upload` | the AAB for Play; Play can reset it | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD`, `signing` | `android/signing/upload-cert.pem` |
-| the rolling key, alias `rolling` | the nightly APK | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
+| the rolling key, alias `rolling` | the nightly app's APK, of the devel and the nightly build | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
 | the F-Droid repository's key, alias `fdroid` | the index of the repository at `https://massimo.metaworx.ch/fdroid/repo`, never an app (`packaging/README.md`, "The F-Droid repository"); its address and its key are for good | `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD`, `signing` | `android/signing/fdroid-cert.pem` |
 
 Each is a PKCS#12 keystore with an RSA key of 4096 bits,
