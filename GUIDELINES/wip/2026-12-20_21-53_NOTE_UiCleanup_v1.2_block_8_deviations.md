@@ -1,7 +1,7 @@
 # NOTE UiCleanup v1.2: block 8 deviations
 
 What Block 8 does that the plan does not say, or says otherwise,
-what it leaves to the owner,
+what the owner decided,
 what it found and leaves open,
 and what could not be tried.
 
@@ -16,7 +16,7 @@ and what could not be tried.
   and Rooms has `h2#rooms-title`, the class `visually-hidden`, the text of the Rooms button's name (`nav.roomsTitle`, no new text),
   shown and hidden with the page (it is in the tiles view's `shows`, `chrome/pages.ts`).
   It stands before the home notice (`#home-notice`, the reason a page is empty), so that a screen reader that jumps to the Rooms heading passes no reason.
-  The owner decides this one; see "Waiting for the owner".
+  The owner kept it as built; see "Decided by the owner".
 - **The focus a line in no card gives back skips every visually hidden title.**
   `shared/result.tsx` took the page's first `h1`, `h2` or `h3` drawn, which on Rooms would be the hidden one;
   it takes the first that is not of the class `visually-hidden`, and so does the lookup of a card's own title.
@@ -69,18 +69,14 @@ Commit "fix(ui): Cube settings' repairs follow a card title, and Rooms' title co
   the repair box's title and a column's group row. The docs say so, and `tools/ui-test/README.md` says `h4.group-title`.
 - **Rooms' `h2` was after the home notice** in reading order: moved before it (above).
 
-## Waiting for the owner
+## Decided by the owner
 
-**The House tile: a card (`h3`) with a hidden Rooms `h2`, or the page's `h2` itself.**
-Recommended: as built, a card with the hidden Rooms `h2`.
-The tile is a card by what it is (a head, a body, a mode switch), the plan's own list of cards names it,
-and the page has its `h2` in every state, also where the House tile is not shown.
-The alternative is the plan's table taken literally: the House tile stays an `h2`.
-Then Rooms has no `h2` where the House tile is hidden, and its room tiles (`h3`) skip from the `h1` to an `h3` there.
-If the owner wants it, what changes: `House.tsx` and the style rules go back to `h2`, the hidden `h2#rooms-title` and its place in the tiles view's `shows` go
-(the filter in `shared/result.tsx` stays, for the Cube settings' title), and `test_headings.py` loses the state without the House tile
-(or accepts the skip there) together with the selectors of `HEADINGS` and `test_room_updates.py` that name `h3.house-title`.
-The text and the look do not change either way.
+**The House tile stays a card (`h3`) with the hidden Rooms `h2` as built** (the owner's answer, 2026-12-20).
+The note put the question as a card with the hidden Rooms `h2`, recommended, or the House tile as the page's `h2` itself.
+The tile is a card by what it is (a head, a body, a mode switch), and the plan's own list of cards names it;
+the page then has its `h2` in every state, also where the House tile is not shown.
+The alternative, the plan's table taken literally, was not taken because Rooms would have no `h2` where the House tile is not shown,
+and its room tiles (`h3`) would skip from the `h1` to an `h3` there.
 
 ## Found and left open
 
