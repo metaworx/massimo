@@ -12,14 +12,10 @@
 
 
 declare global {
-  /** Notes that a server's settings panel was opened or closed, and tells the app what is open. */
-  function panelShown(name: string, on: boolean): void;
   /** Whether fp is a CA key's fingerprint (`SHA256:` and base64), not a certificate's. */
   function keyForm(fp: string | undefined): boolean;
   /** Asks the app to look for servers on the LAN. */
   function search(): Promise<void>;
-  /** Tells the app whether anything is open that Back closes. */
-  function syncBack(): void;
   /** The fingerprint sheet: resolves true where the user trusts the certificate. */
   function askTrust(p: { url?: string; old?: string; fresh?: string; ca?: boolean; from?: string; trusted?: boolean }): Promise<boolean>;
   /** Probes the server again and says in a message that it does not answer, where it still does not. */

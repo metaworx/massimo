@@ -36,6 +36,7 @@ import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
 import "./connect/addresses";
 import "./connect/app";
+import "./connect/back";
 import "./connect/connection";
 import "./connect/info";
 import "./connect/list";

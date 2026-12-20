@@ -11,6 +11,7 @@
  */
 
 import { hasCA, hostOf, isPrivateHost, plainHTTP } from "./addresses";
+import { syncBack } from "./back";
 import { keepServer, probeServer } from "./probe";
 import { $, conn, serverById } from "./state";
 import type { ProbeResult, Server } from "./types";

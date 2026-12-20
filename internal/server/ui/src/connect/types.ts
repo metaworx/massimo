@@ -362,6 +362,10 @@ declare module "../index" {
     reveal: (on: boolean) => void;
     /** The list's row of page links, in box, a link chosen told to onPick with its view (connect.tsx). */
     pageLinks: (box: HTMLElement, onPick: (view: string) => void) => LinksHandle;
+    /** The number of floating boxes open (shared/popup.ts openPopups), which Back reads. */
+    open: () => number;
+    /** Calls fn as a floating box opens or closes (shared/popup.ts watchPopups); the call that stops it. */
+    watch: (fn: () => void) => () => void;
     /** The list's ☰ (listmenu.tsx), its entries calling the actions given. */
     menu: (host: HTMLElement, act: ListMenuActions) => ListMenuHandle;
   }

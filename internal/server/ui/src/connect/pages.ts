@@ -9,6 +9,7 @@
  * chosen (renderPages, initPages, focusLinks) and the choice of a page (showPage).
  */
 
+import { syncBack } from "./back";
 import { $, APP_HASH, can, conn } from "./state";
 
 // PAGE_VIEWS are the list's pages, in the row's order (src/connect.tsx):
@@ -85,6 +86,6 @@ export function showPage(view: string | null) {
 
 // The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
 // TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { initPages, focusLinks });
+Object.assign(window, { initPages });
 // PERMANENT: the tests call these by their names (D37-A; test_connect.py, test_connect_logic.py); the plain rest reads them too.
 Object.assign(window, { firstPage, pageNow, showPage });
