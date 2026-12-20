@@ -381,6 +381,12 @@ func TestScopedLogFilter(t *testing.T) {
 	w.guest(t, "kid", store.RoleGuest, rex.ID)
 	failed["rex"] = addFailedSignIn(t, st, "rex", time.Time{})
 	failed["kid"] = addFailedSignIn(t, st, "kid", time.Time{})
+	failed["gus"] = addFailedSignIn(t, st, "gus", time.Time{}) // a user rex did not make, though in its apartment
+	// rex resets kid's second factor: the audit's line, which a holder of
+	// guests without audit never sees or settles (logAlerts, D128-A)
+	insertLine(t, st, 0, event{Kind: kindFactorReset, Source: "server", Level: "warn", userID: rex.ID,
+		Summary: map[string]any{"user": "kid"}, audit: true})
+	reset := storeEventID(t, st, 0, kindFactorReset)
 
 	for what, c := range map[string]struct {
 		key  string
@@ -393,7 +399,8 @@ func TestScopedLogFilter(t *testing.T) {
 		"a guest with a stay":    {w.ginaKey, "gina", []int64{failed["gina2"], failed["gina"]}, nil},
 		"a guest with no stay":   {w.hanaKey, "hana", []int64{failed["hana"]}, nil},
 		"a maker, its own alone": {w.maraKey, "mara", nil, nil},
-		"a maker holding guests": {rexKey, "rex", []int64{failed["rex"]}, nil},
+		// AP Apartments v1.5, Block 10, D62-A: its own and the made user's
+		"a maker holding guests": {rexKey, "rex", []int64{failed["rex"]}, []int64{failed["kid"]}},
 	} {
 		if got := failedSignInsOf(t, w.ts, c.key, nil); !slices.Equal(got, c.own) {
 			t.Fatalf("%s: me lists %v, want %v", what, got, c.own)
@@ -435,7 +442,7 @@ func TestScopedLogFilter(t *testing.T) {
 		// an alert of the house, another's failed sign-in and a Cube's line:
 		// 404 to settle, as an unknown one
 		unknown, _ := settleAlertBody(t, w.ts, c.key, 999999999)
-		for what2, id := range map[string]int64{"the house's": house, "another's": failed["nobody"], "mia's": failed["mia"], "kid's": failed["kid"]} {
+		for what2, id := range map[string]int64{"the house's": house, "another's": failed["nobody"], "mia's": failed["mia"], "kid's": failed["kid"], "gus's": failed["gus"], "kid's reset": reset} {
 			if slices.Contains(c.made, id) {
 				continue
 			}
@@ -547,4 +554,51 @@ func isSubset(got, want []int64) bool {
 		}
 	}
 	return true
+}
+
+// A call through an integration for a user linked to a scoped maker that
+// holds guests gets neither the maker's own lines nor the made users': the
+// narrower of logAlerts' rules and the own account's (AP Apartments v1.5,
+// Block 10, D62-A).
+func TestScopedMakerLogThroughAnIntegration(t *testing.T) {
+	t.Parallel()
+	w := startFilteredWorld(t)
+	if _, err := w.st.AddRole(t.Context(), store.Role{Key: "hostr", Capabilities: []string{"read", "guests"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	rex, rexKey := w.guest(t, "rex", "hostr", 0)
+	w.stayNow(t, time.Now(), "casa", rex.Name)
+	w.guest(t, "kid", store.RoleGuest, rex.ID)
+	own, kid := addFailedSignIn(t, w.st, "rex", time.Time{}), addFailedSignIn(t, w.st, "kid", time.Time{})
+	if got := alertIDs(mustAlerts(t, w.ts, rexKey)); !slices.Equal(got, []int64{kid, own}) {
+		t.Fatalf("the maker's own alerts: %v, want %v", got, []int64{kid, own})
+	}
+	i, key := registerHA(t, w.st, []string{"read", "guests"})
+	actsAs(t, w.s, key, haAnna, LevelAdmin)
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+i.UUID+"/users/"+haAnna, "secret", `{"user":"rex"}`); code != 200 {
+		t.Fatalf("the link: %d %s", code, text)
+	}
+	h := as(haAnna, LevelAdmin)
+	if got := logIDsOf(t, w.ts, key, "?level=debug", h); len(got) != 0 {
+		t.Errorf("the log lists %v", got)
+	}
+	resp, body := callWith(t, w.ts, "GET", "/api/v1/log/alerts", key, "", h)
+	var alerts struct {
+		Alerts []alertView `json:"alerts"`
+	}
+	if json.Unmarshal([]byte(body), &alerts) != nil || resp.StatusCode != 200 || len(alerts.Alerts) != 0 {
+		t.Errorf("the alerts: %d %s", resp.StatusCode, body)
+	}
+	for _, id := range []int64{own, kid} {
+		resp, body := callWith(t, w.ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(id, 10)+"/settle", key, "", h)
+		if resp.StatusCode != 404 || !strings.Contains(body, "alert_unknown") {
+			t.Errorf("settles %d: %d %s", id, resp.StatusCode, body)
+		}
+	}
+}
+
+func mustAlerts(t *testing.T, ts *httptest.Server, key string) []alertView {
+	t.Helper()
+	alerts, _ := alertsOf(t, ts, key, "")
+	return alerts
 }

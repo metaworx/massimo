@@ -587,18 +587,24 @@ is scoped as that user is.
   the same but for the id asked.
 - `GET /api/v1/log` gives a scoped principal its own account's lines alone:
   the failed sign-ins that `GET /api/v1/me` lists as `failed_sign_ins`,
-  oldest first, with the query's `after`, `before`, `limit` and the rest
-  as for anyone, and no room's line.
+  and, where it holds `guests` (a scoped maker), those on the names of the
+  users it made, oldest first, with the query's `after`, `before`, `limit`
+  and the rest as for anyone, and no room's line.
   An `after` beyond the newest id is `200` with `[]`, not `409`:
   a `409` would tell the newest id of the house's log.
-  A call through an integration has no account of its own to list.
+  A call through an integration has no account of its own to list,
+  and none of the made users' either.
   `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
-  no `/cubes` route (it is `unscoped`: "The route modes").
+  no `/cubes` route from Block 10, part 10e, on.
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
-  each with `settle`, and no other alert,
-  not the house's nor those of the users it made.
+  each with `settle`, and no other alert, not the house's nor a Cube's,
+  nor the failed sign-ins of a user it did not make.
+  A reset of a second factor is the audit's line, which a scoped principal,
+  holding no `audit`, never gets.
+  A limited session whose `guests` waits for its second factor
+  gets its own alone.
 - `POST /api/v1/log/alerts/{id}/settle` settles one of them.
-  An alert of the house, another account's failed sign-in
+  An alert of the house, another account's failed sign-in, a reset line
   and an id no alert has answer one `404` (`alert_unknown`).
 
 ### Needing a second factor
@@ -8696,7 +8702,8 @@ A failed sign-in is settled by who may (above),
 a user's own also where it is not among their alerts;
 its `settled` line is the audit's, as its own line is,
 and settles it for every reader, with `audit` or without.
-A scoped principal settles the failed sign-ins on its own name alone.
+A scoped principal settles its own failed sign-ins and, holding `guests`,
+those of the users it made, alone.
 `404` (`alert_unknown`) for an id that is no open alert of the caller's
 and no open failed sign-in on their own name:
 no line of that id, an alert settled already,

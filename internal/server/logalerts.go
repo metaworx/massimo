@@ -671,6 +671,52 @@ func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) (
 	return s.openAmong(ctx, st, lines)
 }
 
+// scopedAlerts are the alerts a scoped principal gets (AP Apartments v1.5,
+// Block 10, D62-A): its own (ownAlerts) and, where it holds guests, the
+// failed sign-ins on the names of the users it made, each to settle, as
+// logAlerts gives them to a holder of guests (signInRights: the made users
+// alone for a scoped principal). Never the house's alerts or flags, a user
+// it did not make, or a reset of a second factor, which is the audit's line
+// and a scoped principal never holds audit. A limited session whose guests
+// waits for its second factor holds none, as in logAlerts (p.has). A call
+// through an integration, and an integration's user, gets none of the made
+// users' either: the narrower of logAlerts' rules and 10d's. Newest first.
+func (s *Server) scopedAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
+	out, err := s.ownAlerts(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	if !p.named() || !p.has("guests") || p.integration != nil || p.user.IntegrationID != 0 {
+		return out, nil
+	}
+	rights, err := s.signInRightsOf(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	named, err := s.namedLines(ctx, st, time.Time{}, signInKinds...)
+	if err != nil {
+		return nil, err
+	}
+	made := named[:0]
+	for _, line := range named {
+		if rights.manages(&line) {
+			made = append(made, line)
+		}
+	}
+	more, err := s.openAmong(ctx, st, made)
+	if err != nil {
+		return nil, err
+	}
+	for i := range more {
+		more[i].Settle = rights.may(more[i].line)
+		if !slices.ContainsFunc(out, func(a logAlert) bool { return a.ID == more[i].ID }) {
+			out = append(out, more[i])
+		}
+	}
+	slices.SortFunc(out, func(a, b logAlert) int { return cmp.Compare(b.ID, a.ID) })
+	return out, nil
+}
+
 // openAmong are the lines of namedKinds (oldest first) that nobody has
 // settled, as alerts, newest first.
 func (s *Server) openAmong(ctx context.Context, st *store.Store, lines []event) ([]logAlert, error) {
@@ -859,7 +905,7 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 		var err error
 		if p.scoped() {
 			// AP Apartments v1.5, Block 10, part 10d: its own account's alone
-			list, err = s.ownAlerts(r.Context(), st, p)
+			list, err = s.scopedAlerts(r.Context(), st, p)
 		} else {
 			list, err = s.logAlerts(r.Context(), st, p)
 		}
@@ -917,12 +963,15 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	defer s.settleMu.Unlock()
 	p := principalOf(r)
 	var list []logAlert
-	if !p.scoped() {
-		// a scoped principal settles its own account's alone (10d): an alert
-		// of the house is as unknown to it as an id no alert has
-		if list, err = s.logAlerts(r.Context(), st, p); err != nil {
+	if p.scoped() {
+		// a scoped principal settles those of scopedAlerts alone (10d,
+		// D62-A): an alert of the house is as unknown to it as an id no
+		// alert has
+		if list, err = s.scopedAlerts(r.Context(), st, p); err != nil {
 			return err
 		}
+	} else if list, err = s.logAlerts(r.Context(), st, p); err != nil {
+		return err
 	}
 	asked := func(a logAlert) bool { return a.ID == id }
 	i := slices.IndexFunc(list, asked)

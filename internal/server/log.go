@@ -302,15 +302,17 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 
 // ownLog is the page of the log a scoped principal gets: the lines of its
 // own account's open alerts (ownAlerts, which GET /api/v1/me lists as
-// failed_sign_ins), oldest first, as the query asks for them; no other
-// line is read. A cursor beyond the newest id is no 409 here (it would
-// tell the house log's newest id): the page is empty.
+// failed_sign_ins) and, for a maker holding guests, those of the users it
+// made (scopedAlerts; AP Apartments v1.5, Block 10, D62-A), oldest first,
+// as the query asks for them; no other line is read. A cursor beyond the
+// newest id is no 409 here (it would tell the house log's newest id): the
+// page is empty.
 func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery) ([]event, error) {
 	st := s.opts.Store
 	if st == nil {
 		return []event{}, nil
 	}
-	own, err := s.ownAlerts(ctx, st, p)
+	own, err := s.scopedAlerts(ctx, st, p)
 	if err != nil {
 		return nil, err
 	}

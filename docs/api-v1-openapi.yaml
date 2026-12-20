@@ -6440,7 +6440,8 @@ paths:
       x-mode: filtered
       description: |
         A scoped principal gets its own account's lines alone (its failed
-        sign-ins, as GET /api/v1/me lists them), no room's line.
+        sign-ins, as GET /api/v1/me lists them, and for a maker holding
+        guests those of the users it made), no room's line.
         Every Cube's log at once, as GET /api/v1/cubes/{sn}/log gives one
         Cube's: the same parameters and events, each Cube's event with the
         Cube's serial number in cube_serial, the server's own once and
@@ -6494,8 +6495,9 @@ paths:
       x-capability: read
       x-mode: filtered
       description: |
-        A scoped principal gets the failed sign-ins on its own name alone,
-        each to settle.
+        A scoped principal gets the failed sign-ins on its own name, and
+        for a maker holding guests on the names of the users it made, each
+        to settle, and no other alert.
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
@@ -6549,8 +6551,8 @@ paths:
       x-capability: read
       x-mode: filtered
       description: |
-        A scoped principal settles the failed sign-ins on its own name
-        alone; any other id is 404 alert_unknown.
+        A scoped principal settles those failed sign-ins alone (its own
+        and its made users'); any other id is 404 alert_unknown.
         The open alert of that line among the signed-in user's alerts, of
         a kind that no later event and no end settles, or a command, an
         unconfirmed write or a wall_reset, whose counterpart may never
