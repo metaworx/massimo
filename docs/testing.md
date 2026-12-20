@@ -2063,3 +2063,10 @@ the kit's waits by what each waits for, and the form of the comment.
   a string with `sleep 0.1` in it.
 - **A wait on the wrong moment** where nothing sleeps:
   a step that runs before the state it needs.
+- **A shell that a test signals** waits for the test in reads of a second,
+  not in one long `read -t`:
+  a signal that reaches bash just before a read blocks is seen only when that read ends,
+  so the shell's trap would run late by the whole wait
+  (`slotWaits` in `tools/app-emulator/scripts_test.go`).
+  A read for data the test writes to a fifo loses nothing:
+  the data stays queued.

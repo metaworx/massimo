@@ -1313,13 +1313,24 @@ func lineFields(out, prefix string) []string {
 // slotWaits ends a slot script that holds both locks: it writes the
 // shell's PID and the slot's lock file to $FAKE_ADB/ready, with 1 where
 // the shell's INT trap is set (0 where INT was ignored as the shell
-// started, which no trap can change), then waits up to 20 s in read, a
-// builtin, so that no child of the shell's is left after it.
+// started, which no trap can change), then waits up to 20 s in reads of
+// 1 s each; read is a builtin, so that no child of the shell's is left
+// after it.
+//
+// The wait is 20 reads of 1 s, not one read of 20 s: bash's handler of a
+// trapped signal only sets a flag, which read looks at before it blocks
+// and not at the same moment, so a signal that reaches bash just before
+// the read blocks is seen only when that read ends. A test that signals
+// the shell as soon as it sees ready would then find its trap run only
+// after the whole wait; in slices, a trapped signal waits one at most.
+// The traps' own reads wait for data the test writes, which stays in the
+// fifo until they read it, so they lose nothing and stay one read.
 const slotWaits = `mkfifo "$FAKE_ADB/fifo"
 exec 7<>"$FAKE_ADB/fifo"
 echo "$$ $slot_lock $(trap -p INT | grep -c 'exit 130' || true)" >"$FAKE_ADB/ready.tmp"
 mv "$FAKE_ADB/ready.tmp" "$FAKE_ADB/ready"
-read -r -t 20 -u 7 || true
+i=0
+while [ $((i += 1)) -le 20 ]; do read -r -t 1 -u 7 && break; done
 echo "not stopped"
 `
 
