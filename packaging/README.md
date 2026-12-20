@@ -1161,7 +1161,11 @@ an APK, a sum, a signer or a field that is not right,
 an address or a request a client must not be given,
 a stale or future-dated index, a link, a `SHA256SUMS` the rolling key did not sign,
 a keystore that is not the committed certificate's,
-and any key, certificate or release key of the numbered repository.
+any key, certificate or release key of the numbered repository,
+and a certificate issued again over the numbered repository's key
+(the public key is compared as well as the certificate),
+and an index that holds what the releases do not carry,
+with no release file newer than it (below).
 What only warns is a DRIFT, with exit status 0, nothing signed and nothing written:
 the index passed every check, and the releases are not what it was made from,
 since a newer push replaced an APK in between.
@@ -1171,6 +1175,25 @@ or the rule keeps other builds of those now there.
 A drift is looked for after the tamper checks,
 so that a bad index is never passed off as a late one,
 and only what the releases name now is signed.
+Two rules keep the one from passing for the other.
+The releases moved on only where one of their files,
+a `SHA256SUMS` or an APK of either release, is newer than the index's own timestamp
+(`entry.json`'s) less ten minutes for the clocks.
+Where none is, the releases are what they were when the index was made,
+and an index that does not hold what they carry is a tamper,
+however genuine each of its builds is:
+an index of an older build, of the devel build alone while the nightly's is live,
+or with a build dropped.
+And the other flavour's `rolling` job replaces the files of its release one by one,
+outside the signing group, so that a read can meet a release half replaced
+(the new APK with the old `SHA256SUMS`, the new `SHA256SUMS` with the old signature).
+A check of the releases that fails is therefore made again once,
+after `FDROID_RACE_WAIT` seconds (60; the tests set it by a `sleep` of their own),
+and fails the job only where it fails again
+with the files of the two releases (name, id and time of each)
+unchanged since before the first read.
+Where it passes the second time, or the files changed, it is a drift:
+the releases were being replaced.
 The signing step attaches the index only where `sign.sh` wrote one.
 A tamper fails the job and stops no deploy:
 the site keeps the signed index the release held before,
@@ -1225,7 +1248,11 @@ written after the checks, like the numbered one's)
 and its part of the page `/fdroid/`,
 between `BEGIN ROLLING` and `END ROLLING` in `packaging/site/fdroid.html`.
 Where the site has no rolling repository that part is dropped with its markers,
-so that the site is the numbered one as it was, file for file.
+so that `/fdroid/` and the repository's files are the numbered ones
+as they were, file for file.
+The home page `index.html` is not:
+it carries one sentence about the rolling repository's certificate
+(`docs/fragments/_trust.md`) even where the site has no rolling repository.
 The checks are the numbered repository's, the same functions under the rolling profile:
 the certificate for the two jars,
 the one package `ch.metaworx.massimo.nightly` in both indexes,
@@ -1243,13 +1270,36 @@ Such a fault is no release or asset yet, a listing that fails, a check that fail
 no certificate committed yet, or no numbered repository on the site.
 A fault of the numbered repository still fails the build, as before.
 
+**Known limits.**
+- A numbered release cut from `maint/0.18` or `maint/0.17` deploys the site from that line's own tree,
+  which has no rolling support:
+  the rolling repository and its page are then off the site
+  until the next devel or nightly run on `main` deploys it again.
+  The repository's files on GitHub are untouched in the meantime,
+  and F-Droid's app keeps the last index it has.
+- A signing job still pending in the group `fdroid-rolling` is cancelled when a newer one queues,
+  since GitHub keeps one waiting job per group.
+  The run can show it as cancelled; the next run indexes both releases.
+- The numbered site stays the numbered one, file for file,
+  in `/fdroid/` and in the repository's files;
+  the home page `index.html` carries one sentence about the rolling certificate
+  even where the site has no rolling repository.
+- Block 23's gaps are open still:
+  the index's `minSdkVersion`, `maxSdkVersion`, permissions, `nativecode` and `added`
+  are not compared with the APK,
+  and an index of an older genuine pair of builds is refused as a tamper
+  only by the rule above (no release file newer than the index);
+  where one is newer, it is a drift, which signs nothing.
+
 `test-rolling.sh` (`make fdroid-rolling-test`) tests the repository
 with throwaway keys, small APKs made and signed in the test and a `gh` of its own:
 the table of versionCodes, what `publish.sh` and `sign.sh --kind rolling` refuse as tamper
-and what they only warn of as drift, and the signed result read back.
+and what they only warn of as drift, the half replaced release read again after a wait,
+and the signed result read back.
 `test-rolling-site.sh` (`make fdroid-rolling-site-test`) tests the site built with both repositories,
 in both languages, and each fault that leaves the rolling one out.
-CI runs both once, on trixie, in the Debian package job, after `test.sh`.
+CI runs both once, on trixie, in the Debian package job, after `test.sh`,
+with fdroidserver installed once into a virtual environment that the three tests share (`FDROID_VENV`).
 `packaging/rolling_fdroid_test.go` and `packaging/rolling_fdroid_site_test.go`
 hold the workflows' jobs, conditions and wiring.
 
