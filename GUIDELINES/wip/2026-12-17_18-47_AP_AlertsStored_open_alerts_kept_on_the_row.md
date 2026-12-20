@@ -1,4 +1,4 @@
-# AP AlertsStored v1.0: Open alerts kept on the row
+# AP AlertsStored v1.1: Open alerts kept on the row
 
 ## TL;DR
 
@@ -17,9 +17,9 @@ and the list reads only the open rows.
 - timed alerts (`ends`), the person's settle and who may settle or see an
   alert stay as they are
 - a migration with a down part, a backfill that runs the current rules once
+- ships in 0.20, not in 0.19 nor in a maintenance branch (D1-A to D4-A taken)
 - nothing is built before the owner says `EXEC`; the whole Go suite is CI's
-- open: D1 (where the state lives), D2 (the settle scan goes),
-  D3 (downgrade and restore), D4 (does the answer page)
+- open: D5 (the migration's number)
 
 ### Blocks
 
@@ -39,7 +39,35 @@ It can, by the code (Analysis).
 The owner has said what is wanted (the list must not forget an open alert),
 not how; the options below are the plan's.
 
+### Decided at v1.1
+
+The owner, 2026-12-17: D1-A, D2-A, D3-A and D4-A, as recommended below.
+Release (the owner, 2026-12-20): 0.20.
+The change touches the store, so it is no fix for 0.17, 0.18 or the 0.19 line,
+and nothing of it goes to a maintenance branch.
+Its migration then belongs to 0.20, not to 0.19's block (02xx) that v1.0 named;
+the rule is D5, new.
+
+- **D5.
+  Which number does the migration take?**
+  - **A (recommended).**
+    The 0.20 migrations start a block of their own after Apartments' 03xx: 04xx,
+    and this plan's migration is the first, 0400.
+    The blocks so far are one per release line (01xx for 0.18, 02xx for 0.19,
+    03xx for Apartments), and a block of its own keeps 0.20's numbers apart
+    from branches that are still open on the lower ones.
+  - B.
+    The next free number after the highest on `main` when Block 1 is built.
+  - C.
+    Another block, which the owner names.
+  - The rule of the blocks is written in no tracked document but plans (AP
+    MobileApp and AP SecondFactor mention it in passing); `docs/store.md`
+    names only "0.19's block".
+  - Block 1 waits for the answer to D5 and for `EXEC`.
+
 ### Asked at v1.0
+
+Asked at v1.0 and taken at v1.1 (D1-A, D2-A, D3-A, D4-A):
 
 Each with its recommendation first.
 
@@ -241,7 +269,7 @@ What the code already has that the plan uses:
 indexes on `cube_id`, `(cube_id, time)`, `(cube_id, kind)`, `(cube_id, source)`,
 `(cube_id, serial)`, the partial `log_cube_warn` (`cube_id`, `level >= 4`), the
 users and the command.
-The last migration on `main` is 0203,
+The last migration on `main` when this was read is 0203,
 the fourth of 0.19's block (02xx). 0202 is the last that raised `min_reader` (to
 202); 0203 is additive and keeps it.
 The rules of the next migration are `docs/store.md`, "Migrations": a migration
@@ -317,11 +345,13 @@ windows and darwin, and `GUIDELINES/shared/tools/check`; the whole Go suite,
 the race run and the cross builds are CI's.
 Each new test is seen failing before its change.
 A shipped-code commit carries its CHANGELOG fragment
-(`CHANGELOG.d/0.19/<Heading>/<slug>.md`,
+(`CHANGELOG.d/<line>/<Heading>/<slug>.md`,
 one bullet of at most 3 lines wrapped at 73),
 so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
-The migration's number is the next free one on `main` when the block is
-built (0204 today); the numbers below are that proposal.
+The migration's number is open (D5; 0400 under D5-A, written below as `<N>`),
+and it is of 0.20's block.
+A fragment goes under the release line `main` has when the block is built,
+0.20 (`CHANGELOG.d/<line>/`).
 
 ### Block 1: Store
 
@@ -329,10 +359,10 @@ built (0204 today); the numbers below are that proposal.
   written in the transaction of the line that settles it,
   and existing rows are brought to the same state (D1-A, D3).
 - **Store** (`internal/store/`):
-  - `migrations/0204_log_settled.sql`:
+  - `migrations/<N>_log_settled.sql`:
     `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
-    `-- min_reader: 204` under D3-A (`202` under B or C);
-    `0204_log_settled.down.sql` drops the index and the column,
+    `-- min_reader: <N>` under D3-A (`202` under B or C);
+    `<N>_log_settled.down.sql` drops the index and the column,
     and its header names what it loses;
     `migrations/store.sql` follows (`TestStoreSQL`).
   - `events.go`:
@@ -353,9 +383,10 @@ built (0204 today); the numbers below are that proposal.
     of `log` is read first, and the test says which of its columns it carries).
 - **Tests** (`internal/store/`, a fake settler):
   - migrating an empty file, and a file at every earlier version, to the latest;
-    an older reader (D3-A: a binary for 203 refuses the file, naming `massimo
-    store downgrade`); the raising migration's down part, from the binary and
-    from the file (`TestRaisingMigrationsHaveDownParts`, `downgrade_test.go`);
+    an older reader (D3-A: a binary of an earlier schema refuses the file,
+    naming `massimo store downgrade`); the raising migration's down part,
+    from the binary and from the file (`TestRaisingMigrationsHaveDownParts`,
+    `downgrade_test.go`);
   - a settling line's row and the settle of the rows it names commit together,
     and a failed batch leaves neither;
   - a row written with no settler is open; `InsertEvent` of the command line's
@@ -368,10 +399,10 @@ built (0204 today); the numbers below are that proposal.
     and from one after it, leaves the right state.
 - **Documents:**
   `docs/store.md` (section 5's `log` table,
-  "Migrations" for 0204 with its `min_reader` and its down part,
+  "Migrations" for <N> with its `min_reader` and its down part,
   "Restore by scope" for the backfill and the watermark).
 - **CHANGELOG:**
-  `CHANGELOG.d/0.19/Changed/claude-alertsstored-row.md`:
+  `CHANGELOG.d/<line>/Changed/claude-alertsstored-row.md`:
   the log keeps whether a warning is settled (a store change,
   the schema raises `min_reader` under D3-A, which the bullet says).
 - **Commit:**
@@ -419,7 +450,7 @@ built (0204 today); the numbers below are that proposal.
   `docs/api-v1.md` ("GET /api/v1/log/alerts": `limit`, `before`, `more`),
   `docs/api-v1-openapi.yaml`, `docs/ui.md`.
 - **CHANGELOG:**
-  `CHANGELOG.d/0.19/Fixed/claude-alertsstored-no-scan.md`:
+  `CHANGELOG.d/<line>/Fixed/claude-alertsstored-no-scan.md`:
   an older open alert no longer drops out of the alert list after a flood of
   warnings, and a settled one no longer stays open behind a busy kind.
 - **Commit:**
@@ -458,27 +489,27 @@ whichever merges second merges `main`.
 
 ### Open points
 
-None beyond D1 to D4, with their recommendations above.
+D5 only, with its recommendation above.
 The settings row `log.settled_through` and the name of the migration are
 proposals a builder may improve, and says so in the pull request.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.0`
+The plan: `chore(aps): +AlertsStored v1.1`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.0, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.1, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
 state.
 
 Key changes:
-- internal/store/migrations/0204_log_settled.sql: the column and the index
+- internal/store/migrations/<N>_log_settled.sql: the column and the index
   of the open rows; min_reader raised, with a down part
 - internal/store/events.go: the settler runs in the writer's transaction;
   the open rows can be read by their index
@@ -492,3 +523,8 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.0 (2026-12-17): the first revision, by `PLAN+`, from the evaluation after
   the merge of #766.
   Three blocks; D1 to D4 asked, each with its recommendation first.
+- v1.1 (2026-12-20): by `PLAN+`, the owner's D1-A, D2-A,
+  D3-A and D4-A (2026-12-17); release 0.20,
+  nothing to a maintenance branch (2026-12-20).
+  The migration's number is open: D5 asked, 0400 recommended.
+  Nothing is built before the owner answers D5 and says `EXEC`.
