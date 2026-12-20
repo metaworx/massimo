@@ -125,8 +125,5 @@ export function askTrust({ url, old, fresh, ca, from, trusted }: TrustSheet): Pr
   });
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { initFingerprintSheet });
-// PERMANENT: the tests call it by its name (D37-A; test_connect_logic.py).
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { keyForm });

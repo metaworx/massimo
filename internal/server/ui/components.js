@@ -3,7 +3,7 @@
 
 // The Massimo web UI, components: the pieces the plain scripts build
 // with, each a function that returns an element or fills one, for the
-// connect page (connect.js), the sign-in's plain code (login.js), the
+// connect page (ui/src/connect/), the sign-in's plain code (login.js), the
 // week programme's kit (config.js) and app.js' help; and what the parts
 // call of the page's (the menus' placing, a copy, a bubble, a message at
 // the page's foot, a sign's blinking, a result line); and the OPAQUE client's loading, which
@@ -688,7 +688,7 @@ function downloadBlob(name, blob) {
 // --- the OPAQUE client (docs/api-v1.md, "The sign-in by OPAQUE") ---------
 //
 // What the sign-in (login.js) and the connect page's password ask
-// (connect.js, AP MobileApp D162-A) share of the vendored client.
+// (ui/src/connect/password.ts, AP MobileApp D162-A) share of the vendored client.
 
 // opaqueLoad is the vendored OPAQUE client (ui/vendor/opaque.js,
 // @serenity-kit/opaque), imported when a sign-in or a password first

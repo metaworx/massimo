@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.37.0)
+# {{project_name}} — Project Contract (v1.38.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -264,7 +264,8 @@ the ones an agent trips over most come first:
     the rooms' actions (`rooms.js`, `tiles.js`);
     the week programme editor (`week-program.js`) and its kit (`config.js`);
     the toast and the service worker (`notify.js`, `notifytext.js`, `sw.js`);
-    and the connect page (`connect.js`),
+    and the connect page (`src/connect/`, the typed modules of its bundle,
+    `connect-parts.js`, which `connect.html` loads after `i18n.js` and `components.js`),
     which clones the `<template>`s of `connect.html`.
     A plain script builds an element with the builders of `components.js`
     and writes no copy of one (the week programme editor's own inputs

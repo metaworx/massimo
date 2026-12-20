@@ -9,8 +9,8 @@
  * of a probe, the link an intent carried, the bridge's calls (docs/app.md,
  * "The calls of the connect page"; the names are Origins.kt's connectCalls),
  * and the model of the page, conn (state.ts). The types are the shapes the
- * plain script connect.js used all along, written down; a field the app
- * leaves out of an older version is optional.
+ * script connect.js used all along (which these modules replaced), written down; a field the app leaves out of an
+ * older version is optional.
  */
 
 import type { CodeGiven } from "../shared/host";
@@ -308,7 +308,7 @@ export interface FoundServer {
   node: string;
 }
 
-/** What the plain code holds of the row of page links it mounted (MassimoParts.pageLinks). */
+/** What the page holds of the row of page links it mounted (MassimoParts.pageLinks). */
 export interface LinksHandle {
   show: (current: string, settings: boolean) => void;
 }
@@ -374,36 +374,57 @@ declare global {
   }
 }
 
-/** What MassimoParts.confirm asks (the entry's Confirmation, src/connect.tsx, which no file of this region may import). */
+/** What MassimoParts.confirm asks. */
 export interface Confirmation {
+  /** The question. */
   text: string;
+  /** The label of the button that goes on. */
   yes: string;
+  /** The label of the other button, Cancel where not given: "Stay" for the unsaved settings' question. */
   no?: string;
+  /** Gives the other button the focus as the box opens, in the place of the one that goes on. */
   focusNo?: boolean;
+  /** "normal" where not given, "warning" or "error" (Kind of shared/question.tsx). */
   kind?: Kind;
+  /** What the button that goes on does: it turns until the promise returned has settled, and the box then goes. */
   onYes: () => unknown;
+  /** Told once the box has gone without it: Cancel, Escape, a click outside, another box. */
   onNo?: () => void;
 }
 
-/** What MassimoParts.takeOn is given (the entry's TakeOnProps): the form's number, the id of the server answering, and what Take on does. */
+/** What MassimoParts.takeOn draws. */
 export interface TakeOnArgs {
+  /** Numbers the form's ids: one page holds the take-on of more than one server. */
   n: number;
+  /** The id of the server answering, which the user types to take it on. */
   node: string;
+  /**
+   * Takes the server on, called with the id typed once it is the id; where it fails the form says why under the
+   * field, with the error's message. taken tells the form that the app has taken it, which empties the field and
+   * the line, before the page reads the list again.
+   */
   onTake: (node: string, taken: () => void) => Promise<void>;
 }
 
-/** What MassimoParts.facts draws, a fact each (the entry's InfoFact). */
+/** A fingerprint a fact shows: it copies itself, its class (cls) on its own element, its copy named name. */
+export interface FingerprintFact {
+  cls: string;
+  name: string;
+}
+
+/** What MassimoParts.facts draws, a fact each: the name, the value (a text, the fingerprint itself with fingerprint), whether it is monospaced, a class its value takes. */
 export interface InfoFact {
   name: string;
   value: string;
   mono?: boolean;
   cls?: string;
-  fingerprint?: { cls: string; name: string };
+  fingerprint?: FingerprintFact;
+  /** A value that copies itself on a tap, its copy named after the value, so that the name holds the text shown. */
   copy?: { cls: string };
 }
 
 /**
- * The parts the connect page's plain code calls on window.MassimoParts, which index.ts types for the web page: the
+ * The parts the connect page's modules call on window.MassimoParts, which index.ts types for the web page: the
  * connect page's bundle registers its own beside the shared ones (connect.tsx, register). A part the page's moved code
  * calls is typed here by name as the moved code needs it.
  */

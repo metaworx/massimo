@@ -7,7 +7,7 @@
      Info, the server's version and id and its certificate, the password
      asked again for Store login, the app's own settings,
      and the server on the
-     phone, through the app's bridge window.massimo (connect.js). The
+     phone, through the app's bridge window.massimo (src/connect/). The
      server serves it at ui/connect.html, the app its own copy of ui/;
      <base> makes its URLs resolve as the page at / resolves them, and
      the policy is in a meta element for the app's copy, which is served
@@ -88,7 +88,7 @@
   <div class="brand"><h1 class="brand-name" data-brand><span class="brand-word"><span class="brand-initial">M</span><span class="brand-rest">assimo</span></span></h1></div>
   <!-- the list's ☰ at the logo's right, where a server's page has its ☰:
        the shared menu (src/connect/listmenu.tsx, MassimoParts.menu), drawn by
-       connect.js initMenu and renderMenu into this slot: the app's version
+       src/connect/app.ts initMenu and list.ts renderMenu into this slot: the app's version
        where the bridge gives it (about), a rule, Sign out of all where
        there is a server, Forget all stored credentials where a login is
        kept, Exit where the app has it, and no button where it holds
@@ -101,10 +101,10 @@
 
   <section id="servers" class="tile section-card hidden" aria-labelledby="servers-h">
     <header class="tile-head">
-      <!-- the page links in the title's place: Servers, Add server and Settings (connect.js renderPages, src/connect.tsx), the page shown below; the title stays for a screen reader, and for the order of the headings -->
+      <!-- the page links in the title's place: Servers, Add server and Settings (src/connect/pages.ts renderPages, src/connect.tsx), the page shown below; the title stays for a screen reader, and for the order of the headings -->
       <h2 id="servers-h" class="page-links-title" data-i18n="connect.servers">Servers</h2>
       <div id="page-links" class="page-links"></div>
-      <!-- ↻ with Servers alone; pulling the list down in the app does what it does (connect.js onBridgeEvent, refresh) -->
+      <!-- ↻ with Servers alone; pulling the list down in the app does what it does (src/connect/start.ts onBridgeEvent, refresh) -->
       <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" data-tip="Check every server again" aria-description="Check every server again" data-i18n-attr="aria-label:connect.probeAgain data-tip:connect.probeAgainTitle aria-description:connect.probeAgainTitle">↻</button>
     </header>
     <div id="servers-body" class="section-body">
@@ -116,7 +116,7 @@
   <!-- the page of the Add server link: the first page while the list is
        empty, else shown until a server is added or another page is chosen;
        its address field takes no focus, so that a phone's keyboard stays
-       closed (connect.js showPage) -->
+       closed (src/connect/pages.ts showPage) -->
   <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd">
     <div class="section-body">
       <h3 class="connect-sub" data-i18n="connect.found">On this network</h3>
@@ -135,7 +135,7 @@
     </div>
   </section>
 
-  <!-- the page of the Settings link, the app's own settings (connect.js
+  <!-- the page of the Settings link, the app's own settings (src/connect/pages.ts
        showPage): the appearance of the list and of every server's page
        set to "as the system" -->
   <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp">
@@ -167,7 +167,7 @@
 
 <!-- The messages at the page's foot (components.js showToast), the markup
      of partials/toast.html, which only the page at / is assembled from:
-     what an action on the list or the add form came to (connect.js say).
+     what an action on the list or the add form came to (src/connect/state.ts say).
      Outside #page-root, as there: they stay above the page and its dialogs. -->
 <div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 
@@ -182,7 +182,7 @@
   <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
 </dialog>
 
-<!-- The move sheet (connect.js askMove, H7-move: A): a saved server found
+<!-- The move sheet (src/connect/move.ts askMove, H7-move: A): a saved server found
      at another LAN address, which its pinned certificate does not prove
      its own, takes it only at Use it. -->
 <dialog id="move-dialog" aria-labelledby="move-title">
@@ -191,7 +191,7 @@
   <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
 </dialog>
 
-<!-- The question before a server is added by a link (connect.js askLink, AP
+<!-- The question before a server is added by a link (src/connect/link.ts askLink, AP
      ServerTrust, "The link and its code"): a link comes from anyone, so
      the app always asks, with the name and the addresses as the link gives
      them. -->
@@ -213,7 +213,7 @@
      factor for a user who has one; the one-time code of a user without a
      password; a sign-in through a provider, which the app cannot make, to
      sign out and in again; or who can give the user a password. Cancel,
-     Close, Escape and Back keep nothing (connect.js askPassword). It is
+     Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
 
@@ -221,7 +221,7 @@
      fingerprint first where a login is kept, a long press or the row's ⋯
      (.server-head, drawn by MassimoParts.serverHead, src/connect/serverhead.tsx)
      opens its menu: the server opened or signed in at its card, Sign out,
-     Forget login, its settings at a tab, Remove (connect.js serverRow);
+     Forget login, its settings at a tab, Remove (src/connect/list.ts serverRow);
      its badges say what the probe found and who the app is signed in as
      there. -->
 <template id="tpl-server">
@@ -230,15 +230,14 @@
   </li>
 </template>
 
-<!-- A server discovery found that is not in the list (connect.js foundRow). -->
+<!-- A server discovery found that is not in the list (src/connect/found.ts foundRow). -->
 <template id="tpl-found">
   <li class="found-server"><span class="found-name"></span><span class="found-where mono muted small"></span><button type="button" class="found-add" data-i18n="connect.addButton">Add</button></li>
 </template>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>
-<!-- the shared floating box and its confirmation, MassimoParts.confirm (src/connect.tsx), which make ui bundles -->
+<!-- the page itself, src/connect.tsx and src/connect/, with the shared parts it draws with (MassimoParts.confirm and the rest), which make ui bundles; it starts as the document is read -->
 <script src="ui/connect-parts.js"></script>
-<script src="ui/connect.js"></script>
 </body>
 </html>

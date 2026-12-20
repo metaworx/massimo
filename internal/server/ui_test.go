@@ -45,14 +45,20 @@ func TestUIServed(t *testing.T) {
 	// The apps' connect page is a page of its own, with the server's
 	// policy and its own for the app's copy (docs/app.md).
 	code, ct, connect := get("/ui/connect.html")
-	if code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(connect, `<script src="ui/connect.js">`) ||
+	if code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(connect, `<script src="ui/connect-parts.js">`) ||
 		!strings.Contains(connect, `<base href="../">`) || !strings.Contains(connect, `http-equiv="Content-Security-Policy"`) {
 		t.Fatalf("GET /ui/connect.html: %d %s %q", code, ct, connect[:min(80, len(connect))])
 	}
-	// It loads its bundle before its script, which calls it, and holds the
-	// symbols a confirmation draws its marks with (ui/src/connect.tsx).
-	if at, script := strings.Index(connect, `<script src="ui/connect-parts.js">`), strings.Index(connect, `<script src="ui/connect.js">`); at < 0 || at > script {
-		t.Errorf("ui/connect.html does not load ui/connect-parts.js before ui/connect.js")
+	// Its page is its bundle (ui/src/connect.tsx and ui/src/connect/), loaded
+	// after the two plain scripts it calls, i18n.js and components.js, and
+	// with no script of the web page, and it holds the symbols a confirmation
+	// draws its marks with.
+	var loaded []string
+	for _, m := range regexp.MustCompile(`<script src="(ui/[^"]+\.js)"`).FindAllStringSubmatch(connect, -1) {
+		loaded = append(loaded, m[1])
+	}
+	if want := []string{"ui/i18n.js", "ui/components.js", "ui/connect-parts.js"}; !slices.Equal(loaded, want) {
+		t.Errorf("ui/connect.html loads %v, want %v", loaded, want)
 	}
 	for _, symbol := range []string{"mark-warn", "mark-x"} {
 		if !strings.Contains(connect, `<symbol id="`+symbol+`"`) {
@@ -207,7 +213,6 @@ func TestUIServed(t *testing.T) {
 // uiScriptsOffPage are the scripts embedded that the page at / does not
 // load, each with where it is loaded instead.
 var uiScriptsOffPage = map[string]string{
-	"ui/connect.js":       "the apps' connect page, ui/connect.html",
 	"ui/connect-parts.js": "the apps' connect page, ui/connect.html",
 	"ui/sw.js":            "the service worker, served at /sw.js",
 }
@@ -233,8 +238,9 @@ func assembledPage(t *testing.T) []byte {
 
 // uiPageScripts are the pages of the UI other than the one at /, each
 // with the script that alone looks up its ids; every other script looks
-// up the ids of the page at /.
-var uiPageScripts = map[string]string{"ui/connect.html": "ui/connect.js"}
+// up the ids of the page at /. The connect page's is its bundle, which the
+// test reads in its sources, the bundle being minified.
+var uiPageScripts = map[string]string{"ui/connect.html": "ui/connect-parts.js"}
 
 // pageIDs are the ids of a page, each there once.
 func pageIDs(t *testing.T, name, page string) map[string]bool {
@@ -341,10 +347,6 @@ func TestUIPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		idsOf[script] = pageIDs(t, name, string(b))
-		if name == "ui/connect.html" {
-			// the connect page's bundle holds the sections moved out of its script (AP AppPages v2.1, Block 23), so that it looks up this page's ids too
-			idsOf["ui/connect-parts.js"] = idsOf[script]
-		}
 		if !strings.Contains(string(b), `<script src="`+script+`">`) {
 			t.Errorf("%s does not load %s", name, script)
 		}
@@ -400,8 +402,8 @@ func TestUIPage(t *testing.T) {
 		`"[data-help]"`: "the help slots of the cards' heads, the skeleton's (app.js initHelpSlots)",
 	}
 	for _, f := range scripts {
-		if uiBundles[f] || f == "ui/connect.js" {
-			continue // a bundle, and the connect page's script, whose page has no region of the parts
+		if uiBundles[f] {
+			continue // a bundle: the connect page's page has no region of the parts
 		}
 		for i, line := range jsCode(fileLines(t, f)) {
 			for _, m := range wholePage.FindAllStringSubmatch(line, -1) {

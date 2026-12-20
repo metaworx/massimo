@@ -125,7 +125,7 @@ def wait_state(page, name, text):
 
 
 # Every server of the list probed, the latest probe of each answered
-# (connect.js probeServer): what the page does once the probes at its
+# (ui/src/connect/probe.ts probeServer): what the page does once the probes at its
 # start have run (sayUnreachable) is done by then.
 ALL_PROBED = "conn.servers.length > 0 && conn.servers.every((s) => !!conn.probes[s.id] && conn.probes[s.id].state !== 'probing')"
 
@@ -4220,7 +4220,7 @@ def test_connect_store_login_says_a_code_taken_is_used(new_context, case, watch,
     ask.locator("button[type=submit]").click()
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
 
-    # the dialog asked again for the same server, as a second Store login asks (askPassword of connect.js), with the code the server
+    # the dialog asked again for the same server, as a second Store login asks (askPassword of ui/src/connect/password.ts), with the code the server
     # took a moment ago
     page.evaluate("([id, url, params]) => { askPassword(id, url, params); }", ["s1", HOME_TLS, {"user": name, "way": "password"}])
     assert wait_until(page, ASK_OPEN, 5), "the password asked again"

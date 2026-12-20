@@ -47,7 +47,3 @@ export async function initCore() {
     renderCore({ running: false, error: e.message });
   }
 }
-
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { renderCore, initCore });

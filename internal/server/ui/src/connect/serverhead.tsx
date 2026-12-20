@@ -9,8 +9,8 @@
  * had its ⋯ alone from Block 12 (AP AppPages v1.2): the servers icon (decorative,
  * with no name for a screen reader, which reads the name first), the
  * name, the address under it and the badges, all in ONE button that opens
- * the server, and the shared Dots beside it, right-most. The plain script
- * (connect.js) calls MassimoParts.serverHead(host, actions) with the row's
+ * the server, and the shared Dots beside it, right-most. The page's list
+ * (list.ts) calls MassimoParts.serverHead(host, actions) with the row's
  * slot .server-head, which gives it a handle: show(state) says what the
  * head holds for the server now (its name, address, badges and what the ⋯
  * holds), button() is the ⋯'s summary (the anchor of the questions asked
@@ -30,7 +30,7 @@
  * session is held and checked (its capabilities, which the app's check of
  * the session kept: D32-A) offers the server's own pages the session may
  * open, as its ☰ lists them (shared/menupages.ts, AP AppPages v1.4, Block
- * 20, F7), each opening the server at that page (server-menu-page-<view>); the plain script's actions do the
+ * 20, F7), each opening the server at that page (server-menu-page-<view>); the page's actions do the
  * rest, a question asked from button(). The classes the Android tests read
  * stay: server-row, server-open (the button), server-menu-btn and
  * server-menu-<item>; server-name and server-where stay for the UI tests and
@@ -71,7 +71,7 @@ export interface ServerHeadState {
   capabilities: string[] | null;
 }
 
-/** What its items do; each is told the handle's run where it shows work, through the plain script. */
+/** What its items do; each is told the handle's run where it shows work, through the page's modules. */
 export interface ServerHeadActions {
   /** A tap on the row's button: the server opened, not through run. */
   tap: () => void;
@@ -92,7 +92,7 @@ export interface ServerHeadActions {
   leaveTo: () => (HTMLElement | null | undefined)[];
 }
 
-/** What the plain code holds of the head it mounted. */
+/** What the page's modules hold of the head it mounted. */
 export interface ServerHeadHandle {
   show: (state: ServerHeadState) => void;
   /** The ⋯'s summary; null once it is taken away. */

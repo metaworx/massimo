@@ -127,7 +127,3 @@ export async function exitApp() {
     say(e.message, { kind: "error" });
   }
 }
-
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { initApp, initMenu, initVersion });

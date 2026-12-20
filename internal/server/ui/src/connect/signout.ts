@@ -179,7 +179,3 @@ export function forgetAll() {
     say(text, { kind: "warning" });
   } });
 }
-
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { signOutAll, forgetAll });

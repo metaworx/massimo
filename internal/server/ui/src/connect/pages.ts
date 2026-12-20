@@ -85,8 +85,5 @@ export function showPage(view: string | null) {
   if (now === "add") search();
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { initPages });
-// PERMANENT: the tests call these by their names (D37-A; test_connect.py, test_connect_logic.py); the plain rest reads them too.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { firstPage, pageNow, showPage });

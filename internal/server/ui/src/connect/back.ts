@@ -97,7 +97,3 @@ export function initBack() {
   const parts = window.MassimoParts;
   if (parts && typeof parts.watch === "function") parts.watch(syncBack);
 }
-
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { syncBack, onBack, initBack });

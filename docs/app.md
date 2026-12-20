@@ -15,7 +15,9 @@ whose contract is this document.
 
 ## The connect page
 
-`internal/server/ui/connect.html` with `connect.js`,
+`internal/server/ui/connect.html` with its bundle `connect-parts.js`,
+made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
+(typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
 A browser sees it without the bridge and says so:
@@ -380,13 +382,13 @@ the language is the phone's, as `auto` is in a browser.
 
 ### A confirmation on the connect page
 
-The page loads `ui/connect-parts.js` before `connect.js`:
-the web UI's floating box and its confirmation
-(`ui/src/shared/`, docs/ui.md, "How the page is built"),
+The page's code is one bundle, `ui/connect-parts.js`:
+its own modules (`ui/src/connect/`) and the web UI's floating box and its
+confirmation (`ui/src/shared/`, docs/ui.md, "How the page is built"),
 bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page,
 and by the app's Gradle build, which runs the bundler before it copies the files
 (AP Dropdowns v1.2, Block 6).
-The page's script reaches it as `window.MassimoParts.confirm(from, question)`:
+The page's modules reach it as `window.MassimoParts.confirm(from, question)`:
 a box under `from`, an element of the page, which stays where it is,
 its right edge with that of `from`, with Cancel and the action.
 The action gets the focus where that is on `from`,
@@ -466,7 +468,7 @@ Drawn again with another `node` the form keeps what is typed;
 
 Another entry, `toast`, is the messages at the page's foot (`shared/toast.ts`;
 AP UiCleanup): the list is drawn into the page's `#toasts`,
-and the script reaches it through `showToast` of `components.js`
+and the page's modules reach it through `showToast` of `components.js`
 (docs/ui.md, "Toasts").
 
 Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
@@ -519,7 +521,7 @@ the questions are asked from.
 `MassimoParts.connection(host, options)`
 (AP AppPages v1.1, Block 8; `ui/src/connect/connection.tsx`)
 draws a server's settings' row of tabs and Connection's form into `host`,
-an element the page's script made and put in the panel
+an element the page's modules made and put in the panel
 with its head, Login and Info:
 
 - **the tabs** are `Tabs`: the classes `page-link server-tab`, `current` for
@@ -540,7 +542,7 @@ with its head, Login and Info:
   changed follows them), `differs()`, `values()` (the fields, the texts
   trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
 
-The page's script keeps the sections of Login and Info.
+The page's modules (`settings.ts`) keep the sections of Login and Info.
 
 ### A server's row
 
@@ -566,10 +568,11 @@ and the styles.
 **What cannot work together** is said on the row before the server is opened
 (AP AppPages v1.4, Block 22, D30-A): the probe's `app_min` above the app's
 number (`massimo.version`) puts the badge "Update the app" (warn) beside the
-state's, and a feature the app needs (`APP_NEEDS` of `connect.js`, empty until
-the app starts to need one) that `features` lacks puts "This server is too old
-for this app"; Server info says the same in a line (`.server-app-old`,
-`.server-too-old`, the missing features named).
+state's, and a feature the app needs (`APP_NEEDS` of
+`ui/src/connect/probe.ts`, empty until the app starts to need one) that
+`features` lacks puts "This server is too old for this app";
+Server info says the same in a line (`.server-app-old`, `.server-too-old`,
+the missing features named).
 Only a server that answered says it, and a tap still opens the server: the
 message never blocks.
 The server's own page says it too, in the app alone, from the `min` of the

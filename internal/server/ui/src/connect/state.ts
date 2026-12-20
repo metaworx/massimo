@@ -8,9 +8,9 @@
  * AppPages v2.1, Block 23; moved whole from the head of connect.js): the
  * lookup of an element by id, the page's constants, its model conn, what the
  * page last told the app about Back, the app's bridge, a server by its id,
- * whether the bridge has a call, and the messages of an action. The sections
- * that have not moved yet, in connect.js, read these by their names on
- * window (the end of this file).
+ * whether the bridge has a call, and the messages of an action. The other
+ * modules import them; conn and serverById are also on window, which the
+ * tests read (the end of this file).
  */
 
 import type { ToastKind } from "../shared/toastkinds";
@@ -119,11 +119,5 @@ export function takeBack(id: string) {
   delete conn.toast[id];
 }
 
-
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23). The plain script is a classic script
-// that the bundle loads before, and it names these bare.
-// TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { $, SEARCH_MS, DEFAULT_PORT, APPEARANCES, APP_HASH, SETTINGS_HASH, UNREACHABLE_HASH, back, theBridge, can, say });
-// PERMANENT: the tests read conn and call serverById by their names (D37-A; test_connect.py, test_connect_logic.py, the Android
-// tests' conn.*); conn keeps its name.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): Android tests' conn.*.
 Object.assign(window, { conn, serverById });

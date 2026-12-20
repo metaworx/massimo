@@ -6,7 +6,7 @@
  *
  * The apps' connect page's ☰ (AP AppPages v1.1, Block 6): the shared
  * Dropdown, MenuItem and VersionRow, at the logo's right, where a server's
- * page has its ☰. The plain script (connect.js) calls
+ * page has its ☰. The page's app module (app.ts) calls
  * MassimoParts.menu(host, actions) with the slot #list-menu of
  * connect.html's header, which gives it a handle: button() is the ☰'s
  * summary, null where it draws none; show(state) says what the ☰ holds now: the app's version (its
@@ -16,7 +16,7 @@
  * has neither a version nor Exit) draws no button. The ids stay those the
  * tests and the emulator tests read: servers-menu (the details),
  * menu-version, menu-version-sep, menu-sign-out-all, menu-forget-all and
- * menu-exit. A question asked from it is the plain script's
+ * menu-exit. A question asked from it is the page's
  * (MassimoParts.confirm, from the ☰'s summary).
  */
 
@@ -43,7 +43,7 @@ export interface ListMenuActions {
   exit: () => void;
 }
 
-/** What the plain code holds of the ☰ it mounted. */
+/** What the page's modules hold of the ☰ it mounted. */
 export interface ListMenuHandle {
   show: (state: ListMenuState) => void;
   /** The ☰'s summary, where the focus goes back to and the questions are asked from; null where it draws no button. */

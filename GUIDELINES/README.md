@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.37.0)
+# Massimo — Project Contract (v1.38.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -336,7 +336,8 @@ the ones an agent trips over most come first:
     the rooms' actions (`rooms.js`, `tiles.js`);
     the week programme editor (`week-program.js`) and its kit (`config.js`);
     the toast and the service worker (`notify.js`, `notifytext.js`, `sw.js`);
-    and the connect page (`connect.js`),
+    and the connect page (`src/connect/`, the typed modules of its bundle,
+    `connect-parts.js`, which `connect.html` loads after `i18n.js` and `components.js`),
     which clones the `<template>`s of `connect.html`.
     A plain script builds an element with the builders of `components.js`
     and writes no copy of one (the week programme editor's own inputs

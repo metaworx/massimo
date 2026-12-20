@@ -106,6 +106,5 @@ export function serviceURL(svc: { host?: string; tls?: boolean; port?: number | 
   return parseURL((svc.tls ? "https" : "http") + "://" + (host.includes(":") ? "[" + host + "]" : host) + ":" + Number(svc.port) + "/");
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23). PERMANENT, as the tests call them by name
-// (test_connect_logic.py, D37-A): each stays until connect.js is gone and the tests read the modules' own.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP, hasCA, serviceURL });

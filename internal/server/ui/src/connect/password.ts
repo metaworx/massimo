@@ -171,6 +171,5 @@ export function refusalSaid(e: any): string {
   return (e && e.message) || "";
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// PERMANENT until connect.js is gone: the tests call them by name (D37-A; test_connect.py, test_connect_logic.py).
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { askPassword, storeAsked, stepFailed, refusalSaid });

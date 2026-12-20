@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The connect page's logic, ui/connect.js (docs/app.md), held by cases that
+"""The connect page's logic, ui/src/connect/ (docs/app.md), held by cases that
 say what each of its functions answers to what it is given (AP AppPages
-v2.1, Block 23, D34-D). The file is moved into typed modules by later
-commits of the block; these cases pass against today's plain script and,
+v2.1, Block 23, D34-D). The plain script that held them was moved into the
+typed modules, section by section; these cases passed against the script and,
 unchanged, against the modules after each move, so that a move that changes
 what a rule decides fails a named row.
 
@@ -56,7 +56,7 @@ def row(label, args=(), want=None, **conn):
 
 
 def saved(**kw):
-    """A server as the app keeps it (connect.js, `conn.servers`)."""
+    """A server as the app keeps it (ui/src/connect/, `conn.servers`)."""
     return {"id": "s1", "name": "Home", "node": NODE, "lan": LAN, "remote": REMOTE, **kw}
 
 

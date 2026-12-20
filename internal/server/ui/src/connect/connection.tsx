@@ -8,12 +8,12 @@
  * Block 8): the row of tabs, Connection, Login and Info, and Connection's
  * form, drawn by the shared parts, TextField, Select, Switch, FormFooter
  * and Tabs, with a draft of each field against what the app keeps
- * (useDraft). The plain script (connect.js) builds the panel's head and
+ * (useDraft). The page's settings module (settings.ts) builds the panel's head and
  * the sections of Login and Info, makes a host element and calls
  * MassimoParts.connection(host, options), which gives it a handle: what
  * the app keeps now (kept), whether the fields differ from it (differs),
  * what they hold (values), the line under them (say), the tab shown
- * (show) and Login's dot (left). The plain script reaches the page's
+ * (show) and Login's dot (left). The page's modules reach the page's
  * elements by the classes and ids it always did: .server-tab[data-tab],
  * .server-section[data-section] with the class hidden and
  * .server-connection. Remove server is no part of the panel: the row's ⋯
@@ -51,7 +51,7 @@ export interface ConnectionOptions {
   n: number;
   /** The tab shown first: connection, login or info. */
   tab: string;
-  /** A tab was picked: the plain script shows its section (show). */
+  /** A tab was picked: the page's modules show its section (show). */
   pick: (key: string) => void;
   /** Save was pressed with the values valid to send: it settles when the answer is in, Save turning until then. */
   save: () => Promise<void>;
@@ -85,7 +85,7 @@ const trim = (v: string) => v.trim();
 const WORDS = { text: "connect.keptMeanwhile", take: "connect.takeKept" };
 const onOff = (v: boolean) => t(v ? "kept.on" : "kept.off");
 
-/** The signals the plain script's handle writes and Panel reads. */
+/** The signals the page's handle writes and Panel reads. */
 interface Core {
   o: ConnectionOptions;
   kept: Signal<Kept>;

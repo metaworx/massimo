@@ -1403,7 +1403,7 @@ hence `failed_checks_forgotten`.
   they close or give way to another's. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
-- `test_connect_logic.py`, the connect page's logic (`ui/connect.js`),
+- `test_connect_logic.py`, the connect page's logic (`ui/src/connect/`),
   its functions that touch neither the page nor the bridge,
   called by name in the page on `fake_bridge.js`,
   in tables of rows, each its arguments, the `conn` fields it reads

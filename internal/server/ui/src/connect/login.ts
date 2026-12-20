@@ -235,8 +235,5 @@ async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement | null)
   else say(t("login.keepFailed"), { kind: "error" });
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// PERMANENT until connect.js is gone: the tests call them by name (D37-A; test_connect_logic.py).
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { keysLeft, sessionsLeft, hasPending });
-// TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { probed });

@@ -6,7 +6,7 @@
  *
  * A badge, a notice, a value's age, an action's result line and a state's
  * line as parts; the plain code still has its own result line, showResult
- * of components.js, which app.js and connect.js call. An age shows how old
+ * of components.js, which app.js and the connect page's modules call. An age shows how old
  * its value is by the page's minute (minuteNow of shared/clock.ts), which
  * it reads as a signal.
  */

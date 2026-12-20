@@ -211,8 +211,5 @@ export function renderServers() {
   renderPages();
 }
 
-// The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
-// PERMANENT until connect.js is gone: the tests call or read them by name (D37-A; test_connect.py, test_connect_logic.py).
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
 Object.assign(window, { rowBadge, stateBadge, shownName, byName, rowMenuState, shownDown, renderMenu, renderServers });
-// TEMPORARY: the plain rest reads them; each goes once the last section that reads it has moved.
-Object.assign(window, { showWhere });

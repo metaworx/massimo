@@ -5165,24 +5165,26 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-The connect page's script, `connect.js`, moves into that bundle as typed
-modules under `ui/src/connect/`, a section a module (AP AppPages v2.1,
-Block 23; every function keeps its name, body and calls): `state.ts` (the
-model `conn`, the bridge, Back's state and the messages), `addresses.ts`,
-`probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts` (a server's
-settings panel, its tabs and the take-on), `login.ts` (its Login section),
-`password.ts` (the password asked again and its proof), `signout.ts` (sign out
-and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts` (the page
-links), `app.ts` (the app's appearance, ☰ and version), `back.ts`, `trust.ts` (the
-fingerprint sheet), `add.ts` (adding a server), `link.ts` (the link that adds
-one), `found.ts` (discovery), `core.ts` (the server on the phone) and
-`fragment.ts` (what the page's address says), beside the three parts the page
-already had; what is left of `connect.js` is its start.
-Until the start has moved, the bundle puts the names the rest of `connect.js`
-reads on `window`, and the rest calls the modules by those names.
+The connect page's own code is that bundle too: typed modules under
+`ui/src/connect/`, a section a module (AP AppPages v2.1, Block 23, which moved
+the script `connect.js` there; every function kept its name, body and calls):
+`state.ts` (the model `conn`, the bridge, Back's state and the messages),
+`addresses.ts`, `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts`
+(a server's settings panel, its tabs and the take-on), `login.ts` (its Login
+section), `password.ts` (the password asked again and its proof), `signout.ts`
+(sign out and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts`
+(the page links), `app.ts` (the app's appearance, ☰ and version), `back.ts`,
+`trust.ts` (the fingerprint sheet), `add.ts` (adding a server), `link.ts` (the
+link that adds one), `found.ts` (discovery), `core.ts` (the server on the
+phone), `fragment.ts` (what the page's address says) and `start.ts` (the
+page's start), beside the three parts the page already had.
+The entry starts the page as the document is read (`DOMContentLoaded`).
+The modules call each other by import; only the names the UI tests and the
+Android tests read by name are on `window`, each at the end of its module and
+all listed in the entry's header (`ui/src/connect.tsx`).
 That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
-a `Question` under an element the page's script names (with its `no` label and
+a `Question` under an element the page's modules name (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
 into an element of the page (docs/app.md, Info, AP AppPages, Block 9);
 `pageLinks`, the list's row of page links (Servers, Add server and Settings;
@@ -5433,10 +5435,11 @@ another's (`theme.js` after `app.js`, `config.js` after `week-program.js`,
 `go test ./internal/server` refuses a top-level name that two scripts declare,
 and a script embedded that the page does not load
 (but those of `uiScriptsOffPage` in `ui_test.go`).
-The connect page (`connect.html`, `connect.js`) loads `i18n.js`, `components.js`,
-its bundle `connect-parts.js` ("The parts") and its own script, and no `parts.js`:
+The connect page (`connect.html`) loads `i18n.js`, `components.js`
+and its bundle `connect-parts.js` ("The parts"),
+and no `parts.js` and no script of its own:
 what it builds again and again is a `<template>` of its own,
-which the script clones with `fromTemplate`, fills with `textContent`
+which its modules clone with `fromTemplate`, fills with `textContent`
 and wires with `addEventListener`; no script uses `innerHTML`.
 
 ### The stream
@@ -6686,9 +6689,10 @@ comments are left out, so that prose may name them.
 served at `/ui/connect.html` as it is, not assembled:
 its markup, its templates and `<base href="../">`,
 so that its URLs resolve as those of the page at `/`;
-it loads `i18n.js`, `components.js` and its own `connect.js`, not `app.js`.
-`go test ./internal/server` checks the ids `connect.js` looks up against
-it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.
+it loads `i18n.js`, `components.js` and its bundle `connect-parts.js`, not `app.js`.
+`go test ./internal/server` checks the ids and templates its modules look up
+(`ui/src/connect.tsx` and `ui/src/connect/`, read as sources, the bundle being
+minified) against it (`uiPageScripts` in `ui_test.go`) and its texts as the page's.
 
 One file is not the project's: `ui/vendor/opaque.js`,
 `@serenity-kit/opaque` as published, the OPAQUE client in WebAssembly,
