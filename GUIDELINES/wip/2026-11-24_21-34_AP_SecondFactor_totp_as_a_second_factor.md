@@ -1,4 +1,4 @@
-# AP SecondFactor v1.23: TOTP as a second factor
+# AP SecondFactor v1.24: TOTP as a second factor
 
 ## TL;DR
 
@@ -2050,7 +2050,7 @@ Built first.
 
 ### Block 13: CapabilityMark
 
-- [ ] **Goal:**
+- [x] **Goal:**
   capabilities are marked as needing a second factor, a session that has given
   none has the marked ones off and is told so by an error of its own, and the
   second factor's error codes begin with `2fa_` (D98-C, D99-A, D100-C,
@@ -2265,7 +2265,7 @@ Built first.
 
 ### Block 14: SetupCode
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the store keeps one-time codes; whoever manages the users makes them, and a
   reset of a factor gives one (D96-B, D102-A, D106-A).
 - **The code:**
@@ -2385,7 +2385,7 @@ Built first.
 
 Built after Block 14.
 
-- [ ] **Goal:**
+- [x] **Goal:**
   after a reset of the factor the password signs in only with the one-time
   code, a first sign-in sets a factor up or takes a code for later, and one
   field takes any code (D96-B, D103-A, D94-E, D105-C).
@@ -2457,7 +2457,7 @@ Built after Block 14.
 
 Built after Block 21.
 
-- [ ] **Goal:**
+- [x] **Goal:**
   a new user, and a user whose password a manager resets, sign in once with a
   one-time code in place of a password, and then create one or take a new code
   (D111-B, D112-A, D113-A, D114-A).
@@ -2541,7 +2541,7 @@ Built after Block 21.
 
 Built after Block 23.
 
-- [ ] **Goal:**
+- [x] **Goal:**
   a running session is unlocked by the app's code, a recovery code or a
   one-time code, and setting a factor up takes a one-time code wherever the
   password alone would not be enough (D100-C, D101-C, D102-A, D105-C,
@@ -2603,7 +2603,7 @@ Built after Block 23.
 
 ### Block 25: GrantOwn
 
-- [ ] **Goal:**
+- [x] **Goal:**
   nobody adds to a role, or gives an integration, a capability they do not
   currently have (D108-C).
 - **Server:**
@@ -2647,7 +2647,7 @@ Built after Block 23.
 
 Built after Block 22.
 
-- [ ] **Goal:**
+- [x] **Goal:**
   a user can have their sign-in through a provider ask the second factor
   (D104-C, D115-A).
 - **The setting:** `users.provider_2fa` (0202), off at first, the user's own.
@@ -2695,7 +2695,7 @@ Built after Block 22.
 
 ### Block 15: AffectedUsers
 
-- [ ] **Goal:**
+- [x] **Goal:**
   a change that makes existing users need a factor says who they are before it
   happens, and a manager among them chooses first (D97-A).
 - **Who is affected:**
@@ -2749,7 +2749,7 @@ Built after Block 22.
 
 ### Block 16: FreshCode
 
-- [ ] **Goal:**
+- [x] **Goal:**
   turning one's own factor off, and new recovery codes, take a code entered on
   the session within five minutes (D90-D).
 - **Server:**
@@ -2804,7 +2804,7 @@ Built after Block 22.
 
 ### Block 17: SharedParts
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the two parts the next blocks draw with.
 - **UI:**
   - `shared/badge.tsx`: `Badge`'s tooltip, `title`, is `string | null`,
@@ -2832,7 +2832,7 @@ Built after Block 22.
 
 ### Block 18: SetupDialog
 
-- [ ] **Goal:**
+- [x] **Goal:**
   one dialog sets a factor up or takes a code, for a new user, a reset user
   and a warned one, and the sign-in card takes the new steps (D94-E, D96-B,
   D100-C, D101-C, D103-A, D104-C, D110-C, D113-A, D114-A).
@@ -2905,7 +2905,7 @@ Built after Block 22.
 
 ### Block 19: SecondBadges
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the page shows who has a second factor, who has a code, who lacks one, and
   what needs one.
 - **UI:**
@@ -2941,7 +2941,7 @@ Built after Block 22.
 
 Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the page marks capabilities, confirms with the list of who is affected,
   makes codes and shows a reset's.
 - **UI:**
@@ -2998,7 +2998,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ### Block 26: CodeLimited
 
-- [ ] **Goal:**
+- [x] **Goal:**
   a sign-in whose one-time code stood for the password gives a session with
   the marked capabilities off, until the new code or a factor unlocks it
   (D113-C).
@@ -3018,7 +3018,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ### Block 27: CodeTab
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the sign-in card shows where a one-time code goes (D114-C).
 - **UI:** `signin/Card.tsx`: a way **OTP** beside **API key**, with the name
   and the code, "Enter the one-time code your administrator gave you. You'll
@@ -3034,7 +3034,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ### Block 28: ProviderBadge
 
-- [ ] **Goal:**
+- [x] **Goal:**
   Users shows the red icon for a user who signs in through a provider alone,
   needs a factor and has none (D120-A).
 - **API:** the user has `has_provider`, true with an account at a provider
@@ -3058,7 +3058,7 @@ the number is not given again, and the list of blocks needs the row.
 
 ### Block 30: PasswordWindow
 
-- [ ] **Goal:**
+- [x] **Goal:**
   the password asked again is a window that slides (Dropdowns.D49-A, D124-A).
 - **Server:** `internal/server/asks.go`: a session's mark keeps when the
   password was entered and when an ask last passed on it; it stands until 5
@@ -3079,7 +3079,7 @@ the number is not given again, and the list of blocks needs the row.
 
 ### Block 31: ResetRights
 
-- [ ] **Goal:**
+- [x] **Goal:**
   whoever may set a user's password may reset and prepare their second factor
   (Dropdowns.D57-C).
 - **Server:** `setupcode_api.go`: `mayReset` takes `maySetPassword` in place of
@@ -3103,7 +3103,7 @@ the number is not given again, and the list of blocks needs the row.
 
 ### Block 32: ResetSettle
 
-- [ ] **Goal:**
+- [x] **Goal:**
   only a holder of `audit` settles a reset's finding, never the person who made
   it unless an owner, and the user's own page keeps a line of the last reset
   (Dropdowns.D59-A, D122-A, D123-A).
@@ -3259,7 +3259,7 @@ Ships in 0.19 (the owner, 2026-12-20); built once the owner says `EXEC`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.23`
+The plan: `chore(aps): +SecondFactor v1.24`
 
 Block 33:
 
@@ -3399,3 +3399,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
   The request for a one-time code from the sign-in screen stays open, with no
   roadmap place; the plan retires after Block 33 is merged, on the owner's
   word.
+- v1.24 (2026-12-20): the goal boxes of the built blocks ticked, before the
+  plan retires; nothing else changed.
