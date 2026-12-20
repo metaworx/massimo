@@ -14,6 +14,7 @@ import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } fr
 import { addLink } from "./link";
 import { shownName, renderServers } from "./list";
 import { showPage } from "./pages";
+import { renderFound } from "./found";
 import { loadServers, probeServer } from "./probe";
 import { askTrust } from "./trust";
 import { $, conn, say, serverById } from "./state";

@@ -5175,7 +5175,8 @@ settings panel, its tabs and the take-on), `login.ts` (its Login section),
 and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts` (the page
 links), `app.ts` (the app's appearance, ☰ and version), `back.ts`, `trust.ts` (the
 fingerprint sheet), `add.ts` (adding a server) and `link.ts` (the link that adds
-one) so far, beside the three parts the page already had.
+one) and `found.ts` (discovery) so far, beside the three parts the page already
+had.
 Until the last section has moved, the bundle puts the names the rest of
 `connect.js` reads on `window`, and the rest calls the modules by those names;
 `ui/src/plain/connect.d.ts` declares, for the modules, the functions of

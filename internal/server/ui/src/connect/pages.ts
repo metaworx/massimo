@@ -10,6 +10,7 @@
  */
 
 import { syncBack } from "./back";
+import { search } from "./found";
 import { $, APP_HASH, can, conn } from "./state";
 
 // PAGE_VIEWS are the list's pages, in the row's order (src/connect.tsx):

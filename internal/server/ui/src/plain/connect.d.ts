@@ -12,10 +12,6 @@
 
 
 declare global {
-  /** Brings the found servers up to date, and says how the search goes. */
-  function renderFound(): void;
-  /** Asks the app to look for servers on the LAN. */
-  function search(): Promise<void>;
   /** Probes the server again and says in a message that it does not answer, where it still does not. */
   function sayUnreachable(id: string): Promise<void>;
 }

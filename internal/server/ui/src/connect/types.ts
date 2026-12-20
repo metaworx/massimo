@@ -273,6 +273,15 @@ export interface TrustSheet {
   trusted?: boolean;
 }
 
+/** A server discovery found, as the app's found event says it (docs/app.md, "The events"): its address in pieces, its node and its name. */
+export interface FoundService {
+  host?: string;
+  tls?: boolean;
+  port?: number | string;
+  node?: string;
+  name?: string;
+}
+
 /** What the page holds of a server that discovery found and is not in the list. */
 export interface FoundServer {
   name: string;
