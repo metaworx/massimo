@@ -47,7 +47,8 @@ import { focusOn } from "./result";
 import { fmtWhen } from "./time";
 import { swipeable } from "./toastgesture";
 import { enteredFrom, touchMenu } from "./toastinput";
-import { drawn, flashing, frame, heirOf, inSight, lessMotion, lineOf, type Message, plainText, removeMessage, type TagPart, ticks, type ToastEnd, type ToastEntry } from "./toaststore";
+import { drawn, flashing, frame, heirOf, inSight, lessMotion, lineOf, type Message, plainText, removeMessage, ticks, type ToastEnd, type ToastEntry } from "./toaststore";
+import { Tagged } from "./toasttagged";
 
 /**
  * giveFocus gives the focus on where entry's card, which goes, holds it:
@@ -63,26 +64,6 @@ function giveFocus(card: HTMLElement, entry: ToastEntry): void {
   const opts = { preventScroll: !keys };
   if (focusOn(heir?.querySelector<HTMLElement>(".toast-close"), opts)) return;
   if (!focusOn(enteredFrom(), opts)) focusOn(entry.from, opts);
-}
-
-/** Tagged draws the parts of a text with tags, a code with its copy icon. */
-function Tagged({ parts }: { parts: TagPart[] }) {
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (typeof p === "string") return p;
-        if (p.tag === "br") return <br key={i} />;
-        if (p.tag === "b") return <b key={i}><Tagged parts={p.parts} /></b>;
-        if (p.tag === "i") return <i key={i}><Tagged parts={p.parts} /></i>;
-        const code = plainText(p.parts, "\n");
-        return (
-          <CopyPair key={i} get={() => code} label={t("copy.what", { what: code })}>
-            <code><Tagged parts={p.parts} /></code>
-          </CopyPair>
-        );
-      })}
-    </>
-  );
 }
 
 /** TimeLine is the line along a card's foot: the part of its time that is left, or none. */

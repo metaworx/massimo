@@ -3225,6 +3225,56 @@ massimo-week-program { display: contents; }
 .toast-clear .checks label { font-weight: 400; min-height: 28px; }
 @media (pointer: coarse) { .toast-clear .checks label { min-height: 44px; } .toast-clear .float-foot button { min-height: 44px; } }
 .toast-clear .checks .toast-sign { margin-left: 2px; }
+/* The help of the messages (toasthelp.tsx; AP UiCleanup, D94-A, Block 13): the "?" at the bar's left end has the bar's other buttons' size and
+   corners, and its box floats above it, its left edge in line with the button's (the bar's edge and padding are 16 px) and as wide as the column
+   from there; it lies over the closed column's cards (z-index 500 to 700, "hide previews" 700, toastlayout.ts), takes the pointer events the
+   column's layer takes away, scrolls inside (its body, which the keyboard reaches) and holds the
+   samples of what it describes: the kinds' signs, the time line's three looks, the bar's icons, a pile's frames and counts */
+.toast-bar .toast-help-btn, .toast-help-own { border-radius: 8px; color: var(--fg); }
+.toast-bar .toast-help-btn:hover, .toast-bar .toast-help-btn.active, .toast-help-own:hover, .toast-help-own.active { color: var(--accent); }
+.toast-bar .toast-help-btn .hi, .toast-help .toast-help-own .hi { width: 22px; height: 22px; }
+/* where the box takes the whole window it lies over the bar's "?" and draws one of its own in the pressed look, fixed where the bar's is (toasthelp.tsx seat);
+   a gutter at its left, the button and a gap wide, keeps the text from running under it, and its foot, which holds only that button, takes no room */
+.toast-help-own { position: fixed; top: 0; left: 0; }
+.float.toast-help.whole { padding-left: calc(var(--toast-btn) + 8px); gap: 0; }
+.toast-help.whole .float-foot { display: contents; }
+.float.toast-help { width: calc(var(--toast-w) - 16px); max-width: calc(100vw - 32px); z-index: 800; pointer-events: auto; font-size: 0.9rem; }
+.toast-help .float-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toast-help h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.toast-help h4 { margin: 14px 0 6px; font-size: 0.95rem; }
+.toast-help p { margin: 0 0 6px; }
+.toast-help ul { display: flex; flex-direction: column; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+/* a list with samples is a grid, its first column as wide as its widest sample but 44 px at least (the label of the Show sample is wider than 44 px in most
+   languages, and would run into the text beside it), a row without one across both */
+.toast-help ul:has(.toast-help-row) { display: grid; grid-template-columns: minmax(44px, max-content) minmax(0, 1fr); align-items: start; gap: 6px 10px; }
+.toast-help ul > li:not(.toast-help-row) { grid-column: 1 / -1; }
+.toast-help-row { display: contents; }
+.toast-help-sample { display: inline-flex; align-items: center; justify-content: center; min-height: 22px; color: var(--fg); }
+.toast-help-what { min-width: 0; overflow-wrap: anywhere; }
+.toast-help-sample[data-kind="error"], .toast-help-chip[data-kind="error"] { color: var(--bad); }
+.toast-help-sample[data-kind="question"], .toast-help-chip[data-kind="question"] { color: var(--accent); }
+.toast-help-sample[data-kind="warning"], .toast-help-chip[data-kind="warning"] { color: var(--warn); }
+.toast-help-sample[data-kind="success"], .toast-help-chip[data-kind="success"] { color: var(--ok); }
+.toast-help-sample[data-kind="info"], .toast-help-chip[data-kind="info"] { color: var(--muted); }
+.toast-help-chip { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.toast-help-line { display: block; width: 100%; height: 3px; background: var(--accent); }
+.toast-help-line.move { height: 2px; background: repeating-linear-gradient(to right, var(--accent) 0 6px, transparent 6px 10px); }
+.toast-help-line.idle { background: var(--muted); }
+.toast-help-x { font-weight: 600; white-space: nowrap; }
+.toast-help-action { padding: 0 8px; color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+.toast-help .hi { width: 20px; height: 20px; }
+.toast-help-down { transform: rotate(180deg); }
+.toast-help-pile { position: relative; margin: 14px 12px 8px 0; }
+.toast-help-frame, .toast-help-card, .toast-help-bar { box-sizing: border-box; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; background: var(--card); }
+.toast-help-frame { position: absolute; right: 0; left: 0; height: 34px; }
+.toast-help-frame.near { top: -6px; right: -6px; left: 6px; }
+.toast-help-frame.far { top: -12px; right: -12px; left: 12px; }
+.toast-help-card { position: relative; display: block; height: 34px; padding: 5px 10px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); }
+.toast-help-bar { display: flex; align-items: center; gap: 14px; height: 30px; margin-top: 4px; padding: 0 12px; }
+.toast-help-frame[data-kind="error"], .toast-help-card[data-kind="error"] { border-left-color: var(--bad); }
+.toast-help-frame[data-kind="question"], .toast-help-card[data-kind="question"] { border-left-color: var(--accent); }
+.toast-help-frame[data-kind="warning"], .toast-help-card[data-kind="warning"] { border-left-color: var(--warn-mark); }
+.toast-help-frame[data-kind="success"], .toast-help-card[data-kind="success"] { border-left-color: var(--ok); }
 /* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script); the flash is a steady outline */
 @media (prefers-reduced-motion: reduce) {
   .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide, .toast-card { transition: none !important; }
