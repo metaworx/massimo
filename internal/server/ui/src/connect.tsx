@@ -34,6 +34,7 @@ import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
+import "./connect/addresses";
 import "./connect/connection";
 import "./connect/listmenu";
 import "./connect/serverhead";
