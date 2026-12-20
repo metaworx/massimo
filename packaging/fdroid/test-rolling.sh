@@ -14,12 +14,14 @@
 # read back, the nightly as the suggested version and the devel build above it
 # as an unstable one, the APKs inside the index tarball and its list; what
 # sign.sh --kind rolling refuses as TAMPER (each a failure: a keystore of
-# another key, above all the numbered repository's, an APK of the wrong signer
-# or package, a name, a sum or a version that is not the APK's, a list that is
-# not the rule's, an index that suggests another version or carries a field no
-# run makes, a link, a stale index) and what it only warns of as DRIFT (the
-# releases have moved on since the index was made: nothing signed, exit status
-# 0); and the keystore's password reaching no program but the three that open
+# another key, above all the numbered repository's, an APK of the wrong signer or package, a name, a sum or a
+# version that is not the APK's, a list that is not the rule's, an index that
+# suggests another version or carries a field no run makes, a link, a stale index, an index that is not the
+# releases' with no release file newer than it) and what it only warns of as
+# DRIFT (the releases have moved on since the index was made, as a release
+# file newer than it shows, or as a release replaced file by file while it is
+# read, which is read again after a wait: nothing signed, exit status 0); and
+# the keystore's password reaching no program but the three that open
 # the keystore. test.sh is the numbered repository's, which `--kind numbered`,
 # the default, still makes the same. No key of the project's is used.
 #
@@ -41,6 +43,7 @@ fail() {
 }
 
 # 1. What the test runs on.
+unset FDROID_RACE_WAIT
 if [ -n "${JAVA_HOME:-}" ]; then
 	PATH=$JAVA_HOME/bin:$PATH
 fi
@@ -166,9 +169,14 @@ devel_apk() { mkapk "$nightly_pkg" "${1:-18000200}" "${2:-0.19.0-0.dev-200-gbbbb
 mkdir "$work/bin"
 cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
-# gh for the F-Droid checks: the releases of $STUB_DIR.
+# gh for the F-Droid checks: the releases of $STUB_DIR, or of the directory the
+# file $STUB_SWITCH names once it is there (the sleep stand-in writes it: the
+# releases change while a script waits, as they do under a second `rolling` job).
 set -euo pipefail
 printf '%s\n' "$*" >>"$STUB_LOG"
+if [ -s "${STUB_SWITCH:-/nonexistent}" ]; then
+	STUB_DIR=$(cat "$STUB_SWITCH")
+fi
 cmd="$1 ${2:-}" jq="" dir="" patterns=() tag="${3:-}" repo=metaworx/massimo
 shift
 while [ $# -gt 0 ]; do
@@ -189,10 +197,11 @@ case "$cmd" in
 		d=$(dir_of "$t")
 		draft=false
 		[ ! -e "$d/.draft" ] || draft=true
+		# an asset's id is its file's inode and time: a file made again is another asset
 		assets=$(cd "$d" && for n in *; do
-			printf '%s\t%s\n' "$n" "$(date -u -d "@$(stat -c %Y "$n")" +%Y-%m-%dT%H:%M:%SZ)"
+			printf '%s\t%s\t%s\n' "$n" "$(date -u -d "@$(stat -c %Y "$n")" +%Y-%m-%dT%H:%M:%SZ)" "$(stat -c '%i %y' "$n")"
 		done | jq -R --arg base "https://github.com/$repo/releases/download/$t" \
-			'split("\t") | {name: .[0], created_at: .[1], browser_download_url: ($base + "/" + .[0])}' | jq -s '.')
+			'split("\t") | {name: .[0], id: .[2], created_at: .[1], updated_at: .[1], browser_download_url: ($base + "/" + .[0])}' | jq -s '.')
 		jq -nc --arg tag "$t" --argjson draft "$draft" --argjson assets "$assets" '{tag_name: $tag, draft: $draft, assets: $assets}'
 	done <"$STUB_DIR/tags" | jq -s '.' | jq -r "$jq"
 	;;
@@ -215,8 +224,20 @@ case "$cmd" in
 esac
 GH
 chmod +x "$work/bin/gh"
-export PATH=$work/bin:$PATH STUB_LOG=$work/gh.log
+# A sleep of the test's own: no wait, the call noted, and the releases gh serves
+# changed to the directory in $STUB_AFTER_SLEEP where that is set. sign.sh waits
+# before it reads the rolling releases again (FDROID_RACE_WAIT, 60 s).
+cat >"$work/bin/sleep" <<'SLEEP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SLEEP_LOG"
+if [ -n "${STUB_AFTER_SLEEP:-}" ]; then
+	printf '%s\n' "$STUB_AFTER_SLEEP" >"$STUB_SWITCH"
+fi
+SLEEP
+chmod +x "$work/bin/sleep"
+export PATH=$work/bin:$PATH STUB_LOG=$work/gh.log SLEEP_LOG=$work/sleep.log STUB_SWITCH=$work/stub-switch
 : >"$STUB_LOG"
+: >"$SLEEP_LOG"
 
 new_stub() { # <name>: an empty set of releases
 	mkdir -p "$work/stub-$1/releases"
@@ -246,7 +267,11 @@ add_build() {
 		printf '%s  massimo-android-%s.apk\n' "${named:-$(sha256sum "$apk" | cut -d' ' -f1)}" "$flavour" >>"$d/SHA256SUMS"
 	fi
 	resign "$d" "$key"
+	# The files are two hours old, older than any index made in this run, unless the
+	# build is `fresh_build`'s: a build that came after the index was made.
+	[ -n "${FRESH:-}" ] || touch -d '2 hours ago' "$d"/*
 }
+fresh_build() { FRESH=1 add_build "$@"; }
 # a numbered release too, which the rolling repository must not take
 add_numbered() { # <stub>
 	local d=$1/releases/v0.18.0
@@ -739,7 +764,11 @@ echo "fdroid rolling test: what sign.sh refuses (tamper): ok"
 # 10. DRIFT: the releases have moved on since the index was made, as a push
 # does between the two jobs, since the rolling releases are replaced in place.
 # Nothing is signed and nothing written, and the run ends well, with the
-# reason said. Where the index is the releases' still, it is signed.
+# reason said. Where the index is the releases' still, it is signed. The
+# releases moved on only where a release file is newer than the index (less
+# ten minutes, for the clocks): what `fresh_build` makes. Files that are older
+# are the releases as they were when the index was made, and an index that is
+# not theirs is a fault (the second half of this section).
 drift() { # <what> <in dir>: sign.sh warns, writes nothing and exits 0
 	local what=$1 in=$2
 	if ! rsign "$in" "$work/drift-out" --index-asset "$work/drift.tar.gz" >"$work/drift.out" 2>&1; then
@@ -757,37 +786,40 @@ drift() { # <what> <in dir>: sign.sh warns, writes nothing and exits 0
 # a newer devel build replaced the devel release's files
 newer=$work/stub-newer
 rm -rf "$newer"
-cp -R "$good" "$newer"
-add_build "$newer" devel "$(devel_apk 18000300 0.19.0-0.dev-300-geeeeeeee)"
+cp -a "$good" "$newer"
+fresh_build "$newer" devel "$(devel_apk 18000300 0.19.0-0.dev-300-geeeeeeee)"
 STUB_DIR=$newer drift "a newer devel build" "$pub"
 # a newer nightly build
 rm -rf "$newer"
-cp -R "$good" "$newer"
-add_build "$newer" nightly "$(nightly_apk 18000150 0.19.0-0.dev-150-gffffffff)"
+cp -a "$good" "$newer"
+fresh_build "$newer" nightly "$(nightly_apk 18000150 0.19.0-0.dev-150-gffffffff)"
 STUB_DIR=$newer drift "a newer nightly build" "$pub"
 # the nightly release lost its APK, or has none yet
 rm -rf "$newer"
-cp -R "$good" "$newer"
-add_build "$newer" nightly
+cp -a "$good" "$newer"
+fresh_build "$newer" nightly
 STUB_DIR=$newer drift "a nightly release without its APK" "$pub"
 # a release between its files: its APK there, its signature not yet
 rm -rf "$newer"
-cp -R "$good" "$newer"
+cp -a "$good" "$newer"
+fresh_build "$newer" devel "$(devel_apk)"
 rm "$newer/releases/release_devel/SHA256SUMS.sig"
 STUB_DIR=$newer drift "a devel release without its signature" "$pub"
 # a nightly build appeared where the index was made from a devel build alone
 rm -rf "$newer"
-cp -R "$good" "$newer"
+cp -a "$good" "$newer"
+fresh_build "$newer" nightly "$(nightly_apk)"
 STUB_DIR=$newer drift "a nightly build that came after an index of a devel build alone" "$work/v-devel-alone"
 # the index of a nightly alone, and a devel build above it now
 rm -rf "$newer"
-cp -R "$good" "$newer"
+cp -a "$good" "$newer"
+fresh_build "$newer" devel "$(devel_apk)"
 STUB_DIR=$newer drift "a devel build above the nightly's, that came after the index" "$work/v-nightly-alone"
 # a first push after the index of two builds made the devel build equal to the
 # nightly's: the rule now keeps the nightly's alone
 rm -rf "$newer"
-cp -R "$good" "$newer"
-add_build "$newer" devel "$(devel_apk "$code_n" 0.19.0-0.dev-100-gccccccccc)"
+cp -a "$good" "$newer"
+fresh_build "$newer" devel "$(devel_apk "$code_n" 0.19.0-0.dev-100-gccccccccc)"
 STUB_DIR=$newer drift "a devel build that is no longer above the nightly's" "$pub"
 # DRIFT is not TAMPER, and TAMPER is found first: an APK of another signer in
 # an index whose releases have moved on fails, it is not passed over
@@ -797,11 +829,123 @@ swap_apk "$work/in" "$nightly_file" "$foreign"
 STUB_DIR=$newer sign_refused "an APK of another signer, with the releases moved on" "is signed by the certificate" "$work/in"
 # a SHA256SUMS that the rolling key did not sign is no drift either: it fails
 rm -rf "$newer"
-cp -R "$good" "$newer"
-add_build "$newer" devel "$(devel_apk 18000300 0.19.0-0.dev-300-geeeeeeee)" numbered-release
+cp -a "$good" "$newer"
+fresh_build "$newer" devel "$(devel_apk 18000300 0.19.0-0.dev-300-geeeeeeee)" numbered-release
 STUB_DIR=$newer sign_refused "a SHA256SUMS of the numbered release key on the release now" "not the release key's" "$pub"
 # a listing that fails is no drift
 STUB_FAIL=1 sign_refused "a listing that fails" "are not listed" "$pub"
+
+# The same differences with no release file newer than the index are TAMPER:
+# the releases are what they were when the index was made, and the index is not
+# theirs, whatever it is made of (genuine builds, each by itself), which a
+# signed index must not hold: an index of the devel build alone while the
+# nightly's is the release's, an older genuine build, a build dropped.
+rm -rf "$newer"
+cp -a "$good" "$newer"
+STUB_DIR=$newer sign_refused "an index of the devel build alone while the nightly build is live, the releases not newer" \
+	"no file of the releases is newer than the index" "$work/v-devel-alone"
+variant oldnight "$(nightly_apk 18000050 0.19.0-0.dev-50-gdddddddd)" - nightly "codes=18000050 beta=- suggested=18000050 name=0.19.0-0.dev-50-gdddddddd"
+STUB_DIR=$newer sign_refused "an index of an older genuine nightly build, the releases not newer" \
+	"no file of the releases is newer than the index" "$work/v-oldnight"
+STUB_DIR=$newer sign_refused "an index of the nightly alone while a devel build is live, the releases not newer" \
+	"no file of the releases is newer than the index" "$work/v-nightly-alone"
+rm -rf "$newer"
+cp -a "$good" "$newer"
+add_build "$newer" nightly
+STUB_DIR=$newer sign_refused "an index of two builds while the nightly release carries no APK, the releases not newer" \
+	"no file of the releases is newer than the index" "$pub"
+# the ten minutes: a file made 7 minutes before the index counts as newer (the
+# clocks of two machines), one of 13 minutes before does not. The index is made
+# here, from the releases before the newer one, so that its age is a few seconds.
+slack_in=$work/v-slack
+rpublish "$slack_in" >/dev/null
+for case in "7:drift" "13:tamper"; do
+	minutes=${case%%:*}
+	rm -rf "$newer"
+	cp -a "$good" "$newer"
+	add_build "$newer" nightly "$(nightly_apk 18000150 0.19.0-0.dev-150-gffffffff)"
+	touch -d "$minutes minutes ago" "$newer/releases/release_nightly"/*
+	if [ "${case#*:}" = drift ]; then
+		STUB_DIR=$newer drift "a newer nightly build made $minutes minutes before the index" "$slack_in"
+	else
+		STUB_DIR=$newer sign_refused "a nightly build made $minutes minutes before the index" "no file of the releases is newer than the index" "$slack_in"
+	fi
+done
+
+# A race: the other flavour's `rolling` job replaces the files of its release
+# one by one, so the releases can be read half replaced. sign.sh waits (60 s,
+# FDROID_RACE_WAIT) and reads them again, once. Fixed here by a sleep that
+# changes what gh serves: STUB_DIR is the state of the first reading, the
+# directory of STUB_AFTER_SLEEP the state after the wait.
+race() { # <what> <first state> <state after the wait> <message> [<in dir>]
+	local what=$1 first=$2 after=$3 message=$4 in=${5:-$pub}
+	rm -f "$STUB_SWITCH"
+	: >"$SLEEP_LOG"
+	if ! STUB_DIR=$first STUB_AFTER_SLEEP=$after rsign "$in" "$work/drift-out" --index-asset "$work/drift.tar.gz" >"$work/race.out" 2>&1; then
+		cat "$work/race.out" >&2
+		rm -f "$STUB_SWITCH"
+		fail "$what: sign.sh failed, where it should only warn"
+	fi
+	rm -f "$STUB_SWITCH"
+	grep -q "$message" "$work/race.out" || {
+		cat "$work/race.out" >&2
+		fail "$what: sign.sh did not say '$message'"
+	}
+	grep -q 'nothing signed' "$work/race.out" || fail "$what: sign.sh did not say that nothing is signed"
+	[ "$(cat "$SLEEP_LOG")" = 60 ] || fail "$what: sign.sh waited '$(cat "$SLEEP_LOG")', not 60 s once"
+	nothing "$work/drift-out"
+	nothing "$work/drift.tar.gz"
+}
+# (a) a new APK, a new SHA256SUMS and the OLD signature: the signature of the
+# SHA256SUMS is not the release key's, read now; whole a minute later
+full=$work/stub-race-full
+rm -rf "$full"
+cp -a "$good" "$full"
+fresh_build "$full" devel "$(devel_apk 18000300 0.19.0-0.dev-300-geeeeeeee)"
+half=$work/stub-race-half
+rm -rf "$half"
+cp -a "$full" "$half"
+cp -a "$good/releases/release_devel/SHA256SUMS.sig" "$half/releases/release_devel/SHA256SUMS.sig"
+# ... which is a fault where the release stays so: the same state read twice
+STUB_DIR=$half refuses "(a) the half replaced release that stays so" "the releases fail the checks, read twice" rsign "$pub" "$work/drift-out"
+nothing "$work/drift-out"
+race "(a) a new APK, a new SHA256SUMS and the old signature" "$half" "$full" "being replaced when they were first read"
+# (b) a new APK beside the OLD SHA256SUMS, of a release the index does not
+# hold: the APK has not the sum SHA256SUMS names, read now; whole later
+full=$work/stub-race-full-b
+rm -rf "$full"
+cp -a "$good" "$full"
+fresh_build "$full" devel "$(devel_apk)"
+half=$work/stub-race-half-b
+rm -rf "$half"
+cp -a "$full" "$half"
+cp -a "$good/releases/release_devel/SHA256SUMS" "$half/releases/release_devel/SHA256SUMS"
+cp -a "$good/releases/release_devel/SHA256SUMS.sig" "$half/releases/release_devel/SHA256SUMS.sig"
+printf '%s' "another build" >"$half/releases/release_devel/massimo-android-devel.apk"
+STUB_DIR=$half refuses "(b) the half replaced release that stays so" "SHA256SUMS names" rsign "$work/v-nightly-alone" "$work/drift-out"
+nothing "$work/drift-out"
+race "(b) a new APK and the old SHA256SUMS" "$half" "$full" "being replaced when they were first read" "$work/v-nightly-alone"
+# (c) the releases fail twice, and another failure the second time, with the
+# files replaced between: replaced is drift, not tamper
+other=$work/stub-race-other
+rm -rf "$other"
+cp -a "$half" "$other"
+fresh_build "$other" devel "$(devel_apk 18000400 0.19.0-0.dev-400-gaaaaaaaaa)" numbered-release
+race "(c) a release that fails the checks, then fails them again, replaced between" "$half" "$other" "being replaced while they were read" "$work/v-nightly-alone"
+# (d) a stable fault stays one: the same bad SHA256SUMS read twice, no file changed
+rm -f "$STUB_SWITCH"
+: >"$SLEEP_LOG"
+STUB_DIR=$other refuses "(d) a SHA256SUMS the rolling key did not sign, read twice, no file changed" \
+	"the releases fail the checks, read twice" rsign "$work/v-nightly-alone" "$work/drift-out"
+nothing "$work/drift-out"
+[ "$(cat "$SLEEP_LOG")" = 60 ] || fail "a stable fault was not read again after one wait of 60 s"
+# the wait is set by FDROID_RACE_WAIT, and is a number
+: >"$SLEEP_LOG"
+STUB_DIR=$other FDROID_RACE_WAIT=7 refuses "a stable fault, FDROID_RACE_WAIT=7" "the releases fail the checks" rsign "$work/v-nightly-alone" "$work/drift-out"
+[ "$(cat "$SLEEP_LOG")" = 7 ] || fail "FDROID_RACE_WAIT=7 waited '$(cat "$SLEEP_LOG")'"
+STUB_DIR=$good FDROID_RACE_WAIT=soon refuses "a wait that is no number" "FDROID_RACE_WAIT=soon is no number" rsign "$pub" "$work/drift-out"
+nothing "$work/drift-out"
+
 # and the index is signed where the releases are the index's still: the
 # devel build left out by the rule is one the releases carry, which the run
 # fetches and checks to know its versionCode

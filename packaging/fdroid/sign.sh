@@ -43,6 +43,13 @@
 #     index holds. TAMPER is looked for first, so that a bad index is never
 #     passed off as a late one; and what is signed is only what the releases
 #     name now, so that an older genuine build cannot be put into a signed index.
+#     Two more lines, both in step 2b: a read of the releases that fails is made
+#     again after FDROID_RACE_WAIT seconds (60), since the other flavour's job
+#     replaces the files of its release one by one, and it is a fault only where
+#     it fails again with the files unchanged; and an index that does not hold what
+#     the releases carry is drift only where a release file is newer than the
+#     index (less 10 minutes), otherwise the releases have not moved and the
+#     index is not theirs: a fault.
 # The numbered kind has no drift: a numbered release's APK stays what it is, and a
 # release published in between is a refusal (see step 2).
 set -euo pipefail
@@ -105,8 +112,12 @@ as the suggested version and the devel above it as an unstable update. Any of th
 the releases as they are now: each listed APK's SHA-256 against the signed SHA256SUMS of its release (the
 rolling key), and the rule again on the builds the releases carry now (an APK the list leaves out is fetched
 and checked, to know its versionCode). Where the releases have moved on since publish.sh ran, the run warns
-and signs nothing, with an exit status of 0, and writes neither --out nor --index-asset; a SHA256SUMS that
-the rolling key did not sign, or an APK that fails the checks, fails it.
+and signs nothing, with an exit status of 0, and writes neither --out nor --index-asset. That is so where
+a release file (SHA256SUMS, an APK) is newer than the index, less 10 minutes, or where the releases were
+being replaced while they were read: a read that fails is made again after FDROID_RACE_WAIT seconds
+(60) and counts as a fault only if it fails again with the files of the releases unchanged. An index that
+does not hold what the releases carry, with no file of them newer than the index, fails it; so does a
+SHA256SUMS that the rolling key did not sign, or an APK that fails the checks, which stay as they are.
 
 Needs gh, openssl, python3, keytool, jarsigner, tar and gzip, and the SDK's apksigner and aapt2
 (BUILD_TOOLS, or ANDROID_HOME's build-tools/36.0.0).
@@ -356,13 +367,53 @@ python3 -I "$here/check-index.py" --repo "$repo_in" --apks "$in/apks.tsv" --vers
 # the list leaves out is fetched, checked and read for its versionCode). A
 # newer build, or one that came between the two jobs, is none of the first
 # job's fault: warn, sign nothing, and let the next run make the index again.
-if [ "$FD_KIND" = rolling ]; then
+#
+# Two things make a difference look like a fault, and neither is one.
+#   - A race. The other flavour's `rolling` job replaces the files of its
+#     release one by one, outside this job's concurrency group, so a read can
+#     meet a release half replaced: the new APK with the old SHA256SUMS, or
+#     the new SHA256SUMS with the old signature. A live check that fails is
+#     therefore made again, once, after FDROID_RACE_WAIT seconds (60), and the
+#     run is a fault only where it fails again with the assets of the two
+#     releases (name, id, time: an asset replaced is a new asset) unchanged
+#     since before the first reading. Changed, or passing the second time, it
+#     is drift: the releases were being replaced.
+#   - A tamper that looks late. An index that does not hold what the releases
+#     carry is drift only where some release file (SHA256SUMS, an APK) is
+#     newer than the index, less 10 minutes for the clocks; where nothing is,
+#     the releases are what they were when the index was made, and an index
+#     that is not theirs is a fault: an older genuine build, a swapped or a
+#     dropped one. A genuine build put into the signed index must not pass for
+#     a late one.
+RACE_SLACK=600 # seconds of clock between the index's timestamp and a release file's
+rolling_drift() { # <what>: warns, signs nothing, writes nothing, exits 0
+	local msg="the releases have moved on since the index was made ($1): nothing signed, and the next run makes the index again"
+	echo "sign.sh: warning: $msg" >&2
+	if [ -n "${GITHUB_ACTIONS:-}" ]; then
+		echo "::warning::sign.sh: $msg"
+	fi
+	exit 0
+}
+# The files of the two rolling releases as listed now, one a line: the tag, the
+# name, the id and the time (seconds since the epoch), tabs between. A file
+# that is replaced is a new asset, with an id and a time of its own.
+rolling_assets() {
+	local rows
+	# shellcheck disable=SC2016  # the jq program's variables
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^release/(nightly|devel)$")) | .tag_name as $t | .assets[] | [$t, .name, (.id | tostring), ((.updated_at // .created_at) | fromdateiso8601 | tostring)] | @tsv') ||
+		fd_die "the releases of $repo are not listed"
+	LC_ALL=C sort <<<"$rows"
+}
+# The live checks, in a subshell of their own (a check that fails ends it): the
+# drift they find is printed, nothing where the index is the releases' still.
+rolling_live() {
+	local carrier_rows flavour code version drift live_nightly live_devel live_rule live_builds
+	local carriers=()
+	local -A live_sum=()
 	carrier_rows=$(fd_rolling_carriers "$repo")
-	carriers=()
 	while IFS= read -r flavour; do
 		[ -z "$flavour" ] || carriers+=("$flavour")
 	done <<<"$carrier_rows"
-	declare -A live_sum=()
 	for flavour in "${carriers[@]}"; do
 		live_sum[$flavour]=$(fd_release_sum "$repo" "$(fd_rolling_tag "$flavour")" "$release_key" "$work/release/$flavour" "$(fd_rolling_asset "$flavour")")
 	done
@@ -397,13 +448,55 @@ if [ "$FD_KIND" = rolling ]; then
 			drift+="the releases now carry the builds ${live_builds% }, which the rule keeps, and the index holds ${have_builds% }; "
 		fi
 	fi
-	if [ -n "$drift" ]; then
-		msg="the releases have moved on since the index was made (${drift%; }): nothing signed, and the next run makes the index again"
-		echo "sign.sh: warning: $msg" >&2
-		if [ -n "${GITHUB_ACTIONS:-}" ]; then
-			echo "::warning::sign.sh: $msg"
+	printf '%s' "${drift%; }"
+}
+# live_run: rolling_live once, its status, drift and messages kept. errexit is
+# off around the subshell (a status taken in a condition would switch it off
+# inside, and a check that fails would be passed over) and on within.
+live_rc=0
+live_drift=""
+live_run() {
+	set +e
+	(
+		set -e
+		rolling_live
+	) >"$work/live.out" 2>"$work/live.err"
+	live_rc=$?
+	set -e
+	live_drift=$(cat "$work/live.out")
+}
+if [ "$FD_KIND" = rolling ]; then
+	race_wait=${FDROID_RACE_WAIT:-60}
+	[[ "$race_wait" =~ ^[0-9]+$ ]] || fd_die "FDROID_RACE_WAIT=$race_wait is no number of seconds"
+	index_s=$(python3 -I -c 'import json, sys; print(int(json.load(open(sys.argv[1]))["timestamp"]) // 1000)' "$repo_in/entry.json") ||
+		fd_die "entry.json has no timestamp"
+	assets_before=$(rolling_assets)
+	live_run
+	if [ "$live_rc" != 0 ]; then
+		first_failure=$(tail -n 1 "$work/live.err")
+		sleep "$race_wait"
+		live_run
+		assets_after=$(rolling_assets)
+		if [ "$live_rc" != 0 ] && [ "$assets_after" = "$assets_before" ]; then
+			cat "$work/live.err" >&2
+			fd_die "the releases fail the checks, read twice ${race_wait} s apart with their files unchanged between: nothing signed"
 		fi
-		exit 0
+		if [ "$live_rc" != 0 ]; then
+			rolling_drift "the releases were being replaced while they were read: $first_failure; and then $(tail -n 1 "$work/live.err")"
+		fi
+		rolling_drift "the releases were being replaced when they were first read: $first_failure"
+	fi
+	cat "$work/live.err" >&2
+	assets_after=$(rolling_assets)
+	if [ "$assets_after" != "$assets_before" ]; then
+		rolling_drift "the files of the releases were replaced while they were read"
+	fi
+	if [ -n "$live_drift" ]; then
+		newest=$(awk -F'\t' '$2 == "SHA256SUMS" || $2 ~ /^massimo-android-(nightly|devel)\.apk$/ { if ($4 + 0 > m) m = $4 + 0 } END { print m + 0 }' <<<"$assets_after")
+		if [ "$newest" -le $((index_s - RACE_SLACK)) ]; then
+			fd_die "the index does not hold what the releases carry ($live_drift), and no file of the releases is newer than the index (their newest is from $(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ), the index from $(date -u -d "@$index_s" +%Y-%m-%dT%H:%M:%SZ), less $((RACE_SLACK / 60)) minutes): the releases have not moved on, the index is not theirs; nothing signed"
+		fi
+		rolling_drift "$live_drift"
 	fi
 fi
 
