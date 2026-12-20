@@ -17,7 +17,8 @@
 # another key, above all the numbered repository's, a certificate issued again
 # over its key, an APK of the wrong signer or package, a name, a sum or a
 # version that is not the APK's, a list that is not the rule's, an index that
-# suggests another version or carries a field no run makes, a link, a stale index, an index that is not the
+# suggests another version or carries a field no run makes, an object that
+# holds a key twice, a link, a stale index, an index that is not the
 # releases' with no release file newer than it) and what it only warns of as
 # DRIFT (the releases have moved on since the index was made, as a release
 # file newer than it shows, or as a release replaced file by file while it is
@@ -788,6 +789,53 @@ sign_refused "an index older than 7 days" "not within 7 days" "$work/in"
 copy_in
 PATCH='import time; e["timestamp"] = int(time.time() * 1000) + 2 * 3600 * 1000' patch_index "$work/in"
 sign_refused "an index dated 2 hours ahead" "not within 7 days" "$work/in"
+# an object that holds a key twice, at any depth: json takes the last, which is the
+# real one here, and a reader that takes the first would see another index
+plant_dup() { # <in dir> <file> <path of the object, JSON>: the object's first key given twice, the first time as null
+	python3 -I - "$1/repo" "$2" "$3" <<'PY'
+import hashlib
+import json
+import sys
+
+repo, name, where = sys.argv[1], sys.argv[2], tuple(json.loads(sys.argv[3]))
+path = repo + "/" + name
+data = json.load(open(path))
+
+
+def dump(obj, here):
+    if isinstance(obj, dict):
+        items = []
+        if here == where:
+            items.append(json.dumps(next(iter(obj))) + ": null")
+        items += [json.dumps(k) + ": " + dump(v, here + (k,)) for k, v in obj.items()]
+        return "{" + ", ".join(items) + "}"
+    if isinstance(obj, list):
+        return "[" + ", ".join(dump(v, here + (i,)) for i, v in enumerate(obj)) + "]"
+    return json.dumps(obj)
+
+
+text = dump(data, ())
+assert json.loads(text) == data
+open(path, "w").write(text)
+if name == "index-v2.json":
+    e = json.load(open(repo + "/entry.json"))
+    e["index"]["sha256"] = hashlib.sha256(text.encode()).hexdigest()
+    e["index"]["size"] = len(text.encode())
+    json.dump(e, open(repo + "/entry.json", "w"))
+PY
+}
+copy_in
+plant_dup "$work/in" entry.json '[]'
+sign_refused "an entry.json that holds a key twice" "holds the key" "$work/in"
+copy_in
+plant_dup "$work/in" index-v1.json '["apps", 0]'
+sign_refused "an index-v1.json whose app holds a key twice" "holds the key" "$work/in"
+copy_in
+plant_dup "$work/in" index-v2.json '["repo"]'
+sign_refused "an index-v2.json whose repo holds a key twice" "holds the key" "$work/in"
+copy_in
+plant_dup "$work/in" index-v2.json '["packages", "ch.metaworx.massimo.nightly", "metadata"]'
+sign_refused "an index-v2.json whose app metadata holds a key twice" "holds the key" "$work/in"
 # links among the files
 copy_in
 mv "$work/in/repo/index-v1.json" "$work/in/repo/index-v1.json.real"

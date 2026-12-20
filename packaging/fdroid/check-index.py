@@ -41,7 +41,8 @@ client could be made to do with it:
     it was made (it waits for the job that makes it for 3600 s at most), or up
     to a day after, where it is run again alone within the one day its
     artifact is kept; 7 days leaves room;
-  - no index file is a link.
+  - no index file is a link, and no JSON object of entry.json or an index holds a key twice
+    (a reader that takes the first would see another index than the one read here).
 
 What is not held: the texts, the icons and the other metadata of the app,
 which a bad first job can spoil but which install nothing.
@@ -119,13 +120,24 @@ def sha256(path):
     return h.hexdigest()
 
 
+def no_duplicate_keys(pairs):
+    """An object that holds a key twice, at any depth: json takes the last,
+    where another reader of the same file (F-Droid's client) may take the first."""
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError("an object holds the key %r twice" % key)
+        seen[key] = value
+    return seen
+
+
 def load(path, errors):
     if os.path.islink(path):
         errors.append("%s is a link" % os.path.basename(path))
         return None
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+            data = json.load(f, object_pairs_hook=no_duplicate_keys)
     except (OSError, ValueError) as e:
         errors.append("%s: %s" % (os.path.basename(path), e))
         return None
