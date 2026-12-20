@@ -5165,6 +5165,16 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
+The connect page's script, `connect.js`, moves into that bundle as typed
+modules under `ui/src/connect/`, a section a module (AP AppPages v2.1,
+Block 23; every function keeps its name, body and calls): `state.ts` (the
+model `conn`, the bridge, Back's state and the messages), `addresses.ts`,
+`probe.ts`, `move.ts`, `list.ts` and `open.ts` so far, beside the three parts
+the page already had.
+Until the last section has moved, the bundle puts the names the rest of
+`connect.js` reads on `window`, and the rest calls the modules by those names;
+`ui/src/plain/connect.d.ts` declares, for the modules, the functions of
+`connect.js` they call, and goes with it.
 That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and

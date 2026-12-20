@@ -341,6 +341,10 @@ func TestUIPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		idsOf[script] = pageIDs(t, name, string(b))
+		if name == "ui/connect.html" {
+			// the connect page's bundle holds the sections moved out of its script (AP AppPages v2.1, Block 23), so that it looks up this page's ids too
+			idsOf["ui/connect-parts.js"] = idsOf[script]
+		}
 		if !strings.Contains(string(b), `<script src="`+script+`">`) {
 			t.Errorf("%s does not load %s", name, script)
 		}

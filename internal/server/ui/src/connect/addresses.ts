@@ -86,9 +86,9 @@ export function plainOutside(url: string): boolean {
 // plainHTTP reports an address of plain HTTP, the home network's included,
 // where the app makes no key and sends none (AP ServerTrust, D26-A, D27-A:
 // Kotlin Origins.keyAllowed); an address it cannot read counts as one.
-export function plainHTTP(url: string): boolean {
+export function plainHTTP(url: string | undefined): boolean {
   try {
-    return new URL(url).protocol !== "https:";
+    return new URL(url!).protocol !== "https:";
   } catch (e) {
     return true;
   }

@@ -67,6 +67,8 @@ declare global {
   function showToast(text: MessageText, opts?: ToastOptions): ToastHandle;
   /** Makes the calls of showToast and hideToast kept until the parts were there. */
   function toastsReady(): void;
+  /** Clones the first element of a <template> of the page. */
+  function fromTemplate(id: string): HTMLElement;
   /** Saves a blob as a file of the name given. */
   function downloadBlob(name: string, blob: Blob): void;
 }
