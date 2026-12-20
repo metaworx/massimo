@@ -40,6 +40,7 @@ import "./connect/app";
 import "./connect/back";
 import "./connect/connection";
 import "./connect/info";
+import "./connect/link";
 import "./connect/list";
 import "./connect/listmenu";
 import "./connect/login";

@@ -146,8 +146,20 @@ export interface Probe {
   error?: string;
 }
 
-/** A link that adds a server (readLink, followLink, takeLink): its data, or an error ("newer", "bad", "empty"), null for none. */
-export type Link = { node?: string; ca?: string; name?: string; addresses?: string[]; error?: undefined } | { error: string } | null;
+/**
+ * A link that adds a server (readLink, followLink, takeLink): its data, or an error ("newer", "bad", "empty") with none of
+ * it, which addLink answers before it reads the addresses; null for none.
+ */
+export interface LinkData {
+  error?: string;
+  node?: string;
+  ca?: string;
+  name?: string;
+  addresses: string[];
+}
+
+/** What readLink, followLink and takeLink answer: the link, or null for none. */
+export type Link = LinkData | null;
 
 /** The app's settings. */
 export interface AppSettings {

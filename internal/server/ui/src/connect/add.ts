@@ -11,6 +11,7 @@
  */
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } from "./addresses";
+import { addLink } from "./link";
 import { shownName, renderServers } from "./list";
 import { showPage } from "./pages";
 import { loadServers, probeServer } from "./probe";
@@ -188,6 +189,6 @@ export function warnPlain() {
 
 // The names the plain rest of connect.js reads, on window (AP AppPages v2.1, Block 23).
 // TEMPORARY: each goes once the last section that reads it has moved, with connect.js.
-Object.assign(window, { addServer, saveNew, addAddress, warnPlain });
+Object.assign(window, { addServer, addAddress, warnPlain });
 // PERMANENT: the tests call it by its name (D37-A; test_connect_logic.py).
 Object.assign(window, { takes });

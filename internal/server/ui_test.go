@@ -349,7 +349,7 @@ func TestUIPage(t *testing.T) {
 			t.Errorf("%s does not load %s", name, script)
 		}
 	}
-	lookup := regexp.MustCompile(`(?:\$|fromTemplate)\("([^"]+)"\)`)
+	lookup := regexp.MustCompile(`(?:\$|fromTemplate)(?:<\w+>)?\("([^"]+)"\)`)
 	scripts, _ := fs.Glob(uiFiles, "ui/*.js")
 	n := 0
 	for _, f := range scripts {
@@ -365,6 +365,25 @@ func TestUIPage(t *testing.T) {
 			n++
 			if !want[m[1]] {
 				t.Errorf("%s looks up %q, which is not an id of %s", f, m[1], where)
+			}
+		}
+	}
+	// The connect page's bundle is minified, so what it looks up is read in its
+	// sources (src/connect.tsx and src/connect/, AP AppPages v2.1, Block 23):
+	// every id and template there is in connect.html.
+	sources, err := filepath.Glob("ui/src/connect/*.ts*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(sources, "ui/src/connect.tsx") {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range lookup.FindAllStringSubmatch(string(b), -1) {
+			n++
+			if !idsOf[uiPageScripts["ui/connect.html"]][m[1]] {
+				t.Errorf("%s looks up %q, which is not an id of ui/connect.html", f, m[1])
 			}
 		}
 	}

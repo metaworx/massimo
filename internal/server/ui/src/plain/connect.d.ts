@@ -11,11 +11,7 @@
  */
 
 
-import type { Link } from "../connect/types";
-
 declare global {
-  /** Adds the server of a link, after asking; whether it was added. */
-  function addLink(link: Link): Promise<boolean>;
   /** Brings the found servers up to date, and says how the search goes. */
   function renderFound(): void;
   /** Asks the app to look for servers on the LAN. */
