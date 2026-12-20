@@ -110,7 +110,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   every button of the page has an accessible name.
 - `ax_name`:
   the accessible name Chromium gives an element, as a screen reader is told it,
-  or its accessible description (`what`).
+  its accessible description, or whether the tree leaves it out (`what`:
+  `"description"`, `"ignored"`).
 - `lacking_tooltip`:
   the icon-only buttons and summaries the page shows now, each with the page's
   tooltip (`data-tip`), a name and no `title`, and what is wrong with any that has not
@@ -1847,6 +1848,19 @@ Block 7):
   long as the pointer or a finger moves, so a test that closes the help by a
   press goes on to move the mouse and checks that the front card counts
   (`counted_by_the_moving_mouse` of the file), never blurs the focus first.
+  There the box draws a "?" of its own at the place of the bar's, which is
+  `inert` meanwhile: the test compares the two rects to a px (`short_window`
+  and `in_place` of the file), the computed look and the aria of both, and
+  reads that one only is told to a screen reader from the browser's tree
+  (`ax_name` with `"ignored"`), since Playwright's role queries do not leave an
+  inert element out.
+  The press by the mouse and by Enter or Space on the box's "?" are told apart
+  as above (the front card counts on after the first; the focus is on the bar's
+  "?" after the second).
+  The app's Back is `MassimoParts.closeTop()` in the page
+  (`test_back_closes_the_help_as_escape_does`, with and without room above).
+  A Tab from the box's last control leaves the page, where no focus event
+  reaches it, so the test leaves the box by Shift+Tab.
   The text's numbers and words are compared with what the page's own `t()` and
   `fmtNum` give, and the six languages' texts are compared with each other
   from the language files, with no page.

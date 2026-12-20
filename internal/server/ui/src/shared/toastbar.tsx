@@ -24,7 +24,7 @@ import { HelpButton } from "./help";
 import { IconButton } from "./icon";
 import { useLang } from "./lang";
 import { clearButton, clearOpen, toggleClear } from "./toastclear";
-import { HELP_ID, helpButton, helpOpen, toggleHelp } from "./toasthelp";
+import { HELP_ID, helpButton, helpCovers, helpOpen, toggleHelp } from "./toasthelp";
 import { ToastSign } from "./toastsign";
 import { frame, pileOpen, pileView, stashOff, stashOne, togglePile } from "./toaststore";
 
@@ -54,7 +54,7 @@ export function ToastBar() {
   return (
     <div class="toast-bar">
       <HelpButton id={HELP_ID} label={t("toast.help.what")}
-        box={{ open: helpOpen.value, toggle: toggleHelp, buttonRef: helpButton, title: t("toast.help.title"), cls: "toast-one toast-help-btn" }} />
+        box={{ open: helpOpen.value, toggle: toggleHelp, buttonRef: helpButton, title: t("toast.help.title"), cls: "toast-one toast-help-btn", inert: helpCovers.value }} />
       <span ref={box} class="toast-counts" role="img" aria-label={words(counts)}>
         {counts.map(([kind, n]) => (
           <span key={kind} class="toast-chip" data-kind={kind}>

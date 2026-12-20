@@ -46,14 +46,18 @@ function shown(help: string): boolean {
  * HelpFloat is a box a HelpButton opens in place of an explanation: whether it
  * is open and what a press does (the caller's state), the button's ref, which
  * the box floats from, and what the tooltip says (title) where "What does
- * this do?" says too little; cls is added to the button's classes.
+ * this do?" says too little; cls is added to the button's classes; inert
+ * takes the button out of the Tab order and out of the page's tree while
+ * the box lies over it and draws a button of its own in its place. toggle is
+ * given the click, to tell a keyboard's from a pointer's.
  */
 export interface HelpFloat {
   open: boolean;
-  toggle: () => void;
+  toggle: (ev: MouseEvent) => void;
   buttonRef?: Ref<HTMLButtonElement>;
   title?: string;
   cls?: string;
+  inert?: boolean;
 }
 
 /**
@@ -65,9 +69,9 @@ export function HelpButton({ help = "", id, label, box }: { help?: string; id: s
   return (
     <IconButton symbol="icon-help" iconCls="hi" cls={(on ? "help-btn active" : "help-btn") + (box?.cls ? " " + box.cls : "")} label={t("help.button", { label })}
       title={box?.title ?? t("help.title")} buttonRef={box?.buttonRef} aria-controls={id} aria-expanded={on ? "true" : "false"}
-      aria-haspopup={box ? "dialog" : undefined} onClick={() => {
+      aria-haspopup={box ? "dialog" : undefined} inert={box?.inert ? true : undefined} onClick={(ev) => {
         if (box) {
-          box.toggle();
+          box.toggle(ev);
           return;
         }
         if (on) open.delete(help);

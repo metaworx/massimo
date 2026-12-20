@@ -38,6 +38,7 @@ import { signOuts, useFloating } from "./popup";
  * box is placed: focus, a selector of what in it takes it, or a layout effect
  * of the component that draws Float. One of the box's content would run
  * before the box is placed, and the page would scroll to where it is not yet.
+ * placed is told after every placing whether the box takes the whole window, over its button (popup.ts, Floating.placed).
  * leave closes it where the focus moves out of it too, to anything but its
  * button (a box that takes the focus, and the keyboard can leave while it
  * stays over what it explains); the focus is not given back then.
@@ -52,7 +53,7 @@ import { signOuts, useFloating } from "./popup";
  * labelledBy name it; cls is added to its class "float"; boxRef, where
  * given, holds the box.
  */
-export function Float({ button, boxRef, align = "right", above, whole, open, onClose, held, keep, focus, leave, scrolls, quiet, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, align = "right", above, whole, open, onClose, held, keep, focus, leave, placed, scrolls, quiet, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   align?: "left" | "right";
@@ -64,6 +65,7 @@ export function Float({ button, boxRef, align = "right", above, whole, open, onC
   keep?: boolean;
   focus?: string;
   leave?: boolean;
+  placed?: (covering: boolean) => void;
   scrolls?: boolean;
   quiet?: boolean;
   id?: string;
@@ -76,7 +78,7 @@ export function Float({ button, boxRef, align = "right", above, whole, open, onC
 }) {
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;
-  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align, above, whole, leave });
+  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align, above, whole, leave, placed });
   // placed again at every drawing: its content changes, and what lies above its button comes and goes
   useLayoutEffect(() => {
     place();

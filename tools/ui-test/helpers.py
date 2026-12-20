@@ -709,13 +709,17 @@ def named_buttons(page, where):
 def ax_name(page, selector, what="name"):
     """The accessible name Chromium gives the element selector finds,
     as a screen reader is told it (its accessibility tree, through CDP);
-    with what="description", its accessible description."""
+    with what="description", its accessible description; with
+    what="ignored", whether the tree leaves the element out altogether
+    (inert, aria-hidden, not drawn), which a screen reader is not told of."""
     cdp = page.context.new_cdp_session(page)
     try:
         cdp.send("Accessibility.enable")
         root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
         node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
         nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
+        if what == "ignored":
+            return bool(nodes[0].get("ignored"))
         return nodes[0].get(what, {}).get("value")
     finally:
         cdp.detach()

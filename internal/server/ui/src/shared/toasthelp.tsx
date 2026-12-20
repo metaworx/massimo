@@ -35,6 +35,7 @@ import { effect, signal, untracked } from "@preact/signals";
 import { type ComponentChildren, createRef } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { Float } from "./float";
+import { HelpButton } from "./help";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
 import { placePopups } from "./popup";
@@ -51,12 +52,52 @@ export const HELP_ID = "toast-help";
 export const helpOpen = signal(false);
 export const helpButton = createRef<HTMLButtonElement>();
 
+/**
+ * Whether the box takes the whole window and lies over its button (popup.ts, Floating.placed), and the button of its own that it draws then, in the
+ * pressed look at the place of the bar's, which stays under the box (the front card's cell is below the box's layer and cannot be raised).
+ */
+export const helpCovers = signal(false);
+const ownButton = createRef<HTMLButtonElement>();
+
+// The bar's button is out of the Tab order and of the page's tree while the box has one of its own over it, so that one "?" only is reached and
+// told; at once, not at the next drawing, so that the focus that Escape gives it back finds it ready (popup.ts closeOne)
+effect(() => {
+  const covers = helpCovers.value;
+  const button = helpButton.current;
+  if (button) button.inert = covers;
+});
+
 /** setOpen opens or closes the box, and tells the store, which holds every time while it is open. */
 function setOpen(on: boolean): void {
   if (helpOpen.peek() === on) return;
   helpOpen.value = on;
+  if (!on) helpCovers.value = false;
   setHelp(on);
 }
+
+/** seat puts the box's own button where the bar's is, in the window's coordinates, the box being placed against that button frame by frame. */
+function seat(): void {
+  const own = ownButton.current;
+  const at = helpButton.current?.getBoundingClientRect();
+  if (!own || !at) return;
+  own.style.left = at.left + "px";
+  own.style.top = at.top + "px";
+}
+
+/** Whether the focus was on the bar's button as the box came over it: the button of its own takes it once it is drawn. */
+let focusOwn = false;
+
+/** covered is what popup.ts tells after each placing: the box takes the whole window or not. The focus on the button that goes follows it to the other. */
+function covered(on: boolean): void {
+  if (on) seat();
+  if (helpCovers.peek() === on) return;
+  const from = on ? helpButton.current : ownButton.current;
+  const had = !!from && document.activeElement === from;
+  helpCovers.value = on;
+  if (had && !on) helpButton.current?.focus({ preventScroll: true });
+  else if (had) focusOwn = true;
+}
+
 
 // the box goes with the bar: with no "?" to float from there is no help. A focus in the box goes back to the element outside the column that had it
 // before, where that is in the page still, as the column's own controls that go do (toastinput.ts holdFocus: the box is in the column, #toasts)
@@ -77,6 +118,18 @@ export function toggleHelp(): void {
  */
 export function closeHelp(): void {
   setOpen(false);
+}
+
+/**
+ * pushedIn is a press on the box's own button: it closes the box as the bar's does, the focus going to the bar's button where the keyboard pressed
+ * (Enter or Space, a click that no pointer made, as Escape gives it back) and to none where a pointer did: the button is in the front card's cell, and
+ * a focus there would hold that card's time for as long as the pointer moves.
+ */
+function pushedIn(ev: MouseEvent): void {
+  const byKey = ev.detail === 0;
+  if (!byKey) (document.activeElement as HTMLElement | null)?.blur();
+  closeHelp();
+  if (byKey) helpButton.current?.focus({ preventScroll: true });
 }
 
 /** words is the text of key with its tags drawn. */
@@ -141,6 +194,7 @@ export function HelpBox() {
   useLang();
   const bar = pileOpen.value || pileView.value.room > 0;
   const open = helpOpen.value && bar;
+  const covers = open && helpCovers.value;
   const stays = messagesStay();
   const less = lessMotion.value;
   const shown = shownPercent();
@@ -163,10 +217,21 @@ export function HelpBox() {
       root.removeEventListener("transitionend", done);
     };
   });
+  // the box's own button is put where the bar's is by every placing (covered), which each drawing of the box makes too; the focus that was on the
+  // bar's button as the box came over it goes to the one drawn
+  useLayoutEffect(() => {
+    if (!focusOwn || !ownButton.current) return;
+    focusOwn = false;
+    // not where the box has just opened and given the focus to its body, which the placing before that saw on the bar's button
+    if (!document.getElementById(HELP_ID)?.contains(document.activeElement)) ownButton.current.focus({ preventScroll: true });
+  });
   const titleId = HELP_ID + "-title";
+  const own = covers ? (
+    <HelpButton id={HELP_ID} label={t("toast.help.what")} box={{ open: true, toggle: pushedIn, buttonRef: ownButton, title: t("toast.help.title"), cls: "toast-one toast-help-own" }} />
+  ) : undefined;
   return (
-    <Float button={helpButton} align="left" above whole={HELP_ROOM} open={open} onClose={closeHelp} focus=".float-body" leave scrolls quiet id={HELP_ID}
-      role="dialog" labelledBy={titleId} cls="toast-help">
+    <Float button={helpButton} align="left" above whole={HELP_ROOM} placed={covered} open={open} onClose={closeHelp} focus=".float-body" leave scrolls quiet id={HELP_ID}
+      role="dialog" labelledBy={titleId} cls={covers ? "toast-help whole" : "toast-help"} foot={own}>
       <h3 id={titleId}>{t("toast.help.title")}</h3>
 
       <h4>{t("toast.help.kinds")}</h4>

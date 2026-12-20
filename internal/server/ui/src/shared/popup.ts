@@ -57,7 +57,8 @@
  * the window's foot, the bar of the messages' pile) is placed so too, in a
  * dialog or not, above its button, scrolling inside where the room there is
  * short; with whole (the help of the messages) it takes the whole window
- * instead, over its button, where the room there is less than whole. What opens above its button is a
+ * instead, over its button, where the room there is less than whole, and
+ * placed tells its part so after every placing, for what it draws then. What opens above its button is a
  * tooltip (tooltip.tsx), which is no box of the stack: it closes no menu or
  * tip and counts nothing for Back. It is placed by across, which the file
  * exports for it, above its button and centred on it, under it where there is
@@ -108,6 +109,11 @@ export interface Floating {
   above?: boolean;
   /** With above, how many px of room there must be above the button (less the gap and the window's margin) for the box to stay above it: with less the box takes the whole window, over its button, its margin kept. */
   whole?: number;
+  /**
+   * Called after every placing of the box with whether it now takes the whole window over its button (whole), and with false once it is taken off
+   * where it did: the part draws what that needs, as a button of its own in the box where the button's is covered.
+   */
+  placed?: (covering: boolean) => void;
 }
 
 /** A box float has taken. */
@@ -134,6 +140,8 @@ interface Open {
   fitted?: boolean;
   foot?: HTMLElement;
   watch?: ResizeObserver;
+  /** Whether the box took the whole window, over its button, at its last placing. */
+  covering?: boolean;
 }
 
 /** The open boxes, the one opened last at the end. */
@@ -192,6 +200,10 @@ function drop(o: Open): void {
   stack.splice(i, 1);
   o.watch?.disconnect();
   o.foot?.remove();
+  if (o.covering) {
+    o.covering = false;
+    o.f.placed?.(false);
+  }
   if (!o.dialog && !floats().length) listen(false);
   changed();
 }
@@ -391,8 +403,9 @@ function place(o: Open, page: boolean): void {
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
   if (o.f.under && (o.f.above || modalOf(button))) {
-    inWindow(box, button, part, o.f.align, o.f.above, o.f.whole);
+    o.covering = inWindow(box, button, part, o.f.align, o.f.above, o.f.whole);
     part.scrollTop = scrolled;
+    o.f.placed?.(o.covering);
     return;
   }
   across(box, button, o.f.under, o.f.align);
@@ -487,21 +500,24 @@ export function modalOf(el: Element | null | undefined): Element | null {
  * room above the button less EDGE, LEAST at least, scrolling inside; where
  * even that does not fit it stays EDGE under the window's top. With whole,
  * where that room is less than whole it may take the whole window, EDGE
- * inside it at the top and the foot, and so lie over its button.
+ * inside it at the top and the foot, and so lie over its button; it says
+ * whether it did (Floating.placed).
  */
-function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"], above?: boolean, whole?: number): void {
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"], above?: boolean, whole?: number): boolean {
   box.style.position = "fixed";
   across(box, button, true, align);
   const room = above ? button.getBoundingClientRect().top - GAP - EDGE : window.innerHeight - 2 * EDGE;
-  cap(box, part, above && whole !== undefined && room < whole ? window.innerHeight - 2 * EDGE : room);
+  const took = !!above && whole !== undefined && room < whole;
+  cap(box, part, took ? window.innerHeight - 2 * EDGE : room);
   across(box, button, true, align);
   if (above) {
     const up = button.getBoundingClientRect().top - GAP - box.getBoundingClientRect().height;
     box.style.top = parseFloat(box.style.top) + Math.max(EDGE, up) - box.getBoundingClientRect().top + "px";
-    return;
+    return took;
   }
   const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
   if (over > 0) box.style.top = parseFloat(box.style.top) - over + "px";
+  return false;
 }
 
 /** isPinned says whether an element stays where it is in the window whatever the page scrolls: in what is sticky or fixed. */
@@ -581,6 +597,7 @@ export function useFloating(shown: boolean, f: Floating): (page?: boolean) => vo
       align: now.current.align,
       above: now.current.above,
       whole: now.current.whole,
+      placed: (covering) => now.current.placed?.(covering),
     });
     taken.current = floated;
     return () => {
