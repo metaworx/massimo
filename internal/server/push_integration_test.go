@@ -32,6 +32,15 @@ func subscribed(t *testing.T, what string, code int, text string) pushView {
 	return v
 }
 
+// subscribeThrough is a subscription made through the integration, with the
+// key, for its user subject at the level view, at the path of svc: the row of
+// the 201 it answers (docs/testing.md, "The requests of a server test").
+func subscribeThrough(t *testing.T, s *Server, key, subject string, svc *pushtest.Service, path, what string) pushView {
+	t.Helper()
+	rec := sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription(path, "through Home Assistant"), as(subject, LevelView))
+	return subscribed(t, what, rec.Code, rec.Body.String())
+}
+
 // deliveredTo delivers a notification of the kind update to the user's
 // subscriptions through the server's Web Push, and returns the paths of
 // the endpoints at svc it reached, sorted.
@@ -81,9 +90,7 @@ func TestPushSubscriptionEndsWithTheLink(t *testing.T) {
 			if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", annaKey, svc.Subscription("/send/own", "anna's phone")); code != 201 {
 				t.Fatalf("anna's own subscription: %d %s", code, text)
 			}
-			if rec := sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/ha", "through Home Assistant"), as(haAnna, LevelView)); rec.Code != 201 {
-				t.Fatalf("the subscription through the integration: %d %s", rec.Code, rec.Body.String())
-			}
+			subscribeThrough(t, s, key, haAnna, svc, "/send/ha", "the subscription through the integration")
 
 			ids, err := st.IntegrationIdentities(ctx, i.ID)
 			at := slices.IndexFunc(ids, func(id store.IntegrationIdentity) bool { return id.Subject == haAnna })
@@ -218,18 +225,15 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 	svc := pushService(t, ts)
 	code, text := callAPI(t, ts, "POST", "/api/v1/me/push", annaKey, svc.Subscription("/send/own", "anna's phone"))
 	subscribed(t, "anna's own subscription", code, text)
-	rec := sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/ha", "through Home Assistant"), as(haAnna, LevelView))
-	subscribed(t, "the subscription through the integration", rec.Code, rec.Body.String())
-	rec = sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/older", "an earlier version's"), as(haAnna, LevelView))
-	older := subscribed(t, "the earlier version's subscription", rec.Code, rec.Body.String())
+	subscribeThrough(t, s, key, haAnna, svc, "/send/ha", "the subscription through the integration")
+	older := subscribeThrough(t, s, key, haAnna, svc, "/send/older", "the earlier version's subscription")
 	// As a version before migration 0104 made it: no identity, no
 	// installation id.
 	if _, err := storekit.Raw(t, st).ExecContext(ctx, `UPDATE push_subscriptions SET identity_id = NULL, instance_id = '' WHERE id = ?`, older.ID); err != nil {
 		t.Fatal(err)
 	}
-	rec = sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/unlinked", "through Home Assistant, unlinked"), as(haBruno, LevelView))
-	subscribed(t, "the subscription through the integration for its unlinked user", rec.Code, rec.Body.String())
-	rec = sendFrom(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/integration", "Home Assistant"))
+	subscribeThrough(t, s, key, haBruno, svc, "/send/unlinked", "the subscription through the integration for its unlinked user")
+	rec := sendFrom(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/integration", "Home Assistant"))
 	subscribed(t, "the integration's own subscription", rec.Code, rec.Body.String())
 
 	both, own, unlinked, integration, none := []string{"/send/ha", "/send/own"}, []string{"/send/own"}, []string{"/send/unlinked"}, []string{"/send/integration"}, []string{}
@@ -424,8 +428,7 @@ func TestCapabilityNotificationNotThroughIntegration(t *testing.T) {
 	svc := pushService(t, ts)
 	code, text := callAPI(t, ts, "POST", "/api/v1/me/push", annaKey, svc.Subscription("/send/own", "anna's phone"))
 	own := subscribed(t, "anna's own subscription", code, text)
-	rec := sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/ha", "through Home Assistant"), as(haAnna, LevelView))
-	through := subscribed(t, "the subscription through the integration", rec.Code, rec.Body.String())
+	through := subscribeThrough(t, s, key, haAnna, svc, "/send/ha", "the subscription through the integration")
 	mine, theirs := openStream(t, ts, annaKey), openStreamWith(t, ts, key, as(haAnna, LevelView))
 
 	at := logs.Mark()

@@ -721,6 +721,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.TimeZoneKey {
 			s.proxyAlert(r.Context(), proxyAlertStay) // the zone moves the stays' dates, those of the apartments with none of their own
+			s.streamNudge.nudge()                     // and the until of the scoped streams
 		}
 		value := "default"
 		switch {

@@ -15,8 +15,10 @@ package server
 //     reads and of its stream's events: it shows the guest nothing of the
 //     house beyond its rooms. Anything these functions do not know to be
 //     harmless is left out (fail closed).
-//   - Its stream is a forced resync: the ring's replay has no lower time
-//     bound until Block 11 (apartmentEvents).
+//   - Its stream is a forced resync, never a replay, so that a cursor from an
+//     earlier stay replays nothing of the gap between stays; it ends at the
+//     scope's until and carries the user's own notifications of its rooms
+//     (AP Apartments v1.5, Block 11; apartmentEvents).
 //
 // No route of the Cubes is narrowed here: their mode is unscoped, which
 // authorize answers as a path no route serves (route_modes.go; AP Apartments
@@ -71,6 +73,12 @@ func scopedEvent(ev event) event {
 		ev.Summary = nil
 	}
 	ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil
+	if n := ev.Notification; n != nil {
+		// the Cube's serial and the device's: the room's own are kept
+		cp := *n
+		cp.Cube, cp.Serial = "", ""
+		ev.Notification = &cp
+	}
 	switch st := ev.State.(type) {
 	case nil:
 	case view.Device:

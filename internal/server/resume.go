@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/view"
 )
@@ -77,6 +78,17 @@ type subscriber struct {
 	rooms map[uint8]bool
 	uids  []string
 	part  string
+	// notices says that the apartment's stream of a scoped caller carries
+	// the caller's own notifications of the held rooms (AP Apartments v1.5,
+	// Block 11, item 5); until is the scope's until, at and after which
+	// sees drops an event (item 2). Both are set before the subscription
+	// and not changed.
+	notices bool
+	// first marks the stream's first Cube's subscriber, which alone carries
+	// the notification of the user's own account (second_factor), a copy of
+	// which every runtime publishes
+	first bool
+	until time.Time
 }
 
 // end tells the stream to end, once however often it is called.
@@ -129,17 +141,37 @@ var aptKinds = map[string]bool{
 // holdsRoom reports whether an apartment's stream shows the event: of a
 // kind of a room and its devices, resolved to one of the held rooms
 // (markRoom). A Cube's own stream shows every event. The Cube's own
-// events, the server's and the user's notifications are none of them.
+// events and the server's are none of them. A notification is routed only
+// to a scoped caller's stream (notices): one with a Cube to that Cube's
+// subscriber where it resolves to a held room (markRoom), one with none to the
+// stream's first Cube's subscriber alone (the user's own account's; where
+// that Cube's runtime goes, the keep-alive ends the stream within 30 s and
+// push still carries it); the Cube's own stream carries them for the others
+// (AP Apartments v1.5, Block 11, item 5).
 func (sub *subscriber) holdsRoom(ev event) bool {
 	if sub.rooms == nil {
 		return true
 	}
-	return aptKinds[ev.Kind] && !ev.server && ev.Notification == nil && ev.inRoom != 0 && sub.rooms[ev.inRoom]
+	if n := ev.Notification; n != nil {
+		// routing only: what a scoped user is told is decided by scopeTold,
+		// before the event is published (deliverNotification)
+		if n.Cube == "" {
+			return sub.notices && sub.first && ev.Kind == "notification"
+		}
+		return sub.notices && ev.Kind == "notification" && ev.inRoom != 0 && sub.rooms[ev.inRoom]
+	}
+	return aptKinds[ev.Kind] && !ev.server && ev.inRoom != 0 && sub.rooms[ev.inRoom]
 }
 
 // sees reports whether the subscriber gets an event published for user
-// (0 for every subscriber).
+// (0 for every subscriber). A scoped caller's stream gets none from the
+// scope's until on (AP Apartments v1.5, Block 11, item 2), so that nothing
+// is sent in the gap before the stream's timer ends it; the replay asks the
+// same.
 func (sub *subscriber) sees(ev event, user int64) bool {
+	if !sub.until.IsZero() && !ev.Time.Before(sub.until) {
+		return false
+	}
 	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
 }
 
@@ -236,6 +268,10 @@ func (rt *runtime) markRealWall(ev *event) {
 // Cube's configuration puts the device in. 0 for none.
 func (rt *runtime) markRoom(ev *event) {
 	switch {
+	case ev.Notification != nil:
+		// a notification is of the room its Cube's number names, on that
+		// Cube's runtime alone: every runtime carries a copy (streamNotification)
+		ev.inRoom = rt.notificationRoom(*ev.Notification)
 	case ev.room != 0:
 		ev.inRoom = ev.room
 	case ev.virtual:
@@ -267,6 +303,27 @@ func (rt *runtime) markRoom(ev *event) {
 			}
 		}
 	}
+}
+
+// notificationRoom is the room of this Cube that the notification is of,
+// 0 for none: a notification of another Cube, of no room or of a hidden one.
+// Its room's number, else its device's room in the Cube's configuration.
+func (rt *runtime) notificationRoom(n notify.Notification) uint8 {
+	if !strings.EqualFold(n.Cube, rt.cubeSerial()) {
+		return 0
+	}
+	room := n.Room
+	if room == 0 && n.Device != "" {
+		if rf, err := cube.ParseRFAddress(n.Device); err == nil {
+			if c := rt.client.Snapshot().Config(rf); c != nil {
+				room = int(c.RoomID)
+			}
+		}
+	}
+	if room <= 0 || room > 255 || uint8(room) == cube.HiddenRoom {
+		return 0
+	}
+	return uint8(room)
 }
 
 // publishLocked is publish with subsMu held. A subscriber whose channel

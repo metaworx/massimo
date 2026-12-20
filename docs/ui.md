@@ -6459,9 +6459,11 @@ and the room picker of the Apartments card, which reads the Cubes' rooms.
 The Connect page of the app (`connect.js`) cannot tell a bounded user,
 and asks `GET /api/v1/app-link` as it did; part 10e answers `404` for it.
 
-What such a user loses until Block 11 carries them on the apartment's stream is
-what came over the Cube's stream alone:
-the notification toasts (the push's are not affected),
+The notification toasts of such a user come on the apartment's stream
+(AP Apartments v1.5, Block 11: `on("notification")` of `connectAptEvents`,
+the same `notifyToast`), those of the rooms of the apartment shown and its own
+account's; the push's are not affected.
+What it loses is what came over the Cube's stream alone:
 the log's live lines (the log's poll reads it every few seconds,
 and on opening), a pairing, a restore's progress, and the header's Cube events.
 Rooms follow the apartment's stream and the poll as before.

@@ -316,9 +316,8 @@ func TestNotificationsThroughIntegrationFollowItsChain(t *testing.T) {
 	svc := pushService(t, ts)
 	code, text := callAPI(t, ts, "POST", "/api/v1/me/push", annaKey, svc.Subscription("/send/own", "anna's phone"))
 	own := subscribed(t, "anna's own subscription", code, text)
-	rec := sendFromWith(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/ha", "through Home Assistant"), as(haAnna, LevelView))
-	through := subscribed(t, "the subscription through the integration at view", rec.Code, rec.Body.String())
-	rec = sendFrom(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/integration", "Home Assistant"))
+	through := subscribeThrough(t, s, key, haAnna, svc, "/send/ha", "the subscription through the integration at view")
+	rec := sendFrom(s, "POST", "/api/v1/me/push", lan, key, svc.Subscription("/send/integration", "Home Assistant"))
 	itsOwn := subscribed(t, "the integration's own subscription", rec.Code, rec.Body.String())
 	maximum := func(caps string) {
 		t.Helper()

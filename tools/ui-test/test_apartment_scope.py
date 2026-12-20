@@ -28,7 +28,7 @@ import pytest
 
 from conftest import CUBE, URL, api_call, api_open
 from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, open_main_menu,
-                     page_text, pause_clock, safe_route, sent_requests, settled, show_view, sign_in, sign_out, wait_until)
+                     page_text, pause_clock, safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, wait_until)
 
 JSON = "application/json"
 GUEST_PASSWORD = "quiet-harbour-attempt"
@@ -460,6 +460,23 @@ def test_a_guest_in_its_apartment_reads_no_cube_route(new_context, guard, watch,
     scoped_page_reads_no_cube(page, "in an apartment")
     assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
     assert apartment_tile(page, s.rooms[0]["room_uid"]).count() == 1, "the apartment's room is still shown"
+
+
+def test_a_guests_toasts_come_on_its_apartments_stream(new_context, guard, watch, case, after_pages):
+    """A guest has no Cube stream, so its notifications come on the apartment's
+    (AP Apartments v1.5, Block 11, item 5): a notification event on that stream
+    shows a toast, with no Cube named in it, and the page opens no Cube route."""
+    s = Set(case, after_pages)
+    s.stay(0)
+    page = s.page(new_context, guard, watch, clock=True)
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.aptEventsOpen", 15), "the guest is in its apartment, its stream open"
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    assert page.evaluate("state.events === null"), "no Cube stream is open"
+    n = {"kind": "window_open", "device_name": "Window", "room": 1, "room_name": "Bath", "values": {"minutes": 30}, "time": "2026-12-20T06:42:00Z", "url": "/"}
+    page.evaluate("""(n) => state.aptEvents.dispatchEvent(new MessageEvent("notification", { data: JSON.stringify({ kind: "notification", notification: n }) }))""", n)
+    wait_toast(page, "Window")
+    close_toasts(page)
+    assert not cube_calls(page), f"the guest's page reads no Cube route: {cube_calls(page)}"
 
 
 def test_a_guests_my_profile_goes_through_me_profile(new_context, guard, watch, case, after_pages):

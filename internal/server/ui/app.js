@@ -2029,6 +2029,9 @@ async function connectAptEvents() {
   };
   // one Cube of the apartment could not be resumed: its rooms are read again, with the others' (the Cubes' own parts have nothing to follow)
   on("resync", () => loadRooms().catch(() => {}));
+  // A scoped user has no Cube stream: its own notifications of the apartment's rooms come on this one, as toasts (AP Apartments v1.5, Block 11);
+  // for any other the server sends none here, the Cube's stream carries them.
+  on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
   // An apartment's stream has the rooms' events alone: a battery's level, a configuration and the rest that changes what a tile shows,
   // which the rooms' read gives, as a Cube's does; nothing of the Cube's own, and no line of the log.
   on("state", (ev) => {

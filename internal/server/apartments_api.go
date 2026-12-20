@@ -405,6 +405,7 @@ func (s *Server) putApartment(w http.ResponseWriter, r *http.Request) error {
 	if a.TimeZone != before.TimeZone {
 		auditChange(r, "time_zone", before.TimeZone, a.TimeZone)
 		s.proxyAlert(r.Context(), proxyAlertStay) // the zone moves the stays' dates: a past one may be current again
+		s.streamNudge.nudge()                     // and the scope's until of the streams of its users
 	}
 	auditTarget(r, "apartment:"+a.Key)
 	auditSubject(r, apartmentSubject(a))

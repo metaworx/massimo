@@ -4259,8 +4259,8 @@ device, and belong to the Cube's own view; a `hold` is of no room):
 the Cubes' own (`hello`, `connected`, `disconnected`, `metadata`, `slots`,
 `cube_clock`, `restart`, `update`, `pairing_*`, `paired`, `backup`, `restore_*`,
 `structure`, …), the server's, the
-users' `notification`s, one that resolves to no room, and any kind not in the
-list above.
+users' `notification`s (but for a scoped user's stream, below), one that resolves
+to no room, and any kind not in the list above.
 The replay drops exactly what the live stream does.
 What the page shows for a Cube's own facts, its connection among them, it reads
 from `GET …/{id}/rooms`.
@@ -4295,8 +4295,11 @@ one; a client that needs one order uses the events' `time`.
 **A scoped user's stream** (Block 9, part 9c) carries the events
 of the rooms of its scope alone:
 the rooms of the apartment that its scope holds, the others resolving to none.
-It **resumes nothing**: the ring's replay has no lower bound in time,
-so that a guest could read what a room held before its stay.
+It **resumes nothing** (Block 11): the ring judges its events by today's rooms,
+so that a cursor from an earlier stay would replay what happened between two
+stays while the ring holds it.
+It resyncs across stays instead, which sends less than a replay cut at the
+scope's start would.
 A reconnection with a cursor therefore gets a `resync` for every Cube
 and the state of its rooms' devices, and no replayed event;
 a first connection is as any, with none.
@@ -4316,7 +4319,31 @@ as for a stay ended or begun by a write, or the clock moving it;
 the client opens a new ticket's stream, resyncs and reads the rooms again.
 An apartment written (a room put in or taken out, the apartment removed)
 and a user removed nudge the stream as they do any.
-The end by the clock alone, at the very moment, is Block 11's.
+The end by the clock is the stream's own timer (Block 11): it arms one on the
+scope's `scope_until` and ends there, with no keep-alive sent.
+An event whose `time` is at or after that instant is not sent, so that nothing
+goes in the gap before the timer runs, and the replay drops the same;
+an event from before it that is still queued when the timer runs may go unsent,
+and the client resyncs.
+A write that moves the `scope_until` and keeps the rooms (a stay shortened, the
+apartment's or the server's zone changed) ends the stream too, at once for a
+zone and at the keep-alive for a stay.
+The keep-alive stays the check for what a write changes.
+
+The stream carries the user's own `notification` events (Block 11), which the
+Cube's stream, closed to a scoped user, carried: of the kinds `window_open`,
+`battery_low`, `battery_weak`, `device_error`, `frost` and `device_stale`, for
+a room the stream holds, and the user's own account's `second_factor`,
+once whichever Cubes are open.
+Every other kind (`cube_offline`, `cube_online`, `paired`, `cube_found`,
+`update`, `server_backup_failed`, and any added later) is not told to a scoped
+user, as one of a room outside its scope is not.
+The notification has no `cube` or `serial`, and the names of its device and
+room are their labels in the caller's language, else the Cube's own name, as
+the scoped view's `name`.
+A user with two current apartments gets the rooms of the apartment the stream
+is of; those of the other come by push.
+An unscoped user's apartment stream carries none: its Cube's stream does.
 
 The stream's room set is read again at each keep-alive and when a Cube's
 `metadata` or `connected` event arrives: a room the Cube deleted drops out of
@@ -4335,7 +4362,6 @@ added, removed or replaced), or the caller no longer holds `apartments`.
 The client takes a new ticket and resumes by its cursor; a Cube that is new to
 the stream is a `resync` of its own.
 A client that falls behind is ended as on the Cube's stream.
-The end of a stay by the clock is not the stream's yet (Block 11).
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
@@ -4928,6 +4954,13 @@ and takes no `Idempotency-Key`.
 `GET /api/v1/push/vapid`; `GET` and `POST /api/v1/me/push`;
 `DELETE /api/v1/me/push/{id}`.
 
+A scoped user may hold a subscription (`notifications` is kept).
+Push is filtered by its scope at each send, by the scope as it is then, so that
+a stay that ends between two sends takes the second: it is sent only the
+notifications of the kinds the apartment's stream lists, of a room in its
+scope, and its own account's, and the message has no `cube` or `serial`,
+and the labels of its device and room.
+
 The server decides from the Cubes' events what to tell each user with a push subscription,
 by the rules the user chose in the preference `notify`.
 A subscription made with a limited session ("Needing a second factor")
@@ -4935,7 +4968,8 @@ gets nothing that needs a marked capability, until the session has given the
 factor.
 A notification is data, no text: its kind and values,
 which the page or the app renders in the user's language.
-Each one is written to the server's log as `notification`,
+Each one the user is told is written to the server's log as `notification`
+(for a scoped user, only what its scope keeps, "A scoped user", below),
 with the user, the kind, the Cube, the device, its S/N and its room,
 pushed to the user's subscriptions by Web Push (see Delivery below),
 and sent on the user's own event streams as a `notification` event,
@@ -5095,7 +5129,9 @@ so that a client hears of a Cube whose stream it does not follow;
 A client that follows several Cubes' streams gets it once on each,
 and takes those of one `kind`, `cube`, `device` and `time` as one.
 An app that embeds the server can take every notification itself as well
-(`internal/serve`, `Config.Deliverers`).
+(`internal/serve`, `Config.Deliverers`); for a scoped user it is given what
+the user's scope keeps, as push sends it, without the Cube and the S/N
+and with the apartment's names.
 
 **The subscription.**
 `GET /api/v1/push/vapid` is the server's VAPID public key (RFC 8292),

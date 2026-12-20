@@ -91,15 +91,22 @@ func sameMembers(a, b []aptMember) bool {
 // opened with (sameScope): the scope of a ticket's stream is its redeem's
 // (auth.go), a scope changed by a write ends it at the next keep-alive or
 // nudge, and the client resumes with a new ticket. The end by the clock
-// is Block 11's, which arms a timer on the scope's until; a scope that the
-// clock moved is seen here too, at the next keep-alive, which only ends
-// a stream the clock would end.
+// is the stream's timer on the scope's until (AP Apartments v1.5, Block
+// 11); a scope that the clock moved is seen here too, at the next
+// keep-alive, which only ends a stream the clock would end.
 func (s *Server) streamAdmitted(r *http.Request, p *principal) (*principal, bool) {
 	q, ok := s.admittedNow(r.Context(), p)
 	if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
 		ok = false
 	}
 	if ok && !sameScope(p.scope, q.scope) {
+		ok = false
+	}
+	// a scoped stream's timer and its bound on events are fixed at its
+	// opening: a write that moves the scope's until (a zone changed, a stay
+	// shortened) ends it, and the client opens one with the new until (AP
+	// Apartments v1.5, Block 11, item 2)
+	if ok && p.scope != nil && q.scope != nil && !p.scope.Until.Equal(q.scope.Until) {
 		ok = false
 	}
 	return q, ok
@@ -257,6 +264,12 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		}
 		sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld,
 			kind: kind, gone: gone, goneOnce: once, rooms: map[uint8]bool{}, uids: m.uids, part: part}
+		if p.scoped() {
+			// the scope's until bounds what is sent (AP Apartments v1.5,
+			// Block 11, item 2), and its notifications come on this stream
+			// (item 5), the Cube's being closed to it
+			sub.notices, sub.first, sub.until = true, len(cubes) == 0, p.scope.Until
+		}
 		cubes = append(cubes, &aptCube{rt: m.rt, part: part, held: map[uint8]bool{}, sub: sub})
 	}
 	parts := make([]string, len(cubes))
@@ -270,10 +283,14 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	cursor := parseAptCursor(last)
 	if p.scoped() {
-		// A scoped caller resumes nothing: the ring's replay has no lower
-		// time bound (Block 11's), so that a guest could read what the room
-		// held before its stay. Every Cube is a resync, which says so where
-		// the client had a cursor, and then the state of its rooms.
+		// A scoped caller resumes nothing (AP Apartments v1.5, Block 11,
+		// item 2): the ring judges its events by today's room set, so that a
+		// cursor from an earlier stay would replay what happened between
+		// two stays while the ring holds it. Every Cube is a resync across
+		// stays, which says so where the client had a cursor, and then the
+		// state of its rooms: that sends less than a replay cut at the
+		// scope's start would, and the page reads the state anyway. The
+		// replay's bound at until (sees) stays as a second guard.
 		cursor = aptCursor{}
 	}
 	ch := make(chan event, 64*max(1, len(cubes)))
@@ -313,6 +330,12 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 	cur := aptCursor{}
 	var scopedIDs uint64
 	write := func(c *aptCube, ev event, withID bool) {
+		// the policy of notifications is scopeTold's, by the scope the stream
+		// was admitted with, which may be an integration chain's and not
+		// the user's own (AP Apartments v1.5, Block 11); holdsRoom only routes
+		if p.scoped() && ev.Notification != nil && !s.scopeTold(p.scope, *ev.Notification) {
+			return
+		}
 		if ev.seq != 0 {
 			cur[c.part] = c.rt.streamID(ev.seq)
 		}
@@ -331,6 +354,7 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		ev = ls.labelEvent(c.rt, ev)
 		if p.scoped() {
 			ev = scopedEvent(ev)
+			ev = ls.scopedNotification(c.rt, ev)
 		}
 		writeAptEvent(w, ev, id)
 	}
@@ -367,8 +391,7 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		cur[c.part] = c.head
 	}
 	// A scoped caller's replay is empty (above), and what it is written
-	// is stripped of serial, by, effective_user and real_user (scopedEvent);
-	// Block 11's `until` bounds the replay below.
+	// is stripped of serial, by, effective_user and real_user (scopedEvent).
 	for _, ev := range mergeByTime(replays) {
 		c := byPart[ev.part]
 		write(c, ev, true)
@@ -402,6 +425,24 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		fl.Flush()
 		return true
 	}
+	// The stream ends at the scope's until, which the clock brings, by a
+	// timer on the server's clock: events with a time at or after it are
+	// never sent (sees), but the timer does not flush what is queued, so an
+	// event from before it that is still in the queue may go unsent; the
+	// client opens a new stream with a new ticket and resyncs. The keep-alive
+	// stays the check for what a write changes (AP Apartments v1.5, Block 11,
+	// item 2).
+	var timeUp <-chan struct{}
+	if p.scoped() && !p.scope.Until.IsZero() {
+		up, once := make(chan struct{}), new(sync.Once)
+		timeUp = up
+		if d := p.scope.Until.Sub(s.now()); d <= 0 {
+			once.Do(func() { close(up) })
+		} else {
+			tm := s.clock().AfterFunc(d, func() { once.Do(func() { close(up) }) })
+			defer tm.Stop()
+		}
+	}
 	stopped := s.runContext().Done()
 	live := func(ev event) {
 		if c := byPart[ev.part]; c != nil {
@@ -413,6 +454,9 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		case <-r.Context().Done():
 			return nil
 		case <-stopped:
+			return nil
+		case <-timeUp:
+			s.log.Info("event stream ended: the caller's scope ran out", "apartment", a.Key, "remote", s.clientIP(r))
 			return nil
 		case ev := <-ch:
 			live(ev)

@@ -377,6 +377,27 @@ func (l *labelSet) labelEvent(rt *runtime, ev event) event {
 	return ev
 }
 
+// scopedNotification is the event with the names its notification carries,
+// the Cube's own, resolved to the device's and the room's labels, as a
+// scoped caller's stream shows them (AP Apartments v1.5, Block 11, item 5).
+// The notification is copied where it changes.
+func (l *labelSet) scopedNotification(rt *runtime, ev event) event {
+	if l == nil || rt == nil || ev.Notification == nil {
+		return ev
+	}
+	n := *ev.Notification
+	if life, ok := rt.deviceOf(n.Device); ok {
+		n.DeviceName = l.device(life.UUID, n.DeviceName)
+	}
+	if n.Room > 0 && n.Room < 256 {
+		if info, ok := rt.roomInfo()[uint8(n.Room)]; ok {
+			n.RoomName = l.room(info.UID, n.RoomName)
+		}
+	}
+	ev.Notification = &n
+	return ev
+}
+
 // labelChanges resolves the names a metadata event's list changes carry:
 // a room's or a device's own name, except in a rename, whose names are
 // the Cube's before and after, and the room names of a move.

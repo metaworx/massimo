@@ -39,6 +39,12 @@ func startViewRig(t *testing.T) viewRig { return startViewRigAt(t, nil) }
 // startViewRigAt is startViewRig with the clock of the store and of the
 // server a clock the test moves (none: the real one).
 func startViewRigAt(t *testing.T, clock *testkit.Clock) viewRig {
+	return startViewRigWith(t, clock, nil)
+}
+
+// startViewRigWith is startViewRigAt with the server's options changed by
+// tweak first (none for nil).
+func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) viewRig {
 	t.Helper()
 	g2, err := fakecube.RoomsFixtureOf("KEQ0000300", 3)
 	if err != nil {
@@ -58,6 +64,9 @@ func startViewRigAt(t *testing.T, clock *testkit.Clock) viewRig {
 	opts := storeOptionsAt(t, t.TempDir(), "secret", now)
 	if clock != nil {
 		opts.clock = kitClock{clock}
+	}
+	if tweak != nil {
+		tweak(&opts)
 	}
 	st := opts.Store
 	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000300", Configured: true, Address: addr2, Source: store.SourceEnv}); err != nil {

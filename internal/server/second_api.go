@@ -62,6 +62,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/totp"
 )
@@ -569,14 +570,14 @@ func (s *Server) partingPush(ctx context.Context, userID int64, event string, va
 		return func() {}
 	}
 	return func() {
-		s.deliverAside(func(ctx context.Context) { s.webPush.SendTo(ctx, userID, n, subs) })
+		s.deliverAside(func(ctx context.Context) { s.webPush.SendTo(ctx, userID, subs) })
 	}
 }
 
 // partingSubscriptions are the push subscriptions of the user's sessions
 // that may be sent n now: none for a user who is told nothing of its
 // second factor, by its preference or its role.
-func (s *Server) partingSubscriptions(ctx context.Context, userID int64, n notify.Notification) []store.PushSubscription {
+func (s *Server) partingSubscriptions(ctx context.Context, userID int64, n notify.Notification) []push.Delivery {
 	if s.webPush == nil || !s.notifiable(ctx, userID, n.Kind) {
 		return nil
 	}
@@ -588,9 +589,9 @@ func (s *Server) partingSubscriptions(ctx context.Context, userID int64, n notif
 	if !prefs[n.Kind].On {
 		return nil
 	}
-	var subs []store.PushSubscription
+	var subs []push.Delivery
 	for _, sub := range s.webPush.Subscribers(ctx, userID, n) {
-		if tok, ok, err := s.opts.Store.TokenAlive(ctx, sub.TokenID); err == nil && ok && tok.Kind == store.TokenSession {
+		if tok, ok, err := s.opts.Store.TokenAlive(ctx, sub.Sub.TokenID); err == nil && ok && tok.Kind == store.TokenSession {
 			subs = append(subs, sub)
 		}
 	}

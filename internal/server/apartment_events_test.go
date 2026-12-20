@@ -88,14 +88,19 @@ func dataOf(t *testing.T, e testkit.Event) map[string]any {
 	return m
 }
 
-// nOf is the number a test event carries in its summary, 0 for none.
+// nOf is the number a test event carries in its summary, or in its command
+// where a scoped stream took the summary away (sendAt), 0 for none.
 func nOf(t *testing.T, e testkit.Event) int {
 	t.Helper()
 	if e.Kind == "" {
 		return 0
 	}
-	s, _ := dataOf(t, e)["summary"].(map[string]any)
-	n, _ := s["n"].(float64)
+	d := dataOf(t, e)
+	s, _ := d["summary"].(map[string]any)
+	if n, ok := s["n"].(float64); ok {
+		return int(n)
+	}
+	n, _ := d["command"].(float64)
 	return int(n)
 }
 

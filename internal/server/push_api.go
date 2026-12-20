@@ -509,12 +509,13 @@ func (s *Server) notifyDevices() []notify.Device {
 
 // newWebPush makes the Web Push deliverer of a server with a store.
 func (s *Server) newWebPush() *push.WebPush {
-	return &push.WebPush{Store: s.opts.Store, Admit: s.admitPush, VAPID: s.vapid, Client: s.opts.pushClient, Retry: s.opts.pushRetry, Removed: s.refreshNotify,
+	return &push.WebPush{Store: s.opts.Store, Admit: s.admitShaped, VAPID: s.vapid, Client: s.opts.pushClient, Retry: s.opts.pushRetry, Removed: s.refreshNotify,
 		Logger: s.partLog("push", nil)}
 }
 
 // admitPush reports whether the subscription sub may be sent the
-// notification n now (push.WebPush.Admit). Every row is held to the
+// notification n now: admitShaped without the shaped notification, for the
+// tests; the server's Web Push asks admitShaped (push.WebPush.Admit). Every row is held to the
 // capabilities the notification needs (notifyCaps; AP
 // IntegrationLeftovers, D9-A), wherever the delivery is called from. One
 // made with a session or key of a user who is no integration's is sent to
@@ -533,26 +534,35 @@ func (s *Server) newWebPush() *push.WebPush {
 // (D1-A). A store that cannot be read sends nothing, as it ends the
 // stream.
 func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n notify.Notification) bool {
+	_, ok := s.admitShaped(ctx, sub, n)
+	return ok
+}
+
+// admitShaped is admitPush with the notification as the subscription is sent
+// it: for a scoped caller without the Cube's serial and with the apartment's
+// names, shaped by the scope that admitted it (AP Apartments v1.5, Block 11,
+// item 3).
+func (s *Server) admitShaped(ctx context.Context, sub store.PushSubscription, n notify.Notification) (notify.Notification, bool) {
 	st := s.opts.Store
-	unread := func(err error) bool {
+	unread := func(err error) (notify.Notification, bool) {
 		if ctx.Err() == nil { // the server stopping is no error
 			s.partLog("push", nil).Error("push: the caller of a subscription not read; it is passed over", "subscription", sub.ID, "error", err)
 		}
-		return false
+		return n, false
 	}
 	tok, ok, err := st.TokenAlive(ctx, sub.TokenID)
 	if err != nil {
 		return unread(err)
 	}
 	if !ok || sub.UserID != tok.UserID && sub.IdentityID == 0 {
-		return false
+		return n, false
 	}
 	holder, ok, err := st.UserByID(ctx, tok.UserID)
 	if err != nil {
 		return unread(err)
 	}
 	if !ok {
-		return false
+		return n, false
 	}
 	need := notifyCaps(n.Kind)
 	if holder.IntegrationID == 0 {
@@ -563,17 +573,19 @@ func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n no
 		p, err := s.principalFor(ctx, tok, s.now())
 		var fe *forbiddenError
 		if errors.As(err, &fe) || errors.Is(err, errBadToken) {
-			return false
+			return n, false
 		}
 		if err != nil {
 			return unread(err)
 		}
 		for _, c := range need {
 			if !p.has(c) {
-				return false
+				return n, false
 			}
 		}
-		return true
+		// the scope of this call, read now: a stay that ended between two
+		// sends takes the second (AP Apartments v1.5, Block 11, item 3)
+		return s.shapedBy(ctx, sub.UserID, p.scope, n)
 	}
 	p := &principal{mode: modeUsers, user: holder, token: tok}
 	if sub.IdentityID != 0 {
@@ -582,34 +594,108 @@ func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n no
 			return unread(err)
 		}
 		if !ok {
-			return false
+			return n, false
 		}
 		integ, ok, err := st.IntegrationByID(ctx, id.IntegrationID)
 		if err != nil {
 			return unread(err)
 		}
 		if !ok {
-			return false
+			return n, false
 		}
 		user, ok, err := st.UserByID(ctx, sub.UserID)
 		if err != nil {
 			return unread(err)
 		}
 		if !ok {
-			return false
+			return n, false
 		}
 		p.user, p.integration, p.actsFor, p.instance = user, &integ, &id, sub.InstanceID
 	}
 	q, ok := s.admittedNow(ctx, p)
 	if !ok {
-		return false
+		return n, false
 	}
 	for _, c := range need {
 		if !q.has(c) {
-			return false
+			return n, false
 		}
 	}
-	return true
+	return s.shapedBy(ctx, sub.UserID, q.scope, n)
+}
+
+// scopedKinds are the kinds of notification a scoped user is told, those that
+// name a device or a room (AP Apartments v1.5, Block 11, items 3 and 5): of a
+// room in its scope alone. The user's own account's second_factor is told too,
+// which names no room. Every other kind (a Cube offline or back, a device
+// paired or found, a release, a backup), and any kind added later, is dropped:
+// they name the house, not a room of the scope.
+var scopedKinds = map[string]bool{
+	notify.KindWindowOpen: true, notify.KindBatteryLow: true, notify.KindBatteryWeak: true,
+	notify.KindDeviceError: true, notify.KindFrost: true, notify.KindDeviceStale: true,
+}
+
+// scopeTold reports whether a notification goes to a user with the scope
+// sc: any to an unscoped one; to a scoped one only of a kind in scopedKinds
+// of a room of its scope, found by its Cube's serial and the room's number or
+// its device's, and second_factor. It is the one place the policy lives.
+func (s *Server) scopeTold(sc *store.Scope, n notify.Notification) bool {
+	if sc == nil || n.Kind == notify.KindSecondFactor {
+		return true
+	}
+	if !scopedKinds[n.Kind] {
+		return false
+	}
+	rt := s.runtimeOfSerial(n.Cube)
+	if rt == nil {
+		return false
+	}
+	room := rt.notificationRoom(n)
+	if room == 0 {
+		return false
+	}
+	return sc.Reaches(rt.roomInfo()[room].UID)
+}
+
+// shapedBy is scopeTold with the notification as the scoped user is sent it,
+// by push: what its apartment's stream writes (scopedEvent and the labels),
+// without the Cube's serial and the Cube's names; as it is for an unscoped one.
+func (s *Server) shapedBy(ctx context.Context, userID int64, sc *store.Scope, n notify.Notification) (notify.Notification, bool) {
+	if !s.scopeTold(sc, n) {
+		return n, false
+	}
+	if sc == nil {
+		return n, true
+	}
+	ev := event{Kind: "notification", Notification: &n}
+	if rt := s.runtimeOfSerial(n.Cube); rt != nil {
+		ev = s.newLabels(ctx, userID, "").scopedNotification(rt, ev)
+	} else {
+		n.DeviceName, n.RoomName = "", ""
+	}
+	return *scopedEvent(ev).Notification, true
+}
+
+// scopeToldTo is scopeTold for the user userID, its scope read now; a scope
+// that cannot be read tells nobody.
+func (s *Server) scopeToldTo(ctx context.Context, userID int64, n notify.Notification) bool {
+	_, ok := s.shapedFor(ctx, userID, n)
+	return ok
+}
+
+// shapedFor is shapedBy with the scope of the user userID, read now: the
+// notification as the user's own deliverers are given it (AP Apartments
+// v1.5, Block 11).
+func (s *Server) shapedFor(ctx context.Context, userID int64, n notify.Notification) (notify.Notification, bool) {
+	u, ok, err := s.opts.Store.UserByID(ctx, userID)
+	if err != nil || !ok {
+		return n, false
+	}
+	sc, err := s.scopeOf(ctx, u, s.now())
+	if err != nil {
+		return n, false
+	}
+	return s.shapedBy(ctx, userID, sc, n)
 }
 
 // vapid is how the server identifies itself to a push service: its
@@ -637,15 +723,22 @@ func (s *Server) deliverNotification(userID int64, n notify.Notification) {
 	if !s.notifiable(context.Background(), userID, n.Kind) {
 		return
 	}
+	// a scoped user is told only of its scope, read now (AP Apartments v1.5,
+	// Block 11, items 3 and 5); push asks again at each send (admitPush)
+	shaped, ok := s.shapedFor(context.Background(), userID, n)
+	if !ok {
+		return
+	}
 	s.logNotification(userID, n)
 	s.streamNotification(userID, n)
-	var ds []push.Deliverer
+	// Web Push shapes it for each subscription (admitShaped); the other
+	// deliverers are given it as the user's own scope shapes it, for a
+	// scoped user without the Cube's serial and with the apartment's names
 	if s.webPush != nil {
-		ds = append(ds, s.webPush)
+		s.deliverAside(func(ctx context.Context) { s.webPush.Deliver(ctx, userID, n) })
 	}
-	ds = append(ds, s.opts.Deliverers...)
-	for _, d := range ds {
-		s.deliverAside(func(ctx context.Context) { d.Deliver(ctx, userID, n) })
+	for _, d := range s.opts.Deliverers {
+		s.deliverAside(func(ctx context.Context) { d.Deliver(ctx, userID, shaped) })
 	}
 }
 

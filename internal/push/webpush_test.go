@@ -271,9 +271,9 @@ func TestDeliverPassesOverASubscriptionNotAdmitted(t *testing.T) {
 	var logs *testkit.Watch[testkit.Record]
 	w.Logger, logs = testkit.LogWatch(slog.LevelDebug)
 	var asked []string
-	w.Admit = func(_ context.Context, s store.PushSubscription, n notify.Notification) bool {
+	w.Admit = func(_ context.Context, s store.PushSubscription, n notify.Notification) (notify.Notification, bool) {
 		asked = append(asked, fmt.Sprintf("%d %s", s.ID, n.Kind))
-		return s.ID != 1
+		return n, s.ID != 1
 	}
 	w.Deliver(t.Context(), 7, windowOpen)
 	if len(refused.Received()) != 0 || len(admitted.Received()) != 1 || len(other.Received()) != 0 {
@@ -288,6 +288,32 @@ func TestDeliverPassesOverASubscriptionNotAdmitted(t *testing.T) {
 	u, _ := url.Parse(refused.URL)
 	logs.Has(t, 0, "the line of the subscription passed over", testkit.MsgAt(slog.LevelDebug, "push passed over: its subscription may not be sent to now",
 		"user", "7", "subscription", "1", "kind", notify.KindWindowOpen, "host", u.Host))
+}
+
+// Each subscription is sent what its own Admit returned, not another's: the
+// notification as it is shaped for that subscription (AP Apartments v1.5,
+// Block 11).
+func TestDeliverSendsEachSubscriptionItsOwnShape(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	a, b := pushtest.New(t, &key.PublicKey), pushtest.New(t, &key.PublicKey)
+	st := &subs{rows: []store.PushSubscription{row(a, "/a", 1, 7), row(b, "/b", 2, 7)}}
+	w, _ := webPush(st, key)
+	w.Admit = func(_ context.Context, s store.PushSubscription, n notify.Notification) (notify.Notification, bool) {
+		n.RoomName = fmt.Sprintf("room of %d", s.ID)
+		n.Cube = ""
+		return n, true
+	}
+	w.Deliver(t.Context(), 7, windowOpen)
+	for want, s := range map[string]*pushtest.Service{"room of 1": a, "room of 2": b} {
+		got := s.Received()
+		if len(got) != 1 {
+			t.Fatalf("%s: %d messages", want, len(got))
+		}
+		var n notify.Notification
+		if err := json.Unmarshal(got[0].Message, &n); err != nil || n.RoomName != want || n.Cube != "" {
+			t.Errorf("%s: sent %s %v", want, got[0].Message, err)
+		}
+	}
 }
 
 // A delivery the server's stop cuts off counts nothing.

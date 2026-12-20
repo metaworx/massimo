@@ -509,7 +509,9 @@ func TestScopeIsKeptAtTheCallsNow(t *testing.T) {
 	}
 	r.lastNow(t)
 	failed := notify.Notification{Kind: notify.KindServerBackupFailed, Values: map[string]any{"step": "x"}, Time: r.clock.Now(), URL: "/"}
-	told := notify.Notification{Kind: notify.KindCubeOffline, Time: r.clock.Now(), URL: "/"}
+	// the user's own account's: under AP Apartments v1.5, Block 11 a scoped user is told of its rooms
+	// and its own account, not of a Cube (no room)
+	told := notify.Notification{Kind: notify.KindSecondFactor, Time: r.clock.Now(), URL: "/"}
 	if !r.s.admitPush(t.Context(), subs[0], told) {
 		t.Error("a scoped user keeps notifications (D54-A)")
 	}
@@ -750,32 +752,54 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	if got := r.s.toldKinds(t.Context(), bob.ID); !got[failed] {
 		t.Errorf("bob's replay is told %v", got)
 	}
-	// the stream: bob's, unscoped, is told; anna's is her apartment's, which
-	// carries no notification until Block 11's item 5 brings them (its test
-	// is there), and a Cube's stream is closed to her (route modes)
+	// the stream: bob's, unscoped, is told on the Cube's; anna's is her
+	// apartment's, which carries the notifications of its rooms (AP Apartments
+	// v1.5, Block 11, item 5), the Cube's being closed to her (route modes)
+	vue := r.s.runtimeOfSerial("KEQ0000100").roomInfo()
+	if _, err := st.AddApartment(t.Context(), store.Apartment{Key: "vue", Name: "vue"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []uint8{1, 2} {
+		if _, err := st.AddApartmentRoom(t.Context(), "vue", vue[n].UID, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.stay(t, "vue", anna.Name, -1, fh(1))
 	bStream := openStream(t, r.ts, r.key(t, bob))
 	if code, text := callAPI(t, r.ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket=nope", r.key(t, anna), ""); !muxNotFound(code, text) {
 		t.Errorf("anna's Cube stream: %d %s", code, text)
 	}
-	aStream := openAptStream(t, r.ts, "casa", r.key(t, anna), "", "")
+	aStream := openAptStream(t, r.ts, "vue", r.key(t, anna), "", "")
 	bmark, amark := bStream.Mark(), aStream.Mark()
 	n := func(kind string) notify.Notification {
-		return notify.Notification{Kind: kind, Values: map[string]any{"step": "x"}, Time: r.clock.Now(), URL: "/"}
+		room := 1
+		if kind == offline {
+			room = 0 // a Cube's: of no room
+		}
+		return notify.Notification{Kind: kind, Cube: "KEQ0000100", Room: room, Values: map[string]any{"step": "x"}, Time: r.clock.Now(), URL: "/"}
 	}
-	r.s.deliverNotification(anna.ID, n(failed))
-	r.s.deliverNotification(bob.ID, n(failed))
-	r.s.deliverNotification(anna.ID, n(offline))
+	kept := notify.KindWindowOpen
+	r.s.deliverNotification(anna.ID, n(failed))  // a kind the scope drops
+	r.s.deliverNotification(bob.ID, n(failed))   // bob's role holds it
+	r.s.deliverNotification(anna.ID, n(offline)) // no room: not told (AP Apartments v1.5, Block 11)
+	r.s.deliverNotification(anna.ID, n(kept))
 	bStream.Await(t, bmark, "bob's notification", testkit.Kind("notification"))
 	if n := bStream.Count(bmark, testkit.Kind("notification")); n != 1 {
 		t.Errorf("bob's stream got %d notifications, want the one", n)
 	}
+	aStream.Await(t, amark, "anna's kept notification", testkit.Kind("notification"))
 	// a keep-alive anna's stream must send comes after any notification sent
 	// before it, so the count below is read once they would have arrived
 	r.keepAlive("anna's stream after the deliveries", []eventStream{aStream, bStream}, nil)
-	// Block 11's item 5 brings the notifications to the apartment's stream, and
-	// with them the kept and the dropped kinds this test held to the Cube's
-	if n := aStream.Count(amark, testkit.Kind("notification")); n != 0 {
-		t.Errorf("anna's apartment stream got %d notifications; Block 11's item 5 brings them", n)
+	var told []string
+	for _, e := range aStream.Since(amark, testkit.Kind("notification")) {
+		told = append(told, notificationOf(e).Kind)
+	}
+	if !slices.Equal(told, []string{kept}) {
+		t.Errorf("anna's apartment stream was told %v, want the kept kind alone", told)
+	}
+	if r.s.scopeToldTo(t.Context(), anna.ID, n(offline)) || !r.s.scopeToldTo(t.Context(), bob.ID, n(offline)) {
+		t.Error("a Cube's notification: anna is told, or bob is not")
 	}
 	// a scope that is not read tells nobody
 	r.failWith(errors.New("disk gone"))
@@ -840,24 +864,7 @@ func TestIntegrationCallTakesTheIntersection(t *testing.T) {
 	i, key := registerHA(t, st, []string{"read", "setpoint", "configure", "rename"})
 	actsAs(t, r.s, key, haAnna, LevelAdmin)
 	actsAs(t, r.s, key, haBruno, LevelAdmin)
-	ids, err := st.IntegrationIdentities(t.Context(), i.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ownOf := func(subject string) store.User {
-		t.Helper()
-		for _, x := range ids {
-			if x.Subject == subject {
-				u, ok, err := st.UserByID(t.Context(), x.RealUserID)
-				if err != nil || !ok {
-					t.Fatalf("own user of %s: %v %v", subject, ok, err)
-				}
-				return u
-			}
-		}
-		t.Fatalf("no identity %s", subject)
-		return store.User{}
-	}
+	ownOf := func(subject string) store.User { t.Helper(); return ownUserOf(t, st, i, subject) }
 	link := func(subject, to string) {
 		t.Helper()
 		if rec := sendFrom(r.s, "PUT", "/api/v1/integrations/"+i.UUID+"/users/"+subject, lan, "secret", `{"user":"`+to+`"}`); rec.Code != 200 {
