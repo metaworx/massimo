@@ -80,9 +80,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until every message at the page's foot is drawn and placed
   and the column's transitions and animations have ended
   (the time line's, which starts anew at each tick, are not waited for),
-  before a test reads a card's box or colour;
+  before a test reads a card's box or colour, its rendered text,
+  or whether it shows;
   on a page whose clock is paused too, and on one without the column.
-  ("axe, with a message on the page")
+  ("axe, with a message on the page", "A message's words, not its rendered text")
 - `toasts_at_rest`:
   waits until the messages are placed (`toasts_placed`), nothing moves
   and none is guarded or shielded: the store's own state, never slept.
@@ -267,6 +268,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the button ⋯ in the head of a section card, by the card's id;
   with an item's selector, the menu opened first and the item chosen
   (Add a user…, Add a role…, Add a provider…, Look again).
+- `question_box`:
+  the question open, the floating box of the shared parts.
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:
@@ -297,6 +300,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page signed in with given capabilities.
 - `show_view`:
   a view of the main area, opened as a user opens it.
+- `show_view_again`:
+  the view shown already, shown again by the page's own call, no click.
+  ("A view shown again, without a click")
 - `open_cube_panel`:
   System settings, Cubes, with the fake Cube's panel open.
 
@@ -456,10 +462,18 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the password asked again**
 
+- `assert_password_kept`:
+  the dialog's field after a wrong password, or the one whose code's step
+  ended: kept, masked, selected, its eye (where the page has one) offering to
+  show it, the next key replacing it.
 - `proofs_of`:
   the requests a page sends to a path with the password's proof.
 - `answer_ask`:
   answers the password dialog for a user.
+- `ask_from`:
+  opens the password dialog from a control of the page's own and waits until it is open,
+  its field visible and the form's late focus landed.
+  ("The password dialog settled")
 
 **helpers.py, a page of its own**
 
@@ -1005,6 +1019,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `after_pages`:
   the fixture that takes a user or a Cube off the server once the test's pages are closed.
   ("Data removed under the page")
+- `column`:
+  the fixture of the page with its clock paused and the pointer off the column
+  of messages, for the tests of the messages at the foot.
 
 **helpers.py, small helpers of many tests**
 
@@ -1021,16 +1038,44 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   or with `seconds` once it has come within them (`settled`):
   the focus a part gives in the drawing that follows a press or a key,
   such as the one Escape or Cancel gives back to the button that asked.
+- `x_room`:
+  what the × of a result line takes: its size, and the line's height and the
+  top of each box under it with the ×, with a spacer of its width and no height
+  and with it away, read at one look.
+  ("A result line's ×")
+- `assert_error_x`:
+  the shown error line of a dialog or a form has its ×, named Close,
+  24 px to press, making nothing taller, and it took the focus from nobody;
+  with `field` or `back` its × is then pressed and the focus is back there.
+  ("A result line's ×")
+- `assert_error_colour`:
+  the shown error line is in the colour of an ordinary result line's error,
+  read in the same page, in light and in dark, and with `dialog` axe finds
+  nothing in the dialog in either.
+  ("A result line's ×")
+- `close_result`:
+  a result line's × pressed and the line closed, waited for as the page
+  closes it, and where `focus` is named the focus given back to it.
+  ("A result line's ×")
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
   waits until no message is shown at the page's foot.
 - `toast_says`:
-  waits until a message at the foot has the text of a key in the page's language.
+  waits until a message at the foot has the text of a key in the page's language,
+  by the page's text, which a card has before it is drawn.
+  ("A message's words, not its rendered text")
 - `wait_toast`:
   waits until a message says a text, an error or not and of a kind where given,
-  and returns what it says, read at the same look,
-  since a message read goes by itself.
+  and returns what it says (`ToastWords`), read at the same look,
+  since a message read goes by itself;
+  by the page's text, which a card has before it is drawn.
+  ("A message's words, not its rendered text")
+- `ToastWords`:
+  what a message says, as `wait_toast` returns it:
+  a `str` of its words, title and text together,
+  with its `heading`, its `text`, the labels of its buttons (`actions`) and its `kind`.
+  ("A message's words, not its rendered text")
 - `close_toasts`:
   closes every message by its ×, which at 390 px covers what is under it,
   those that lie hidden in the pile too, pressing again for a card
@@ -1045,15 +1090,45 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `toast_cards`:
   the messages at the foot with a text in them, as a locator;
   those that are leaving are not among them.
+- `toast_stay`:
+  raises a message that stays until it is closed.
+- `toast_settle`:
+  waits until every message is drawn and placed and the column is calm,
+  on a page whose clock is paused (`toast_calm`).
+- `toast_pile`:
+  raises one message of each kind given, the first the pile's front card,
+  and puts the others into the pile by "hide previews" (or leaves them as
+  previews with `fold` false); returns the texts in the order of the pile.
 - `toast_look`:
-  what the column of messages holds, as the store tells it
-  (`MassimoParts.toast.inspect()`): each card's state
-  (waiting, preview, in the pile hidden or in front), the time it has counted,
-  whether it is guarded or shielded, whether something moves,
-  and whether less motion is asked for
-  (`less`, as the store follows the system's setting).
+  what the column of messages holds,
+  as the store tells it (`MassimoParts.toast.inspect()`):
+  each card's state (waiting, preview, in the pile hidden or in front),
+  the time it has counted, whether it is guarded or shielded,
+  whether something moves, whether less motion is asked for (`less`,
+  as the store follows the system's setting),
+  and whether the pile is open (`open`);
+  each card too whether the app took it back while the pile was open
+  (`resolved`) and whether it flashes (`flash`).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
+- `motion`:
+  emulates the system's setting for motion and waits until the store follows it
+  (see "A setting the page follows by an event").
+- `toast_open`:
+  waits until the store says the pile is open (or closed, with `want` false)
+  and the column is drawn and placed there, the card's flash included;
+  it reads the store, so the clock may be paused.
+- `toast_box`:
+  the box of the card whose text starts with a text,
+  once the column is placed (`toasts_placed`).
+- `click_in`:
+  a mouse click at a share of a box's width and height,
+  where a locator's click would wait for frames that a paused clock does not run.
+- `touch_drag`, `touch_lift`:
+  a finger put down, dragged and lifted through the browser's own touch events
+  (`Input.dispatchTouchEvent`), as a mouse drag would select text instead;
+  a hold is run on the paused clock before the first move,
+  and with `lift` false the finger stays down until `touch_lift`.
 - `toast_calm`:
   runs the paused clock on until nothing of the column moves
   and no card is guarded or shielded,
@@ -1163,7 +1238,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
   the page scripts that measure the sign-in card.
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
-  `CUBE_PANEL`: the viewer's `/me` answer and the selectors of the views.
+  `CUBE_PANEL`, `CUBE_PAGE_PANEL`, `CUBE_CLOCK`: the viewer's `/me` answer,
+  the selectors of the views, the Cube's panel on its own page and the route
+  of its clock command.
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.
@@ -1171,6 +1248,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   `tooltip_at` and `lacking_tooltip`.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
+- `ASKED_FROM`:
+  the page script that opens the password dialog from a control of the page's own,
+  which `ask_from` runs.
 - `REPAIR_BUDGET`:
   the budget a repair's preview shows.
 - `STATE_EVENTS_JS`:
@@ -1520,6 +1600,50 @@ Block 7):
   where one was drawn anew between its finding and the read, all are read again.
   A box compared with nothing else the page draws,
   the place of a click or the window's width, is read alone.
+- **A result line's ×** (`x_room`, `assert_error_x` of `helpers.py`;
+  AP UiCleanup, Block 6):
+  the × of a result line (`shared/result.tsx`) makes nothing taller:
+  a line with it is as tall as one with a spacer of its width and no height,
+  and the buttons under an error in a dialog or a form are as far down.
+  Its width is room taken, which a text that fills the line gives up
+  by wrapping one line sooner (at 390 px a long error does),
+  so the comparison with no × at all holds only for a text that does not
+  fill the line (`test_result_line.py`),
+  and the one of a dialog's error is with the width kept.
+  `x_room` reads the line's height and the top of each box asked for
+  in one `page.evaluate`, with the ×, with it made a spacer
+  (not seen, its width, no height) and with it away, and puts it back,
+  so that the page cannot draw between the reads.
+  `assert_error_x` is what a dialog's error test says after it has seen
+  the error: the × is there, named Close by its label and its tooltip,
+  24 px to press, makes nothing taller,
+  and the focus is not in the line and,
+  where the test names the field, still in it.
+  The error comes up with the focus in its field or on the button pressed,
+  and the line, which has no focus of its own, leaves it there.
+  With `field`, or `back` for a control the × gives the focus to that is
+  not where it is now, it presses the × then and asks for the focus there:
+  a wrong code has emptied its field, as the user may a password's, and so
+  turned the submit button off, the control last used, which the focus
+  cannot go back to,
+  so a form's error names its field (`useError`'s `set(text, field)`),
+  and a line whose control is gone or comes after it finds it when the × is
+  pressed (`Outcome.from` as a function).
+  `close_result` is the other half where a test only closes a line:
+  it presses the × and waits for the line to be closed,
+  gone from the page, hidden, or emptied where it is kept,
+  never a click and a wait written out again.
+  `assert_error_colour` is what a test says of the colour of an error line
+  (AP UiCleanup, Block 6): an error that carries the class `bad` has the
+  colour of an ordinary result line's error, not the text's.
+  It is read in the same page, from `p.cubes-msg.bad` set beside the line
+  for the reading and taken away, in light and in dark in turn
+  (the theme put back), so that no colour is written into the test,
+  and the reading means something: the same probe without `bad`
+  is the text's colour, which must differ from it.
+  Each class a result line is drawn with has its own `.bad` rule in the
+  style sheet: a line of a new class is given one, and the test of the flow
+  that shows it a call of this helper.
 - **The repairs' routes** (`RepairStub` of `helpers.py`, by `safe_route`):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;
@@ -1658,12 +1782,62 @@ Block 7):
   until the test lets it go),
   and shows that the card is neither at rest nor placed meanwhile
   and that axe finds nothing once it is let go.
-- **A setting the page follows by an event**
-  (`motion` of `test_toast_column.py`, `LATE_MEDIA`, AP UiCleanup, Block 10):
+- **A message's words, not its rendered text**
+  (`wait_toast`, `ToastWords`, `toast_says` and `toasts_placed` of `helpers.py`,
+  the idioms list `toast_text.txt`, AP UiCleanup, Block 10):
+  a message is added as a card that waits (`waiting`, the store's word)
+  until it is drawn and measured, and its cell is hidden meanwhile
+  (`.toast-cell.waiting { visibility: hidden; }`):
+  for the first frames of every new card,
+  and for as long as the pointer on a preview holds arrivals back.
+  The card's text is in the page from the moment the card is,
+  but what is rendered of a hidden element is none:
+  Playwright's `inner_text()` reads `''` of it and `is_visible()` is false.
+  `wait_toast` and `toast_says` find the card by its text in the page
+  and return as soon as it is there;
+  `test_profile_failure_in_the_toast[390-en]` read the card's text by `inner_text()` after that
+  and had `''` on CI, where the line said `owner: the store is busy`,
+  and passed on its retry, which fails the run on purpose.
+  A test takes a card's words from where they are,
+  `wait_toast`'s `ToastWords` (the `str` of the whole message,
+  with `heading`, `text`, `actions` and `kind`), by the page's text:
+  no card need be drawn for it, so that it waits for nothing longer.
+  Where a test checks how a card looks, its box, its colour,
+  whether it shows or its rendered whitespace,
+  it waits for `toasts_placed` first, which returns once every card is drawn
+  (`arrivals_wait=True` where an arrival is held back on purpose).
+  That a message is not there is read by the page's text too
+  (`toast_cards(page, text).count()`, `toast_gone`):
+  a card not drawn yet is a message said.
+  The idioms guard counts the `inner_text` of a card's part in a test file,
+  so that every read of what a card says goes through `wait_toast`,
+  a locator's `wait_for()` before it or not.
+  The sweep of `tools/ui-test` for the shape found `test_users.py`
+  (`test_profile_failure_in_the_toast`), `test_discover.py`
+  (`test_search_held_then_answered`), `test_first_owner.py`
+  (`test_the_owner_is_told_what_was_set_up`:
+  the words, and its Show's look after `toasts_placed`)
+  and `test_connect.py` (`test_connect_ca_server_asks_no_certificate_question`,
+  which read `#toasts` as rendered for a text that is not to be there,
+  and so passed on `''`)
+  at risk, and `test_battery_words.py`, `test_notifications.py` and `test_toasts.py`
+  safe (a locator's `wait_for()` first), moved onto `wait_toast` for the one way;
+  the column's own tests (`test_toast_column.py`, `test_toast_pile.py`)
+  read after `toast_settle`, `toast_pile` or `toasts_placed`.
+  `test_a_new_card_has_its_words_before_it_has_rendered_text` reads the first look at a card
+  in the page's own task, where its text is there and its rendered text is none,
+  and `test_a_card_held_back_has_its_words_and_is_drawn_when_it_comes`
+  holds an arrival back by the pointer on a preview, where `wait_toast` has the words,
+  the rendered text is none, `toasts_placed` does not return,
+  and does once the pointer is off;
+  a `wait_toast` that reads the rendered text, or a `toasts_placed` that does not wait,
+  fails the second, and the style sheet without `visibility: hidden` fails both.
+- **A setting the page follows by an event** (`motion` of `helpers.py`,
+  `LATE_MEDIA` of `test_toast_column.py`, AP UiCleanup, Block 10):
   the page follows the system's setting for motion
-  (`matchMedia('(prefers-reduced-motion: reduce)')` of the messages' store)
-  by the browser's `change` event,
-  which comes in a frame of its own, not on Playwright's paused clock.
+  (`matchMedia('(prefers-reduced-motion: reduce)')` of the messages' store) by
+  the browser's `change` event, which comes in a frame of its own,
+  not on Playwright's paused clock.
   A test that read the page right after `page.emulate_media`
   and `page.clock.run_for(100)` read what it was before when the frame came late:
   `test_the_line_goes_in_quarters_with_less_motion_followed_live` failed on it in CI,
@@ -1680,7 +1854,44 @@ Block 7):
   The other places of the suite that emulate a media setting wait for what they check already:
   `test_appearance.py` for the page's `blink-on` class,
   `test_second_factor.py` through `settled`,
-  and `test_dots.py` reads a style that the CSS takes from the media query at once.
+  and `test_dots.py` reads a style that the CSS takes from the media query at
+  once.
+- **A finger and a smooth scroll on a paused clock** (`touch_drag`,
+  `touch_lift`, `toast_open`, `click_in`, `motion` of `helpers.py`,
+  `test_toast_pile.py`, AP UiCleanup, Block 11):
+  a mouse drag selects text and never swipes,
+  so a swipe is sent as the browser's own touch events
+  (`Input.dispatchTouchEvent`),
+  which the page takes as a finger's (pointer events with `pointerType` touch);
+  the page's gestures read the time by `performance.now()`,
+  which the paused clock holds,
+  so that a hold of half a second is `page.clock.run_for` before the first move
+  and takes no real time.
+  A scroll the page asks for smooth runs in the browser's own time,
+  not on the page's clock,
+  and a read the moment after the press is a place on its way:
+  a test that reads where the scroll ends emulates less motion first (`motion`),
+  which makes the column's scroll at once, and waits for what it checks;
+  one test lets the scroll run,
+  and waits until the column stands where the instant one ended.
+  The open pile's own animations (the card's flash, its ring,
+  its move in the column) end before a box is read (`toast_open`, `toast_box`:
+  `toasts_placed`),
+  and a click at a place that a locator would wait on frames for is `click_in`.
+  A finger put down on a card again while it springs back from a swipe
+  (its `translate` has a transition) may miss it,
+  so a test waits for `toasts_placed` between two swipes.
+  A finger's scroll is read once three looks 100 ms apart agree (`settled`),
+  not by a pause, and a test that says a finger scrolls nothing drags on the
+  part of the page it names with the page scrolled away from its top,
+  so that both ways of the finger could move it.
+  Preact moves keyed nodes by `moveBefore` where the browser has it,
+  which keeps the focus, and the test browser has it;
+  a test of the path of a browser without it deletes
+  `Element.prototype.moveBefore` by an init script
+  (`own_page(..., init=...)`).
+  Timers the page set (the wheel's bounce lets go after 150 ms)
+  run when the test runs the clock on, never by themselves.
 - **A style read after a change** (`animations_done` of `helpers.py`,
   AP Dropdowns v1.3, Block 8):
   a style that a CSS transition leads to, read the moment after the change,
@@ -1958,6 +2169,68 @@ the server's and the test's, in order,
   and `wait_held` on one list is asked again after `answer_all`
   or `release_settings` emptied it.
   A new helper of this shape takes its text as a required parameter.
+- **A view shown again, without a click** (`show_view_again` of `helpers.py`,
+  `test_the_restart_question_goes_when_the_restart_is_not_offered`):
+  a question that floats from its button (the restart's, the reboot's,
+  Update's) is closed by any click outside it (`popup.ts`),
+  and `show_view`, which clicks ☰ and its entry, is such a click.
+  A test that shows the page again, to have it read its answers anew,
+  and then waits for "the question gone",
+  waits for a state that held at the click, before the answer was drawn:
+  the wait returns at once, and the check after it
+  reads the page before the stub's answer has come.
+  `show_view_again(page, view)` calls the page's own `showView`
+  (the `viewshown` event its loaders read again at) and clicks nothing,
+  so that the question can only go with the answer.
+  The wait is then for all of what the answer draws, in one look:
+  the question gone and the button given up (the class `hidden`),
+  and the reason, or Take the reboot back, in its place.
+  The page draws them in one synchronous step,
+  and the failure's text reads the same parts when the wait gave up.
+  With the answer drawn 0.6 s late (a script that wraps the page's `fetch`,
+  for the proof alone), the old restart and reboot tests failed
+  ("the reason in its place", "the reboot that waits") in 390-de,
+  and the new ones passed in it.
+  The sweep of `tools/ui-test` for a script's `showView` in a test
+  that has a question open found four:
+  the restart and the reboot tests of `test_maint_updates.py`,
+  `test_software_keeps_a_selection_and_its_question_through_a_load`
+  and `test_maintenance_keeps_what_it_holds_through_its_reads`,
+  which had the raw call and take the helper.
+  The other calls of the form (a page a role may not open,
+  a page left and come back to, a card's own form)
+  are about the change of page itself and keep theirs.
+- **The password dialog settled** (`ask_from` of `helpers.py`, `ASKED_FROM`,
+  `test_password_ask.py`):
+  the dialog that `MassimoParts.askPassword` opens is open,
+  its field visible and focused, at the draw that opens it:
+  `dialog.show()` gives the field the focus there.
+  The form's `useEffect` (`passwordask.tsx`) gives it the focus again,
+  and a passive effect runs after the next animation frame and a task
+  (Preact's `afterPaint`), so that it lands a frame after the dialog is open;
+  no signal shows that it ran, since its focus changes nothing
+  on a field that has the focus already.
+  A test that moves the focus to a node outside the dialog
+  right after the open (a node an extension adds to the body)
+  and then reads it can meet that second focus between its own and its read
+  on a loaded runner:
+  `test_an_escape_from_a_node_of_the_body_leaves_the_dialog` failed so on CI
+  (`assert 'password-ask-input' == 'ext-field'`, 1100-en and 390-de,
+  2026-12-18; both passed in the retry).
+  `ask_from(page, user)` opens the dialog from a control of the page's own,
+  `#ask-opener`, which has the focus and keeps the answer in `window.__answer`,
+  waits until the dialog is open and its field visible,
+  and then for the draws that carry the late focus (`frames`), never for a time.
+  The four tests of `test_password_ask.py` that open the dialog this way take it
+  (the modal and top-layer look, the browser's close request,
+  the Escape from a node of the body, the Escape over a later dialog).
+  The other tests that ask for a password only fill the field,
+  click, or press a key that the dialog hears wherever the focus is,
+  or wait until the field has the focus (`answer_ask`, `wait_until`),
+  so the late focus lands on the field they use or on the document, harmless.
+  The page's own late focus stays as it is:
+  the contract has a part focus in a layout effect,
+  and a change of the part is a decision of its own.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
@@ -2519,6 +2792,10 @@ the server's and the test's, in order,
   its list, `removal_in_finally.txt`, is empty.
   One more counts `Axe()` made in a test file (AP UiCleanup, Block 10):
   its list, `axe_run.txt`, is empty ("axe, with a message on the page").
+  One more counts the rendered text of a message's card,
+  `inner_text` of a selector of the messages at the page's foot
+  or of a part of a card, in a test file:
+  its list, `toast_text.txt`, is empty ("A message's words, not its rendered text").
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

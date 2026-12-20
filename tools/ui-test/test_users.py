@@ -407,8 +407,7 @@ def test_profile_failure_in_the_toast(page, case, watch):
             assert wait_until(page, f"!({closed}) && document.getElementById('profile-msg').classList.contains('bad')", 5), \
                 "the card's line says it, in red"
             said = wait_toast(page, "the store is busy", bad=True)
-            assert line.locator(".result-text").inner_text() == page.locator(TOAST + " .toast-text").inner_text(), \
-                f"the same words on the line: {said!r}, {line.inner_text()!r}"
+            assert line.locator(".result-text").inner_text() == said.text, f"the same words on the line: {said.text!r}, {line.inner_text()!r}"
             assert page.locator(TOAST).count() == 1, "one card for the line"
             (page.locator(TOAST + " .toast-close") if by == "card" else line.locator(".result-x")).click()
             assert toast_gone(page), f"closed by the {by}'s ×, the card gone"

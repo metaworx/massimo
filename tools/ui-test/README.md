@@ -1106,6 +1106,22 @@ hence `failed_checks_forgotten`.
   the browser's close request, the Back of a phone's browser, closes it and
   leaves a held one, an Escape from a body node leaves it, and a click on its
   backdrop closes no box that floats under it.
+- `test_error_lines.py`, the errors that dialogs and forms drew by hand
+  (AP UiCleanup, Block 6):
+  the password dialog's line stands empty in the accessibility tree,
+  with its alert role and no room, until an error is said in it;
+  a wrong password is said in the error colour, in light and in dark,
+  with a × that moves neither its buttons
+  nor the focus from the field, axe finds nothing in either,
+  the × closes it and gives the focus back to the field the wrong password
+  emptied, and the same words said again are a line again;
+  the first password's refusal before it asks is the same.
+  The other errors of dialogs and forms are checked with `assert_error_x`
+  and, for their colour, `assert_error_colour`
+  where their tests make them (`test_second_factor.py`,
+  `test_server_restore.py`, `test_new_box.py`, `test_keep_open.py`,
+  `test_repair.py`, `test_update.py`, `test_admin_updates.py`,
+  `test_connect.py`).
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,
@@ -1429,7 +1445,16 @@ hence `failed_checks_forgotten`.
   a key it revoked not marked but named in a toast;
   a server's settings name the kept login's key by its id;
   behind the password dialog the page's content, the toast in it, is inert
-  (AP Dropdowns, Block 20). axe-core
+  (AP Dropdowns, Block 20);
+  the lines of the page's own script are result lines (AP UiCleanup, Block 5):
+  a refused save of App settings has a × and stays until it is closed,
+  a save that works and leaving App settings take it back,
+  the line under the address that is not one has neither × nor end,
+  a server's refused Store login has its ×,
+  the search's state and the status of the server on the phone are neutral
+  lines of a state (neither green nor red, no × and no end, taken back where
+  there is nothing to say), and a server's settings let go of their line as
+  they close or give way to another's. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
 - `test_notifications.py`, 👤 → Notifications:

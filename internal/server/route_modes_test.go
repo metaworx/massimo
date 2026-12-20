@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // What register recorded is a sound list (AP Apartments v1.5, Block 10, part
@@ -358,6 +359,7 @@ var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request
 // that opens is not read to its end.
 func (g modeRig) call(t *testing.T, w modeWho, method, path, body string) modeAnswer {
 	t.Helper()
+	// Built by hand, not through testkit.Request: its client must not follow a redirect, which the table reads as the answer
 	req, _ := http.NewRequest(method, g.ts.URL+path, strings.NewReader(body))
 	if w.token != "" {
 		req.Header.Set("Authorization", "Bearer "+w.token)
@@ -690,13 +692,7 @@ func TestScopedAnswersAreNoStore(t *testing.T) {
 	who := g.who()
 	stream := func(token, apt string) http.Header {
 		t.Helper()
-		req, _ := http.NewRequest("GET", g.ts.URL+"/api/v1/apartments/"+apt+"/events", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		resp, _ := testkit.Request(t, g.ts.URL, "GET", "/api/v1/apartments/"+apt+"/events", token, "", testkit.WithoutContentType(), testkit.HeadersOnly())
 		if resp.StatusCode != 200 {
 			t.Fatalf("the apartment's stream: %d", resp.StatusCode)
 		}

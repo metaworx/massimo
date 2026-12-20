@@ -27,8 +27,8 @@ export function toward(direction: Direction, y: number): number {
   return -y;
 }
 
-/** A card's place: a preview ("full"), the pile's front card with its bar ("top"), or hidden behind it ("behind"). */
-export type Place = "full" | "top" | "behind";
+/** A card's place: a preview ("full"), the pile's front card with its bar ("top"), or hidden behind it ("behind"); in the open pile every card's is "open". */
+export type Place = "full" | "top" | "behind" | "open";
 
 /** Where a card stands, as arrange gives it. */
 export interface Spot {
@@ -50,6 +50,8 @@ export interface Spot {
   z: number;
   /** How far the front card's frames reach above it. */
   reach: number;
+  /** In the open pile, its place from the column's foot, the front card 0 (the cell's order); else 0. */
+  rank: number;
 }
 
 /** The oldest preview that is held and where it stands: it and the newer ones stay. */
@@ -228,7 +230,7 @@ export function arrange(env: Env, cards: readonly ToastEntry[], pile: ReadonlySe
       y = env.hold.y;
     }
     const height = size(e);
-    spots.set(e, { y, h: height, x: 0, place: "full", room: 0, cut: cut.get(e) || 0, d: 0, deep: false, z: 600 + i, reach: 0 });
+    spots.set(e, { y, h: height, x: 0, place: "full", room: 0, cut: cut.get(e) || 0, d: 0, deep: false, z: 600 + i, reach: 0, rank: 0 });
     y += height + GAP;
   };
   column.forEach(stand);
@@ -236,7 +238,29 @@ export function arrange(env: Env, cards: readonly ToastEntry[], pile: ReadonlySe
   const h = top ? size(top) + room : 0;
   piled.forEach((e, k) => {
     const d = Math.min(k, EDGES);
-    spots.set(e, { y: d * STEP, h, x: 0, place: k ? "behind" : "top", room, cut: k ? 0 : cut.get(e) || 0, d, deep: k > EDGES, z: 500 - k, reach: k ? 0 : edges * STEP });
+    spots.set(e, { y: d * STEP, h, x: 0, place: k ? "behind" : "top", room, cut: k ? 0 : cut.get(e) || 0, d, deep: k > EDGES, z: 500 - k, reach: k ? 0 : edges * STEP, rank: 0 });
+  });
+  return spots;
+}
+
+/**
+ * arrangeOpen works out where each card stands in the open pile (AP
+ * UiCleanup, D95-A, Block 11): every card in one column from its foot up, in
+ * the pile's order, the front card first, then the cards behind it in the
+ * queue's order, then the previews, the oldest first (a new message lands at
+ * the top). Every card shows its whole text (no cut), and the bar is not in
+ * the column: it stands at the window's foot (style.css). A card's y is its
+ * foot's distance from the column's foot; the browser lays the column out
+ * (flow, column-reverse), so that it is read, not written; rank is the order
+ * it is laid out in.
+ */
+export function arrangeOpen(env: Env, cards: readonly ToastEntry[], pile: ReadonlySet<ToastEntry>): Spots {
+  const spots = new Spots();
+  let y = 0;
+  [...pileOf(cards, pile), ...cards.filter((e) => !pile.has(e))].forEach((e, rank) => {
+    const h = env.natural(e);
+    spots.set(e, { y, h, x: 0, place: "open", room: 0, cut: 0, d: 0, deep: false, z: 0, reach: 0, rank });
+    y += h + GAP;
   });
   return spots;
 }

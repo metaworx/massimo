@@ -14,7 +14,10 @@
 #                 holds another revision or none, from Google's SDK
 #                 repository, each archive held to the size and SHA-1 the
 #                 repository gives, as CI's job Android emulator does it:
-#                 sdkmanager installs the newest revision alone. Its
+#                 sdkmanager installs the newest revision alone. A download
+#                 that is cut or stalls is tried again where it was cut, up
+#                 to APP_EMU_FETCH_TRIES times (5), APP_EMU_FETCH_DELAY
+#                 seconds apart (5; below, "download"). Its
 #                 licence is the SDK's, which it needs accepted in
 #                 ANDROID_HOME/licenses/ (sdkmanager --licenses) and never
 #                 accepts itself. Where APP_EMU_SDK is not ANDROID_HOME,
@@ -73,6 +76,35 @@ trap '[ -z "$getting" ] || rm -rf "$getting"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# download url file saves url into file in at most $tries tries, $delay
+# seconds apart, and fails with the last try's curl status where none
+# passes. Each try is a curl of its own, with -C -: it starts at the size
+# the file has by then, so what a cut try wrote is kept and the next asks
+# for the rest. curl's own --retry would not do that: it runs again only a
+# timeout or a 5xx (not a cut stream, curl 92 of HTTP/2's INTERNAL_ERROR
+# among them), and with --retry-all-errors it first removes what the failed
+# try wrote to the file, so that each try starts at byte 0 (curl's manual,
+# --retry and --retry-all-errors). A try that connects in no 30 s, or that
+# runs below 10 KiB/s for 60 s, ends and is tried again, not waited for until
+# the job's time is out (a runner gets tens of MiB/s). A server that keeps
+# no ranges ends the try with curl's 33, "cannot resume": the file goes and
+# the next try starts at byte 0. The file is the work directory's, which the
+# exit removes where the last try fails.
+download() {
+	local try=1 rc n
+	while :; do
+		rc=0
+		curl -fsSL --connect-timeout 30 --speed-limit 10240 --speed-time 60 -C - -o "$2" "$1" || rc=$?
+		[ "$rc" -ne 0 ] || return 0
+		[ "$try" -lt "$tries" ] || return "$rc"
+		n=$(stat -c %s "$2" 2>/dev/null || echo 0)
+		echo "app-emulator: $1: curl says $rc after $n bytes, try $try of $tries; again in $delay s" >&2
+		[ "$rc" -ne 33 ] || rm -f "$2"
+		sleep "$delay"
+		try=$((try + 1))
+	done
+}
+
 # get url size sha1 dest unpacks the archive at url, held to its size
 # and SHA-1, into dest, the one directory it holds becoming dest.
 get() {
@@ -80,7 +112,7 @@ get() {
 	work=$(mktemp -d "$sdk/.app-emulator.XXXXXX")
 	getting=$work
 	echo "app-emulator: fetching $1 ($(($2 / 1048576)) MiB)"
-	if ! curl -fsSL --retry 3 --retry-delay 5 -o "$work/a.zip" "$1"; then
+	if ! download "$1" "$work/a.zip"; then
 		echo "app-emulator: $1 was not fetched" >&2
 		exit 1
 	fi
@@ -110,6 +142,18 @@ get() {
 
 fetch() {
 	local licences="${ANDROID_HOME:-$sdk}/licenses"
+	tries=${APP_EMU_FETCH_TRIES:-5}
+	delay=${APP_EMU_FETCH_DELAY:-5}
+	case $tries in '' | *[!0-9]* | 0)
+		echo "app-emulator: APP_EMU_FETCH_TRIES is a number from 1, not '$tries'" >&2
+		exit 2
+		;;
+	esac
+	case $delay in '' | *[!0-9]*)
+		echo "app-emulator: APP_EMU_FETCH_DELAY is a number of seconds, not '$delay'" >&2
+		exit 2
+		;;
+	esac
 	if [ ! -f "$licences/android-sdk-license" ]; then
 		echo "app-emulator: the Android SDK's licence is not accepted ($licences/android-sdk-license): sdkmanager --licenses asks for it; fetch accepts none" >&2
 		exit 1

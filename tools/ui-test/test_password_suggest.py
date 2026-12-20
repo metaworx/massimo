@@ -450,22 +450,89 @@ def reset_ends(page, field, reset):
     says_next(page, field, "words", "after Reset")
 
 
+# The numbers the page's crypto.getRandomValues is handed for a suggestion
+# of twenty characters, each below 224, so that each gives
+# ALPHABET[number % 56]: LETTER_BYTES the characters "ABCDEFGHJKLMNPQRSTUV",
+# whose first eight, lower-cased, are a name of eight letters, "abcdefgh",
+# which the rule refuses; DIGIT_BYTES "23456789ABCDEFGHJKLM", whose first
+# eight are a name of eight digits, which it takes.
+LETTER_BYTES = [8 + i for i in range(20)]
+LETTERS = "ABCDEFGHJKLMNPQRSTUV"
+DIGIT_BYTES = list(range(20))
+DIGITS = "23456789ABCDEFGHJKLM"
+
+
+def after_the_submit(page):
+    """What the first owner's form shows after a submit, for a failure's
+    message: the rule's line, whether Password is marked invalid, the
+    element in focus, and whether the "Confirm with your password" dialog's
+    field is there, which a creation the rule did not refuse opens."""
+    return page.evaluate("""() => ({
+      line: document.getElementById('setup-password-rule').textContent,
+      invalid: document.getElementById('setup-password').getAttribute('aria-invalid'),
+      focus: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null,
+      ask: document.getElementById('password-ask-input') !== null,
+    })""")
+
+
+def test_the_name_of_a_suggestions_start_is_refused_by_its_letters(page, case):
+    """The rule takes the user's name as a word of the context only where it
+    has four letters or more (MIN_WORD): a name made of the first eight
+    characters of twenty of the alphabet, of which one in seven is a digit,
+    has three letters or fewer, and refuses nothing, where five or more of
+    the eight are digits, one draw in 438. The first owner's form makes its
+    name so (test_the_first_owners_form) and expects the rule to refuse the
+    password for it, so the test hands the page the numbers: handed those of
+    DIGIT_BYTES the page draws a password the name of eight digits does not
+    refuse, handed those of LETTER_BYTES one the name of eight letters
+    refuses as context."""
+    for what, numbers, drawn, answer in (("digits", DIGIT_BYTES, DIGITS, ""), ("letters", LETTER_BYTES, LETTERS, "context")):
+        page.evaluate(STUB_RANDOM, [numbers, None])
+        try:
+            got = page.evaluate("window.MassimoParts.suggestPassword('chars')")
+        finally:
+            page.evaluate(REAL_RANDOM)
+        assert got == drawn, f"{what}: the page drew {got!r} from the numbers {numbers}, not {drawn!r}"
+        name = got[:8].lower()
+        problem = page.evaluate("([p, names]) => window.MassimoParts.passwordProblem(p, names)", [got, [name]])
+        assert problem == answer, f"{what}: the rule answers {problem!r} for the name {name!r} of its start, not {answer!r}"
+
+
 def test_the_first_owners_form(new_context, case, watch, guard):
     """The first owner's form, its fields not controlled: the dice beside
     Password fills both, five words and twenty characters by turns, the
     shown line coming with the first press; a submit the form refuses (the
-    name then made of the suggestion's start, which the rule refuses) keeps
-    the suggestion in both fields, a password's fields again, and empties
-    the shown line, its place kept; a suggestion creates the owner."""
+    name then made of the start of twenty characters that the test hands
+    the page, eight letters, the rule refusing the password for them: a
+    name of digits it would take) keeps the suggestion in both fields, a
+    password's fields again, and empties the shown line, its place kept; a
+    suggestion creates the owner."""
     page = own_page(new_context, guard, watch, OPEN_SERVER)
     console = watch_console(page)
     owner_card(page)
     page.locator("#setup-user").fill("owner")
     check_suggest(page, case, "setup-password", "setup-again", console)
-    kept = press(page, "setup-password")
-    page.locator("#setup-user").fill(kept[:8].lower())
+    made = []
+    stub_creation(page, made)  # before any submit: one the rule did not refuse would reach the server's own register route
+    page.evaluate(STUB_RANDOM, [LETTER_BYTES, None])
+    try:
+        kept = press(page, "setup-password")  # the fourth, twenty characters
+    finally:
+        page.evaluate(REAL_RANDOM)
+    assert kept == LETTERS, f"the page drew {kept!r} from the numbers {LETTER_BYTES}, not {LETTERS!r}"
+    name = kept[:8].lower()
+    page.locator("#setup-user").fill(name)
+    at_submit = page.evaluate("() => Object.fromEntries(['setup-password', 'setup-again', 'setup-user'].map((id) => [id, document.getElementById(id).value]))")
+    assert at_submit == {"setup-password": kept, "setup-again": kept, "setup-user": name}, \
+        f"what the form holds at the submit: Password, Again and the name should be {kept!r}, {kept!r} and {name!r}: {at_submit}"
     page.locator("#setup-form button[type=submit]").click()
-    assert wait_until(page, "document.activeElement === document.getElementById('setup-password')", 5), "refused for the name in it: the focus to change it"
+    refused = "document.getElementById('setup-password-rule').textContent === t('password.refusedContext') " \
+        "&& document.getElementById('setup-password').getAttribute('aria-invalid') === 'true'"
+    assert wait_until(page, refused, 5), \
+        f"the rule's line says it refuses the name {name!r} in the password; it came: {after_the_submit(page)}, sent: {made}, held at the submit: {at_submit}"
+    assert wait_until(page, "document.activeElement === document.getElementById('setup-password')", 5), \
+        f"refused for the name {name!r} in it: the focus to change it; it came: {after_the_submit(page)}, sent: {made}, held at the submit: {at_submit}"
+    assert not made, f"refused: nothing sent: {made}"
     assert value(page, "setup-password") == kept and page.evaluate(EYE_STATE, "setup-password")["type"] == "password", \
         "refused: the suggestion kept in the field, a password's field again"
     assert page.locator("#setup-again").is_visible() and value(page, "setup-again") == kept, "and the repetition back, holding it"
@@ -473,8 +540,6 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     assert shown is not None and shown["text"] == "", f"refused: the shown line empty, its place kept: {shown}"
     page.locator("#setup-user").fill("owner")
     v = press(page, "setup-password")
-    made = []
-    stub_creation(page, made)
     page.locator("#setup-form button[type=submit]").click()
     assert wait_until(page, "!document.getElementById('login-dialog').open", 10), "the suggestion creates the owner"
     assert len(made) == 1, f"created once: {made}"

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"math/rand/v2"
@@ -26,6 +27,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // The test server's user and password; the password must never show in
@@ -299,6 +301,9 @@ type cancelAfter struct {
 func (c *cancelAfter) Read(p []byte) (int, error) {
 	if c.n <= 0 {
 		c.cancel()
+		// Built by hand, not through Eventually: a feeder's yield after
+		// cancel(), so that net/http sees the cancel before the reader ends,
+		// and no hook shows that it did.
 		time.Sleep(10 * time.Millisecond)
 	}
 	k, err := c.r.Read(p)
@@ -511,7 +516,6 @@ func TestWebDAVStall(t *testing.T) {
 	})
 	t.Cleanup(func() { close(release) }) // before the server closes
 	w := rig.target(t, "/dav/b", davPass)
-	w.stall = 300 * time.Millisecond
 	if err := w.Put(ctx, "a.zip", bytes.NewReader(make([]byte, 1000)), 1000); err != nil {
 		t.Fatal(err)
 	}
@@ -520,16 +524,21 @@ func TestWebDAVStall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	// Set once the seed's put and Open have answered, which must not run
+	// into it: a transfer reads the stall when it starts. The text of
+	// the error carries the stall as it is, the scale to the hundredth.
+	w.stall = testkit.Scale(300 * time.Millisecond)
+	stalled := fmt.Sprintf("no byte moved for %v", w.stall)
 	hang.Store(true)
 	start := time.Now()
-	if _, err := f.ReadAt(make([]byte, 100), 0); err == nil || !strings.Contains(err.Error(), "no byte moved for 300ms") {
+	if _, err := f.ReadAt(make([]byte, 100), 0); err == nil || !strings.Contains(err.Error(), stalled) {
 		t.Fatalf("a GET that stops: %v", err)
 	}
 	start2 := time.Now()
-	if err := w.Put(ctx, "b.zip", io.LimitReader(rand.NewChaCha8([32]byte{4}), 256<<20), 256<<20); err == nil || !strings.Contains(err.Error(), "no byte moved for 300ms") {
+	if err := w.Put(ctx, "b.zip", io.LimitReader(rand.NewChaCha8([32]byte{4}), 256<<20), 256<<20); err == nil || !strings.Contains(err.Error(), stalled) {
 		t.Fatalf("a PUT that stops: %v", err)
 	}
-	if d1, d2 := start2.Sub(start), time.Since(start2); d1 > 10*time.Second || d2 > 20*time.Second {
+	if d1, d2 := start2.Sub(start), time.Since(start2); d1 > testkit.Scale(10*time.Second) || d2 > testkit.Scale(20*time.Second) {
 		t.Fatalf("given up after %v and %v", d1, d2)
 	}
 }

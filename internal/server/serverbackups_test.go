@@ -10,8 +10,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,7 +134,7 @@ func TestServerBackupNoCatchUp(t *testing.T) {
 	armed := func() int64 { return r.s.sb.armed.Load() }
 	testkit.Eventually(t, "the loop's first timer", func() bool { return armed() > 0 }, jobWait)
 	r.clock.Add(6 * time.Minute)
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 0 {
 		t.Fatalf("a missed run made up: %+v", bs)
 	}
@@ -165,7 +163,7 @@ func TestServerBackupSchedule(t *testing.T) {
 	}
 	rearmed("the loop's first timer", 0)
 	r.clock.Add(4 * time.Minute)
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 0 {
 		t.Fatalf("made before the five minutes: %+v", bs)
 	}
@@ -187,7 +185,7 @@ func TestServerBackupSchedule(t *testing.T) {
 	rearmed("the wake of a target added", n)
 	// 03:30 the next day, not before.
 	r.clock.Add(time.Date(2026, 11, 28, 3, 29, 0, 0, time.UTC).Sub(r.clock.Now()))
-	time.Sleep(50 * time.Millisecond)
+	r.wake(t)
 	if bs := r.backups(t); len(bs) != 1 {
 		t.Fatalf("made before 03:30: %d", len(bs))
 	}
@@ -517,21 +515,13 @@ func TestServerBackupAPI(t *testing.T) {
 
 	// The file, whole and by a range.
 	b, _, _ := r.st.ServerBackup(ctx, id1)
-	req, _ := http.NewRequest("GET", r.ts.URL+"/api/v1/server-backups/"+id1+"/file", nil)
-	req.Header.Set("Authorization", "Bearer secret")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	resp, text := callWith(t, r.ts, "GET", "/api/v1/server-backups/"+id1+"/file", "secret", "", nil)
+	file := []byte(text)
 	if resp.StatusCode != 200 || int64(len(file)) != b.Size || !strings.Contains(resp.Header.Get("Content-Disposition"), "massimo-") {
 		t.Fatalf("file %d %d %v", resp.StatusCode, len(file), resp.Header)
 	}
-	req.Header.Set("Range", "bytes=0-3")
-	resp, _ = http.DefaultClient.Do(req)
-	part, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	resp, text = callWith(t, r.ts, "GET", "/api/v1/server-backups/"+id1+"/file", "secret", "", map[string]string{"Range": "bytes=0-3"})
+	part := []byte(text)
 	if resp.StatusCode != 206 || !bytes.Equal(part, file[:4]) {
 		t.Fatalf("range %d %q", resp.StatusCode, part)
 	}
@@ -545,16 +535,8 @@ func TestServerBackupAPI(t *testing.T) {
 	if _, ok, _ := r.st.ServerBackup(ctx, id1); ok {
 		t.Fatal("b1 stayed without a copy")
 	}
-	upReq, _ := http.NewRequest("POST", r.ts.URL+"/api/v1/server-backups/upload", bytes.NewReader(file))
-	upReq.Header.Set("Authorization", "Bearer secret")
-	upReq.Header.Set("Content-Type", "application/zip")
-	resp, err = http.DefaultClient.Do(upReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	upText, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 201 || !strings.Contains(string(upText), `"trigger": "uploaded"`) || !strings.Contains(string(upText), `"pulled": true`) {
+	resp, upText := callWith(t, r.ts, "POST", "/api/v1/server-backups/upload", "secret", string(file), map[string]string{"Content-Type": "application/zip"})
+	if resp.StatusCode != 201 || !strings.Contains(upText, `"trigger": "uploaded"`) || !strings.Contains(upText, `"pulled": true`) {
 		t.Fatalf("upload %d %s", resp.StatusCode, upText)
 	}
 
@@ -625,20 +607,12 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	file, _ := os.ReadFile(twin)
-	req, _ := http.NewRequest("POST", r.ts.URL+"/api/v1/server-backups/upload", bytes.NewReader(file))
-	req.Header.Set("Authorization", "Bearer secret")
-	req.Header.Set("Content-Type", "application/zip")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	resp, body := callWith(t, r.ts, "POST", "/api/v1/server-backups/upload", "secret", string(file), map[string]string{"Content-Type": "application/zip"})
 	var v struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
 	}
-	json.Unmarshal(body, &v)
+	json.Unmarshal([]byte(body), &v)
 	if resp.StatusCode != 422 || v.Code != "backup_copy_changed" || v.Params["path"] != serverbackup.FileName(m) || v.Params["target"] == nil {
 		t.Fatalf("upload of another file: %d %s", resp.StatusCode, body)
 	}
@@ -660,21 +634,15 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 	}
 	get := func(rng string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequest("GET", r.ts.URL+"/api/v1/server-backups/"+made.Backup.UUID+"/file", nil)
-		req.Header.Set("Authorization", "Bearer secret")
+		var headers map[string]string
 		if rng != "" {
-			req.Header.Set("Range", rng)
+			headers = map[string]string{"Range": rng}
 		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
+		resp, body := callWith(t, r.ts, "GET", "/api/v1/server-backups/"+made.Backup.UUID+"/file", "secret", "", headers)
 		var v struct {
 			Code string `json:"code"`
 		}
-		json.Unmarshal(body, &v)
+		json.Unmarshal([]byte(body), &v)
 		return resp.StatusCode, v.Code
 	}
 	for _, rng := range []string{"", "bytes=0-3", "bytes=-500", "bytes=1-,1-"} {

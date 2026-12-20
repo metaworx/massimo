@@ -53,7 +53,10 @@
  * stack opens upward, but one in a modal dialog, whose edge would cut it off: a
  * box placed under its button (under) is fixed in the window there, past the
  * dialog's edge, follows its button as the dialog scrolls, and is moved up
- * where it would end below the window. What opens above its button is a
+ * where it would end below the window. A box that asks for above (a button at
+ * the window's foot, the bar of the messages' pile) is placed so too, in a
+ * dialog or not, above its button, scrolling inside where the room there is
+ * short. What opens above its button is a
  * tooltip (tooltip.tsx), which is no box of the stack: it closes no menu or
  * tip and counts nothing for Back. It is placed by across, which the file
  * exports for it, above its button and centred on it, under it where there is
@@ -100,6 +103,8 @@ export interface Floating {
   under?: boolean;
   /** With under, the button's edge the box lines up with, or "center" on its middle; "left" where not given. */
   align?: "left" | "right" | "center";
+  /** With under, the box lies above its button, fixed in the window, and scrolls inside where the room above does not hold it (a button at the window's foot). */
+  above?: boolean;
 }
 
 /** A box float has taken. */
@@ -382,8 +387,8 @@ function place(o: Open, page: boolean): void {
   const part = o.f.scroll?.() || box;
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
-  if (o.f.under && modalOf(button)) {
-    inWindow(box, button, part, o.f.align);
+  if (o.f.under && (o.f.above || modalOf(button))) {
+    inWindow(box, button, part, o.f.align, o.f.above);
     part.scrollTop = scrolled;
     return;
   }
@@ -474,13 +479,21 @@ export function modalOf(el: Element | null | undefined): Element | null {
  * inWindow places a box whose button is in a modal dialog, which cuts off what
  * reaches past its edge: fixed in the window, under its button, at most as
  * high as the window less EDGE above and below, and moved up, over its button
- * if need be, where it would end below that.
+ * if need be, where it would end below that. With above (a button at the
+ * window's foot) it lies above its button, GAP over it and no higher than the
+ * room above the button less EDGE, LEAST at least, scrolling inside; where
+ * even that does not fit it stays EDGE under the window's top.
  */
-function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"]): void {
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"], above?: boolean): void {
   box.style.position = "fixed";
   across(box, button, true, align);
-  cap(box, part, window.innerHeight - 2 * EDGE);
+  cap(box, part, above ? button.getBoundingClientRect().top - GAP - EDGE : window.innerHeight - 2 * EDGE);
   across(box, button, true, align);
+  if (above) {
+    const up = button.getBoundingClientRect().top - GAP - box.getBoundingClientRect().height;
+    box.style.top = parseFloat(box.style.top) + Math.max(EDGE, up) - box.getBoundingClientRect().top + "px";
+    return;
+  }
   const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
   if (over > 0) box.style.top = parseFloat(box.style.top) - over + "px";
 }
@@ -560,6 +573,7 @@ export function useFloating(shown: boolean, f: Floating): (page?: boolean) => vo
       leave: now.current.leave,
       under: now.current.under,
       align: now.current.align,
+      above: now.current.above,
     });
     taken.current = floated;
     return () => {

@@ -1784,6 +1784,15 @@ is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
+`app_contract` is `{"min": n}`, the lowest contract version of the Massimo app
+(`massimo.version`, docs/app.md) at which this server's page works as it is
+meant to, from the one constant `AppContractMin` of `internal/server`
+(the hidden `serve -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
+another for a test server).
+The app's list and the server's page in the app compare it with their number
+and say "Update the app" below it.
+The answer is not signed, so the field only shows a message:
+nothing is allowed, loosened or hidden by it, and no step of a client asks it.
 `tls`, over TLS, describes the certificate the connection showed,
 and is absent over plain HTTP:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;

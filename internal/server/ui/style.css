@@ -849,6 +849,9 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   bottom: calc(16px + var(--toasts-h, 0px));
   z-index: 4;
   transition: bottom 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* the look of the back-to-top button, which the open pile's scroll arrows share (toasts.tsx) */
+.icon-btn.to-top, .icon-btn.toast-jump {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -861,7 +864,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   color: var(--accent-fg);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
 }
-.icon-btn.to-top:hover, .icon-btn.to-top:focus-visible { background: color-mix(in srgb, var(--accent) 85%, var(--fg)); }
+.icon-btn.to-top:hover, .icon-btn.to-top:focus-visible, .icon-btn.toast-jump:hover, .icon-btn.toast-jump:focus-visible { background: color-mix(in srgb, var(--accent) 85%, var(--fg)); }
 .top-btn { display: none; }
 /* ↑ first of the pages while the header is compacted (ui/src/chrome/scroll.ts) */
 body.scrolled .nav .top-btn { display: inline-flex; }
@@ -1048,20 +1051,23 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .sb-restore-dialog p, .sb-restore-dialog .notice { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog .field > label:not(.switch), .sb-restore-dialog label.switch { margin-bottom: 0; }
 /* the password asked again (shared/passwordask.tsx, AP KeyLife v1.3):
-   its words, the field or the providers' buttons, a failure's line,
-   which keeps no place while empty */
+   its words, the field or the providers' buttons, a failure's line (a
+   Result with its ×, kept), which keeps no place while there is none */
 .password-ask h3 { margin: 0 0 8px; }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
 /* the one line that leads the bodies of the password, the provider and none
    (AP Dropdowns v1.4, D50-A): what the change needs, before how to give it */
 .password-ask .password-ask-lead { font-weight: 600; }
-.password-ask .password-ask-error:empty { display: none; }
+.password-ask .password-ask-error:not(.bad) { margin: 0; }
+.password-ask .password-ask-error.bad { color: var(--bad); }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
 /* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
    place and in the password's dialog: the way past a step a link in the
    text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
-.second-form .second-error:empty { display: none; }
+.second-form .second-error:not(.bad) { margin: 0; }
+/* the error of a step's form, in the card, the dialogs and My profile (shared/second.tsx, profile/Factor.tsx, shared/factor.tsx): the error colour, as the lines of the sign-in card have it (AP UiCleanup v1.2, Block 6) */
+.second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }
 .second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
 .second-setup .second-reset { margin: 0 0 10px; }
@@ -1074,7 +1080,8 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 dialog.unlock-ask { width: min(92vw, 440px); }
 .unlock-ask h3 { margin: 0 0 8px; }
 .unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.unlock-ask .unlock-error:empty { display: none; }
+.unlock-ask .unlock-error:not(.bad) { margin: 0; }
+.unlock-ask .unlock-error.bad { color: var(--bad); }
 .unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .unlock-ask .actions { flex-wrap: wrap; }
 .factor-provider { margin-top: 12px; }
@@ -1110,6 +1117,7 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 .sb-host-key .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
 .settings .sb-host-key-actions { justify-content: flex-start; margin: 6px 0 0; }
 .restore-plan { margin-top: 10px; padding: 8px 12px; }
+.restore-result.bad { color: var(--bad); }
 .restore-title { font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 .restore-steps li { margin: 2px 0; }
 .cube-listening { margin: -6px 0 12px; overflow-wrap: anywhere; }
@@ -2582,7 +2590,7 @@ massimo-week-program { display: contents; }
 .no-lock.no-structure.no-repair .room .menu { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
-#login-error.bad, #login-key-error.bad, #login-providers-error.bad { color: var(--bad); }
+#login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }
 /* the first owner's form in the sign-in card (ui/src/signin/Owner.tsx), at
    its own height (AP FirstOwner, D23), Skip for now in a row under it */
 .setup-form { display: flex; flex-direction: column; gap: 8px; }
@@ -2842,13 +2850,16 @@ massimo-week-program { display: contents; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 /* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
-.server-head { flex: 1 1 100%; min-width: 0; }
-/* the head as tall as the row: its button fills it, the ⋯ right-most, as tall as the row, its button centred in it */
-.server-head > .list-row-head { align-items: stretch; gap: 6px; }
-.server-open { align-items: center; padding: 10px 12px; }
+/* the row's frame is the head's (AP AppPages v1.4, Block 21, F12): one border, one radius, one fill round the open button and the ⋯, which have none of their own; the open button fills the head, the ⋯ is its right end, as tall as the row, set apart by a hairline, its button centred in it. The corners are the parts', not the head's overflow, so that the ⋯'s tooltip (data-tip) and its list are never cut. The open button shows its hover by its name's colour, as the room's name does (a tint behind the address and badges would lower their contrast); the ⋯ tints, hovered or open, inside the frame. */
+.server-head { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.server-head > .list-row-head { align-items: stretch; gap: 0; }
+.server-open { align-items: center; padding: 10px 12px; border: 0; background: none; border-start-start-radius: 7px; border-end-start-radius: 7px; border-start-end-radius: 0; border-end-end-radius: 0; }
+@media (hover: hover) { .server-open:hover .server-name { color: var(--accent); } }
 .server-name { font-weight: 600; }
 .server-head > .list-row-head > details.dots { display: flex; }
-.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
+.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; border: 0; border-inline-start: 1px solid var(--line); border-start-start-radius: 0; border-end-start-radius: 0; border-start-end-radius: 7px; border-end-end-radius: 7px; background: var(--card-head); }
+.server-head > .list-row-head > details.dots > summary:hover, .server-head > .list-row-head > details.dots[open] > summary { background: color-mix(in srgb, var(--card-head) 85%, var(--fg)); }
+.server-head > .list-row-head > details.dots > summary:focus-visible, .server-open:focus-visible { outline-offset: -2px; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
@@ -2956,14 +2967,14 @@ massimo-week-program { display: contents; }
    one value). The front card of the pile is a cell with a bar under it and
    frames behind it. The card's rules are scoped to #toasts where a dialog's
    own rules for its paragraphs and labels would reach a card in it. */
-:root { --toast-btn: 36px; --toast-bar: calc(var(--toast-btn) + 6px); --toast-near: 4px; }
+:root { --toast-btn: 36px; --toast-bar: calc(var(--toast-btn) + 6px); --toast-near: 4px; --toast-w: min(380px, calc(100vw - 44px)); --toast-fade: 12px; }
 @media (pointer: coarse) { :root { --toast-btn: 44px; } }
 .toasts {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 1100;
-  width: min(380px, calc(100vw - 44px));
+  width: var(--toast-w);
   height: 0;
   pointer-events: none;
 }
@@ -3155,9 +3166,110 @@ massimo-week-program { display: contents; }
 .toast-hide-icon { width: 22px; height: 22px; fill: currentColor; stroke: none; }
 .toast-hide[aria-disabled="true"] { cursor: default; border-color: var(--line); }
 .toast-hide[aria-disabled="true"] .toast-hide-icon { opacity: 0.35; }
-/* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script) */
+/* The open pile (toasts.tsx, toastgesture.ts, toastscroll.ts, toastclear.tsx; AP UiCleanup, D95-A, Block 11): a mode of the column, the same cells in the
+   flow of .toast-view, a column that scrolls from its foot (column-reverse: the front card at the foot, the newest at the top, a card that comes at the
+   top moves none in view), each cell's rank its order and its height the script's; the page dimmed behind it, the bar fixed at the window's foot over
+   the front card's cell, no time line, every text in full. The scroll bar is not drawn (the arrows and the keys are there), and the column bounces at
+   its ends (--pull on the cards, not the bar). Nothing slides as the mode changes (.still, which the script takes off once the places are written). */
+.toast-view { display: contents; }
+.toasts.still, .toasts.still * { transition: none !important; }
+/* the dim is the owner's reference page's, .5 and .75 in the dark, a little stronger than a dialog's ::backdrop (.45 in both): the pile is a mode of the whole page, whose cards have to stand out against it */
+.toast-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); pointer-events: auto; touch-action: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toast-scrim { background: rgba(0, 0, 0, 0.75); } }
+:root[data-theme="dark"] .toast-scrim { background: rgba(0, 0, 0, 0.75); }
+.toasts.open { inset: 0; width: auto; height: auto; }
+.toasts.open .toast-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 16px calc(16px + var(--toast-bar) + 8px) 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.toasts.open .toast-view::-webkit-scrollbar { display: none; }
+/* cards lie beyond the foot of the column: it fades into them, the bar's own place and the gap above it left as they are (the bar is in the front card's cell, which the mask holds) */
+.toasts.open.more .toast-view {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 16px - var(--toast-bar) - 8px - var(--toast-fade)), transparent calc(100% - 16px - var(--toast-bar) - 8px)),
+    linear-gradient(#000, #000);
+  mask-image: linear-gradient(#000 calc(100% - 16px - var(--toast-bar) - 8px - var(--toast-fade)), transparent calc(100% - 16px - var(--toast-bar) - 8px)),
+    linear-gradient(#000, #000);
+  -webkit-mask-size: 100% 100%, var(--toast-w) var(--toast-bar);
+  mask-size: 100% 100%, var(--toast-w) var(--toast-bar);
+  -webkit-mask-position: 0 0, right 16px bottom 16px;
+  mask-position: 0 0, right 16px bottom 16px;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+.toasts.open .toast-cell { position: relative; inset: auto; flex: none; width: var(--toast-w); transition: none; }
+.toasts.open .toast-cell.waiting { position: absolute; }
+/* a card that was sliding off as the pile opened closes its place up as it finishes, the card's own gap going with it; a card closed in the open pile
+   has no slide (removeCards gives it no leave there): the cards above it come down at once */
+.toasts.open .toast-cell.leaving {
+  height: 0 !important;
+  margin-top: -8px;
+  transition: opacity var(--toast-slide) ease, translate var(--toast-slide) ease, height var(--toast-move) var(--toast-ease-move), margin-top var(--toast-move) var(--toast-ease-move);
+}
+.toasts.open .toast-cell.leaving.ran { transition: translate var(--toast-ran) var(--toast-ease-ran), height var(--toast-move) var(--toast-ease-move), margin-top var(--toast-move) var(--toast-ease-move); }
+.toasts.open .toast-slot { translate: 0 var(--pull, 0px); transition: none; }
+.toasts.open .toast-shadow, .toasts.open .toast-under, .toasts.open .toast-hide, .toasts.open .toast-clock { display: none; }
+/* the bar: fixed at the window's foot over the column, the cards 8 px above it */
+.toasts.open .toast-barslot {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  left: auto;
+  z-index: 2;
+  width: var(--toast-w);
+  opacity: 1;
+  visibility: inherit;
+  transition: none;
+}
+/* the scroll arrows, where cards lie beyond the column's top or foot: the back-to-top button's look, over the column's middle */
+.toast-jump { position: fixed; right: calc(16px + var(--toast-w) / 2 - 22px); z-index: 3; pointer-events: auto; touch-action: none; }
+.toast-jump.up { top: 8px; }
+.toast-jump.down { bottom: calc(16px + var(--toast-bar) + 8px + 8px); }
+.toast-jump.down .ni { transform: rotate(180deg); }
+/* the card a tap or a key opened the pile by: it has the focus and flashes about a second, a steady outline where less motion is asked for */
+/* over the dimmed page a card keeps a ring of its own colour round it, so that the gray edge of an information card reads against it */
+.toasts.open .toast-card { box-shadow: 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+.toast-card:focus { outline: none; }
+.toast-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.toast-card.flash { animation: toast-flash 1s ease-out; }
+@keyframes toast-flash {
+  from { background-color: color-mix(in srgb, var(--accent) 30%, var(--card)); box-shadow: inset 0 0 0 3px var(--accent), 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+  to { background-color: var(--card); box-shadow: inset 0 0 0 3px transparent, 0 0 0 1px var(--card), 0 4px 16px rgba(0, 0, 0, 0.2); }
+}
+/* a card dragged to the right by a finger or a pen follows it (toastgesture.ts swipeable); a finger that drags it up or down still scrolls the page */
+.toast-card { touch-action: pan-y pinch-zoom; }
+.toast-card.dragging { transition: none; cursor: grabbing; }
+.toast-card:not(.dragging) { transition: translate 0.2s ease, opacity 0.2s ease; }
+/* a card the app took back while the pile was open: marked, its answers off, until it is closed */
+.toast-resolved { margin-left: 0.5em; color: var(--fg); }
+.toast-card.resolved .toast-action { opacity: 0.35; cursor: default; }
+/* Clear all's box, above its button and right-aligned with it, in the column's own width at most */
+/* a finger on the box's foot or on a scroll arrow scrolls nothing behind it (touch-action: none: they are no scroller; tried with a finger, the page
+   behind scrolls without it); on the box's rows or title it pans the body, a scroller with overscroll-behavior: contain, where that has more than it
+   shows, and the page behind never moves with it (Chromium turns panning back on below a scroller, so touch-action: none would not hold there) */
+.float.toast-clear { max-width: min(var(--toast-w), calc(100vw - 32px)); z-index: 6; pointer-events: auto; }
+.float.toast-clear .float-foot { touch-action: none; }
+.toast-clear .float-body { display: flex; flex-direction: column; gap: 8px; }
+.toast-clear-title { margin: 0; font-weight: 600; }
+.toast-clear .checks { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+.toast-clear .checks label { font-weight: 400; min-height: 28px; }
+@media (pointer: coarse) { .toast-clear .checks label { min-height: 44px; } .toast-clear .float-foot button { min-height: 44px; } }
+.toast-clear .checks .toast-sign { margin-left: 2px; }
+/* less motion asked for: nothing moves by a transition, and the lines go in quarters (the script); the flash is a steady outline */
 @media (prefers-reduced-motion: reduce) {
-  .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide { transition: none !important; }
+  .toast-cell, .toast-slot, .toast-shadow, .toast-strip, .toast-barslot, .toast-clock, .toast-hide, .toast-card { transition: none !important; }
+  .toast-card.flash { animation: none; outline: 2px solid var(--accent); outline-offset: -3px; }
 }
 
 /* the repairs of a room, a device or a Cube (ui/src/shared/repair.tsx): a box under the
@@ -3172,7 +3284,7 @@ massimo-week-program { display: contents; }
 .repair-lines summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .repair-actions { justify-content: flex-start; }
 .repair-result.ok { color: var(--ok); }
-.repair-result.bad, .repair-refused { color: var(--bad); }
+.repair-result.bad, .repair-refused, .repair-name-note.bad { color: var(--bad); }
 
 /* the device's lives (ui/src/shared/lives.tsx): the box of Replaces… and Restore settings is
    the repairs' box, with its choice of what happens to the device it replaces as two radio
@@ -3241,6 +3353,11 @@ massimo-week-program { display: contents; }
 }
 .update-ask-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
 .update-ask-actions button { white-space: nowrap; }
+/* why the last answer was refused, a line under the buttons in the banner and
+   in Software update: a p, which the banner gives a small margin above and none
+   below; the card's `.settings .update p` gives it 4px above and below, the
+   card's own size for its lines */
+.update-ask-said { margin: 4px 0 0; }
 .update-card-ask { margin: 4px 0; overflow-wrap: anywhere; }
 .open-banner-actions button { white-space: nowrap; }
 /* System settings → Users on a server without users (ui/src/admin/Users.tsx) */

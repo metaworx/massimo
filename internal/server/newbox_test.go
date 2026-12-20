@@ -6,8 +6,6 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -68,21 +66,13 @@ func openBoxOptions(t *testing.T, dir string) Options {
 
 // lanCall sends a request as a client of the local network that is not
 // the box itself: through the loopback, which the options trust as a
-// proxy, for the address 192.168.1.20.
+// proxy, for the address 192.168.1.20. It sends through testkit.Request,
+// with the token's header only where token is not "" and no content type.
 func lanCall(t *testing.T, ts string, method, path, token string, body []byte) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts+path, bytes.NewReader(body))
-	req.Header.Set("X-Forwarded-For", "192.168.1.20")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithHeaders(map[string]string{"X-Forwarded-For": "192.168.1.20"}), testkit.WithoutEmptyToken()}
+	resp, text := testkit.Request(t, ts, method, path, token, string(body), opts...)
+	return resp.StatusCode, text
 }
 
 // jsonBody is v as a request's body.

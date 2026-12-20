@@ -470,7 +470,9 @@ func TestPairDeviceJoinsOnlyWhileIncluding(t *testing.T) {
 	if n := c.send(cube.CmdCancelInclusion); n.Type != 'N' || n.Data != "" {
 		t.Fatalf("x: answered %s", n)
 	}
-	// Within the delay and after: nothing more comes.
+	// Built by hand, not through Never: within the delay and after, nothing
+	// more comes, and the fake's own join timer is what is tested, so no end
+	// exists.
 	c.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 	if m, err := c.r.Read(); err == nil {
 		t.Fatalf("after x: the fake sent %s", m)
@@ -483,6 +485,8 @@ func TestPairDeviceJoinsOnlyWhileIncluding(t *testing.T) {
 	if n := c.read(); n.String() != NewDeviceLine(pair.Device).String() {
 		t.Fatalf("n: brought %s, want the N line", n)
 	}
+	// Built by hand, not through Never: no second join comes, and no end
+	// exists, since both timers start at the same n: line.
 	c.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 	if m, err := c.r.Read(); err == nil {
 		t.Fatalf("a second join: %s", m)
@@ -508,7 +512,10 @@ func TestInclusionTimeIsTheLowByte(t *testing.T) {
 	if n := c.read(); n.Type != 'N' || n.Data != "" {
 		t.Fatalf("n:0101 brought %s, want the empty N line", n)
 	}
-	if took := time.Since(start); took < 900*time.Millisecond || took > 3*time.Second {
+	// Built by hand, not through Scale: the lower bound is the fake's own
+	// one-second inclusion for n:0101, which no scale moves, so a slow runner
+	// can only make took longer.
+	if took := time.Since(start); took < 900*time.Millisecond || took > testkit.Scale(3*time.Second) {
 		t.Fatalf("the inclusion ended after %s", took)
 	}
 }

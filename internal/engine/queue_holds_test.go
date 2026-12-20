@@ -75,6 +75,9 @@ func TestQueueHoldsAResetWithARadiogram(t *testing.T) {
 	if res := q.Enqueue(Command{Lines: []cube.Message{reset, m}}).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
+	// Built by hand, not through Scale: a lower bound against the SlotWait of
+	// 200 ms that the test gives the queue, so a slow runner can only make d
+	// longer.
 	if d := time.Since(start); d < 190*time.Millisecond {
 		t.Fatalf("did not hold: %s", d)
 	}
@@ -214,6 +217,9 @@ func TestQueueHoldsARadioCommandAsARadiogram(t *testing.T) {
 					t.Fatalf("holds %+v, want one for %d free slots", h, tc.free)
 				}
 			}
+			// Built by hand, not through Scale: a lower bound against the
+			// SlotWait and DutyWait of 100 ms that the table gives the queue,
+			// so a slow runner can only make d longer.
 			if d := time.Since(start); tc.held != "" && d < 90*time.Millisecond {
 				t.Fatalf("did not hold: %s", d)
 			}

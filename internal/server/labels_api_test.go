@@ -5,8 +5,6 @@ package server
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -20,27 +18,16 @@ import (
 // the body.
 func asking(t *testing.T, r *rig, method, path, token, lang, body string) (int, string) {
 	t.Helper()
-	var rd io.Reader
-	if body != "" {
-		rd = strings.NewReader(body)
-	}
-	req, _ := http.NewRequest(method, r.ts.URL+path, rd)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	opts := []testkit.RequestOption{testkit.WithoutEmptyToken(), testkit.WithoutContentType()}
+	headers := map[string]string{}
 	if lang != "" {
-		req.Header.Set("Accept-Language", lang)
+		headers["Accept-Language"] = lang
 	}
 	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
+		headers["Content-Type"] = "application/json"
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	resp, text := testkit.Request(t, r.ts.URL, method, path, token, body, append(opts, testkit.WithHeaders(headers))...)
+	return resp.StatusCode, text
 }
 
 // nameOf reads the name of the room or the device with id (a room's id, a
@@ -346,16 +333,9 @@ func TestApartmentAndRoleLabels(t *testing.T) {
 		t.Fatalf("label: %d %s", code, text)
 	}
 	nameIn := func(lang string) string {
-		req, _ := http.NewRequest("GET", a.ts.URL+"/api/v1/apartments/casa", nil)
-		req.Header.Set("Authorization", "Bearer "+owner)
-		req.Header.Set("Accept-Language", lang)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		_, text := callWith(t, a.ts, "GET", "/api/v1/apartments/casa", owner, "", map[string]string{"Accept-Language": lang})
 		var v apartmentView
-		if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		if err := json.Unmarshal([]byte(text), &v); err != nil {
 			t.Fatal(err)
 		}
 		return v.Name
@@ -407,16 +387,9 @@ func TestApartmentAndRoleLabels(t *testing.T) {
 		t.Errorf("a manager: %d %s", code, text)
 	}
 	// me names the role in the caller's language
-	req, _ := http.NewRequest("GET", a.ts.URL+"/api/v1/me", nil)
-	req.Header.Set("Authorization", "Bearer "+a.keeper)
-	req.Header.Set("Accept-Language", "de")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, meText := callWith(t, a.ts, "GET", "/api/v1/me", a.keeper, "", map[string]string{"Accept-Language": "de"})
 	var me struct{ Role roleRef }
-	if err := json.NewDecoder(resp.Body).Decode(&me); err != nil || me.Role.Name != "Rolle keeper" {
+	if err := json.Unmarshal([]byte(meText), &me); err != nil || me.Role.Name != "Rolle keeper" {
 		t.Errorf("me: %+v %v", me, err)
 	}
 }
@@ -437,18 +410,13 @@ func TestCallerLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	roleIn := func(header string) string {
-		req, _ := http.NewRequest("GET", a.ts.URL+"/api/v1/me", nil)
-		req.Header.Set("Authorization", "Bearer "+a.keeper)
+		headers := map[string]string{}
 		if header != "" {
-			req.Header.Set("Accept-Language", header)
+			headers["Accept-Language"] = header
 		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		_, text := callWith(t, a.ts, "GET", "/api/v1/me", a.keeper, "", headers)
 		var me struct{ Role roleRef }
-		if err := json.NewDecoder(resp.Body).Decode(&me); err != nil {
+		if err := json.Unmarshal([]byte(text), &me); err != nil {
 			t.Fatal(err)
 		}
 		return me.Role.Name
@@ -711,16 +679,9 @@ func TestLoginRoleInUsersLanguage(t *testing.T) {
 	if _, err := st.SetPreference(t.Context(), uid, "ui", json.RawMessage(`{"lang": "de"}`)); err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequest("POST", a.ts.URL+"/api/v1/login", strings.NewReader(`{"user": "lena", "password": "bolted-gate-1"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept-Language", "en")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	_, loginText := testkit.Request(t, a.ts.URL, "POST", "/api/v1/login", "", `{"user": "lena", "password": "bolted-gate-1"}`, testkit.WithoutToken(), testkit.WithHeaders(map[string]string{"Accept-Language": "en"}))
 	var out struct{ Role roleRef }
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.Role.Name != "Gast (de)" {
+	if err := json.Unmarshal([]byte(loginText), &out); err != nil || out.Role.Name != "Gast (de)" {
 		t.Errorf("the login's role: %+v %v", out, err)
 	}
 }

@@ -15,7 +15,7 @@ cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card,
+from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, toast_calm, toast_card, toast_look,
                      toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
@@ -287,6 +287,59 @@ def test_a_handle_says_why_its_message_went(page):
     assert page.locator(TOAST).count() == 1 and card(page, "Stays.").count() == 1, "what stays is kept by hideToast()"
 
 
+def test_a_new_card_has_its_words_before_it_has_rendered_text(page):
+    """A message is added as a card that waits (`waiting`) until it is drawn
+    and measured, its cell hidden (`visibility: hidden`): in the first look
+    at the card the page draws, its text is in the page and none of it is
+    rendered. A read by what is rendered (inner_text, is_visible) of a card
+    that a wait took by its text (wait_toast, toast_says) read nothing in
+    that moment: `test_profile_failure_in_the_toast` failed so on CI. Here
+    the first look is in the page's own task, in which nothing is drawn
+    before the page has done its work; the kit's wait takes the words by
+    the page's text, and toasts_placed waits until the card is drawn."""
+    first = page.evaluate("""async (text) => {
+      showToast(text, { kind: 'info', timeout: 0 });
+      let cell = null;
+      for (let i = 0; i < 100 && !(cell = document.querySelector('#toasts .toast-cell')); i++) await Promise.resolve();
+      if (!cell) return null;
+      const words = cell.querySelector('.toast-text');
+      return { waiting: cell.classList.contains('waiting'), visibility: getComputedStyle(words).visibility, rendered: words.innerText,
+        text: words.textContent, state: MassimoParts.toast.inspect().cards[0].state };
+    }""", "First look.")
+    assert first == {"waiting": True, "visibility": "hidden", "rendered": "", "text": "First look.", "state": "waiting"}, f"the first look at the card: {first}"
+    said = wait_toast(page, "First look.")
+    assert said.text == "First look." and said.kind == "info", f"the words of the card: {said!r}"
+    assert toasts_placed(page), "the card is drawn and placed"
+    arrived = card(page, "First look.")
+    assert arrived.locator(".toast-text").evaluate("(e) => e.innerText") == "First look." and arrived.is_visible(), "drawn: its rendered text is its words"
+
+
+def test_a_card_held_back_has_its_words_and_is_drawn_when_it_comes(page):
+    """A card that the pointer on a preview holds back stays `waiting`, not
+    drawn: wait_toast has its words, what is rendered of it is none and it
+    does not show, toasts_placed does not return for it (with arrivals_wait it
+    does not wait for it), and once the pointer is off, it returns when the
+    card is drawn and the card's rendered text is its words."""
+    page.mouse.move(0, 0)  # off the column: no card is held
+    show(page, "Front.", kind="info", timeout=0)
+    show(page, "Held.", kind="info", timeout=0)
+    assert toasts_placed(page), "both are drawn and placed"
+    card(page, "Held.").hover()
+    assert wait_until(page, "MassimoParts.toast.inspect().hold !== null", 3), "the pointer on a preview holds it"
+    show(page, "Arrival.", kind="info", timeout=0)
+    said = wait_toast(page, "Arrival.")
+    assert (said, said.text, said.heading, said.actions, said.kind) == ("Arrival.", "Arrival.", "", [], "info"), f"the words of the card: {said!r}"
+    assert toast_card(page, "Arrival.")["state"] == "waiting", "the arrival waits for the held card"
+    arrival = card(page, "Arrival.")
+    assert arrival.locator(".toast-text").evaluate("(e) => e.innerText") == "", "what is rendered of it is none, as inner_text reads it"
+    assert not arrival.is_visible(), "and it does not show"
+    assert toasts_placed(page, arrivals_wait=True), "the others are placed, which is all arrivals_wait waits for"
+    assert not toasts_placed(page, 1), "toasts_placed does not return while the arrival is not drawn"
+    page.mouse.move(0, 0)
+    assert toasts_placed(page), "let go: the arrival is drawn and placed"
+    assert arrival.locator(".toast-text").evaluate("(e) => e.innerText") == "Arrival." and arrival.is_visible(), "drawn: its rendered text is its words"
+
+
 def test_a_message_raised_before_the_parts_is_kept(page):
     """showToast, hideToast and cancel() before the parts have run are kept,
     in their order, and made once they are there."""
@@ -429,8 +482,7 @@ def test_a_notification_names_a_cube_the_page_does_not_show(page):
         at += 1
         page.evaluate("clearToasts()")
         notify(page, kind, f"2026-01-01T10:00:{at:02d}Z", cube=cube, minutes=30, actual_c=6, below_c=8, error=True)
-        page.locator(TOAST).wait_for()
-        return page.locator(TOAST + " .toast-title").inner_text()
+        return wait_toast(page, bad=kind == "device_error").heading
 
     def plain(kind):
         return page.evaluate("(k) => notifyText({ kind: k, cube: 'KEQ0000001', values: { minutes: 30 } }, t, fmtNum).title", kind)
@@ -540,14 +592,21 @@ def test_a_text_draws_its_tags_and_shows_the_rest_as_written(page):
     text.locator("code + .copy-icon").click()
     assert clipboard_holds(page, f"{NAME} 42"), "the code by its icon"
     page.evaluate("navigator.clipboard.writeText('')")
-    text.locator("b").dblclick()
+    # selected by a drag over the word: a click on a card opens the pile (a double click would open it by its first click, and a lone card then moves for
+    # the bar the open pile shows), a drag opens nothing (AP UiCleanup, Block 11)
+    word = text.locator("b").bounding_box()
+    page.mouse.move(word["x"] + 1, word["y"] + word["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(word["x"] + word["width"] - 1, word["y"] + word["height"] / 2, steps=6)
+    page.mouse.up()
     assert page.evaluate("String(getSelection())").strip() == "Save", "the text can be selected"
+    assert not toast_look(page)["open"], "and a selection opens no pile"
     assert page.evaluate("navigator.clipboard.readText()") == "", "a click on the text copies nothing"
     one.locator(".toast-close").click()
 
     plain = "<b>Casa</b> and <br> and <code>x</code>"
     show(page, plain, timeout=0)
-    assert page.locator(TOAST + " .toast-text").inner_text() == plain, "a plain string shows as written"
+    assert wait_toast(page, plain).text == plain, "a plain string shows as written"
     assert page.locator(TOAST + " .toast-text *").count() == 0
     one.locator(".toast-close").click()
     page.evaluate("() => { showToast(tTags('users.keyShown'), { timeout: 0 }); }")

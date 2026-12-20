@@ -37,7 +37,9 @@ func startSlotsCube(t *testing.T, free int, seed func(st *store.Store, cubeID in
 	opts := []startOpt{stored(), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(free) }),
 		withOptions(Options{Queue: engine.Options{Gap: time.Millisecond, SlotWait: time.Millisecond}, checkClock: clock.Now})}
 	if seed != nil {
-		opts = append(opts, seedStore(seed))
+		// The store on clock's time: the seed's date is in the past, more
+		// than log.keep_days before the real day.
+		opts = append(opts, seedStore(seed), storeOn(clock))
 	}
 	c := &slotsCube{rig: startServer(t, opts...), clock: clock}
 	c.waitReadings(t, 1) // the first greeting's, before the clock moves
@@ -234,8 +236,8 @@ func TestSlotsSeededFromTheLog(t *testing.T) {
 	since := time.Date(2026, 11, 14, 8, 0, 0, 0, time.UTC)
 	seed := func(level, state string) func(st *store.Store, cubeID int64) {
 		return func(st *store.Store, cubeID int64) {
-			st.AddEvent(storedEvent(cubeID, event{Kind: "slots", Source: "cube", Level: level, Time: since.Add(time.Hour),
-				Summary: map[string]any{"state": state, "free_slots": 1, "since": since.Format(time.RFC3339), "full_since": since.Format(time.RFC3339)}}))
+			seedEvent(t, st, cubeID, event{Kind: "slots", Source: "cube", Level: level, Time: since.Add(time.Hour),
+				Summary: map[string]any{"state": state, "free_slots": 1, "since": since.Format(time.RFC3339), "full_since": since.Format(time.RFC3339)}})
 		}
 	}
 	c := startSlotsCube(t, 50, seed("error", slotsStateFull))

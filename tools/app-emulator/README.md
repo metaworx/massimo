@@ -58,6 +58,10 @@ The first run on a machine also fetches the test libraries.
   `tools/app-emulator/sdk.sh fetch` installs the pinned revisions themselves,
   from Google's SDK repository,
   each archive held to the size and the SHA-1 the repository gives;
+  a download that is cut, or that runs below 10 KiB/s for a minute,
+  is tried again where it was cut (`curl -C -`),
+  up to five times, five seconds apart,
+  as `APP_EMU_FETCH_TRIES` and `APP_EMU_FETCH_DELAY` set them;
   it needs the SDK's licence accepted (`sdkmanager --licenses`) and accepts none itself.
   The two downloads are about 350 MB and 720 MB,
   some 3 GB once unpacked.
@@ -495,6 +499,7 @@ It waits through the suite's kit, never with a loop or a latch of its own:
 | `page.waitConnectPage(what, and)` | waits as `waitFor` does until the connect page is loaded, and `and` with it is true: the first wait after a launch, since the blank document shown before the page is complete too and has the app's channel, and a script run in it is lost when the page replaces it |
 | `page.run(body, what)` | runs `body`, the body of an async function, in the page and waits for its promise as `waitFor` does: what it resolves, as JSON, or the failure of `what` with the error it rejects with, or with the page replaced while it ran |
 | `page.eval(js, what)` | one script and its answer within 15 s: a step, not a wait |
+| `page.touch(selector)` | taps an element with a finger, as a user does, once it has stood still for 12 frames in a row (a box that opens is placed a frame after it, the page scrolled for it, and a finger put where it was read is lost); `page.click` clicks in the page, with no user activation |
 | `Wait.until(what) { cond }` | checks `cond` every 250 ms until it holds; fails after 30 s, naming `what`: a thing outside the page, such as the activity made anew |
 | `Wait.within { cond }` | the same, failing nothing, and says whether it held, for a caller whose failure says what it saw: the app's tasks gone, the audit's revoke by code (`Host.revokedByCode`) |
 | `Host.stamp()` and `Host.refusedSince(stamp)` | not a wait but a window: the server's clock before a step, and the rows of refused requests that began after it, judged by their time (`stamp` waits a second so that the setup's refusals are before it, and a row that began before the stamp and ended after it fails the test naming it; a row names only its first request's action); the server writes an address's refused requests as one row when their minute ends, so its id comes after later steps and `since(mark)` would blame a refusal of the setup on the step (AP MobileApp, D126-A); every test that reads refused rows takes it, after a sleep past the minute (`HeldTest`) |

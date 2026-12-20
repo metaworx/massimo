@@ -12,7 +12,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +26,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
@@ -417,21 +417,13 @@ func isCall(call *ast.CallExpr, name string) bool {
 	return ok && id.Name == name
 }
 
-// rawRequest sends a request and returns the status and the answer's
-// body as it came.
+// rawRequest sends a request with no token and no content type, through
+// testkit.Request in its raw mode, and returns the status and the
+// answer's body as it came.
 func rawRequest(t *testing.T, ts *httptest.Server, method, path, body string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp.StatusCode, string(b)
+	resp, text := testkit.Request(t, ts.URL, method, path, "", body, testkit.Raw())
+	return resp.StatusCode, text
 }
 
 // unplacedBody is the answer to a setpoint of room 2 of the recorded

@@ -465,7 +465,7 @@ export async function loadOlder(): Promise<void> {
   logState.loading = false;
   if (!stillSession(n)) return;
   if (failed || !evs) {
-    showMessage(t("log.cannotLoad", { error: failed ? failed.message : "" }), false);
+    showMessage(t("log.cannotLoad", { error: failed ? failed.message : "" }), false, true);
   } else {
     const older = evs.map(logLine);
     keyLines(older, [], logState.lines);

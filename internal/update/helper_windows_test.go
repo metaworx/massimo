@@ -28,6 +28,9 @@ func TestWriteRequestWhileTheHelperReadsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	// Built by hand, not through Scale: a feeder of the test's own, the held
+	// handle closes 150 ms after the start while WriteRequest retries its
+	// rename for the product's 5 s.
 	closed := time.AfterFunc(150*time.Millisecond, func() { f.Close() })
 	defer closed.Stop()
 	if err := WriteRequest(p, "beta"); err != nil {
@@ -46,6 +49,8 @@ func TestTakeRequestWhileTheNextOneIsWritten(t *testing.T) {
 	if err := WriteRequest(p, "alpha"); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 150 ms after the start while TakeRequest retries.
 	time.AfterFunc(150*time.Millisecond, testkit.HoldAsRename(t, p))
 	channel, ok, err := TakeRequest(p)
 	if err != nil || !ok || channel != "alpha" {
@@ -59,6 +64,8 @@ func TestReadStatusWhileTheNextOneIsWritten(t *testing.T) {
 	if err := WriteStatus(p, Status{State: "installing"}); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 150 ms after the start while ReadStatus retries.
 	time.AfterFunc(150*time.Millisecond, testkit.HoldAsRename(t, p))
 	if st, err := ReadStatus(p); err != nil || st.State != "installing" {
 		t.Fatalf("the status read while the next one is written: %q, %v", st.State, err)

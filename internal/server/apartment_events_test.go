@@ -5,7 +5,6 @@ package server
 
 import (
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"slices"
@@ -35,17 +34,11 @@ func (v viewRig) openApt(t *testing.T, token, query, lastID string) aptStream {
 // any server of the package's rigs, as openApt does for the view rig's casa.
 func openAptStream(t *testing.T, ts *httptest.Server, ref, token, query, lastID string) aptStream {
 	t.Helper()
-	req, _ := http.NewRequest("GET", ts.URL+"/api/v1/apartments/"+ref+"/events"+query, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.OpenBody(), testkit.WithoutEmptyToken()}
 	if lastID != "" {
-		req.Header.Set("Last-Event-ID", lastID)
+		opts = append(opts, testkit.WithHeaders(map[string]string{"Last-Event-ID": lastID}))
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, ts.URL, "GET", "/api/v1/apartments/"+ref+"/events"+query, token, "", opts...)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 		t.Fatalf("the apartment's stream: %d", resp.StatusCode)

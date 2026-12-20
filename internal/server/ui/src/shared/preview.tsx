@@ -17,6 +17,8 @@
 
 import { useLang } from "./lang";
 import type { RepairPlan, RepairResult } from "../api";
+import { outcomeOf } from "./action";
+import { ResultLine } from "./badge";
 import { Fold } from "./fold";
 import { busyProps, type Kind, Question, useAsk } from "./question";
 
@@ -113,7 +115,7 @@ export function PlanPreview({ p, st, what, kind, warn, question, refused, busy, 
           <pre class="mono small">{lines.join("\n")}</pre>
         </Fold>
       )}
-      {refused ? <p class="repair-refused bad">{t("repair.refusedNow", { reason: refused })}</p> : (
+      {refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: refused }), ok: false })} /> : (
         <div class="actions repair-actions">
           <button ref={ask.ref} type="button" {...busyProps("repair-run", busy)} onClick={ask.ask}>{t("repair.run")}</button>
           {ask.asking && (

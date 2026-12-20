@@ -13,7 +13,7 @@ has users, whose operator signs in after the turn; the kinds of target are
 the server's own."""
 import json
 
-from helpers import (OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in,
+from helpers import (OPERATOR_PASSWORD, assert_error_colour, assert_error_x, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in,
                      own_page, DIALOG_OPEN, OPEN_SERVER, owner_card, requests_noted)
 
 KEY = "# created: 2026-11-20T02:30:00Z\n# public key: age1placeholder\nAGE-SECRET-KEY-1NOTAREALKEY\n"
@@ -237,6 +237,7 @@ def test_refusals_and_back(new_context, case, watch, guard):
     page.locator("#new-box-key").fill(KEY)
     page.locator("#new-box-open").click()
     assert wait_until(page, "document.getElementById('new-box-msg').textContent.includes('does not open the backup')", 5), "the refusal said"
+    assert_error_colour(page, "#new-box-msg")
     assert page.locator("#new-box-plan").is_hidden() and page.locator("#new-box-start").is_disabled(), "no plan, no Start"
     answers["plan"] = dict(PLAN, refused="this server cannot restart itself")
     page.locator("#new-box-open").click()
@@ -246,6 +247,7 @@ def test_refusals_and_back(new_context, case, watch, guard):
     page.locator("#new-box-open").click()
     assert wait_until(page, "document.getElementById('new-box-refused')?.textContent === t('err.server_restore_no_owner')", 5), \
         "the refusal in the page's language, by its code"
+    assert_error_x(page, "#new-box-refused", ["#new-box-back", "#new-box-start"], back="#new-box-open")
     answers["plan"] = PLAN
     answers["restore"] = (409, {"error": "an update is running"})
     page.locator("#new-box-open").click()
@@ -300,6 +302,7 @@ def test_the_key_file_of_a_backup_without_one(new_context, case, watch, guard):
     assert "identity_key" not in bodies["plan"][-1], f"no key file sent before one is given: {bodies['plan'][-1]}"
     assert page.locator("#new-box-idkey-box").is_visible(), "the field for the key file of the backup's box asked for"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'new-box-idkey'", 3), "the focus on the field as it appears"
+    assert_error_x(page, "#new-box-refused", ["#new-box-back", "#new-box-start"], field="#new-box-idkey", back="#new-box-open")
     assert page.locator("#new-box-keys-source").count() == 0, "no key file found, none said"
     assert page.locator("#new-box-start").is_disabled(), "no Start while the plan refuses"
     assert_login_card_placed(page, "the start from a backup asking for the key file")

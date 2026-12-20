@@ -23,14 +23,15 @@ import (
 // pollEndReply is the reply timeout of the tests of a connection that
 // ends while a poll waits for its reply: the client's default, which a
 // poll the end did not cut short waits out before the client dials
-// again. The tests check that each step takes less than half of it
+// again, scaled as the waits of the test are, which catch the poll
+// inside it. The tests check that each step takes less than half of it
 // from the end, since the poll began before the end.
-const pollEndReply = 10 * time.Second
+func pollEndReply() time.Duration { return testkit.Scale(10 * time.Second) }
 
 // pollEndBound is how long a step after the end may take: half the
 // reply timeout, which a poll that waited out its reply timeout, begun
 // before the end, could not keep to.
-const pollEndBound = pollEndReply / 2
+func pollEndBound() time.Duration { return pollEndReply() / 2 }
 
 // pollWaitingFake starts a fake Cube and a client of it that polls
 // often, and returns once the fake is silent and the client's poll waits
@@ -39,7 +40,7 @@ const pollEndBound = pollEndReply / 2
 func pollWaitingFake(t *testing.T, ctx context.Context) (*fakecube.Server, *Client) {
 	t.Helper()
 	srv, addr := cubewatch.Start(t)
-	c := New(Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: pollEndReply, Backoff: 10 * time.Millisecond})
+	c := New(Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: pollEndReply(), Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
 	srv.SetSilent(true)
@@ -57,8 +58,8 @@ func pollWaitingFake(t *testing.T, ctx context.Context) (*fakecube.Server, *Clie
 func redialed(t *testing.T, srv *fakecube.Server, n int, start time.Time) {
 	t.Helper()
 	testkit.Eventually(t, "the next connection", func() bool { return srv.Connections() > n })
-	if d := time.Since(start); d >= pollEndBound {
-		t.Errorf("the client dialled again %s after the end, not within %s: the poll's reply timeout of %s waited out", d.Round(time.Millisecond), pollEndBound, pollEndReply)
+	if d := time.Since(start); d >= pollEndBound() {
+		t.Errorf("the client dialled again %s after the end, not within %s: the poll's reply timeout of %s waited out", d.Round(time.Millisecond), pollEndBound(), pollEndReply())
 	}
 	srv.SetSilent(false)
 }
@@ -172,8 +173,8 @@ func TestASendBehindAPollFailsAtTheEnd(t *testing.T) {
 	srv, c := pollWaitingFake(t, ctx)
 	lines := cubewatch.Lines(srv)
 	second := sendAsync(ctx, c, cube.CmdGetNTP)
-	// The Send waits for the turn the poll holds; a moment for it to get
-	// there, which the test cannot see, and which the check below does
+	// Built by hand, not through Eventually: the Send waits for the turn the
+	// poll holds, a moment the test cannot see, and which the check below does
 	// not need: a Send that comes after the end fails the same way.
 	time.Sleep(20 * time.Millisecond)
 	start := time.Now()
@@ -181,8 +182,8 @@ func TestASendBehindAPollFailsAtTheEnd(t *testing.T) {
 	if s := outcome(t, "the Send behind the poll", second); !errors.Is(s.err, ErrNotConnected) {
 		t.Errorf("Send: %v %v, want ErrNotConnected", s.reply, s.err)
 	}
-	if d := time.Since(start); d >= pollEndBound {
-		t.Errorf("Send failed %s after the end, not within %s: the poll's reply timeout of %s waited out", d.Round(time.Millisecond), pollEndBound, pollEndReply)
+	if d := time.Since(start); d >= pollEndBound() {
+		t.Errorf("Send failed %s after the end, not within %s: the poll's reply timeout of %s waited out", d.Round(time.Millisecond), pollEndBound(), pollEndReply())
 	}
 	lines.HasNot(t, 0, "an f: of the Send behind the poll", cubewatch.Type('f'))
 }

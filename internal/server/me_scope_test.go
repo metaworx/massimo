@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -504,7 +505,7 @@ func TestMeScopeIsReadOnce(t *testing.T) {
 	// the sign-in's answer is built from the scope it read and carries no scope field
 	sp := &principal{mode: modeUsers, user: pw}
 	sp.scope, _ = r.s.scopeOf(t.Context(), pw, r.s.now())
-	req, _ := http.NewRequest("GET", "/api/v1/me", nil)
+	req := httptest.NewRequest("GET", "/api/v1/me", nil)
 	me2, err := r.s.meBase(req.WithContext(t.Context()), sp, false)
 	if err != nil || me2.Scope != nil || me2.HasStays || me2.ScopeUntil != nil || me2.TimeZone != "" || slices.Contains(me2.Capabilities, "rename") {
 		t.Errorf("a sign-in's me: %+v %v", me2, err)

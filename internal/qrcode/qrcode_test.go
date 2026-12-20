@@ -20,6 +20,31 @@ import (
 var link = applink.Link{Node: "01999999-0000-7000-8000-000000000001", CA: "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
 	Addresses: []string{"https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"}, Name: "box one"}.String()
 
+// decodeSVG is the text of the code that an SVG of this package draws: its
+// first rectangle is the white background, four modules of margin a side,
+// and each of the others is a run of dark modules in one row.
+func decodeSVG(t testing.TB, svg []byte) string {
+	t.Helper()
+	var doc struct {
+		Rects []struct {
+			X     int `xml:"x,attr"`
+			Y     int `xml:"y,attr"`
+			Width int `xml:"width,attr"`
+		} `xml:"rect"`
+	}
+	if err := xml.Unmarshal(svg, &doc); err != nil || len(doc.Rects) < 2 {
+		t.Fatalf("%v: %d rectangles", err, len(doc.Rects))
+	}
+	side := doc.Rects[0].Width // the white background, four modules of margin a side
+	dark := map[[2]int]bool{}
+	for _, r := range doc.Rects[1:] {
+		for x := r.X; x < r.X+r.Width; x++ {
+			dark[[2]int{x - 4, r.Y - 4}] = true
+		}
+	}
+	return qrtest.Decode(t, side-8, func(x, y int) bool { return dark[[2]int{x, y}] })
+}
+
 // The image of a link's code reads back as the link: its modules, as the
 // SVG's rectangles draw them, decode to the link's bytes.
 func TestDataURLDecodes(t *testing.T) {
@@ -36,24 +61,7 @@ func TestDataURLDecodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Rects []struct {
-			X     int `xml:"x,attr"`
-			Y     int `xml:"y,attr"`
-			Width int `xml:"width,attr"`
-		} `xml:"rect"`
-	}
-	if err := xml.Unmarshal(raw, &doc); err != nil || len(doc.Rects) < 2 {
-		t.Fatalf("%v: %d rectangles", err, len(doc.Rects))
-	}
-	side := doc.Rects[0].Width // the white background, four modules of margin a side
-	dark := map[[2]int]bool{}
-	for _, r := range doc.Rects[1:] {
-		for x := r.X; x < r.X+r.Width; x++ {
-			dark[[2]int{x - 4, r.Y - 4}] = true
-		}
-	}
-	got := qrtest.Decode(t, side-8, func(x, y int) bool { return dark[[2]int{x, y}] })
+	got := decodeSVG(t, raw)
 	if got != link {
 		t.Errorf("the code holds %q, want %q", got, link)
 	}

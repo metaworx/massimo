@@ -29,7 +29,7 @@
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Draft } from "../shared/field";
-import { ResultLine } from "../shared/badge";
+import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
 import { FormFooter, numberNorm, useDraft } from "../shared/field";
 import { IconButton } from "../shared/icon";
@@ -216,7 +216,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       setTyped(false);
       at.changed();
     }}>
-      {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
+      {cs.programError && <StateLine text={t("prog.cannotLoad", { error: cs.programError })} ok={false} cls="tile-result" />}
       {p && <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
         let ed = editor.current;
         if (!ed) {
@@ -264,7 +264,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   return (
     <form class="cfg-form" onSubmit={submit}>
       <p class="muted small">{t("copy.intro")}</p>
-      {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
+      {cs.programError && <StateLine text={t("prog.cannotLoad", { error: cs.programError })} ok={false} cls="tile-result" />}
       <Choices title={t("copy.rooms")} label={t("copy.roomsAria")} options={others.map((r) => [String(r.id), r.name])} chosen={ids.map(String)}
         set={(chosen) => {
           cs.copyRooms = chosen;
@@ -320,7 +320,7 @@ function Body({ room }: { room: PageRoom }) {
         {cs.loading && <p class="muted">{t("cfg.loading")}</p>}
         {!cs.loading && cs.error && (
           <>
-            <p class="tile-result bad">{t("cfg.cannotLoad", { error: cs.error })}</p>
+            <StateLine text={t("cfg.cannotLoad", { error: cs.error })} ok={false} cls="tile-result" />
             <button type="button" onClick={() => closeConfig(room)}>{t("action.close")}</button>
           </>
         )}

@@ -40,6 +40,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactorSecret } from "../api";
 import { accountPath, loadIdentities } from "../shared/account";
+import { ResultLine, useError } from "../shared/badge";
 import { Modal } from "../shared/dialog";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { FormFooter } from "../shared/field";
@@ -171,7 +172,7 @@ function Content({ a }: { a: Asking }) {
   const free = choose || (!factor && (!m?.withheld?.length || !!m?.setup_without_code));
   const [at, setAt] = useState<At>({ at: "ask" });
   const [value, setValue] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useError();
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -188,7 +189,7 @@ function Content({ a }: { a: Asking }) {
       // signed out meanwhile: there is nothing left to ask
       if (!me.peek()) a.done(false);
       const err = e as Error & { code?: string };
-      setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
+      setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message, input.current);
       if (err.code === "2fa_code_wrong" || err.code === "2fa_setup_code_wrong") {
         setValue("");
         input.current?.focus();
@@ -258,7 +259,7 @@ function Content({ a }: { a: Asking }) {
     return (
       <div class="unlock-form">
         <p class="unlock-text">{t(choose ? "unlock.chooseText" : "unlock.setupText")}</p>
-        <p class="small bad unlock-error" role="alert">{error}</p>
+        <ResultLine cls="small unlock-error" role="alert" res={error} kept />
         <div class="actions unlock-choice">
           {choose && <button type="button" class="unlock-cancel" onClick={() => a.done(false)}>{t("action.cancel")}</button>}
           <button type="button" class="unlock-later" onClick={() => a.done(choose ? "code" : false)}>{t(choose ? "second.later" : "unlock.later")}</button>
@@ -279,7 +280,7 @@ function Content({ a }: { a: Asking }) {
       <label><span>{t(factor ? "factor.offCode" : "code.label")}</span> <input ref={input} type="text" id="unlock-code" class="mono"
         name={factor ? "code" : "setup_code"} autocomplete={factor ? "one-time-code" : "off"} autocapitalize="none" spellcheck={false}
         value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad unlock-error" role="alert">{error}</p>
+      <ResultLine cls="small unlock-error" role="alert" res={error} kept />
       {!factor && <p class="muted small">{t("code.ask")}</p>}
       {factor ? <FormFooter submit={t("unlock.submit")} busy={busy} off={!given} cancel={() => a.done(false)} /> : (
         <div class="actions unlock-choice">

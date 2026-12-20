@@ -74,6 +74,26 @@ class HeldTest : EmulatorTest() {
         assertTrue("a refused logout in the audit: $refused", refused.none { it.action == "logout" })
     }
 
+    /**
+     * AP AppPages v1.4, Block 20 (F7, D32-A): a signed-in server's ⋯ offers the server's pages, which the app's check of the
+     * session found the session may open; Log opens the server at `#log`.
+     */
+    @Test
+    fun aSignedInServersMenuOpensTheServerAtItsLog() {
+        val t = Rig.a
+        val id = add(t, A)
+        keepLogin(t, A, id)
+        tap(id) // the key's login: the page opens signed in
+        signedIn(t)
+        toList()
+        ready(id)
+        // the list's own check of the session held brings what it may do, so that the ⋯ has the server's pages
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}).capabilities", "the session's capabilities")
+        menuItem(id, "page-log")
+        page.waitFor("${on(t)} && location.hash === '#log'", "the server opened at its log")
+        signedIn(t)
+    }
+
     private companion object {
         const val REFUSALS_MS = 65_000L
     }

@@ -1048,7 +1048,7 @@ func TestDeviceLifeAnsweredWhileTheStructureIsLocked(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Second):
+	case <-time.After(testkit.Scale(20 * time.Second)):
 		t.Fatal("the answer waits for the structure lock")
 	}
 }

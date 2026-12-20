@@ -145,6 +145,10 @@ nginx needs `proxy_set_header X-Forwarded-Proto $scheme`, as its samples have.
 A client's own `Forwarded` header passes nginx as it is,
 and the server reads it before `X-Forwarded-Proto`,
 so the samples drop it with `proxy_set_header Forwarded ""`.
+The address the announcement's `url` takes from the proxy is noted only from
+the request of a caller who holds `settings`,
+so that a proxy that passes a client's header on cannot let a viewer choose it;
+`MASSIMO_PUBLIC_URL` needs no such request.
 
 ## The app behind the proxy
 

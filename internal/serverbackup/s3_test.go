@@ -78,6 +78,7 @@ func TestS3SignatureExamples(t *testing.T) {
 		{"Get Bucket (List Objects)", "GET", "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J", nil, s3EmptyHash,
 			"host;x-amz-content-sha256;x-amz-date", "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"},
 	} {
+		// Built by hand, not through testkit.Request: the request is only signed, never sent.
 		req, err := http.NewRequest(c.method, c.url, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -932,7 +933,6 @@ func TestS3Stall(t *testing.T) {
 	ctx := context.Background()
 	f, srv := newFakeS3(t)
 	s := s3Target(t, srv, nil)
-	s.stall = 300 * time.Millisecond
 	f.put("massimo/a.zip", make([]byte, 1000))
 	// A server that does not read a body does not see the client go:
 	// the handlers are let go before the server closes.
@@ -962,6 +962,9 @@ func TestS3Stall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Set once Open's HEAD has answered, which must not run into it: a
+	// call reads the stall when it starts.
+	s.stall = testkit.Scale(300 * time.Millisecond)
 	start := time.Now()
 	if _, err := file.ReadAt(make([]byte, size), 0); !errors.Is(err, errS3Stalled) {
 		t.Fatalf("a stalled answer: %v", err)
@@ -969,7 +972,7 @@ func TestS3Stall(t *testing.T) {
 	if err := s.Put(ctx, "b.zip", io.LimitReader(zeros{}, 256<<20), 256<<20); !errors.Is(err, errS3Stalled) {
 		t.Fatalf("a stalled put: %v", err)
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > testkit.Scale(20*time.Second) {
 		t.Fatalf("broken off after %v", d)
 	}
 }
@@ -983,7 +986,7 @@ func TestS3Live(t *testing.T) {
 	if env("ENDPOINT") == "" {
 		t.Skip("MASSIMO_TARGET_TEST_S3_ENDPOINT is not set (make target-test)")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Minute))
 	defer cancel()
 	var rnd [6]byte
 	rand.Read(rnd[:])

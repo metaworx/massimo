@@ -4,8 +4,6 @@
 package server
 
 import (
-	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -13,16 +11,11 @@ import (
 // featuresAt is GET /healthz's features map.
 func featuresAt(t *testing.T, ts *httptest.Server) map[string]string {
 	t.Helper()
-	resp, err := http.Get(ts.URL + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
 	var h struct {
 		Features map[string]string `json:"features"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || resp.StatusCode != 200 {
-		t.Fatalf("healthz: %d %v", resp.StatusCode, err)
+	if code := getJSON(t, ts, "", "/healthz", &h); code != 200 {
+		t.Fatalf("healthz: %d", code)
 	}
 	return h.Features
 }

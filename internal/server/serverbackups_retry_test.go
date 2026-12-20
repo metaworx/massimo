@@ -64,6 +64,24 @@ func (r *sbRig) advance(t *testing.T, d time.Duration) {
 	testkit.Eventually(t, "the loop's next timer", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
 }
 
+// wake wakes the loop and waits for its next timer: the loop has read
+// the clock, made what was due by then and retried what was due. A test
+// that moves the clock to where nothing is due, so that no timer wakes
+// the loop, calls it before it checks that nothing was made, where
+// advance would wait for a timer that never comes. The loop is idle at
+// its timer when it is called, as after every wait for an arm. Its end
+// holds only where no wake is queued before the clock moves:
+// wakeServerBackups drops a send while one is queued already, so a stray
+// earlier wake can let the loop re-arm on a pass that read the old clock,
+// and the check that follows then proves less; it never fails without a
+// fault.
+func (r *sbRig) wake(t *testing.T) {
+	t.Helper()
+	n := r.s.sb.armed.Load()
+	r.s.wakeServerBackups()
+	testkit.Eventually(t, "the loop's wake", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
+}
+
 // makeLines are the server_backup lines of step make, newest first.
 func (r *sbRig) makeLines(t *testing.T) (all, warn int) {
 	t.Helper()
@@ -100,6 +118,8 @@ func TestServerBackupLoopDoesNotSpin(t *testing.T) {
 		t.Fatalf("the retry not kept: %+v", b)
 	}
 	n := r.s.sb.armed.Load()
+	// Built by hand, not through Scale: the 500 ms is what the test checks, a
+	// rate of timers on the real clock.
 	time.Sleep(500 * time.Millisecond)
 	if d := r.s.sb.armed.Load() - n; d > 1 {
 		t.Fatalf("the loop spins: %d timers in 500 ms", d)
@@ -201,9 +221,7 @@ func TestServerBackupManualNotRetried(t *testing.T) {
 	}
 	before := len(r.lines(t))
 	r.clock.Add(time.Hour)
-	n := r.s.sb.armed.Load()
-	r.s.wakeServerBackups()
-	testkit.Eventually(t, "the loop's wake", func() bool { return r.s.sb.armed.Load() > n }, jobWait)
+	r.wake(t)
 	if after := len(r.lines(t)); after != before || failedCopy().Tries != 1 {
 		t.Fatalf("the loop retried a backup made by hand: %d lines, %+v", after-before, failedCopy())
 	}

@@ -71,7 +71,7 @@ export const card = live({
   providers: [] as LoginProvider[],
   providersSaid: null as Outcome | null,
   selfSigned: false,
-  keepFailed: null as string | null,
+  keepFailed: null as Outcome | null,
   code: null as CodeWait | null,
   waysOff: false,
   focus: { n: 0, on: "way" as FocusOn },
@@ -424,7 +424,7 @@ export function chooseWay(way: Way): void {
 
 /** askKeep says that the login by fingerprint was not kept (text), hides the form and the ways, and resolves with the choice: true Try again, false Sign in without it, null dropped. */
 export function askKeep(text: string): Promise<boolean | null> {
-  card.keepFailed = text;
+  card.keepFailed = { text, ok: false };
   card.waysOff = true;
   askFocus("retry");
   return new Promise((resolve) => {

@@ -19,7 +19,7 @@
 
 import type { ComponentChildren, Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { Notice } from "./badge";
+import { Notice, StateLine } from "./badge";
 import type { FormLook, Place } from "./forms";
 import { useHelp } from "./help";
 import { Icon, IconButton, Mark } from "./icon";
@@ -138,11 +138,7 @@ function describedAria(id: string | undefined, limit: Limit | undefined, describ
 
 /** LimitLine is the line of a field's limit, of the id id + "-limit", hidden in its place while the value is in it. */
 function LimitLine({ id, limit }: { id: string; limit: Limit }) {
-  return (
-    <span id={id + "-limit"} class={"small warn-text field-limit" + (limit.cls ? " " + limit.cls : "") + (limit.over ? "" : " hidden")} role="status">
-      {limit.text}
-    </span>
-  );
+  return <StateLine as="span" id={id + "-limit"} text={limit.over ? limit.text : ""} cls={"small warn-text field-limit" + (limit.cls ? " " + limit.cls : "")} role="status" />;
 }
 
 /** The properties a field row has beside its control. */

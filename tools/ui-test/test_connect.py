@@ -31,9 +31,9 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
+from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -64,10 +64,11 @@ def server(sid, name, node, lan="", remote="", fp="", login="", ask="start", sta
             "push": False, "start": start, "session": session, "trusted_at": trusted_at, "unrevoked": unrevoked or [], "unended": unended or []}
 
 
-def open_connect(new_context, guard, watch, config=None):
+def open_connect(new_context, guard, watch, config=None, clock=False):
     """The connect page in a context of its own, with the fake bridge
-    answering from config, or without a bridge for None."""
-    page = own_page(new_context, guard, watch, bridge=config)
+    answering from config, or without a bridge for None; with clock under
+    Playwright's clock, its time flowing until the test pauses it."""
+    page = own_page(new_context, guard, watch, bridge=config, clock=clock)
 
     def on_console(m):
         # a refusal the test lists (watch.expected, as the other pages' guard reads it) is on purpose: the proof's wrong code
@@ -283,6 +284,8 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     address.fill("not an address!")
     page.locator("#add-form button[type=submit]").click()
     page.locator("#add-msg.bad").wait_for()
+    assert page.locator("#add-msg .result-x").count() == 0 and not page.evaluate("document.getElementById('add-msg').classList.contains('result-closable')"), \
+        "the line under the field is a hint: no ×"
 
     address.fill("http://203.0.113.5/")
     assert page.locator("#add-warn").is_visible(), "plain HTTP outside the home network is warned of"
@@ -464,7 +467,7 @@ def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch
     other = page_text(page, "connect.caLearned" if said == "connect.caOther" else "connect.caOther", address="home.example.net")
     assert "{address}" not in text and text != page_text(page, said, address="") and text != other, "the address filled into the message"
     wait_toast(page, text, bad=True)
-    assert other not in page.locator("#toasts").inner_text(), "not the other error"
+    assert toast_cards(page, other).count() == 0, "not the other error"
     assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
     assert page.locator("#fp-trust").count() == 0 or page.locator("#fp-trust").is_hidden(), "no Trust"
     assert bridge_calls(page, "trust") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing trusted, opened or saved"
@@ -2019,6 +2022,59 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     assert panel.locator(".server-cert-none").inner_text() == page_text(page, "connect.certWaiting"), "not said to be reached over plain HTTP"
 
 
+def test_connect_row_says_what_cannot_work_together(new_context, case, watch, guard):
+    """A server whose /healthz names an app_contract.min above the app's
+    contract number (massimo.version, 12) shows "Update the app" on its
+    row, before it is opened, and the same in Server info; one that lacks
+    a feature the app needs (a need the test adds: the list begins empty)
+    shows "This server is too old for this app" with the feature named;
+    one at the number, or with no field, or whose probe fails, shows
+    neither; and a tap still opens it (AP AppPages v1.4, Block 22,
+    D30-A)."""
+    old = {"node": NODE1, "app_min": 13, "features": {"vwt": "1.0"}}
+    config = {"servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
+                          server("s3", "Level", NODE3, lan="http://192.168.5.2:8099/"), server("s4", "Silent", NODE4, lan="http://192.168.6.2:8099/")],
+              "answers": {HOME_LAN: old, CABIN_LAN: {"node": NODE2}, "http://192.168.5.2:8099/": {"node": NODE3, "app_min": 12, "features": {"vwt": "1.0"}}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    update, too_old = page_text(page, "connect.state.updateApp"), page_text(page, "connect.state.serverTooOld")
+    for name in ("Newer", "Bare", "Level"):
+        wait_state(page, name, st["lan"])
+    wait_state(page, "Silent", st["offline"])
+
+    def flags(name):
+        return row(page, name).locator(".flag").all_inner_texts()
+
+    assert update in flags("Newer") and too_old not in flags("Newer"), f"min above the app's number: {flags('Newer')}"
+    for name in ("Bare", "Level", "Silent"):
+        assert update not in flags(name) and too_old not in flags(name), f"{name} says neither: {flags(name)}"
+
+    # a feature the app needs, which the list lacks: the app's list of needs begins empty, the test adds one
+    page.evaluate("() => { APP_NEEDS.push('vwt'); renderServers(); }")
+    assert too_old in flags("Bare") and update not in flags("Bare"), f"a missing feature: {flags('Bare')}"
+    for name in ("Newer", "Level", "Silent"):
+        assert too_old not in flags(name), f"{name} holds the feature, or none was probed: {flags(name)}"
+
+    # Server info says the same, in words, and the page keeps its axe
+    panel = settings_of(page, "Newer", "info")
+    assert panel.locator(".server-app-old").inner_text() == page_text(page, "connect.info.updateApp")
+    assert panel.locator(".server-too-old").count() == 0
+    assert_axe(page, "Server info of a server that needs a newer app")
+    close_settings(row(page, "Newer"))
+    panel = settings_of(page, "Bare", "info")
+    assert panel.locator(".server-too-old").inner_text() == page_text(page, "connect.info.serverTooOld", features="vwt")
+    assert panel.locator(".server-app-old").count() == 0
+    close_settings(row(page, "Bare"))
+    panel = settings_of(page, "Level", "info")
+    assert panel.locator(".server-app-old, .server-too-old").count() == 0, "neither at the number"
+    close_settings(row(page, "Level"))
+
+    # the message never blocks: a tap opens the server
+    row(page, "Newer").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "the tap opens it"
+    assert [c[1] for c in bridge_calls(page, "open")] == ["s1"]
+
+
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     """While a server does not answer (AP MobileApp, F42, D105-A; the
     bridge's version 6, D112-A): the row's "signed in as …" turns grey, and
@@ -2628,10 +2684,132 @@ def test_connect_app_settings(new_context, case, watch, guard):
     select.select_option("light")
     page.locator("#app-msg.bad").wait_for()
     assert "the phone said no" in page.locator("#app-msg").inner_text()
+    assert page.locator("#app-msg .result-x").is_visible(), "a failed save has a ×"
     assert select.input_value() == "system", "the choice as it was"
     open_page(page, "servers")
     card.wait_for(state="hidden")
     assert page.evaluate("location.hash") == ""
+
+
+def test_connect_a_failed_app_save_stays_until_closed(new_context, case, watch, guard):
+    """App settings' line (AP UiCleanup, Block 5): a save the phone refused
+    is red, has a × and stays past the longest automatic time; its × closes
+    it, a save that works and leaving App settings take it back, and the
+    same refusal again is a new line. The line under the Add card's address
+    is a hint that has neither × nor end."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config, clock=True)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'settings')", 3), "the page reads the app's settings"
+    open_page(page, "app")
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = 'the phone said no'")
+    select = page.locator("#app-appearance")
+    line = page.locator("#app-msg")
+    select.select_option("light")
+    line.locator(".result-x").wait_for(state="visible")
+    said = line.inner_text()
+    assert "bad" in (line.get_attribute("class") or "") and "the phone said no" in said, f"the refusal, in red: {said!r}"
+    assert line.locator(".result-x").get_attribute("aria-label") == page_text(page, "action.close"), "a × named Close"
+    pause_clock(page)
+    page.clock.run_for(31000)
+    assert line.is_visible() and line.inner_text() == said, "an error stays"
+    line.locator(".result-x").click()
+    line.wait_for(state="hidden")
+    select.select_option("light")
+    page.clock.run_for(100)  # the fake bridge answers by a timer of the page's clock
+    line.wait_for(state="visible")
+    assert line.inner_text() == said, "the same refusal again, a new line of the same words"
+    # what takes the error back besides its ×: a save that works, and leaving App settings
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = ''")
+    select.select_option("dark")
+    page.clock.run_for(100)
+    assert wait_until(page, "document.getElementById('app-msg').classList.contains('hidden')", 3), "a save that works takes the error back"
+    page.evaluate("window.__fakeBridgeConfig.saveSettingsError = 'the phone said no'")
+    select.select_option("system")
+    page.clock.run_for(100)
+    line.wait_for(state="visible")
+    open_page(page, "add")
+    assert wait_until(page, "document.getElementById('app-msg').classList.contains('hidden')", 3), "leaving App settings takes the error back"
+    page.locator("#add-address").fill("not an address!")
+    page.locator("#add-form button[type=submit]").click()
+    page.clock.run_for(100)  # the fake bridge reads the link by a timer of the page's clock
+    hint = page.locator("#add-msg")
+    hint.wait_for(state="visible")
+    page.clock.run_for(31000)
+    assert hint.is_visible() and hint.locator(".result-x").count() == 0, "a hint stays and has no ×"
+
+
+def neutral(page, sel, says):
+    """The element says says as a state (AP UiCleanup, Block 5): shown, neither
+    the green nor the red of a result, no × and no end, its own classes
+    kept."""
+    got = page.evaluate("(s) => { const e = document.querySelector(s); return { text: e.textContent, classes: [...e.classList] }; }", sel)
+    assert got["text"] == says, f"{sel} says {says!r}: {got['text']!r}"
+    assert not {"hidden", "ok", "bad", "result-closable"} & set(got["classes"]), f"{sel} is a neutral line: {got['classes']}"
+    assert page.locator(sel + " .result-x").count() == 0, f"{sel} has no ×"
+
+
+def test_connect_the_state_lines_are_neutral_and_stay(new_context, case, watch, guard):
+    """The search's state under "On this network" and the status of the
+    server on the phone (AP UiCleanup, Block 5), lines of the page's own
+    script that keep their elements and their muted classes, are result
+    lines of a state: neither green nor red, no × and no end; what they say
+    is put anew as the state changes and taken back, the element hidden,
+    where there is nothing to say."""
+    config = {"servers": [], "core": {"running": False, "address": "http://127.0.0.1:8099/", "version": "v0.0.0-test"}}
+    page = open_connect(new_context, guard, watch, config, clock=True)
+    page.locator("#core-card").wait_for(state="visible")
+    stopped = page_text(page, "connect.coreStopped")
+    assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(stopped)}", 3), "the status says it is stopped"
+    neutral(page, "#core-status", stopped)
+    pause_clock(page)
+    page.clock.run_for(31000)
+    neutral(page, "#core-status", stopped)  # no end
+    page.locator("#core-start").click()
+    page.clock.run_for(100)  # the fake bridge answers by a timer of the page's clock
+    running = page_text(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert wait_until(page, f"document.getElementById('core-status').textContent === {json.dumps(running)}", 3), "the new state replaces the old"
+    neutral(page, "#core-status", running)
+    page.clock.resume()
+
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    none = page_text(page, "connect.foundNone")
+    assert wait_until(page, f"document.getElementById('found-state').textContent === {json.dumps(none)}", 3), "nothing found, said"
+    neutral(page, "#found-state", none)
+    assert "muted" in page.locator("#found-state").get_attribute("class"), "its own classes stay"
+    pause_clock(page)
+    page.clock.run_for(31000)
+    neutral(page, "#found-state", none)  # no end
+    page.clock.resume()
+    page.evaluate(f"window.__fakeBridgeConfig.found = [{json.dumps(service('Attic', '192.168.1.30', NODE3))}]")
+    page.locator("#search-btn").click()
+    page.locator(".found-server", has_text="Attic").wait_for()
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    assert wait_until(page, "document.getElementById('found-state').classList.contains('hidden') && document.getElementById('found-state').textContent === ''", 3), \
+        "a server found: nothing to say, the line taken back"
+
+
+def test_connect_a_server_panel_lets_go_of_its_line(new_context, case, watch, guard):
+    """A server's settings, closed or left for another server's, let go of
+    the line of their login section (AP UiCleanup, Block 5): the line's tree
+    is unmounted and the page lists it no more, so that the element that
+    went with the panel is kept by no subscription and runs no time."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}}
+    page = open_connect(new_context, guard, watch, config)
+    left = """() => { const e = window.__line; return { connected: e.isConnected, children: e.children.length,
+              listed: failedLines.has(e) || shownLines.has(e) }; }"""
+    panel = settings_of(page, "Home", "login")
+    page.evaluate("() => { window.__line = document.querySelector('.server-login .server-msg'); showResult(window.__line, 'Not done', false); }")
+    panel.locator(".server-msg .result-x").wait_for(state="visible")
+    assert page.evaluate("failedLines.has(window.__line)"), "the line is listed while it is said"
+    panel = settings_of(page, "Cabin", "login")  # another server's settings: Home's go
+    assert page.evaluate(left) == {"connected": False, "children": 0, "listed": False}, "Home's settings let go of their line"
+    page.evaluate("() => { window.__line = document.querySelector('.server-login .server-msg'); showResult(window.__line, 'Not done', false); }")
+    panel.locator(".server-msg .result-x").wait_for(state="visible")
+    panel.locator(".server-close").click()
+    panel.wait_for(state="detached")
+    assert page.evaluate(left) == {"connected": False, "children": 0, "listed": False}, "closed settings let go of their line"
 
 
 SELECT_SERVER = {"en": "Select server", "de": "Server wählen"}
@@ -2694,6 +2872,11 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert len(sets) == 1 and isinstance(sets[0][1], str), f"the session went to the app first: {sets}"
     assert page.locator("#login-form").is_hidden() and page.locator("#login-keep-retry").is_visible()
     named_buttons(page, "the login not kept")
+    assert page.locator("#login-keep-failed-text").get_attribute("class").split() == ["small", "bad", "result-closable"], "the failure is a result line with a ×"
+    assert_error_colour(page, "#login-keep-failed-text")
+    assert_error_x(page, "#login-keep-failed-text", ["#login-keep-skip", "#login-keep-retry"], field="#login-keep-retry")
+    assert page.locator("#login-keep-failed").is_visible() and page.locator("#login-keep-failed-text").is_hidden(), \
+        "closed, the card keeps Skip and Try again without the reason, and the empty line has no room"
     page.locator("#login-keep-retry").click()
     wait_rooms(page)
     assert len(bridge_calls(page, "login.keep")) == 2, "Try again asks again"
@@ -3753,13 +3936,20 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     password_needed, AP KeyLife v1.3 D30-A; AP MobileApp D162-A): the page
     asks for it in its dialog, as a server's page does; Cancel keeps
     nothing and says the refusal in plain words in the settings, never the
-    server's text; the password given, the page makes its proof by OPAQUE
+    server's text; a wrong password stays in the field, masked and selected,
+    and the right one is typed over it in the same dialog; the password
+    given, the page makes its proof by OPAQUE
     against the real server through the bridge's proofStart and
     proofFinish, no request carrying the password, and keeps again with
     the proof, once, and the login is kept. A provider's sign-in, which
-    the dialog cannot answer at once, keeps nothing, said so."""
+    the dialog cannot answer at once, keeps nothing, said so. The
+    dialog has its eye where the server's /healthz says so
+    (password_reveal; AP AppPages v1.4, Block 18), taken from the
+    address the password goes to: on, it shows and reveals the password;
+    off, or not probed, none; and where the two addresses answer
+    differently, the one used counts."""
     user = "operator"
-    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}},
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1, "password_reveal": True}},
               "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": "password"}}]}
     page = open_connect(new_context, guard, watch, config)
     bodies = []
@@ -3775,28 +3965,85 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert ask.locator("button[type=submit]").is_disabled(), "Confirm off while the field is empty"
     named_buttons(page, "the password asked in its dialog")
     assert_axe(page, "the password asked in its dialog")
+    # the eye, where the server's /healthz says so: it shows the password and hides it again
+    eye = eye_of(page, "password-ask-input")
+    assert eye.count() == 1, "the eye, the server's setting being on"
+    page.locator("#password-ask-input").fill("typed-here")
+    eye.click()
+    assert page.locator("#password-ask-input").get_attribute("type") == "text", "the eye shows the password"
+    eye.click()
+    assert page.locator("#password-ask-input").get_attribute("type") == "password", "and hides it again"
     ask.locator("button.form-cancel").click()
     assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
-    line = panel.locator(".server-msg")
+    line = panel.locator(".server-login .server-msg")
     said = page_text(page, "connect.storeLoginAsked", user=user)
     assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), \
         f"the refusal in plain words: {line.inner_text()!r}"
     assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
     assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
+    assert line.locator(".result-x").is_visible() and "bad" in (line.get_attribute("class") or ""), "the refusal is red and has a ×"
+    line.locator(".result-x").click()
+    line.wait_for(state="hidden")
 
-    # the password given: its proof made, and kept again with it
+    # a wrong password: said in the dialog, which keeps it in the field, masked and selected (AP AppPages v1.4, Block 16), with the
+    # eye; the right one typed over it in the same dialog, a second proof within the one ask
+    watch.expected += [("/api/v1/login/finish", 401)]
     panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    page.locator("#password-ask-input").fill("not-the-password")
+    ask.locator("button[type=submit]").click()
+    assert wait_until(page, "document.querySelector('dialog.password-ask .password-ask-error').textContent !== ''", 5), "the wrong password said"
+    assert page.evaluate(ASK_OPEN), "the dialog stays"
+    assert_password_kept(page, "not-the-password", "a wrong password")
     answer_ask(page, user, OPERATOR_PASSWORD)
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     keeps = bridge_calls(page, "keep")
     assert len(keeps) == 3 and keeps[1] == ["keep", "s1", HOME_TLS], f"asked, then kept with the proof: {keeps!r}"
     assert keeps[2][:3] == ["keep", "s1", HOME_TLS] and len(keeps[2]) == 4 and keeps[2][3], "the second keep carries the proof"
-    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_TLS, user]], "the proof's start at the address the probe found"
-    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]], "and its end"
-    assert not any(OPERATOR_PASSWORD in b for b in bodies), "no request carries the password"
+    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_TLS, user]] * 2, "the proof's start at the address the probe found, the wrong one's too"
+    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]] * 2, "and its end"
+    assert not any(OPERATOR_PASSWORD in b or "not-the-password" in b for b in bodies), "no request carries a password"
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
     assert kept.inner_text().startswith(page_text(page, "connect.loginKeptKey", name=user, id=62)), f"the login kept: {kept.inner_text()!r}"
+
+    # the server's setting off: none; the address the password goes to counts alone
+    def eyes(answers, servers=None):
+        """Whether the dialog Store login opens has its eye, on a page whose probe found answers; the dialog is cancelled."""
+        other = open_connect(new_context, guard, watch, dict(config, answers=answers, servers=servers or config["servers"]))
+        wait_state(other, "Home", STATE[case.lang]["lan"] if HOME_TLS in answers else STATE[case.lang]["remote"])
+        start_store_login(other, case, settings_of(other, "Home", "login"))
+        other.locator("#password-ask-input").wait_for()
+        has = eye_of(other, "password-ask-input").count()
+        other.locator("dialog.password-ask button.form-cancel").click()
+        assert wait_until(other, "!" + ASK_OPEN, 3), "Cancel closes it"
+        other.close()
+        return has
+
+    mine = {"node": NODE1, "fingerprint": FP1}
+    assert eyes({HOME_TLS: dict(mine, password_reveal=False)}) == 0, "off: no eye"
+    both = [server("s1", "Home", NODE1, lan=HOME_TLS, remote=HOME_REMOTE, session=user)]
+    assert eyes({HOME_TLS: dict(mine, password_reveal=False), HOME_REMOTE: dict(mine, password_reveal=True)}, both) == 0, \
+        "the LAN address answering, the password goes there: its own value counts"
+    assert eyes({HOME_REMOTE: dict(mine, password_reveal=True)}, both) == 1, "the other address alone answering: its own value, on"
+    assert eyes({HOME_TLS: dict(mine, password_reveal=True), HOME_REMOTE: dict(mine, password_reveal=False)}, both) == 1, "the first address's value, on"
+
+    # the eye follows the probe's answer of the address the password goes to alone: never another address's, never one still being asked
+    def asked_eye(probe, url, what):
+        """Whether the dialog askPassword opens at url has its eye, with the probe of s1 set to probe (JSON); the dialog is cancelled."""
+        page.evaluate("() => { conn.probes['s1'] = " + probe + "; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
+        assert wait_until(page, ASK_OPEN, 5), f"{what}: the dialog shows"
+        page.locator("#password-ask-input").wait_for()
+        has = eye_of(page, "password-ask-input").count()
+        page.locator("dialog.password-ask button.form-cancel").click()
+        assert wait_until(page, "!" + ASK_OPEN, 3), f"{what}: Cancel closes it"
+        return has
+
+    on = json.dumps({"state": "remote", "send": HOME_REMOTE, "reveal": True})
+    assert asked_eye(on, HOME_REMOTE, "the address probed") == 1, "the probe's address, on: the eye"
+    assert asked_eye(on, HOME_TLS, "another address") == 0, "another address of the server than the one probed: no eye"
+    probing = json.dumps({"state": "probing", "was": "lan", "last": {"state": "lan", "url": HOME_TLS, "send": HOME_TLS, "reveal": True}})
+    assert asked_eye(probing, HOME_TLS, "a probe running") == 0, "a server not probed now, the answer before stale: no eye"
 
     # a provider's sign-in: the dialog says how, and keeps nothing
     provider = open_connect(new_context, guard, watch, dict(config, storeLogin=[{"asked": {"user": user, "way": "provider"}}]))
@@ -3862,7 +4109,9 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     dialog, which the bridge's proofFinish hands the pending step for and
     proofSecond answers; a wrong code is said with its tries left, the field
     emptied, the dialog staying; a right one makes the proof and the login is
-    kept, once, with it. A recovery code does as well. No request and no
+    kept, once, with it. A recovery code does as well. After three wrong
+    codes the form returns from the code's step with the password in it,
+    masked and selected. No request and no
     bridge call carries the password."""
     name = f"sf-store-{case.width}-{case.lang}"
     after_pages(lambda: remove_user(name))
@@ -3932,6 +4181,89 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     said = page_text(third, "connect.storeLoginAsked", user=name)
     assert wait_until(third, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said in plain words"
     assert len(bridge_calls(third, "keep")) == 1 and not bridge_calls(third, "proofSecond"), "nothing kept, no code sent"
+
+    # the steps ended by wrong codes: the form comes back from the code's step with the password in it, masked and selected (AP AppPages
+    # v1.4, Block 16)
+    back = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(back, case)
+    back.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    back.locator("dialog.password-ask button[type=submit]").click()
+    for _ in range(3):
+        back.locator("#password-ask-code").wait_for()
+        back.locator("#password-ask-code").fill(wrong_totp(secret))
+        with back.expect_response(lambda r: r.url.endswith("/api/v1/login/second") and r.status == 401):
+            back.locator("dialog.password-ask button[type=submit]").click()
+    back.locator("#password-ask-input").wait_for()
+    assert back.evaluate(ASK_OPEN), "the dialog stays, at the password again"
+    # no eye: store_config's answers give no password_reveal, which the fake bridge reads as the setting off
+    assert_password_kept(back, FACTOR_PASSWORD, "back from the code's step", eye=False)
+
+
+def test_connect_store_login_says_a_code_taken_is_used(new_context, case, watch, guard, after_pages):
+    """AP AppPages v1.4, Block 17 (F6, D31-D): the bridge relays Store
+    login's code (proofSecond) and keeps the code the server took; the
+    same code sent again within its step, in a second Store login, is
+    refused by the server and comes back with `used`, which the dialog
+    says as used a moment ago, one try spent; a wrong code sent twice is
+    said wrong both times, never used. The fake bridge stands for the
+    app's TakenCodes."""
+    name = f"sf-taken-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    code = totp_code(secret, 1)  # the current code is spent by the user's upgrade (opaque_factor_user)
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    page.locator("#password-ask-code").fill(code)
+    ask.locator("button[type=submit]").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+
+    # the dialog asked again for the same server, as a second Store login asks (askPassword of connect.js), with the code the server
+    # took a moment ago
+    page.evaluate("([id, url, params]) => { askPassword(id, url, params); }", ["s1", HOME_TLS, {"user": name, "way": "password"}])
+    assert wait_until(page, ASK_OPEN, 5), "the password asked again"
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    field = page.locator("#password-ask-code")
+    field.fill(code)
+    ask.locator("button[type=submit]").click()
+    used = page_text(page, "second.used", tries=2)
+    assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(used)}", 5), \
+        f"used a moment ago, said: {ask.locator('.second-error').text_content()!r}"
+    assert page.evaluate(ASK_OPEN) and field.input_value() == "", "the dialog stays, its field emptied"
+
+    # a code the server refused is no code it took: wrong, whatever else was said before
+    field.fill(wrong_totp(secret))
+    ask.locator("button[type=submit]").click()
+    wrong = page_text(page, "second.wrong", tries=1)
+    assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(wrong)}", 5), \
+        f"wrong, said: {ask.locator('.second-error').text_content()!r}"
+
+
+def test_connect_store_login_says_a_wrong_code_sent_twice_is_wrong(new_context, case, watch, guard, after_pages):
+    """A wrong code sent twice at Store login is said wrong both times,
+    never used (AP AppPages v1.4, Block 17, D31-A's line)."""
+    name = f"sf-wrongtwice-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    field = page.locator("#password-ask-code")
+    wrong_code = wrong_totp(secret)
+    for tries in (2, 1):
+        field.fill(wrong_code)
+        ask.locator("button[type=submit]").click()
+        wrong = page_text(page, "second.wrong", tries=tries)
+        assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(wrong)}", 5), \
+            f"wrong, said: {ask.locator('.second-error').text_content()!r}"
+        assert not page.locator("dialog.password-ask .second-error", has_text=page_text(page, "second.used", tries=tries)).count()
 
 
 def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, guard, after_pages):
@@ -4699,6 +5031,107 @@ def test_connect_row_menu_follows_what_the_app_holds(new_context, case, watch, g
     assert row(page, "Alpha").locator(".server-panel").count() == 0
 
 
+def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, guard):
+    """A signed-in server's ⋯ offers the server's pages (AP AppPages v1.4,
+    Block 20, F7, D32-A), under its own items and a rule, as the server's ☰
+    lists them, in its order, from the capabilities the app's check of the
+    session kept (`capabilities` of the server): a viewer sees Log, System
+    info and Personal settings, an operator also Maintenance (operators have
+    backup), an owner all six; a server whose session was not checked, and
+    one with none held, show none (the next test). Each item opens the server at its page
+    through the bridge's open, with the icon and the label of the server's
+    ☰, and the ⋯ keeps its tooltip and its long press."""
+    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "cubes", "pair", "roles", "backup", "users", "settings"]
+    servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
+               dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
+               dict(server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, session="olga"), capabilities=owner),
+               server("s5", "Echo", NODE5, lan="http://192.168.1.45:8099/")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"] or s["remote"]: {"node": s["node"]} for s in servers}})
+    for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
+        wait_state(page, name, STATE[case.lang][where])
+    entries = (("log", "#icon-log", "nav.logTitle"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+               ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
+
+    def pages(name):
+        """The row's ⋯ opened: the server's pages it offers, as [view, icon, label] in order, and whether a rule stands before them."""
+        rw = row(page, name)
+        row_item(rw, "settings")
+        got = rw.locator(".menu-items > button[class*='server-menu-page-']").evaluate_all("""(bs) => bs.map((b) => [b.className.match(/server-menu-page-([a-z]+)/)[1],
+          b.querySelector('svg use').getAttribute('href'), b.querySelector('.menu-item-label').textContent])""")
+        rule = rw.locator(".menu-items > hr.menu-sep").count()
+        page.keyboard.press("Escape")
+        rw.locator(".menu-items").wait_for(state="hidden")
+        return got, rule
+
+    assert all(page_text(page, key) != key for _, _, key in entries), "each label is a text, not its key"
+
+    def expect(*views):
+        return [[v, icon, page_text(page, key)] for v, icon, key in entries if v in views]
+    assert pages("Alpha") == (expect("log", "info", "me"), 1), "a viewer: Log, System info, Personal settings"
+    assert pages("Bravo") == (expect("log", "maint", "info", "me"), 1), "an operator: Maintenance too, in the server's order"
+    assert pages("Charlie") == (expect("log", "cube", "system", "maint", "info", "me"), 1), "an owner: all six"
+    assert pages("Echo") == ([], 0), "signed out: none, and no rule"
+
+    # the ⋯'s own items stay above, in their order, and Block 9's tooltip stays on its summary
+    rw = row(page, "Charlie")
+    row_item(rw, "settings")
+    classes = rw.locator(".menu-items > *").evaluate_all("(es) => es.map((e) => e.tagName === 'HR' ? '-' : e.className.split(' ').filter((c) => c.startsWith('server-menu-')).pop())")
+    assert classes[:7] == ["server-menu-open", "server-menu-signin", "server-menu-sign-out", "server-menu-logins", "server-menu-info", "server-menu-settings",
+                           "server-menu-remove"], "the ⋯'s own items first"
+    assert classes[7] == "-" and classes[8:] == ["server-menu-page-" + v for v, _, _ in entries], "then a rule and the server's pages"
+    page.keyboard.press("Escape")
+    assert rw.locator(".server-menu-btn").get_attribute("data-tip") == page_text(page, "connect.rowMenu", name="Charlie"), "the tooltip stays"
+    assert rw.locator(".server-menu-btn").get_attribute("title") is None
+
+    # each item opens the server at its page, as a tap with that place would
+    n = 0
+    for view, _, _ in entries:
+        row_item(row(page, "Charlie"), "page-" + view).click()
+        n += 1
+        assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {n}", 3)
+        assert wait_until(page, "!conn.opening", 3)
+        hash_ = {"maint": "#maintenance"}.get(view, "#" + view)
+        assert bridge_calls(page, "open")[-1] == ["open", "s3", OFFICE_REMOTE + hash_], f"{view} opens the server at {hash_}"
+    row_item(row(page, "Alpha"), "page-info").click()
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {n + 1}", 3)
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_LAN + "#info"], "a viewer's System info"
+    assert wait_until(page, "!conn.opening", 3)
+    # the long press on the row still opens the ⋯, whose last items are the pages
+    row(page, "Bravo").locator(".server-open").dispatch_event("contextmenu")
+    row(page, "Bravo").locator(".server-menu-page-maint").wait_for(state="visible")
+    named_buttons(page, "a ⋯ with the server's pages")
+    assert_axe(page, "a row's ⋯ with the server's pages")
+
+
+def test_connect_row_menu_pages_follow_the_sessions_check(new_context, case, watch, guard):
+    """A server listed with no session shows no page items before the app's
+    check of its session and shows them after it (AP AppPages v1.4, Block 20,
+    D32-A): the app has the session and what it may do only once the check
+    has answered, so the page reads the list again then, a fresh process's
+    first view included; a role changed since the last check shows too, the
+    same user being found."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN), server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto")]
+    config = {"servers": servers, "answers": {s["lan"]: {"node": s["node"]} for s in servers}, "sessionMs": 1500,
+              "sessions": {"s1": "vera", "s2": "otto"}, "checked": {"s1": ["read"], "s2": ["read", "backup"]}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    assert row(page, "Alpha").locator(".session-badge").count() == 0, "the check has not answered"
+    row_item(row(page, "Alpha"), "settings")
+    assert row(page, "Alpha").locator(".server-menu-page").count() == 0, "no pages before the check"
+    page.keyboard.press("Escape")
+    row(page, "Alpha").locator(".session-badge").wait_for()
+    labels = lambda name: row(page, name).locator(".server-menu-page .menu-item-label").all_text_contents()
+    row_item(row(page, "Alpha"), "settings")
+    assert labels("Alpha") == [page_text(page, k) for k in ("nav.logTitle", "nav.infoTitle", "nav.userTitle")], "the viewer's pages after the check"
+    page.keyboard.press("Escape")
+    # Bravo listed with a session and no capabilities, as a changed role would be: its check brings the list
+    assert wait_until(page, "!!conn.servers.find((s) => s.id === 's2').capabilities", 5), "the list read again after the check"
+    row_item(row(page, "Bravo"), "settings")
+    assert "server-menu-page-maint" in row(page, "Bravo").locator(".server-menu-page").evaluate_all("(bs) => bs.map((b) => b.className).join(' ')"), \
+        "the operator's Maintenance after the check"
+    assert page.evaluate("window.__fakeBridge.calls.filter((c) => c[0] === 'session').length") == 2, "one check each, none started by the reads"
+
+
 def test_connect_row_menu_says_how_open_goes_by_the_app(new_context, case, watch, guard):
     """Open as's icon is the app's word (`opening`, within bridge version
     10): a trade owed asks with the key, so the fingerprint; a kept login
@@ -4826,6 +5259,41 @@ def test_connect_row_head_is_the_shared_list_row(new_context, case, watch, guard
     }""")
     assert kept == {"same": True, "open": True, "item": True}, f"a redraw keeps the ⋯ open with the focus on its item: {kept}"
     page.keyboard.press("Escape")
+
+
+def test_connect_row_dots_sit_inside_the_rows_frame(new_context, case, watch, guard):
+    """A server's row has one frame, the head's (AP AppPages v1.4, Block 21,
+    F12): the open button and the ⋯ have no border of their own but the
+    hairline between them, the ⋯ is the frame's right end and as tall as
+    the row's head inside it, at 390 px as at the other widths, with a short
+    and a long name; the ⋯ still shows the tooltip above it."""
+    long_name = "A server with a rather long name for the cabin on the hill"
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob"), server("s3", long_name, NODE3, lan=CABIN_LAN, session="a-user-with-a-long-name")]
+    answers = {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE3}}
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    wait_state(page, long_name, STATE[case.lang]["lan"])
+    heights = {}
+    for name in ("Alpha", long_name):
+        heights[name] = row(page, name).locator(".server-head").bounding_box()["height"]
+        frame = row(page, name).evaluate("""(li) => {
+          const head = li.querySelector(':scope > .server-head'), open = head.querySelector('.server-open'), sum = head.querySelector('.server-menu-btn');
+          const h = head.getBoundingClientRect(), s = sum.getBoundingClientRect(), o = open.getBoundingClientRect();
+          const w = (e, side) => parseFloat(getComputedStyle(e)['border' + side + 'Width']);
+          return {head: ['Top', 'Right', 'Bottom', 'Left'].every((x) => w(head, x) === 1),
+            open: ['Top', 'Right', 'Bottom', 'Left'].every((x) => w(open, x) === 0),
+            dots: [w(sum, 'Top'), w(sum, 'Right'), w(sum, 'Bottom')].every((x) => x === 0) && w(sum, 'Left') === 1,
+            right: Math.abs(s.right - (h.right - 1)) < 1, tall: Math.abs(s.top - (h.top + 1)) < 1 && Math.abs(s.bottom - (h.bottom - 1)) < 1,
+            fills: Math.abs(o.left - (h.left + 1)) < 1 && Math.abs(o.right - s.left) < 1 && Math.abs(o.height - s.height) < 1};
+        }""")
+        assert all(frame.values()), f"{name}: one frame round the head, the ⋯ its right end as tall as the row: {frame}"
+    if case.width == 390:
+        assert heights[long_name] > heights["Alpha"] + 1, f"the long name wraps and its row is taller, the ⋯ with it: {heights}"
+    alpha = row(page, "Alpha")
+    alpha.locator(".server-menu-btn").hover()
+    assert wait_until(page, "!!document.getElementById('tooltip')", 5), "the ⋯ shows its tooltip"
+    assert tooltip_at(page, ".server-row[data-id='s1'] .server-menu-btn") == "above", "the tooltip stands above the ⋯"
+    page.mouse.move(0, 0)
 
 
 def test_connect_row_icon_is_decorative(new_context, case, watch, guard):

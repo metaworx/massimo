@@ -378,8 +378,14 @@ the ways to sign in hidden and the providers' buttons off:
 one field, a phone offering the app's code for it,
 which takes a recovery code too while any is left, the text saying how many,
 then **Back** and **Sign in**.
-A wrong code is said with the tries left and the field emptied;
-the third, or a step older than five minutes,
+A wrong code is said with the tries left and the field emptied:
+"Wrong code, or one used already", for any code but one this device had the
+server take in the last 90 seconds;
+that one (a TOTP code, never a recovery code, kept in the page's memory,
+in the app in the app's, and never written)
+is said used a moment ago, to wait for the next code
+(AP AppPages v1.4, Block 17, D31-D);
+the third wrong code, or a step older than five minutes,
 returns to the form and says to sign in again.
 **Back** returns to the password, which is kept.
 Where the browser's clock and the server's differ by more than 30 seconds,
@@ -872,7 +878,7 @@ even for an error or a question, any other number the milliseconds.
 ### The column
 
 Messages show as a few previews over a pile (AP UiCleanup, Block 10;
-the open pile, its gestures and Clear all are Block 11's).
+the open pile, its gestures and Clear all are Block 11's, "The open pile").
 Every arrival is a preview, shown in full above the pile, the newest on top,
 8 px apart; the pile holds the others, as a queue, and its front card stands
 at the foot with a bar under it once two cards lie in the pile.
@@ -880,8 +886,9 @@ Behind the front card up to two frames stand for the hidden cards,
 each stepped 6 px up and to the right, with the colour of its card's kind
 at its left edge; the front card stands 6 px to the left of the margin for
 every hidden card, and keeps its side while the user is on it.
-Above the topmost preview stands **Hide previews**, which puts them into the pile.
-A lone card is the pile's front card, with no bar.
+Above the topmost preview stands **Hide previews**,
+which puts them into the pile.
+A lone card is the pile's front card, with no bar while the pile is closed.
 
 `#toasts` is 16 px from the window's foot and side, outside `#page-root`
 (the password box makes that inert), above the password box's layer;
@@ -949,17 +956,161 @@ A card has no long-press menu where it is touched or pressed by a pen:
 the keyboard and never on a link, and `-webkit-touch-callout: none` stands on
 the card.
 
+### The open pile
+
+The pile opens (AP UiCleanup, D95-A,
+Block 11) as every card in one column in the pile's order, not the time order:
+the front card at the foot, the cards behind it in their queue,
+then the previews, the oldest first, so the newest stands on top;
+every card shows all its text and has no time line, nothing is guarded,
+no time runs, and the page behind is dimmed.
+The bar stays at the foot, 8 px under the lowest card; every gap is 8 px.
+It is a **mode of the column**, not a second one:
+`#toasts` gets the class `open`,
+the cells are the same elements (a card keeps its focus,
+its selection and its pointer's hold), each in the flow of `.toast-view`,
+a column that scrolls from its foot (`column-reverse`) by the browser,
+so that the scroll stays in the column, the page behind never scrolls,
+and a message that comes stands at the top and moves none in view;
+`#toasts.still` keeps anything from sliding while the mode changes.
+At the column's ends it bounces.
+Where cards lie beyond its foot it fades there (12 px).
+
+**Opening.**
+A tap or a click on a card,
+a gap between cards (it flashes the two on its sides,
+the nearer keeping its place), a frame, the bar or the layer behind opens it,
+a lone card's too;
+the card tapped keeps the height it had on the screen as far as it then shows in
+full (a card higher than the window shows its top), has the focus,
+and flashes about a second (`FLASH_MS`;
+a steady outline where less motion is asked for).
+In the open pile a tap anywhere closes it,
+and so do Escape and the toggle in the bar, which is a button:
+**Open all messages** (the basket with its chevron turned up) or **Close the
+pile**.
+Nothing opens or closes it where the press was a hold (`PRESS_MS`), a drag,
+a swipe, a text selection, the second click of a double click,
+within a third of a second of the user closing a card with its ×,
+or on a button, a link or a field (the bar's buttons do only their own job).
+
+**The keyboard**
+(D105-C, D104-A).
+**Hide previews** comes first in the page's order, then the front card's bar,
+so its buttons (send to the back,
+the toggle) and **Hide previews** can be reached and pressed without reaching a
+card.
+A card's own control (its ×, a copy icon,
+its buttons and links) that Tab or Shift+Tab reaches opens the pile,
+a lone card's too; the focus stays on it and the card keeps its place;
+a focus a click or the page gives opens nothing.
+Tab past the open pile's last stop, or Shift+Tab before its first,
+leaves it and closes it;
+Escape closes it and puts the focus back where it was before it entered the
+column.
+In the open pile Up and Down go by one card, Page Up and Page Down by one page,
+Home and End to the ends, the focus with them; closed,
+these keys keep their usual meaning,
+and in a box opened from the bar they are the box's.
+The Tab order is the cells' order in the page: while the pile is closed the
+order of arrival (the cards that lie hidden are not reached),
+in the open pile the order of the screen from its foot up (the front card with
+its bar first, then the cards behind it in their queue, then the previews),
+which a card sent to the back or one that moved on has left behind the
+order of arrival;
+Tab goes up the pile, Shift+Tab down.
+The cells take that order as the pile opens and the order of arrival again as it
+closes.
+Preact moves a cell with `moveBefore` where the browser has it, which keeps the
+focus; a browser without it (an older Chromium, any other that has not got it
+yet) moves it by `insertBefore`, and a node that is moved lets go of the focus
+there, with a `focusout` that has no related target.
+The column then says that it is being drawn (`holdFocus`, `drawing`), so that
+this is no Tab that leaves the pile, and gives the focus back to the control
+that held it.
+The closed column can be entered at the cards that show only, so Shift+Tab into
+a pile with no previews enters at its front card, and the cards above it are
+reached by Tab and the keys.
+Where the control that holds the focus goes or is hidden meanwhile (the toggle
+of a lone card's pile, which the bar leaves as the pile closes, and Clear all's
+button, when the clear closes the pile with the last messages), the focus goes
+to the element outside that had it before it entered the column, where that is
+in the page still, else it is let go of, on the page (`body`), and never stays
+on what is gone (`holdFocus`).
+**Hide previews**, pressed by the keyboard, goes with the previews it hid, and
+the focus goes on to the front card's bar (send to the back, else the toggle)
+before it would go back to where it was.
+While a question box is open the column steps aside, hidden, with the pile open
+as it was and nothing dropped; the pile's keys and its wheel stand off, so that
+they are the box's and the page's, and it has them again when the question has
+gone.
+The wheel's listener, which may cancel a scroll, is on the window only while
+the pile is open.
+
+**Scroll arrows.**
+While cards lie beyond the column's top or its foot an arrow in the look of the
+"back to top" button stands at that end (**Scroll up**, **Scroll down**);
+a press scrolls one page with one card of overlap (to the end where less is
+left).
+A tap where an arrow has just gone does nothing for a second (`GONE_MS`),
+as it would hit the card under it.
+
+**Swipe**
+(D81-A).
+A finger or a pen (a mouse drag selects text) drags a card to the right:
+the card's box follows, the bar and the frames stay,
+and past a third of its width (`FRACTIONS.SWIPE_COMMIT_FRACTION`) it closes,
+else it springs back;
+`touch-action: pan-y pinch-zoom` keeps the page's vertical scroll,
+and no other direction does anything.
+A hold of half a second is a selection, not a swipe.
+
+**Clear all**
+(D86-A).
+While the pile is open the bar's second button,
+the basket with a cross (`icon-basket-clear`), opens a `Float` box above it,
+right-aligned, **Clear messages?**, with a checkbox for each kind present,
+in the order of the kinds, each with its sign and count ("2 errors").
+Every kind is checked but questions, unless only questions are there;
+the box's button says **Clear N messages** and is off with none checked;
+**Cancel**,
+Escape and a press outside close the box and leave the pile as it is,
+the focus back on the button that opened it.
+The pile stays open after a clear and closes with the last card.
+The box is no `confirm-box`: the column does not step aside for it.
+A finger dragged on the box's foot or on a scroll arrow (`touch-action: none`)
+scrolls nothing behind it, and on the box's rows or its title it pans the box's
+body where that has more than it shows (a low window), the page behind
+never moving with it, at the body's ends neither (the body is a scroller with
+`overscroll-behavior: contain`; panning is turned back on below a scroller, so
+`touch-action: none` on the box as a whole would not hold there).
+The wheel turned over the box's parts scrolls neither the column nor the page.
+`Float` and `Floating` take `above` for it (also in a modal dialog, `inWindow`),
+and `Choices` rows in the check look carry a sign (`ChoiceMore.sign`).
+
+**`cancel()` of a message in the open pile** (what showed it took it back)
+leaves its card, marked **Resolved**, its buttons off (its × is not: it closes
+the card), until it is closed; the handle's `done` resolves at once, and the card
+goes when the pile closes.
+A message shown again under the same key meanwhile is live again: the mark
+goes, its buttons are on, and the pile's close leaves it; its handle's `done`
+is a new, pending one (the first was settled by the take-back).
+
 | Part | What it is |
 |---|---|
 | `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each; the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
-| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) |
+| `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) while closed, "Clear all" (`icon-basket-clear`) while open, and at its right end the toggle (`icon-basket-open` to open, `icon-basket-pile` to close) |
+| `toastgesture.ts` | The taps, the keys and the swipe of the column: `mountGestures` (once, on `#toasts`), `swipeable` (each card) |
+| `toastscroll.ts` | The open column's scroll: the arrows, a page's move, the card that keeps its place as the pile opens, the bounce at its ends |
+| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button with a `Choices` in the check look |
 | `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
 | `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
 | `toastinput.ts` | What the mouse, the focus and the fingers are doing |
 
 The icons of the bar are Tab Stash's basket (MPL 2.0,
 `third_party/tab-stash-icons/`): `icon-basket-one`, `icon-basket-pile` and
-`icon-basket-clear` of the sprite in `index.html` and `connect.html`, and the
+`icon-basket-clear` of the sprite in `index.html` and `connect.html`,
+`icon-basket-open` (`icon-basket-pile` with its chevron turned over), and the
 chevron twice, `icon-previews-hide`, of "Hide previews".
 
 Messages stack in the order they come; a card has when it came,
@@ -986,12 +1137,13 @@ a plain string is never read for tags, and anything else shows as written.
 Tags count nothing in the reading time and are not copied,
 and a `<br>` copies as a new line.
 
-`showToast` returns the message's handle: its `id` and `key`, `state`
-(`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
-`startTime` and `elapsed`, `cancel()`, which takes it away,
-`done`, which resolves with why it went
-(closed, timed out, answered, cancelled or cleared),
-and `replace()`, declared and not built: it throws.
+`showToast` returns the message's handle: its `id` and `key`,
+`state` (`waiting`, `preview`, `pileHidden`, `pileVisible` or `gone`),
+`startTime` and `elapsed`, `cancel()`,
+which takes it away (in the open pile it leaves the card marked "Resolved" until
+the pile closes), `done`, which resolves with why it went (closed, timed out,
+answered, cancelled or cleared), and `replace()`, declared and not built:
+it throws.
 `hideToast()`, before a question that would reach the window's foot,
 takes away the messages that have a time;
 `clearToasts()`, at a sign-out, every one.
@@ -2477,7 +2629,10 @@ and a change taken after it takes the message away with the line's failure:
   where the read of who is signed in fails meanwhile.
   **Turn on** asks for the password first where it was not just entered (D78-B),
   and shows the new secret as a QR code, as a key in groups of four to type,
-  which copies, and as an `otpauth` link;
+  which copies, and as an `otpauth` link, **Add to an authenticator app on
+  this device** (`factor.openApp`, no product named; a browser opens it where
+  an app has registered the scheme, the Android app hands it to Android,
+  docs/app.md, "The links a server's page passes on");
   the app's first code turns it on,
   with **End my other sessions and keys** beside it, off at first.
   Where the server wants your one-time code before a setup,
@@ -2928,6 +3083,10 @@ for the password, the providers and who can give the user a password,
 and says the user's name and, by how that user can answer:
 the password's field with **Confirm** and **Cancel**,
 **Wrong name or password.** in the dialog for a wrong one,
+the password staying in the field, masked and selected
+(a wrong password, or the one whose code's step ended),
+so that typing replaces it and an arrow key edits it,
+the eye still offering to show it,
 the change then sent once more with the password's proof, at once;
 the providers the user has an account at, **Sign in with …**,
 whose sign-in comes back as a new session,
@@ -4798,6 +4957,22 @@ The server's sign, when it says an update is out, opens it at Software update.
   A Cube without backups has no such fold,
   and the last backup deleted takes it away.
 
+## The app is older than the server needs
+
+In the app (a bridge whose `massimo.version` is a number; none in a browser),
+the server's page compares that number with the `app_contract.min` of the
+`/healthz` answer `checkVersion` reads at each look (AP AppPages v1.4, Block
+22, D30-F), and while the number is below it a note, `This app is older than
+this server needs. Update the app; until then some things may not work.`,
+stays at the top of the page (`#app-old-slot`, `header/AppOld.tsx`, the shared
+`Notice`, `role="note"`): no Hide, and nothing is blocked.
+The page is hidden while signed out, so the sign-in card draws the same note
+(`#login-app-old`, `signin/Card.tsx`) from the same signal (`appMin`,
+`appOld` of `shared/app.ts`, set by `MassimoParts.chrome.appMin`); an app
+before this check ignores the field at its list, and the page still says it.
+The field only shows the message: the unsigned `/healthz` allows, loosens and
+hides nothing.
+
 ## In the apps
 
 The apps for Android and iOS (docs/app.md) open on a page of their own,
@@ -4808,11 +4983,18 @@ each with what it found when it last looked (on the LAN, remote, not reachable,
 a changed certificate) and, as a green badge,
 the user the app is signed in as there, checked at each look,
 grey while the server answers at neither address (a look still running keeps
-what the last one found), a tap opening the server,
+what the last one found), a warning badge **Update the app** where the server's
+`/healthz` names a contract version (`app_contract.min`) above the app's, and
+**This server is too old for this app** once the app needs a feature (none
+yet) that its `features` lack, both again as a line in Server info, said
+before the server is opened and blocking nothing, a tap opening the server,
 the app asking for the fingerprint first where it keeps a login (docs/app.md,
 "Opening from the list"), a cancel opening the server's sign-in card,
 its ⋯ (a long press opens it) with Open as, Sign in another way…,
-Sign out, Forget login…, the settings at a tab and Remove server…;
+Sign out, Forget login…, the settings at a tab and Remove server…, and, for
+a server whose session is held and checked, under a rule the pages of the
+server's ☰ that the session may open ("A server's pages in the row's ⋯",
+below);
 the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
@@ -4974,8 +5156,8 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice` | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
-| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version` and `chrome.reveal` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
+| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.route`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, tiles.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
@@ -5019,7 +5201,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds twelve entries (docs/app.md,
+That page's `window.MassimoParts` holds fifteen entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -5037,21 +5219,32 @@ the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
 (the questions' anchor and the focus's place), `open()` (a long press),
 `run(fn)` (the ⋯ turns while it runs) and `destroy()`, which hands the focus on
-as the row goes;
+as the row goes; the row's frame is the head's (AP AppPages v1.4, Block 21,
+F12): the open button and the ⋯ have none of their own, the ⋯ is the head's
+right end, as tall as the row, set apart by a hairline, and keeps its tooltip;
 `askPassword`, the shared password dialog with the page's own host (Block 5,
-below);
+below); `reveal(on)`, whether that dialog's password field offers its eye
+(AP AppPages v1.4, Block 18);
 and `open`, `closeTop` and `watch` (AP AppPages v1.1, Block 3),
 the count of floating boxes and open dialogs of the shared parts still in the page,
 the close of the one opened last as Escape does, a held one staying,
-and a listener of the stack, which the page's Back reads; and
+and a listener of the stack, which the page's Back reads
+(the web page registers `closeTop` too, AP AppPages v1.4, Block 15: the app's
+Back on a server's page runs `MassimoParts.closeTop()` in the page shown,
+which answers `true` for a held box and leaves it open); and
 `connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
 Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
 `FormFooter` with a `useDraft` of each field (`ui/src/connection.tsx`,
-docs/app.md, "A server's settings"); and `toast`, the messages at the page's
-foot (`shared/toast.ts`, "Toasts").
+docs/app.md, "A server's settings"); `toast`, the messages at the page's
+foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
+page that its script owns, as `showResult` hands it over (`shared/result.tsx`
+`resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
+`resultOut`, which lets go of such a line's element where it leaves the page
+(`resultOut`, a server's settings closed).
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
 `kv.tsx`, `copy.tsx`, `icon.tsx`, `pagelinks.tsx`, `typedconfirm.tsx`, `field.tsx`,
-`tabs.tsx`, `badge.tsx` and their imports, calls no plain script's global
+`tabs.tsx`, `badge.tsx`, `menupages.ts`, `me.ts` and their imports,
+calls no plain script's global
 but those that page loads (`i18n.js`, `components.js`),
 and imports nothing that writes the web page's state:
 `tools/uibundle` enforces it, and `make ui` fails, naming the global and the
@@ -5081,6 +5274,20 @@ A setting's help keeps the keys of the explanations shown in a host
 that the web page registers (`helpHost` of `shared/help.tsx`, called by
 `index.ts` with `helpOpen` of `app.js`);
 the connect page registers none.
+**A server's pages in the row's ⋯** (AP AppPages v1.4, Block 20, F7, D32-A):
+the six pages of the server's ☰, their addresses, their entries' ids, icons
+and name keys and who may open them, are ONE list, `MENU_ENTRIES` of
+`ui/src/shared/menupages.ts`, which the server's ☰ (`chrome/pages.ts`:
+`MENU_PAGES`, `PAGE_VIEWS`) and the app's ⋯ (`serverhead.tsx`, through
+`menuPagesOf`) both read, so that they cannot differ.
+Who may open a page is asked by the capability tests of `shared/me.ts` (`can`,
+`settingsPageOf`, `systemOf`) of an answer built as `{mode: "users",
+capabilities}` from the server's field `capabilities` (docs/app.md): a
+session is held in users mode only.
+A Go test (`TestMenuPagesMatchTheApp`) holds the addresses equal to the
+fragments the Android adapter's `open` takes (`ServerStore.PAGES`), as
+`TestConnectSpriteMatchesIndex` holds the sprite.
+
 A helper of the plain scripts that a shared part needs moves into shared TS
 and the plain scripts reach it as `MassimoParts.<name>`
 (`fmtShortTime` of `shared/time.ts`); a part never copies it.
@@ -5184,7 +5391,8 @@ in the order the page loads them:
   `button`'s `icon` option, `tipped`: `data-tip`, which `shared/tooltip.tsx` shows),
   the messages at the foot (`showToast`, `hideToast` and
   `clearToasts`, over `MassimoParts.toast`, which keep a call made before the
-  parts have run), a sign's blinking and a plain result line;
+  parts have run), a sign's blinking and a plain result line (`showResult`,
+  which hands its element to `MassimoParts.result`: "Signs, texts and buttons");
   every menu is a part's (`Dropdown`), a floating box of `shared/popup.ts`,
   the connect page's ☰ too (AP AppPages v1.1, Block 6);
 - `app.js`, the core: the state, the storage and the settings with their scopes,
@@ -5328,6 +5536,38 @@ A closed line stays closed when the page draws again,
 and × gives the focus back to the control that caused the line,
 or, where that control is gone or outside the line's card,
 to the title of the card.
+The lines the plain scripts write are the same component:
+`showResult(el, text, ok, state, from)` of `components.js`
+(`from` an element, or a function that finds it when the × is pressed,
+as an `Outcome`'s `from`) hands the element
+to `MassimoParts.result` (`resultIn`, on both pages), which draws the line
+in the element itself, keeping its id and classes and giving its `role`
+to the text:
+the page's message line (`#message`), the Cubes' lines (`#cubes-msg`,
+`#cube-page-msg`) and the line under the devices without a room
+(`#unlisted-msg`), and on the app's connect page `#app-msg` and a server
+panel's `.server-msg` (errors), `#add-msg` (a hint), and `#found-state` and
+`#core-status`, the search's state and the server on the phone's status, which
+are states in the colours of their own classes: `plain`, a sixth parameter of
+`showResult` and the fourth of `resultIn`, leaves a line neither green nor red.
+A text says an error or a success by `ok`, and `state` marks a state or a hint,
+which has neither × nor end: "cannot load" on the message line is one,
+which a read that works takes back (`takeBackState`),
+and so does a write that was not sent, which waited for the sign-in the read follows.
+Any other result stays until its time or its × takes it away,
+or until the page's script takes it back by name,
+as a runner's empty text does, a field's next valid entry,
+a save of App settings that works and leaving them.
+A user who is gone takes back every line the plain scripts wrote
+(`forgetLines`, called by `forgetSession`), so that the next user sees nothing
+of what the page said to the one before, a success's time included,
+which runs only while its line is seen;
+a Cube chosen (`selectCube`) takes back the message line alone,
+since it is about the Cube left;
+a read that works and a reconnect of the stream leave it.
+A server's settings let go of their line as they close (`dropResult`,
+`MassimoParts.resultOut`).
+Before the parts have run it writes the text and the classes as it did.
 The check on a form's **Save** and the bubble below are no result lines.
 
 A short text that says what was done, such as "Copied",
@@ -5531,7 +5771,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `icon` (the summary shows an icon or a character and no word: its tooltip is the page's, `data-tip`, and it has no `title`; ☰, Sections, ⋯ and the Cube choice at its narrow widths), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `greyed` (`useTipOn`'s: an item that cannot be used now is shown, `aria-disabled`, its reason its description and its click showing it in a tip, the menu staying open: a device's Replaces… and Restore settings), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.serverHead`, AP AppPages v1.2, Block 12; Block 14), a server backup key's first line (the device rows', the device head's, the key's and Your devices' through `ListRow`, AP Dropdowns v1.5, Block 19), and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, `onOpen`, `onClose` (told as it opens and closes), the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.serverHead`, AP AppPages v1.2, Block 12; Block 14), whose ⋯ sits in the row's frame instead (AP AppPages v1.4, Block 21), a server backup key's first line (the device rows', the device head's, the key's and Your devices' through `ListRow`, AP Dropdowns v1.5, Block 19), and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, `onOpen`, `onClose` (told as it opens and closes), the items as children |
 | `ListRow`, `RowHead` | `listrow.tsx` | a list row's head as one part (AP Dropdowns v1.5, Block 19; D54-A, D55-B): the head's left to right, the icon (a sprite symbol in a `span` of the class `iconCls`; with an `iconLabel` the span is an image named by it: its `title`, `aria-label` and `role="img"`, as the device row's type icon; without one, or with the empty text, the icon is decorative, the span `aria-hidden="true"` with no role, `title` or `aria-label`, which a screen reader skips and axe's `role-img-alt` has no image to ask a name for, as the app's server row's (AP Dropdowns v1.5, Block 19; D60-A), so that its button's name begins with the server's name; the same span either way, the attributes alone differ; no `icon`, none drawn), the who (`title`, then `badges`; a `title` given as a text, which is the plain code's, is drawn in a `span` of the classes `titleCls` and `list-row-title`, a node is drawn as it is and never wrapped, so that the five rows' markup is as it was) and the menu **⋯** (`Dots` of the caller's `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`; no item, no ⋯), which is always the head's right-most item, stated once in style.css (`.list-row-head`, `.list-row-who`, `.list-row-icon`); the sub-line (`sub`) under the head, a sibling of it (a text in a `span` of the classes `subCls` and `list-row-sub`, as the title); with `main` `"button"` and `onOpen` the icon, the title, the sub-line and the badges are ONE `button` (`openCls`, `.list-row-open`) with ⋯ beside it, outside it, so that the sub-line is phrasing content there; `headCls` and `whoCls` beside the part's own. `RowHead` is the head alone, and the sub-line after it where the head is plain; `ListRow` is the root, the head and what follows it as children: `as` (`div`, `li` or `form`), `cls` (the root's classes, first, the part's `list-row` after them), `rootRef`, `rootProps` (its other attributes: `data-…`, a form's `onSubmit` and `useForm`'s props but the ref), and the row's focus, `useHandover` with `dots` (the head's own ⋯ where not given) and `fallback`, and `useFocusReturn` for `focusBack`, so that no row keeps its own selector. A redraw is an update in place: every slot keeps its place, so that the same nodes, the focus on ⋯ and an open ⋯ stay. The app's server row (`serverhead.tsx`, AP AppPages, Block 14, D27-D: `main` `"button"`, its own `Dots` items and hand-over), the device row (`rooms/Devices.tsx`), a device's head in a room's settings (`rooms/ConfigDevices.tsx`), a server backup key's row (`serverbackups/Keys.tsx`), a device of Your devices (`notify/Notify.tsx`, whose head gained `div.notify-device-head`) and a target's state (`TargetState`, `serverbackups/Targets.tsx`, whose who gained `span.sb-target-what`; it has no ⋯) draw it, each with the classes it had. | `icon`, `iconCls`, `iconLabel`, `title`, `titleCls`, `badges`, `sub`, `subCls`, `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`, `onMenu` (told, true and false, as ⋯'s menu opens and closes: a device row reads what greys its life items only while it is open), `main`, `onOpen`, `openCls`, `headCls`, `whoCls`; `ListRow`: `as`, `cls`, `rootRef`, `rootProps`, `dots`, `fallback`, `focusBack`, the row's children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `onOpen` (told each time it opens, `Dropdown`'s: the Cube choice reads the apartments with it), `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
@@ -5539,7 +5779,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `usePopup`, `useFloating`, `float`, `across`, `modalOf`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box of the stack opens upward (`across`, its placing, is exported for the tooltip, which is placed above its button where there is room, centred on it, in the modal dialog the button is in: `modalOf`), but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
 | `Tooltip`, `mountTooltip` | `tooltip.tsx` | the tooltip of every icon-only button (AP UiCleanup, Block 9; D83-B, D114-A), one box that shows an element's `data-tip` ("Menus and tips"), on hover 0.4 s after a real move of the mouse, at once on keyboard focus and after a hold of 0.5 s on a touch screen, above the button and under it where there is no room above, in the modal dialog the button is in; no part of the popup stack, so that it closes no menu and no Back; each page's entry point calls `mountTooltip` once (`index.ts`, `connect.tsx`), and it listens on the window, so that a button of the plain scripts is served as one of a part | none |
 | `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`, lined up with its button's right edge, or with `align="left"` the left one, and moved just far enough where the window lacks the room; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, and moves the focus back where one of its actions closes it. The focus moves into it as it opens by `focus`, a selector of what in it takes it, or by a layout effect of the component that draws `Float` (the parent's: one of its content would run before the box is placed). With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `boxRef` (holds the box), `align` ("right" by default), `open`, `onClose`, `held`, `keep`, `focus` (a selector), `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
-| `actionRunner` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok, state, from }`: `state` marks a state or a field's hint, no result, `from` is the control that caused it) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws | `where()`, `set(res)`, `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, `fn`'s outcome knowing the control last used as the run started (`lastUsed`), and `say(text, ok, state)`; `set` |
+| `actionRunner` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok, state, from }`: `state` marks a state or a field's hint, no result, `from` is the control that caused it, or a function that finds it when the × is pressed, for one drawn after the line or in the place of the one that was pressed: the restore's refusal and its outcome) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws | `where()`, `set(res)`, `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, `fn`'s outcome knowing the control last used as the run started (`lastUsed`), and `say(text, ok, state)`; `set` |
 | `Icon` | `icon.tsx` | a symbol of the page (`iconEl`) | `symbol`, `cls`, `mark` (the symbol is a mark, which blinks where the style makes it), `useId` (its `use` element's id, where the page names it) |
 | `Sign` | `icon.tsx` | a kind of `SIGNS` in a state, its mark blinking; the connect page's "changed here" mark is one, drawn in its tab by `connection.tsx` | `kind`, `state` ("", ok, warn, bad, open), `cls`, `blink` (the mark's key), `label` (named for a screen reader, else hidden) |
 | `Mark` | `icon.tsx` | a mark alone | `state` (warn, bad), `blink` |
@@ -5551,20 +5791,26 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `Result`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)` |
-| `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
+| `Result`, `resultIn`, `lastUsed` | `result.tsx` | the one component of a line that says how something went (AP UiCleanup v1.0, D68-E): its text, green or red, hidden while there is none; with `x` a **×**, named Close to a screen reader and without a text of its own, following the text, 24 px to press and making no line taller; with `timeout` the line goes by itself: 0 or none never, -1 the reading time (`autoMs`, `time.ts`), else that many milliseconds; the time starts as the line is first shown, runs only while it can be seen (`checkVisibility`, looked at every quarter second: not in a hidden page, card or fold, nor with the window in the background) and stands while the pointer or the keyboard focus is on it; a new outcome of the same words puts its text anew into the line, so that a screen reader is told again; the time run and "closed" are kept with the outcome object, so that a redraw, or the line drawn in another place, neither starts the time anew nor brings a closed line back, a new outcome with the same words being a new line, and an outcome that has a × or a time is one stored object, not one made in the drawing; × gives the focus to the control that caused the line, the outcome's `from`, else the one last used as the line was first drawn (`lastUsed`: a control clicked or changed by the user, a menu's item or a floating box's control standing for what opened it), where that control is in the line's card, and else, or where it is gone, to the card's title; of the web page's globals it takes `t` alone, which `i18n.js` gives the connect page too; `resultIn` draws the same line in an element the plain scripts own, at once, the element itself being the line (its classes `hidden`, `ok`, `bad` and `result-closable`, its hold on its own events, its `role` handed to the text, and the text and the × drawn in it): `showResult` of `components.js` calls it as `MassimoParts.result`, on both pages, with a × and the automatic time for a success, a × for an error and neither for a state, and says when the line is closed; `plain` makes the line neither green nor red (a state in the colours of its element's own classes); `resultOut` lets go of the line of an element that leaves the page: its tree is unmounted | `res` (an `Outcome` or null), `x`, `timeout`, `cls`, `role` (on the text, not on the line, so that a screen reader is told the text alone), `id`, `kept`, `plain` (neither green nor red: no `ok` and no `bad` in the class, for a fact or a hint), `as` (its element where that is not a paragraph: `li` in a list, `span` in a line of text), what stands beside the text as children (a button, a sign); `lastUsed()`; `closedOf(res)` and `closeResult(res)`, for what closes with the line (My profile's error at the page's foot), and `focusOn(el)`; `resultIn(el, res, gone, plain)`, `resultOut(el)` |
+| `ResultLine` | `badge.tsx` | the line that says how an action went, as an `actionRunner`'s `set` gives it: a `Result` whose × and time come from the outcome: a success has a × and goes after the automatic time, an error has a × and stays, and is in the error colour (`--bad`: each class a `ResultLine` is drawn with has its own `.bad` rule in `style.css`, but the two that keep other colours, the new box's refusal in its notice and the update question's answer in the warning's), a state or a field's hint (`state`: "waiting", a write under way, a failed load, a hint under a field) has neither; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
+| `StateLine` | `badge.tsx` | a line that says a state or a field's hint, no result (AP UiCleanup, Block 7): a `Result` with neither × nor time, that stands until its text changes and is gone while there is none ("Restarting…", a read that failed with its button, the limit before a field, the rule under a new password); `ok` gives it green or red, left out it is neither (a fact or a hint: the class holds no `ok` and no `bad`), so that a line drawn by hand before keeps its class and its look | `text` (none hides it), `ok`, `cls`, `role`, `id`, `kept` (stays in its place, empty, as a line the page always has), `as` (`li`, `span`), what stands beside the text as children |
+| `useError` | `badge.tsx` | the error line of a form or a dialog (AP UiCleanup, Block 6), the state a `ResultLine` draws: the error as the `Outcome` of an error, a new one at each error set, so that the same words said again are a new line that a × closed before does not hold shut, and none for an empty text, as a new try takes it away; drawn with `kept` where the line stands empty in its place until it is needed (the password's dialog, the second step's forms, the unlock dialog, My profile's factor), so that its alert stays in the accessibility tree, taking no room (the style gives the empty line no margin); `setError(text, field)` names the field the × gives the focus back to, since a wrong code empties it (and the user may empty a password's) and so turns the submit button, the control last used, off | gives `[error, setError(text, from)]`; `setError("")` for none |
+| `outcomeOf` | `action.ts` | the outcome of a line drawn from a state object, a plan, a result or a stored failure, made again at each drawing: one `Outcome` for as long as the object stands, its text taken anew in the page's language, so that the × and the time kept with an outcome (`Result`) stay with the line drawn again, and a new object is a new line, which a closed one does not hold shut; one line to an object (the restore's refusal and its error, the start from a backup's refusal, a preview refused for now, the update question's refused answer, a restore's end on a Cube's backups) | the object, the `Outcome` made now |
 | `Countdown`, `useHold` | `countdown.ts` | a time that runs only while what shows it can be seen and nobody holds it, a result line's and a message's (AP UiCleanup): counted each quarter second while one of the elements it watches is drawn, and the window shown; `useHold` holds it while the pointer or the focus is on an element, with `most` at most that long since either last moved (a message's 30 s; a result line's has none) | `ended`, then `start(ms)`, `restart(ms)`, `watch(el, view)`, `hold()`, `stop()`, `elapsed`; `clock`, `ref`, `there`, `most` |
 | `autoMs`, `msOf`, `speedHost` | `time.ts` | how long reading a text takes, at the speed the user chose, at least 2 s and at most 15 s ("Toasts"); a `timeout` as milliseconds, -1 the reading time; where the web page says the speed is read (`index.ts`) | `text`; `timeout`, `text`; `read` |
 | `createToast`, `toastParts` | `toast.ts` | a message at the page's foot ("Toasts"; AP UiCleanup, D85-A), added, and its handle; `toastParts` is `MassimoParts.toast` (`create`, `clear(all)`, `hold()`, `inspect()`, what the column holds, `fractions`, the two fractions of D81-A that a test may set, and `durations`, the moves' times that the style sheet takes from the column's custom properties, the last four for the UI tests), which `showToast`, `hideToast` and `clearToasts` of `components.js` call, on both pages | `text` (a string, or the parts of `tTags`), `title`, `kind`, `buttons` (`label`, `run`), `links` (`label`, `href`), `key`, `timeout` |
-| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
-| `arrange`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
-| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen | `ev` |
+| `messages`, `leaving`, `addMessage`, `removeMessage`, `clearMessages`, `holdMessages`, `stashOne`, `pressHide`, `openPile`, `closePile`, `togglePile`, `clearKinds`, `pileOpen`, `inspect`, `plainText`, `stayHost`, `shownHost` | `toaststore.ts` | the messages as a signal, the oldest first, and the state, time plan, holds, guards, height limit and ladder of the column ("The column"), apart from the handle, the geometry and the parts that draw them; `holdMessages` holds every time (the UI tests); `stayHost` and `shownHost` register where "Messages stay until closed" and "Shown in full" are read | `message`, `key`, `timeout`, `from`; `entry`, `why`; `all`; `text`, `br` |
+| `arrange`, `arrangeOpen`, `seating`, `fits`, `Direction` | `toastlayout.ts` | where each card of the column stands (y, height, side, place), and in the open pile its rank, the pile's seating and the shrink of the texts; the direction the column grows is one parameter, only the foot is built | `env`, `cards`, `pile` |
+| `pointing`, `focusedNode`, `touching`, `touchMenu`, `startInput`, `byTab`, `inColumn`, `enteredFrom`, `holdFocus`, `drawing` | `toastinput.ts` | where the mouse is and when it last moved, the node with the focus, the fingers on the column, and whether a `contextmenu` is a long press by touch or pen; whether Tab is down, whether a node is in the column, and the element outside that had the focus before it entered; what settles the focus once the column is drawn again (a cell that moved gets it back, what is gone or hidden hands it to that element, else lets it go, "hide previews" pressed by the keyboard to the front card's bar first); `drawing` says the column is being drawn, which the keyboard's `focusout` listener leaves alone | `ev` |
+| `mountGestures`, `swipeable`, `focusCard` | `toastgesture.ts` | the taps, clicks, keys and Tab of the column (opening and closing the open pile) and a card's swipe to the right | `root`; `el`, `entry` |
+| `moreUp`, `moreDown`, `arrows`, `page`, `keepPlace`, `wheel`, `ghosted` | `toastscroll.ts` | the open column's scroll: where the arrows show, one page's move, the tapped card's kept place, the wheel and the bounce, a click where an arrow has just gone | `up`, `k`, `e` |
+| `ClearBox`, `clearOpen`, `toggleClear`, `closeClear`, `defaults` | `toastclear.tsx` | Clear all's box and its state: the kinds checked by default (all but questions, unless only questions are there) | `present` |
 | `watchOver` | `toastover.ts` | keeps the column's element where it belongs among the boxes (outside `#page-root`, in the topmost modal dialog while one is open) and steps it aside for a question box | `box` |
 | `CHARS_PER_SECOND`, `READING_LEAST_MS`, `READING_MOST_MS`, `FRACTIONS`, `DURATIONS`, `SHOWN_PERCENTS` and the named times and sizes of the column | `toastconst.ts` | the reading speeds and the bounds of the reading time; the times (5 s, 10 s, 15 s, 0.5 s, 1 s, 0.25 s) and sizes (`GAP`, `STEP`, `EDGES`) of the column; `FRACTIONS`, which a test may set; the durations the style sheet shares | – |
 | `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
 | `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
 | `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
-| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind and "send to the back" | – |
+| `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the counts per kind, "send to the back" or Clear all, and the toggle | – |
 | `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
 | `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
@@ -5611,7 +5857,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `PageModal` | `dialog.tsx` | `Modal`'s twin for a form a password manager fills (the password asked again), modal in look and behaviour but not in the browser's top layer, which would hide and block the icon and the entries its extension adds to the body: a `<dialog>` opened with `show()` (`dialog.page-modal`, fixed in the middle of the window, scrolling inside where it is taller, z-index 1001), a backdrop element under it (`.page-backdrop`, the dim of `dialog::backdrop`, z-index 1000, which a click leaves alone and which takes no focus), the page's own content (`#page-root`, never the body) inert while it shows, `role="dialog"` and `aria-modal`; what `Modal` does it does: on the stack of Back (`joinDialog`), the focus on `focusRef`'s element and given back to where it was, `held` (Escape and Back leave it open), `onClose` once, a late close event unheard; Escape is heard on the page (a `show()` dialog gets no `cancel` event for it), from the box or from no field at all, never from a node an extension added to the body, for the topmost box alone (`onTopPopup`, and none while a modal dialog of the top layer is open over it), and every Escape so answered is kept from being a close request too; the browser's own close requests, the Back of a phone's browser among them, it takes by `closedby="closerequest"`, as `cancel` and `close`; a click on the backdrop is one on the box for the boxes under it (`joinDialog`'s `backdrop`); where a modal dialog of the top layer is open already, or the page has no `#page-root` or the browser no `inert`, it is opened as `Modal` is, in the top layer | as `Modal` |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown` and on `popup.ts`'s stack then (`joinDialog`), so that the app's Back closes it as Escape does, a `held` one staying, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
-| `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `PageModal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`, the bodies of `password`, `provider` and `none` leading with one line of their own, `p.password-ask-lead`, "This change requires your authorization." (`passwordAsk.lead`), outside the `p.password-ask-text` under it, which holds its one key's text alone, and the bodies of `first` and `code` and the second step's form drawing none (AP Dropdowns v1.4, Block 16): `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/me/profile` (`index.ts`) and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
+| `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `PageModal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`, the bodies of `password`, `provider` and `none` leading with one line of their own, `p.password-ask-lead`, "This change requires your authorization." (`passwordAsk.lead`), outside the `p.password-ask-text` under it, which holds its one key's text alone, and the bodies of `first` and `code` and the second step's form drawing none (AP Dropdowns v1.4, Block 16): `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), kept in the field, masked by the submit's capture listener and selected (a wrong password, or the one whose code's step ended; AP AppPages v1.4, Block 16), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/me/profile` (`index.ts`) and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; the focus on the field of `password`, `first` and `code` as the box is drawn (a layout effect, not a frame later); Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
 | `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
 | `StepForm`, `codeWait`, `stepTitle` | `second.tsx` | the steps of a sign-in (AP SecondFactor v1.14, Blocks 6 and 18): `codeWait` makes the wait for a pending step, which follows the server from step to step and settles once, passed with the server's last answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it, or one held while codes show, ended at the server; `StepForm` is the form of the step: the factor's code or a recovery code in one field (`autocomplete="one-time-code"`), the one-time code after a reset, a new password or one-time codes, or the setup of a factor, now or later, with the reset that led there; then the recovery codes and the new one-time code until each is kept; the sign-in card's (`signin/`) and the password dialog's; `stepTitle` is the title a step has of its own | `wait`, `id` (the first field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
 | `Secret`, `RecoveryCodes`, `Enrol` | `factor.tsx` | a new secret of a second factor, as a QR code, as text that copies and as an `otpauth` link; the recovery codes, shown once, with Copy and I have kept them; and `Enrol`, the secret with the field for its first code and the choice to end the other sessions and keys (My profile's `Factor`, `StepForm`'s setup, the unlock dialog) | `secret`, `id`, `top` (the line above, for the focus); `codes`, `endFailed`, `done`; `id`, `secret`, `send`, `onCancel` |
@@ -5641,7 +5887,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
 | `Adder`, `showAdder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Server backups' targets and keys); with `card`, the id of the section card whose menu ⋯ holds the item that shows the form (Users, Roles, Sign-in providers; AP Dropdowns v1.4, Block 18), no button and the focus back on the card's ⋯; `showAdder` is that item's action: the card unfolded, the form shown, and the focus in its first field where it is shown already | `id` (the button's), `formId` (the form's place), `label`, `card`, `shown`, `set(shown)`, the form as children; `showAdder(card, formId, shown, set)` |
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`); a name of spaces alone refused by the rule where `blank` is given (Add a user; the first owner's form says its own words) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken, blank)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
-| `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, beside the input in its box (`.pw-box`, the field's one frame: the border, the fill, the `:focus-within` ring and the red of an invalid field are the box's, the input in it has none; the eye and the dice are in the box's flow after the input, none laid over it, so that a password manager's icon, which an extension draws at the input's right edge, sits left of them: AP Dropdowns v1.4, Block 16), labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns), `onEye` (told of each press of the eye, with what it turns the password to, in the press's own event: NewPassword's copy and its emptying); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, and given by `NewPassword` to its first field alone: `get` reads the repetition, `fill` fills it with the suggestion and shows the pair as the eye does, `end` hides a pair the dice showed, AP Dropdowns v1.7, Block 21, D62-A, and `replaced` is told of a change that replaced the whole password or left a character or none of it, D74-D; the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows the pair as text, a key leaving it shown, until the eye hides it, a submit, a new start, the form's change, the dialog's close or, with no eye, the password's replacement, and the suggestion whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
+| `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, beside the input in its box (`.pw-box`, the field's one frame: the border, the fill, the `:focus-within` ring and the red of an invalid field are the box's, the input in it has none; the eye and the dice are in the box's flow after the input, none laid over it, so that a password manager's icon, which an extension draws at the input's right edge, sits left of them: AP Dropdowns v1.4, Block 16), labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`, on the connect page `MassimoParts.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns), `onEye` (told of each press of the eye, with what it turns the password to, in the press's own event: NewPassword's copy and its emptying); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, and given by `NewPassword` to its first field alone: `get` reads the repetition, `fill` fills it with the suggestion and shows the pair as the eye does, `end` hides a pair the dice showed, AP Dropdowns v1.7, Block 21, D62-A, and `replaced` is told of a change that replaced the whole password or left a character or none of it, D74-D; the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows the pair as text, a key leaving it shown, until the eye hides it, a submit, a new start, the form's change, the dialog's close or, with no eye, the password's replacement, and the suggestion whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
 | `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form, and through `CreatePassword` Add a user and Reset password…), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20), a press of the first field's dice showing the pair as the eye's press does (AP Dropdowns v1.7, Block 21, D62-A), and with no eye such a pair hidden again, the second emptied, as one change replaces the whole password or leaves a character or none of it (AP Dropdowns, D74-D); while the pair shows, the second is hidden and not required where `required` is given, and holds the first's value, copied in the event that changes it (a key, a fill, the eye's press) through `setAgain` or the field's element, so that a caller's `newPasswordProblem` passes unchanged even at a submit a frame later; the focus the repetition holds as the pair shows moves to the first field; the eye hiding the password again brings it back empty and required where `required` is given, while a hiding by the submit, a fold's closing, a new start, or the form's change or the dialog's close after the dice, keeps what it holds (AP AppPages, Block 10), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too and showing the pair), `cls` (both rows' classes: `hidden` for a pair whose form chose something else); `password`, `again`, `context` |
 | `CreatePassword`, `useCreatePassword` | `createpassword.tsx` | how a user signs in, chosen where one is made or a password is reset (AP Dropdowns v1.4, Block 17; Add a user and a user's Reset password…, one part with `variant` `new` or `reset`, D44-A, D52-C): the select **Signs in with**, `<id>-how` with its hint `<id>-how-hint`, whose options are **One-time code** (where `code`: a page signed in with a session), **Password** and **Key only** (where `keys`: always for a new user, for a reset only where the user has a password, then named **Key only – removes the password**), and for **Password** the pair of `NewPassword` of the ids `<id>-password` and `<id>-password-again`, its dice and its eye showing the pair alike (D62-A), kept in its place, hidden, while another choice is made; the hint of the code or of Key only says what happens (a new user: the code is shown once after Create, or the user acts through API keys only; a reset: the password stops working, said only for a user who has one, the sessions end, and the code is shown next, or the password, the second factor and a pending one-time code are removed, the sessions end and the API keys stay, with a sentence that a sign-in through a provider stays where the user has one; the question before a reset's Key only is its caller's, Reset password…, AP Dropdowns v1.7, Block 21, D63-B); `useCreatePassword`, the caller's state: the choice (`how`, `oneTime`, `keysOnly`), `password` and `again`, `typed` (what the choice sends: the password alone), `changed` (whether the form differs from how it started, for `useForm`'s `track`), `problem(context)` (null for the code, Key only and an acceptable pair), `refuses(context, say)` (its check at a submit: the rule's refusal in the first field's line, two that differ in the repetition's, else, an empty pair, in the words `say` is given, the focus in the field to change) and `clear()`; it reads no global of the web page, so that the app's bundle may take it | `state`, `id`, `variant`, `name` (the user's, for a reset's hints), `hasPassword` and `provider` (what the reset's hints say of the user), `context`, `reset`; `code`, `keys`, `first` |
 | `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `common` where it is on the server's list of common passwords as typed or lower-cased (where `commonOn` and the list has come), then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
@@ -6362,8 +6608,9 @@ which its Log entry shows at its end too.
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,
 its first row Massimo's mark (the shared `Brand`) and the server's version,
 which `header.js` hands it as `MassimoParts.chrome.version(v)`,
-and its entries from the pages' store (`ui/src/shared/pages.ts`) and who is in
-(`ui/src/shared/me.ts`), worded by its `whoOf`,
+and its entries from the shared list of the pages of ☰
+(`ui/src/shared/menupages.ts`), the pages' store (`ui/src/shared/pages.ts`) and
+who is in (`ui/src/shared/me.ts`), worded by its `whoOf`,
 as the personal page's row words it: Sign out or Forget key,
 and whose Personal settings they are;
 in the app App settings and This server's settings,

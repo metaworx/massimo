@@ -447,9 +447,10 @@ async function settleSignIn(was, held, known) {
 // (settleSignIn) alike: who is in, for the plain code and the parts in
 // one turn, with the parts' forms, drafts and answers still on their way
 // (MassimoParts.signedOut), the settings that followed the user, where
-// they did (forgetUserSettings, app.js), the lines saying a write was not
-// sent (forgetNotSent, app.js), the House's panel, the stream, the
-// Cubes' data and the toast; the page shows the tiles. All of it before
+// they did (forgetUserSettings, app.js), every line the plain scripts
+// wrote, an error, a success and a state (forgetLines, components.js; and
+// the writes not sent, forgetNotSent, app.js), the House's panel, the
+// stream, the Cubes' data and the toast; the page shows the tiles. All of it before
 // the signed-out language's table is awaited, which comes last (UiParts
 // D211), so that nothing of the user who left is drawn, sent or read
 // meanwhile, nor shown (applyLanguage, after it, needs no page of the
@@ -465,6 +466,7 @@ async function forgetSession(synced) {
   store("massimo.scopedApt", null); // a user bounded by a stay keeps nothing for the next (app.js SCOPED_APT)
   store("massimo.scopedAptName", null);
   heldNow = null; // and what a sign-in on this page held of them
+  forgetLines(); // what the lines said is of the user who left, a success's time too, which runs only while its line is seen
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither

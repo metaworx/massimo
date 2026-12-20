@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -90,5 +91,27 @@ func TestDataDir(t *testing.T) {
 	}
 	if _, err := globalOptions([]string{"-data", "/var/lib/massimo", "serve"}); err != nil || dataDir() != "/var/lib/massimo" {
 		t.Fatalf("-data %q %v", dataDir(), err)
+	}
+}
+
+// The hidden -app-contract-min takes a whole number above 0 and leaves
+// every other text to the constant, and the usage does not list it (AP
+// AppPages v1.4, Block 22).
+func TestAppContractMinFlag(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]int{"": 0, "12": 12, " 7 ": 7, "0": 0, "-3": 0, "x": 0, "1.5": 0} {
+		if got := appContractMinOf(in); got != want {
+			t.Errorf("appContractMinOf(%q) = %d, want %d", in, got, want)
+		}
+	}
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	var b strings.Builder
+	fs.SetOutput(&b)
+	fs.String("shown", "", "listed")
+	fs.String("app-contract-min", "", "")
+	fs.String("also", "", "listed too")
+	printDefaultsBut(fs, "app-contract-min")
+	if out := b.String(); strings.Contains(out, "app-contract-min") || !strings.Contains(out, "-shown") || !strings.Contains(out, "-also") {
+		t.Errorf("usage:\n%s", out)
 	}
 }

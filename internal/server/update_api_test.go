@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"maps"
 	"net"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -74,19 +73,15 @@ func updateServerWith(t *testing.T, token string, o UpdateOptions) (*httptest.Se
 	return ts, status
 }
 
+// call sends the update route a request with the body {} and returns the
+// status and the answer decoded into a map, through testkit.Request: the
+// token's header only where token is not "", and no content type.
 func call(t *testing.T, ts *httptest.Server, method, token string) (int, map[string]any) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+"/api/v1/update", strings.NewReader("{}"))
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
+	resp, text := testkit.Request(t, ts.URL, method, "/api/v1/update", token, "{}", opts...)
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 
@@ -512,6 +507,9 @@ func TestUpdatePostsOneAtATime(t *testing.T) {
 		if active.Add(1) > 1 {
 			overlaps.Add(1)
 		}
+		// Built by hand, not through Scale: the fake helper's work, so that the
+		// second POST overlaps the first's start; a slow runner makes the
+		// overlap rarer, never a failure.
 		time.Sleep(200 * time.Millisecond)
 		if starts.Add(1) > 1 {
 			return update.ErrHelperRunning
@@ -523,14 +521,11 @@ func TestUpdatePostsOneAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range codes {
 		wg.Go(func() {
-			r, _ := http.NewRequest("POST", ts.URL+"/api/v1/update", strings.NewReader("{}"))
-			r.Header.Set("Authorization", "Bearer secret")
-			resp, err := http.DefaultClient.Do(r)
+			resp, _, err := testkit.TryRequest(ts.URL, "POST", "/api/v1/update", "secret", "{}", testkit.WithoutContentType())
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			resp.Body.Close()
 			codes[i] = resp.StatusCode
 		})
 	}

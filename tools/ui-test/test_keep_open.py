@@ -16,7 +16,7 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import (ApiReads, LOGIN_BOX, copies, grant_clipboard, assert_login_card_placed, frames, safe_route, same_box, scroll_width,
+from helpers import (ApiReads, LOGIN_BOX, assert_error_colour, copies, grant_clipboard, assert_login_card_placed, frames, safe_route, same_box, scroll_width,
                      show_view, wait_bubble_at, wait_held,
                      wait_rooms, wait_until, own_page, DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed,
                      each_language, owner_card, requests_noted)
@@ -202,6 +202,7 @@ def test_a_refusal_of_keep_open(new_context, case, watch, guard, refusal):
     assert wait_until(page, "!document.getElementById('keep-open-msg').classList.contains('hidden')", 5), "the refusal said"
     assert page.evaluate("document.getElementById('keep-open-msg').textContent.startsWith(t('keepOpen.failed', {error: ''}))"), \
         page.locator("#keep-open-msg").inner_text()
+    assert_error_colour(page, "#keep-open-msg")
     assert page.locator("#keep-open").is_visible() and page.evaluate(DIALOG_OPEN), "the confirmation stays"
     assert wait_until(page, f"!document.querySelector('{CONFIRM}').disabled && !document.getElementById('keep-open-back').disabled", 3), \
         "Confirm and Back on again"

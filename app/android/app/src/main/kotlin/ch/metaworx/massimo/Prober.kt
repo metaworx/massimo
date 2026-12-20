@@ -110,6 +110,21 @@ data class ProbeResult(
     val tls: Tls? = null,
     val error: String? = null,
     val keyProof: Boolean = false,
+    /**
+     * passwordReveal is `/healthz`'s `password_reveal`, which only shows or hides the password dialog's eye (AP AppPages v1.4,
+     * Block 18): an `ok` answer without it is what a server before the setting says, which the server's page reads as on;
+     * null for any answer that is not `ok` and for a redirect that was not followed.
+     */
+    val passwordReveal: Boolean? = null,
+    /**
+     * appMin is `/healthz`'s `app_contract.min`, the lowest contract version the server's page works with, and [features] its
+     * `features` map, name and version (AP AppPages v1.4, Block 22, D30-A): the row says "Update the app" below `min`, and
+     * "This server is too old for this app" where a feature the app needs is missing. They only show a message, no step of the
+     * app asks them (the unsigned `/healthz` is no proof). 0 for none, and none for any answer that is not `ok` and for a
+     * redirect that was not followed.
+     */
+    val appMin: Int = 0,
+    val features: Map<String, String> = emptyMap(),
     val movedTo: String? = null,
     val movedForGood: Boolean = false,
     /** unreached: the address, or a redirect's target, gave no `/healthz`, which is no failed proof; not part of [toJson]. */
@@ -121,6 +136,10 @@ data class ProbeResult(
     /** toJson is the result as the connect page reads it (docs/app.md, "A probe result"). */
     fun toJson(): JSONObject {
         val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version).put("key_proof", keyProof)
+        passwordReveal?.let { o.put("password_reveal", it) }
+        if (ok) {
+            o.put("app_min", appMin).put("features", JSONObject(features))
+        }
         movedTo?.let { o.put("moved_to", it).put("moved_for_good", movedForGood) }
         if (tls != null) {
             o.put("fingerprint", tls.fingerprint).put("self_signed", tls.selfSigned).put("trusted", tls.trusted)
@@ -271,7 +290,7 @@ class Prober(
         if (pin.ca.isEmpty() && pin.id.isNotEmpty()) {
             val known = pin.followed[origin]
             val followed = known != null && tls != null && (Fingerprint.same(tls.fingerprint, known) || step.tm?.by == PinningTrustManager.By.SYSTEM)
-            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, tls = tls?.copy(trusted = false))
+            if (!followed) return result.copy(ok = false, node = "", version = "", keyProof = false, passwordReveal = null, appMin = 0, features = emptyMap(), tls = tls?.copy(trusted = false))
         }
         // another server at the target is none of the saved one's addresses; the saved address is replaced only where
         // the target passed without a question, which is under the server's CA
@@ -437,7 +456,23 @@ class Prober(
         }
         return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls,
             keyProof = o.optJSONObject("features")?.has("key_proof") == true,
+            passwordReveal = o.opt("password_reveal") != false,
+            appMin = appMinOf(o), features = featuresOf(o),
         )
+    }
+
+    /** appMinOf is `app_contract.min` where it is a whole number above 0, else 0: a server before the field says none. */
+    private fun appMinOf(o: JSONObject): Int {
+        val min = o.optJSONObject("app_contract")?.opt("min")
+        return if (min is Int && min > 0) min else 0
+    }
+
+    /** featuresOf is the `features` object as the answer has it, each name with its version text; none where it is no object. */
+    private fun featuresOf(o: JSONObject): Map<String, String> {
+        val f = o.optJSONObject("features") ?: return emptyMap()
+        val out = linkedMapOf<String, String>()
+        for (k in f.keys()) out[k] = ServerStore.str(f, k)
+        return out
     }
 
     companion object {

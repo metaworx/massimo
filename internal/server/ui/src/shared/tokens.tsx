@@ -85,7 +85,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import type { Token, User } from "../api";
 import { addressList, createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
 import { app, appKeyId, signInRevoked } from "./app";
-import { Age, Badge } from "./badge";
+import { Age, Badge, StateLine } from "./badge";
 import { hid } from "./cls";
 import { Copy } from "./copy";
 import { Dots } from "./dots";
@@ -653,7 +653,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
         </>
       )}
       <ul ref={ul} class="user-tokens">
-        {error && <li class="muted small bad">{error}</li>}
+        {error && <StateLine as="li" text={error} ok={false} cls="muted small" />}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
         {(list || []).map((tk) => (
           <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}

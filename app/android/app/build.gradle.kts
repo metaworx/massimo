@@ -57,7 +57,7 @@ android {
     }
 
     // foss is the F-Droid build, play the Google Play build; they differ
-    // from Block 8 on, where play carries the FCM distributor. nightly is
+    // from Block 11 on, where play carries the FCM distributor. nightly is
     // foss as the nightly build publishes it on GitHub alone: an app of
     // its own beside the release, "Massimo nightly", with its own icon
     // (src/nightly/res) and key (AP MobileApp, D18-A).

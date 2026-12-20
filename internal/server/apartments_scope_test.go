@@ -5,7 +5,6 @@ package server
 
 import (
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -260,16 +259,15 @@ func TestScopedApartmentRoomsAreTheIntersection(t *testing.T) {
 	}
 	// and its stream lacks the events of that room
 	v.keepAliveByTest()
-	req, _ := http.NewRequest("GET", v.ts.URL+"/api/v1/apartments/duo/events", nil)
-	req.Header.Set("Authorization", "Bearer "+kimKey)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("kim's stream: %v", err)
+	resp, _ := testkit.Request(t, v.ts.URL, "GET", "/api/v1/apartments/duo/events", kimKey, "", testkit.WithoutContentType(), testkit.OpenBody())
+	if resp.StatusCode != 200 {
+		t.Fatalf("kim's stream: %d", resp.StatusCode)
 	}
 	kw := testkit.StreamWatch(t, resp.Body)
 	kw.Await(t, 0, "kim's burst", func(e testkit.Event) bool { return e.ID != "" })
 	at := time.Now()
 	v.rt.send(cEvent("change", 2, "", 101, at))
+	// Built by hand, not through testkit.Never: a pace between two events of the rigs' Cubes, so that the first has been routed (or dropped) before the second comes
 	time.Sleep(200 * time.Millisecond)
 	v.rt2.send(cEvent("change", 2, "", 7, at))
 	kw.Await(t, 0, "the event of the room both have", func(e testkit.Event) bool { return numOf(t, e) == 7 })

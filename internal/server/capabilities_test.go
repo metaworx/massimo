@@ -6,7 +6,6 @@ package server
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
@@ -127,29 +127,29 @@ func endToken(t *testing.T, st *store.Store, id int64) {
 }
 
 // callAPI sends a request with a token and a body and returns the status
-// and the body; the event stream's body is not read.
+// and the body, through testkit.Request: the token's header only where
+// token is not "", the content type only where there is a body. The body
+// of an event stream that answers 200 is not read: the path says whether
+// it is one, and the answer's headers are all that is waited for.
 func callAPI(t *testing.T, ts *httptest.Server, method, path, token, body string) (int, string) {
 	t.Helper()
-	var rd io.Reader
-	if body != "" {
-		rd = strings.NewReader(body)
+	opts := []testkit.RequestOption{testkit.WithoutEmptyToken()}
+	if body == "" {
+		opts = append(opts, testkit.WithoutContentType())
 	}
-	req, _ := http.NewRequest(method, ts.URL+path, rd)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if p, _, _ := strings.Cut(path, "?"); !strings.HasSuffix(p, "/events") {
+		resp, text := testkit.Request(t, ts.URL, method, path, token, body, opts...)
+		return resp.StatusCode, text
 	}
-	if body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, _ := testkit.Request(t, ts.URL, method, path, token, body, append(opts, testkit.OpenBody())...)
 	defer resp.Body.Close()
-	if p, _, _ := strings.Cut(path, "?"); strings.HasSuffix(p, "/events") && resp.StatusCode == 200 {
+	if resp.StatusCode == 200 {
 		return resp.StatusCode, ""
 	}
-	b, _ := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s %s: reading the answer's body: %v", method, path, err)
+	}
 	return resp.StatusCode, string(b)
 }
 

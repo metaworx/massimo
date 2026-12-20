@@ -35,7 +35,7 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Android app | `./gradlew :app:testFossDebugUnitTest` in `app/android`, with JDK 17 and Go (Gradle bundles the web UI) | the app's unit tests on the JVM (`app/android/app/src/test/`): its stores, its probe and its requests against a local HTTP server, its rules | [app/README.md](../app/README.md), "Building and testing" |
 | Android emulator | `make app-emulator-test`, with KVM, the pinned Android SDK and JDK 17; CI runs it in three legs of test classes (`tools/app-emulator/legs.txt`, artifacts `app-emulator-results-<leg>`), and a new test class is placed in one of them | the app's instrumented tests on an emulator, against two servers built from the tree with the fake Cube, the fingerprint simulated | [tools/app-emulator/README.md](../tools/app-emulator/README.md) |
 | Android phone | `tools/app-phone/rig.sh`, by hand, with `sqlite3` and `adb`; its script's tests are `go test ./tools/app-phone/` | the rig for the app on a real phone: servers built from the tree, each with a store of its own, the fake Cube, the audit, a server frozen or stopped on a step, the adb watcher | [tools/app-phone/README.md](../tools/app-phone/README.md) |
-| Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository" |
+| Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker; `make fdroid-test` (`packaging/fdroid/test.sh`), with a JDK 17, the Android SDK's build-tools 36.0.0 and the network for fdroidserver (or `FDROID_VENV`), without Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key; the F-Droid repository made and signed with throwaway keys from APKs made in the test and a `gh` of its own, what its scripts refuse, the signed index read back, and the site built from it (the page `/fdroid/`, the index alone, the newest index) | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository", "The F-Droid repository" |
 | On hardware | by hand, at the owner's word | the configuration writes on a real Cube; the Windows service on a real PC; each plan's report in `docs/reports/` | [docs/testing-writes.md](testing-writes.md), [docs/testing-windows.md](testing-windows.md) |
 
 A local run gives way to the host's normal work (AP SteadyTests,
@@ -75,6 +75,151 @@ A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
 as the contract says ("The Cube").
 
+## Which helper do I need?
+
+Before the first line of a test, look the helper up here by what the test does,
+never by a name guessed for it.
+A helper that is not here is searched in the lists of "The kit"
+and of [docs/ui-testing.md](ui-testing.md), section 1, the index.
+A test that needs a thing the lists lack extends a helper,
+and says in its pull request why none could be extended ("The authors' rule").
+
+| What the test needs | The helper | Where it is described |
+|---------------------|------------|-----------------------|
+| a server over a fake Cube and a store of its own, to send requests to | `startServer(t, …)` of `internal/server` (`start_test.go`) and the rig it returns: `r.ts`, `r.fc`, `r.lines`, `r.st` | "The start" |
+| a request to a server a test started, in any package: a token, an empty one or none, headers, a body, a Host, a stream's headers | `testkit.Request(t, base, method, path, token, body, opts...)` with `testkit.WithHeaders`, `testkit.WithHost`, `testkit.WithoutToken`, `testkit.WithoutEmptyToken`, `testkit.WithoutContentType`, `testkit.Raw`, `testkit.HeadersOnly` or `testkit.OpenBody`; `testkit.TryRequest(base, ...)` from a goroutine other than the test's | "The requests of a server test", below; "The kit" |
+| a request that must stay by hand: a client of its own, a request only signed and never sent | no helper: the line `// Built by hand, not through <helper>: <reason>` directly above the call, `<helper>` the function it skips (`testkit.Request`) | "Still written by hand"; "The guards and the soak" |
+| a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
+| a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
+| a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
+| an event stream of the server opened, or the ticket that opens one | `openStream`, `openStreamWith`, `openTicketStream`, `openCubeStream` (another Cube's serial) of `stream_admit_test.go`; `ticketFor` of `auth_test.go` | "The requests of a server test", below; "The watcher" |
+| the next line or event after an action: the fake Cube's lines, the server's log, a stream | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll`; `r.lines`, `withLog(level)` with `r.log`, `testkit.StreamWatch` | "The watcher" |
+| the log's next line as its API gives it, or the log's rows as the store holds them | `logMark`, `logAfter`, `logAfterN`, `logLines` (`logcursor_test.go`); `storekit.Events(t, st, q)` | "The log's cursor" |
+| a state that is to come, or one that is not to come before an end | `testkit.Eventually(t, what, cond)`, `testkit.Within(d, cond)`, `testkit.Never(t, what, cond, end)` | "The kit" |
+| a count the server keeps, waited for once its events are out | `waitSteps`, `waitStepsAtLeast` of `stepcount_test.go` | "A count after its events" |
+| the server's event pump, after a change seen through the API and before its effects | `pumpSync` of `pumpsync_test.go` | "The pump" |
+| a Cube client's first greeting, before its first step | `testkit.Ready(t, c)` | "The kit" |
+| a clock the test moves on, for a day, a window or a timer | `testkit.NewClock(at)`; `storeOn(clock)` of the rig | "The kit" |
+| a time the product set, checked between the moments the test read | `testkit.Between(t, what, got, before, after, d)` | "The kit" |
+| a write on its way, or a write's deadline | `fc.HoldApply()` of the fake Cube; `r.dueNow(room)` of the rig | "A write on its way"; "A write's deadline" |
+| a step of the product, or a request in flight, held until the test lets it go | `testkit.Gate`; `testkit.HoldRequest(t, addr, method, path, header, body, n)` | "The kit" |
+| a deadline of the test's own that the kit's waits do not hold | `testkit.Scale(d)`, `MASSIMO_TEST_SCALE` | "The scale" |
+| a wait that stays written by hand: a pace, a window with no end, a product's own timer | the comment `// Built by hand, not through <helper>: <reason>`, the helper the closest one the site skips; `TestUnscaledWaits` of `tools/helpers` fails a wait by a literal that has neither the scale nor the comment | "Still written by hand" |
+| a port the test holds, or an address a product takes alone | `testkit.Listen(t)`, `testkit.Ports`; `testkit.FreeAddr(t)` | "Ports" |
+| a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
+| a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
+| a Cube that goes and comes back on its address, or whose error flags last | `fc.Pause()`, `fc.Resume()`; `fc.KeepErrors(true)` | "Ports"; "The kit" |
+| a store of the test's own | `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | "The store's template" |
+| a test that changes what the whole process shares | `serialTests`, `testkit.Swapping(t)` | "Parallel tests" |
+| UI: a sign-in of the test's own, by password or key | `sign_in(page, user, password)`, or `sign_in(page, key=True)` | [docs/ui-testing.md](ui-testing.md), "The sign-in" |
+| UI: the page's start, after a load, a reload or a sign-in | `wait_started`, `wait_rooms`; `started_again` | [docs/ui-testing.md](ui-testing.md), "The page's start" |
+| UI: the page's reads answered, or the answer an action brought | `answered(page)`; `taken(page, predicate)` | [docs/ui-testing.md](ui-testing.md), "The page's reads all answered"; "The answer taken" |
+| UI: a request held and then let go, and what a request carried | `hold`, `released(page, route)`; `wait_held`, `sent_requests` | [docs/ui-testing.md](ui-testing.md), "A held request let go"; "The request itself" |
+| UI: a route of the test's own | `safe_route(page, pattern, handler)` | [docs/ui-testing.md](ui-testing.md), "One safe route" |
+| UI: a stub of what the page reads, kept through its polls | `reads.change(pattern, fn)`, `reads.cube(…)`, `reads.device(…)` | [docs/ui-testing.md](ui-testing.md), "The page's reads answered" |
+| UI: the page signed in with given capabilities | `stub_me(page, capabilities)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures" |
+| UI: axe on a page that may show a message | `axe_results(page, context=None, options=None)` | [docs/ui-testing.md](ui-testing.md), "axe, with a message on the page" |
+| UI: an animation or a transition ended before a style, a box or a colour is read | `animations_done(page, sel, but=…)`; `toasts_placed(page)` | [docs/ui-testing.md](ui-testing.md), "A style read after a change"; "axe, with a message on the page" |
+| UI: a system setting the page follows, such as less motion | `motion(page, setting)` of `helpers.py`, with `LATE_MEDIA` of `test_toast_column.py` | [docs/ui-testing.md](ui-testing.md), "A setting the page follows by an event" |
+| UI: time on the page: its clock run by the test, a timer held, a value's age | `pause_clock(page)`, `held_timers(page, *kinds)`; `reads.age(rid, seconds, already=False)` | [tools/ui-test/README.md](../tools/ui-test/README.md), "The fixtures"; [docs/ui-testing.md](ui-testing.md), "A timed state held"; "How old the values are" |
+| UI: what a message at the page's foot says, or how its card looks | `wait_toast(page, text, …)`, which returns the message's `ToastWords` (its words by the page's text); `toast_says(page, key)`; `toasts_placed(page)` before a box, a colour or whether it shows | [docs/ui-testing.md](ui-testing.md), "A message's words, not its rendered text" |
+| UI: the page's next event of the stream | `stream.mark()`, `stream.wait(…)` | [docs/ui-testing.md](ui-testing.md), "The stream watched" |
+
+### The requests of a server test
+
+The kit's general request, `testkit.Request`,
+is the one a test of any package takes:
+`testkit.Request(t, base, method, path, token, body, opts...)`.
+`base` is the server's URL as a string (`ts.URL`, or `"http://" + addr`
+where the test holds no `httptest.Server`),
+and the request goes through `http.DefaultClient`.
+Its defaults are those of `callWith`, below:
+`Authorization: Bearer <token>` always,
+so that an empty token sends the header with the bare word `Bearer`,
+which the server counts as a guess toward its lockout and not as none;
+`Content-Type: application/json`;
+the test's headers set after both and so over them;
+the whole body read, and the response back with its body closed.
+A request that cannot be sent, or whose answer breaks off, fails the test,
+naming the method and the URL.
+Its options are the kinds of request the helpers below send between them:
+
+- `testkit.WithHeaders(h)` sets the headers `h` over the defaults;
+  `{"Authorization": ""}` sends the header with no value.
+- `testkit.WithoutToken()` sends no `Authorization` at all and keeps the content type.
+- `testkit.WithoutEmptyToken()` sends the token's header
+  only where the token is not empty:
+  an empty token sends none, where the default sends the bare `Bearer`.
+  `testkit.WithoutToken()`, `testkit.Raw()`
+  and an `Authorization` of `WithHeaders` go over it.
+- `testkit.WithoutContentType()` sends no default content type
+  and keeps the token's header, an empty token's bare `Bearer` too:
+  a helper that sends the header only for a token that is not empty
+  adds `testkit.WithoutEmptyToken()`.
+- `testkit.Raw()` is `WithoutToken` and `WithoutContentType` together:
+  neither default, only the test's headers,
+  as a browser's fetch from another page sends.
+- `testkit.WithHost(host)` sets the host the server reads (`r.Host`).
+  Go's client sends the request's host and ignores a `Host` key of the headers,
+  so a test that needs a host of its own takes this.
+- `testkit.HeadersOnly()` returns at the answer's headers, within 5 s scaled,
+  with the body unread and closed:
+  for a stream whose end the test does not wait for.
+- `testkit.OpenBody()` returns at the headers with the body open,
+  to hand to `testkit.StreamWatch`; the test's end closes it.
+
+`testkit.TryRequest(base, method, path, token, body, opts...)` takes no test
+and returns the error instead of failing,
+so that a goroutine other than the test's may send a request,
+as a test that races several or probes a port in a loop does.
+`Request` takes a `testing.TB`, so that a recording test
+(`testkit.FailureOf`) takes its failure.
+
+The helpers below are `internal/server`'s own,
+each of a test file that needed a request of its own kind.
+Each of them that sends over the network sits on `testkit.Request`:
+it keeps its signature and its defaults,
+and its body is a call of the core with the options that give them.
+`callback` is the one that does not,
+since it needs a client that follows no redirect,
+and it says so in its `// Built by hand, not through testkit.Request:` line.
+`callWith` is the package's general one:
+a request with a token, a body and headers of the test's,
+and the whole response back.
+A test that needs a header of its own, a forged or a missing one among them,
+takes `callWith` and sets it in `headers`,
+and builds no request by hand with `http.NewRequest`:
+`tools/helpers` fails one ("The guards and the soak").
+A request of a kind none of them sends takes the core with the options it needs,
+or a helper is built on `callWith`, as `askedWith` of `asks_test.go` is.
+"What it adds" says what the helper does beyond `callWith`, or in its place,
+and which options of the core it asks for:
+
+| Helper | File | What it adds to `callWith`, or leaves out | Take it when |
+|--------|------|-------------------------------------------|--------------|
+| `callWith(t, ts, method, path, token, body, headers)` | `commands_test.go` | the base, `testkit.Request` with its defaults, which are this helper's: `Authorization: Bearer <token>` and `Content-Type: application/json` always, the test's `headers` set after them and so over them; the `*http.Response` and the body's text back | the request carries a header of the test's own, or the test reads the answer's headers |
+| `callAPI(t, ts, method, path, token, body)` | `capabilities_test.go` | on `testkit.Request`; no header of the test's; the token's header only where `token` is not "" (`WithoutEmptyToken`), the content type only where there is a body (`WithoutContentType`); the status and the text back, and no text for an event stream that answers 200 (`OpenBody`, closed unread) | the test checks a status and a text and sends no header: the commonest request of the package |
+| `getJSON(t, ts, token, path, v)` | `server_test.go` | on `testkit.Request`; GET alone, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the body of a 200 decoded into `v`; the status back | a read the test checks as a value, not as a text |
+| `do(t, ts, method, path, body)` | `config_api_test.go` | on `testkit.Request` with `Raw`: no token, no content type; the answer decoded into a `map[string]any` | a route of a server that asks for no key, its answer read as an object |
+| `rawRequest(t, ts, method, path, body)` | `errcodes_test.go` | on `testkit.Request` with `Raw`: no token, no content type; the status and the answer's text as it came | an open server's answer whose text is checked as it came |
+| `sendWith(t, ts, method, path, body, headers)` | `crossorigin_test.go` | on `testkit.Request` with `Raw` and the test's `headers`: the headers the test gives and nothing else, as a browser's fetch from another page sends: no token, no content type | a request as a page of another site makes it |
+| `send(t, method, url, token)` | `auth_test.go` | on `testkit.Request` with `HeadersOnly`: the whole URL, no body, a context of 5 s, scaled; the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the response back with its body closed | a status or a header of a route, a stream's among them, whose body is not read |
+| `askedWith(t, ts, method, path, bearer, body, proof)` | `asks_test.go` | on `callWith`, so on the core: the password's proof in `ProofHeader`; the status and the refusal's code back | a write that asks for the password again; an example of a helper built on `callWith` |
+| `sendFrom(s, method, path, addr, token, body)`, `sendFromWith(…, headers)` | `keepopen_test.go` | no network: the server's handler is called with a recorder, `addr` the request's `RemoteAddr`; the `*httptest.ResponseRecorder` back | the answer depends on the client's address |
+| `serveFrom(s, method, path, addr, headers)` | `openlocal_test.go` | the same as `sendFromWith`, with no token and no body | a server that asks for no key, its answer to an address and a forwarding header |
+| `lanCall(t, ts, method, path, token, body)` | `newbox_test.go` | on `testkit.Request`: `X-Forwarded-For: 192.168.1.20` through the loopback the options trust as a proxy; the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; `ts` is the server's URL, a string | a client of the local network that is not the box itself |
+| `ticketFor(t, ts, token, sn)`, `ticketForWith(…, headers)` | `auth_test.go` | on `testkit.Request`: `POST …/cubes/<sn>/events/ticket`, `Bearer <token>` always, no content type; the ticket back, a failure where there is none | a stream ticket for a token |
+| `openStream(t, ts, token)`, `openStreamWith`, `openTicketStream`, `openStreamAt`, `openCubeStream` | `stream_admit_test.go` | on `testkit.Request` with `OpenBody`, through `openCubeStream`: `GET …/cubes/<sn>/events`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the watch of what the stream sends back (`testkit.Watch[testkit.Event]`), with the headers, the ticket, the query or the serial the helper's name says (the others take `KEQ0000100`) | a Cube's event stream |
+| `readStream(t, ts, header, param)`, `readStreamFrom(t, url, header)` | `resume_test.go` | on `testkit.Request` with `Raw` and `OpenBody` (`readStreamFrom`): a stream resumed at `Last-Event-ID` or `last_event_id`, no token; the watch back | a stream that is to take up where an earlier one ended |
+| `call(t, ts, method, token)` | `update_api_test.go` | on `testkit.Request`: `/api/v1/update` alone, with the body `{}`, the token's header only where `token` is not "" (`WithoutEmptyToken`), no content type; the answer decoded into a `map[string]any` | the update route's tests |
+| `postCode(t, ts, body, from)` | `revoke_code_test.go` | on `testkit.Request` with `WithoutToken`: `POST /api/v1/tokens/revoke` alone, `X-Forwarded-For` set to `from` where it is not ""; the headers back too | a code posted to revoke a key |
+| `postBackup(t, ts, path, contentType, body)` | `restore_api_test.go` | on `testkit.Request` with `Raw`: a body of bytes with the content type given where it is not "", no token; the answer decoded into a `map[string]any` | the restore's routes |
+| `putProgram(t, url, ifMatch, body)` | `etag_test.go` | on `testkit.Request` with `Raw`: `PUT` to the whole URL with `If-Match` where given, no token, no content type; the answer decoded into a `map[string]any` | a programme's tag |
+| `getCA(t, ts, header...)` | `ca_api_test.go` | on `testkit.Request` with `Raw` and the headers given, as pairs of a name and a value: `GET /ca.crt` with no sign-in and no content type; the response and the body as bytes | the CA's download |
+| `askProof(t, s, a)` with `proofAsk` | `proof_test.go` | no network: `POST /api/v1/server-proof` to the server's handler with the host, the TCP peer, the TLS state and the headers of `a`; the recorder and the proof back | the server's signed proof |
+| `callback(t, ts, query)`, `finish(t, ts, run, header...)` | `oidc_test.go` | `callback` by hand, a client of its own that follows no redirect, which the core has no option for; `finish` on `testkit.Request` with `WithoutToken`: the trade of the code for the session | the OIDC sign-in |
+| `postDiscovery(t, ts)` | `discovery_test.go` | `POST /api/v1/cubes/discover` through `do`, so on the core, failing where the run it answers with began before the call | a search the test asks for |
+
 ## A steady test
 
 A steady test fails only where the product is wrong:
@@ -104,6 +249,10 @@ The rules:
   a UI test file starts from the recorded Cube
   and leaves the server it shares as it found it.
   What a test shows the page, it tells the page's reads, not the page alone.
+  Where its premise needs a property of a random draw,
+  as a name made of a suggested password's first characters needs its letters,
+  it hands the page the numbers (`STUB_RANDOM` of `test_password_suggest.py`),
+  and never builds on what the dice happened to give.
 - **Where the fake does less than a Cube, the fake learns it**,
   or the test names what it stands in for.
 - **The host's noise is the host's**:
@@ -126,6 +275,9 @@ and `GUIDELINES/shared/lang/go/TESTING.md` section 9,
 "Test Helpers and Flaky-Test Fixes".
 A fix of a flaky test is one case of it (AP SteadyTests, 2026-11-27):
 a fix that is a pattern is no local fix.
+A fix of a flaky test follows the contract's rule for fixes too
+("Branches and pull requests"):
+a line whose old test has the pattern gets the fix there, and then it goes up.
 
 - **The lists first.**
   Before a helper is written, its author looks through the kits' lists:
@@ -178,6 +330,16 @@ a fix that is a pattern is no local fix.
   a pair is not added to get past the guard,
   the author extends the kit's helper or moves the helper to the kit under a name of its own,
   and documents it under "The kit".
+- **No request by hand where a helper exists.**
+  A test sends its request to a server it started through `testkit.Request`,
+  or through a helper of its package that sits on it ("Which helper do I need?"),
+  and builds none with `http.NewRequest`, `http.NewRequestWithContext`,
+  `http.Get`, `http.Post` or `Get` on a call of `Client`.
+  `tools/helpers` fails such a call that has no
+  `// Built by hand, not through <helper>: <reason>` line directly above it
+  ("Still written by hand"), and the failure names `testkit.Request`.
+  A kind of request the core lacks is an option of the core,
+  not a request written out again.
 
 ## The kit by pattern
 
@@ -235,7 +397,9 @@ A wait that holds before the moment its check is about:
 a state that held before the action, a line the action did not cause,
 a check before the request it checks,
 an answer that Playwright has and the page has not read yet,
-two reads where one moment is compared.
+a card the page has added and not drawn yet, read by what is rendered,
+two reads where one moment is compared,
+the one value of a display that counts on, which shows for a second.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
@@ -250,14 +414,21 @@ two reads where one moment is compared.
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
 | UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew; a read the page's document left open at a `page.goto` that loads from the network (not `about:blank`) or a reload is forgotten, not waited for or worked around | "The page's reads all answered" |
 | UI | `reboot_says(page, answer, want)`, `restart_says(page, code, want)`, `software_says(page, element, want)` of `test_error_texts.py` | a route answered anew on one page and its view shown again: the wait is for the text of this answer, `want`, never for what every answer says, which the first answer's text meets already (`show_view` waits for the view alone) | "A second ask on the same page" |
-| UI | `motion(page, setting)` of `test_toast_column.py`, with `LATE_MEDIA`; `less` of `toast_look` | a system setting emulated with `emulate_media` that the page follows by the browser's `change` event, which a frame of its own brings, late on a slow runner: the test waits until the page shows it, never reads it right after the call or a tick of the page's clock; the other tests that emulate a setting wait for what they check already | "A setting the page follows by an event" |
+| UI | `show_view_again(page, view)` | a floating question open (restart, reboot, Update) that the test needs open until the answer of the page's reads takes it away: the view shown again by the page's own call, never `show_view`, whose click outside closes the question at once, so that a wait for "the question gone" holds before the answer is drawn; the wait is for all that the answer draws, in one look | "A view shown again, without a click" |
+| UI | `motion(page, setting)` of `helpers.py`, with `LATE_MEDIA` of `test_toast_column.py`; `less` of `toast_look` | a system setting emulated with `emulate_media` that the page follows by the browser's `change` event, which a frame of its own brings, late on a slow runner: the test waits until the page shows it, never reads it right after the call or a tick of the page's clock; the other tests that emulate a setting wait for what they check already | "A setting the page follows by an event" |
+| UI | `touch_drag(page, x, y, dx, dy, hold_ms=…, lift=…)`, `touch_lift(held)`; `motion(page, "reduce")` before a read of where a smooth scroll ends; `toast_open(page)`, `toast_box(page, text)`, `click_in(page, box, fx, fy)` of `helpers.py` | a finger's gesture (a swipe, a hold): a mouse drag selects text, so the browser's own touch events are sent, a hold run on the paused clock; a scroll that the page makes smooth runs in the browser's time, so a test emulates less motion first and waits for the place it ends at, never one on its way; a click or a box read on the open pile waits for the column's transitions to end | "A finger and a smooth scroll on a paused clock" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
+| UI | `wait_toast(page, text, …)`, which returns the message's `ToastWords`; `toast_says(page, key)`; `toasts_placed(page)` before a look | what a message at the page's foot says, or how it looks: a card the page has added is hidden until it is drawn (`waiting`, for the first frames, or for as long as the pointer on a preview holds arrivals back), and `inner_text` and `is_visible` read none of it, which a wait that found the card by its text does not wait out: the words by the page's text (`wait_toast`), never `inner_text` of a card's part (`toast_text.txt`), and a look, its box, colour or whether it shows, after `toasts_placed` | "A message's words, not its rendered text" |
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `after_pages(lambda: remove_user(name))`; `answered(page)` before a removal in the test's body | a user or a Cube taken off the server: in a cleanup once the test's pages are closed, never in a `finally` with a page open, whose next read meets a 404; where the test looks at the page after it, once the page's reads are answered | "Data removed under the page" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
+| UI | `x_room(page, line, boxes)`, `assert_error_x(page, line, boxes, field, back)` | what a result line's × takes, or that a dialog's error has its × and moves nothing: the line's height and the buttons' tops read in one page call with the ×, with a spacer of its width and with it away, never reads a frame apart; with `field` or `back` the × is pressed and the focus is back there | "A result line's ×" |
+| UI | `assert_error_colour(page, line, dialog)` | that an error line is in the colour of an ordinary result line's error, read in the same page in light and in dark (a `p.cubes-msg.bad` probe set beside it, which must differ from the text's colour), and with `dialog` that axe finds nothing in it in either | "A result line's ×" |
+| UI | `close_result(page, line, focus)` | a result line's × pressed and the line closed: gone, hidden or, where it is kept, empty, waited for with the scaled deadline; the focus given back to `focus` | "A result line's ×" |
 | UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw, one whose element is not drawn yet among them (`looked`, `LookThrew`); a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
+| UI | `SECONDS_FROM` and `SAID` of `test_header.py`, with `wait_until(page, expr, seconds)` | a display that counts on, such as a time "ago" or a clock, shows each value for one second only: the test reads the moment it set the value from, and waits until the display shows any of the values from then on (`SECONDS_FROM`, a set of them), never the single value computed from its start, which a browser that stalls on a busy runner skips; `SAID` words what the display said for the failure | `tools/ui-test/test_header.py`, `test_reads_times_ago` |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
 | UI | `sign_in(page, user, password)`, or `sign_in(page, key=True)`; `wait="started"` or `wait=None` | a sign-in of a test's own, by password or key: the card closed, the page's start over (`started_again`) and the tiles shown, with no fixed pause; no test fills the card for a sign-in, and a new way to sign in extends `sign_in` | "The sign-in" |
@@ -269,6 +440,7 @@ two reads where one moment is compared.
 | UI | `safe_route(page, pattern, handler)` | every route of a test's: a request still on its way when its page closes is let go | "One safe route" |
 | UI | `stub_for_life(page, pattern, answer, status, handler)`; `stub_integration_users(page)` | a stub of what the server does not have (an integration's user and its keys and identities): never removed, since a read of an open panel that is still on its way when the route goes meets the server's 404, which the guard fails | "A stub for the page's whole life" |
 | UI | an end of the page's own: a later read through the same route, a timer it has not set | that an action brought nothing | "Nothing came, against an end" |
+| UI | `ask_from(page, user)`; `frames(page)` after another call of a part, for its passive effect | the password dialog opened from a control of the page's own, before a step that moves the focus or reads it: the form's passive effect gives the field the focus a frame after the dialog is open, with no signal that it ran, so the wait is for the draws that carry it (`frames`), never for a time | "The password dialog settled" |
 
 ### The server's own traffic, or an earlier test's leftovers
 
@@ -305,7 +477,8 @@ A test that passes against the fake only because it does less than a Cube,
 or fails because of it:
 a command the fake answers and never applies,
 a line it records only while it answers,
-a device or a problem it never has.
+a device or a problem it never has,
+an event it delivers at once, a stub that answers calls it was not meant for.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
@@ -317,6 +490,8 @@ a device or a problem it never has.
 | UI | the fake's `-free-slots 50` and `-pair` (`run.sh`) | a Cube's free memory slots; a device that joins pairing | "The server sets"; `tools/ui-test/README.md` |
 | UI | `reads.device(rf, like=…)`; the guard's stubs (`CUBES_STUB`, `FOUND_STUB`, `JOINED_STUB`) | a device, a problem or a found Cube the fixture lacks, told with GETs alone | "What a test tells of a device or a room"; section 2, "How the regions came to pass it" |
 | UI | `AlertsStub(page, alerts)` | the log's open alerts and their settle, as the test tells them: an alert of a kind a person settles, which the server set never has, in place of the server's, which change with the run | "The log's open alerts answered" |
+| UI | a stub of something the page shares, such as random numbers (`crypto.getRandomValues`), the clock, `fetch` or a media query: it answers only the calls the test means and hands every other call to the original | a source the page draws from for other reasons than the test's: an idempotency key on a write, on one branch, drew from the same `crypto.getRandomValues` that a test had replaced, and so took the test's numbers | this row |
+| UI | the hold options of `fake_bridge.js` (`holdSettings`, with `window.__fakeBridge.answerSettings()` to let the answer go); its header says each option | an event the fake bridge delivers at once, where the app keeps events in order behind an answer still in flight: a test that needs the event ahead of an answer holds the answer, lets the event come, and then lets the answer go | `fake_bridge.js`, its header; `test_connect.py`, `test_connect_appearance_waits_for_the_app` |
 
 ### Host noise
 
@@ -358,6 +533,8 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
+| Go | `TestNoHandMadeRequests` of `tools/helpers` (`go test ./tools/helpers`) | a request built by hand: a call of `http.NewRequest`, `http.NewRequestWithContext`, `http.Get`, `http.Post` or `Get` on a call of `Client`, in a test file under `cmd`, `internal`, `packaging` and `tools`, fails unless the comment directly above it reads `// Built by hand, not through <helper>: <reason>`: the helper a function of `internal/testkit` (`testkit.Request`) or of a test file of the same package (`callWith`), the reason not empty; the comment is the allowance and there is no list file, and the core's own files (`internal/testkit/request*.go`) are the one exception; a form in a string or a comment is no site, `httptest.NewRequest` (a request for a handler) and `Get` on a client of the test's own are not read, and a reason's truth is for review | "Which helper do I need?"; "The authors' rule"; "Still written by hand" |
+| Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` or `time.Now().Sub(start) > d`, also through a variable assigned from either, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -384,6 +561,8 @@ A test waits for the thing it checks, never for a fixed time.
   every deadline after which the test fails.
   Lengthening that can only let a slow runner pass;
   lengthening any other time can change what the test checks.
+  A wait that stays by a literal says why, in a comment of one form
+  ("Still written by hand"), which `go test ./tools/helpers` asks for.
 
 ## The kit
 
@@ -405,6 +584,8 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.DayBetween(t, what, day, before, after)` | fails unless `day`, a date as YYYY-MM-DD, is the day of a moment from `before` to `after`, in `before`'s time zone (`before.UTC()` for a date written in UTC) |
 | `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
+| `testkit.Request(t, base, method, path, token, body, opts...)` | sends a request to the server at `base`, its URL as a string, through `http.DefaultClient`, and returns the response, its body closed, and the body's text: `Authorization: Bearer <token>` always (an empty token sends the bare word `Bearer`, which a server counts as a guess toward its lockout), `Content-Type: application/json`, the headers of `WithHeaders` over both; a request that cannot be sent, or an answer that breaks off, fails the test with the method and the URL ("The requests of a server test") |
+| `testkit.TryRequest(base, method, path, token, body, opts...)` | `Request` with no test: the error comes back and no call fails or logs, so that a goroutine other than the test's may send; for an answer that broke off the response and the text so far come back too; of the options with `OpenBody`, the caller closes the body |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
@@ -436,6 +617,11 @@ or a row names one that is gone):
 | `testkit.NewClock(at)`, `testkit.Clock`, `testkit.ClockTimer`, `testkit.ClockTimer.Stop()` | a clock that stands at `at` until the test moves it, its type and its timer; `Stop` as `time.Timer`'s |
 | `testkit.Gate.Pass()`, `testkit.Gate.Hold()`, `testkit.Gate.Open()`, `testkit.Gate.Waiting()`, `testkit.Gate.Held(t, what)` | the gate's calls: the product's hook waits in `Pass`; the test holds (`Hold` returns the release), opens whatever holds, counts what waits, and waits until something does |
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
+| `testkit.RequestOption` | what `Request` and `TryRequest` take after their arguments: the options below, applied in order, the later setting over the earlier |
+| `testkit.WithHeaders(h)`, `testkit.WithHost(host)` | `h` set on the request after its defaults and so over them (`{"Authorization": ""}` sends the header with no value); the host the server reads, which Go's client takes from the request and not from a `Host` key of the headers |
+| `testkit.WithoutEmptyToken()` | the token's header only where the token is not empty: an empty token sends no `Authorization` at all, where the default sends the bare `Bearer`; `WithoutToken`, `Raw` and an `Authorization` of `WithHeaders` go over it |
+| `testkit.WithoutToken()`, `testkit.WithoutContentType()`, `testkit.Raw()` | no `Authorization` header at all, the content type kept; no default `Content-Type`, the token's header kept (an empty token's bare `Bearer` too); the raw mode, both of these, with only the test's headers, as a browser's fetch from another page sends |
+| `testkit.HeadersOnly()`, `testkit.OpenBody()` | the answer's headers and no more: the body unread and closed at once, within 5 s scaled, for a stream whose end the test does not wait for; the body unread and open, for `testkit.StreamWatch`, closed at the test's end (`Request`) or by its caller (`TryRequest`) |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
@@ -761,6 +947,19 @@ What does not take the scale:
   a fake's delay that is to outlast such a context is scaled alike,
   so that the two keep their order at every scale.
   A context the product is to wait out, as a lock refused at its end, is not.
+
+Where a wait stays unscaled for one of these reasons,
+it says so in the comment of "Still written by hand",
+and `TestUnscaledWaits` of `tools/helpers` fails the one that does not:
+a `time.Sleep`, `time.After`, `time.AfterFunc` or timer,
+the duration of which the scale does not give,
+a context's timeout or deadline, a connection's deadline,
+and an elapsed-time guard (`time.Since(start) > d`) of a duration written out.
+A duration passes if it comes from `testkit.Scale`,
+or from a name, a function or a package value of the module,
+all of whose values do.
+`testkit.For(d)` is an option of a kit wait, which scales its `d` itself:
+it is no duration, and no argument of a call the guard reads.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:
@@ -1319,7 +1518,8 @@ The options:
 |--------|--------------|
 | `withOptions(o)` | the server's options; the start sets their Cubes, a gap of 1 ms where `o.Queue` sets none, and the follow-up's one re-read an hour after a configuration write (`noFollowUp`) where `o.FollowUpDelays` sets none: the product's first, 15 s on, would add a `c:` line to a test that counts the fake's lines on a slow runner; a test that checks a re-read sets its own delays (`fastFollowUps()`, `confirming`) |
 | `editOptions(f)` | changes them, after `withOptions` whatever the order |
-| `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts |
+| `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts, an event of the log through `seedEvent` (below the table) |
+| `storeOn(clock)` | with `stored()`: the store counts its times on `clock`'s, not on the real ones (`storekit.OpenAt(t, dir, now)`, `Open` with the store's clock), for a test whose clock stands in the past: the store keeps its events `log.keep_days`, 30 days, from its own time, and on the real one the events of a first start were pruned as the next start began, once the real day was 30 past the test's; `resetsOn(clock)` sets it |
 | `withGreeting(g)`, `changeGreeting(f)`, `rooms()` | another greeting, a change to it, the rooms fixture (`fakecube.RoomsFixture`) with the commands applied |
 | `withFake(f)`, `withCube(f)` | a change to the fake before it starts, to the Cube's configuration |
 | `withCubes(cfg…)`, `alsoCube(cfg)` | other Cubes in place of the fake's, for a Cube that is late, held or found; one beside it; the start waits for neither |
@@ -1328,6 +1528,22 @@ The options:
 | `quiet()` | a poll once an hour, so none while the test runs, and no refresh |
 | `withLog(level)` | the server's log into `r.log` |
 | `listenOn(ports)` | the proxies' listeners from the ports the test holds ("Ports") |
+
+An event of the log is seeded by `seedEvent(t, st, cubeID, ev)`,
+in the function `seedStore` is given:
+it writes at once (`Store.InsertEvent`) and fails the test on an error.
+`st.AddEvent` only queues the event for the writer that `Run` starts after the seed.
+A watch that reads the log once, at the Cube's first greeting,
+as the slots' and the mismatches' do,
+finds the log without it if that greeting comes before the writer is up,
+and does not read again.
+The writer prunes the events older than `log.keep_days`, 30 days, as it starts,
+the log's newest row excepted:
+a seed dated more than that before the real day takes `storeOn(clock)` too.
+An event the server emits after the start reaches the API's log
+only once the writer is up:
+a test that reads one waits for it, as `waitSlotsEvents` does,
+and does not read the log once.
 
 A test file bundles what all its tests need into an option of its own,
 as `storedRooms`, `resetsOn`, `confirming` and `discovering` do;
@@ -1356,7 +1572,13 @@ each with its reason.
 Go runs the listed tests first, one after the other,
 and the parallel ones once the listed ones have ended,
 as many at a time as `-parallel` says (by default as many as there are CPUs).
-The other packages' tests still run one after the other.
+The other packages are not guarded:
+a test there runs in parallel where its author called `t.Parallel()`,
+as many of `internal/testkit`'s and `packaging`'s do,
+and one after the other where not;
+the serial ones of a package run first, as above.
+Nothing checks them, so a parallel test there follows the same rules (no `t.Setenv`,
+no swapped package variable, no fixed port) on its own.
 
 A test goes on the list where it:
 
@@ -1686,6 +1908,168 @@ and the free-port helper stays there, its comment saying why:
 
 ## Still written by hand
 
+A wait that stays by a literal, because the kit has no wait for it,
+says why in one comment, on the line above the statement or after the call:
+
+```go
+// Built by hand, not through callWith: it sets the request's Host, which the headers map cannot.
+```
+
+The form is `// Built by hand, not through <helper>: <reason>`.
+It names the helper the site skips,
+so that a reader who copies the neighbour learns that the kit has one.
+The helper is the closest one,
+written as the module declares it (`X`, `pkg.X`, `Type.X` or `pkg.Type.X`):
+
+- `Eventually` or `Within` for a wait for something that must come;
+- `Never`, or `Watch.Never`,
+  for a window for something that must not come, where an end exists;
+- `Gate.Pass` for a hook the test could hold:
+  `Gate` is a type, and `Pass` is what the product's hook calls;
+- `Scale` for a deadline of the test's own,
+  or a time that a timer of the product sets;
+- `Watch.Await` for the next line of a log or a feed;
+- a helper of the test's own package where that is the closest,
+  as `callWith` is for a request ("Which helper do I need?").
+
+What stays, and the comment it carries:
+
 - **A sleep before "nothing came"** stays where the test has no end to wait for yet,
   and takes no scale: the server's timers, which `pumpSync` does not end,
   are such waits.
+  Its comment names `Never` and says that no end exists.
+- **A request built by hand** stays only with its line directly above the call:
+  `// Built by hand, not through <helper>: <reason>`.
+  `<helper>` is the function it skips, and it exists:
+  `testkit.Request` or another function of `internal/testkit`,
+  named with `testkit.`,
+  or a function of a test file of the same package,
+  such as `callWith`, named bare:
+  an external test package (`p_test`) is another package than `p`.
+  `<reason>` is one true sentence that may go on over the lines of the same comment.
+  `tools/helpers` fails a call with no such line, a helper that does not exist
+  and an empty reason; review reads whether the reason is true.
+  The comment is the allowance: there is no list to add the place to.
+  A line left above a call that is no such request any longer is not found,
+  so whoever takes the request away takes its line with it.
+  The four that stay are a request built only to be signed and never sent
+  (`TestS3SignatureExamples` of `internal/serverbackup`),
+  a client that follows no redirect (`callback` of `internal/server/oidc_test.go`),
+  the request of `TestPortPlainHTTP` of `internal/serve`,
+  which goes through a client that follows no redirect (the 302 is what the test checks),
+  and that of `TestPortServerProof`,
+  which goes through a client with the TLS configuration the test sets.
+  The guard does not read `Get` on a client the test made
+  (`callback` of `oidc_test.go` and `shows` of `internal/serve/port_test.go` are two),
+  nor `httptest.NewRequest`, which builds a request for a handler with no server
+  and has its own helpers (`sendFrom`, `sendFromWith`, `serveFrom`).
+  The site is the line of the call,
+  so a call that is an argument on a later line
+  takes its comment inside the outer call's parentheses.
+  A local variable named like the `net/http` import,
+  or any `.Client().Get(` of a type that has a `Client()` method, is reported;
+  neither is in the tree.
+- **A pace** stays and takes no scale ("The scale"):
+  a feeder's pause, the product's own timer, a time the test gives the fake.
+  Its comment names the wait it is not (`Eventually`, `Never`) or `Scale`,
+  and says what the pause is for.
+- **A deadline the product waits out**, such as a context that ends the wait,
+  names `Scale` and says that the product waits it out.
+
+`go test ./tools/helpers` asks for the comment of a request built by hand
+(`TestNoHandMadeRequests`, the bullet above)
+and of a wait by a literal (`TestUnscaledWaits`).
+`TestUnscaledWaits` reads every test file under `cmd`, `internal`, `packaging`
+and `tools`, every build tag, a benchmark's function apart.
+It reads these, and no others:
+
+- a call of `time.Sleep`, `time.After`, `time.AfterFunc`,
+  `time.NewTimer`, `time.NewTicker` or `time.Tick`,
+  whose duration is not the scale's, a literal or any other;
+- a `context.WithTimeout`, `context.WithDeadline`,
+  `context.WithTimeoutCause` or `context.WithDeadlineCause`,
+  and a connection's `SetReadDeadline`, `SetWriteDeadline` or `SetDeadline`
+  of `time.Now().Add(d)`,
+  where the duration is written out:
+  numbers, units of `time` and arithmetic, or a package constant of those;
+- `time.Since(start)` or `time.Now().Sub(start)`,
+  compared with `<`, `>`, `<=` or `>=` to a duration written out,
+  directly or through a variable the function assigns from either
+  (`took := time.Since(start)`, then `took > d`),
+  where `start` is a plain variable.
+  The age of a time the product set, `time.Since(row.At)`, is no wait,
+  and `time.Since(start).Seconds() > 5` is not read:
+  the elapsed time is converted before it is compared.
+
+A package is read by its own name: `tm "time"` is read as `time`.
+A function is known by its package's directory and its name,
+so the `nap()` of one `main` is not the `nap()` of another.
+
+A duration passes where it comes from the kit's scale:
+a call of `testkit.Scale` in it,
+a variable of which every value is scaled (`wait := testkit.Scale(testkit.Wait)`),
+a variable the package declares from one,
+or a call of a function that gives a duration
+and of which every return is scaled (`testkit.LiveReplyTimeout()`).
+Every means every:
+a name that the function, or a closure in it,
+assigns a literal in another place,
+takes as a parameter or as a range variable, is not scaled,
+and neither is a function with one return that gives a literal.
+A name that gives itself again adds nothing:
+`wait *= 2`, `wait = wait * 2`.
+A literal that it adds to itself is a value:
+`wait += 5 * time.Second` and `wait = wait + 5*time.Second` fail alike.
+Otherwise the comment must be there,
+after the statement or in the comment lines that end on the line above it,
+and:
+
+- the helper is one name, `X`, `pkg.X`, `Type.X` or `pkg.Type.X`,
+  that a function or a method of the module declares (every Go file is parsed once):
+  a typo, or a helper renamed since, fails at once;
+- the reason is at least three words,
+  on the line or on the comment's lines below it.
+
+The failure names the file and line, the call,
+the kit's waits by what each waits for, and the form of the comment.
+
+**What the guard cannot check** stays the review's:
+
+- **Whether the reason is true**, and whether the helper is the closest one:
+  the guard reads that a helper exists, never that a better one does.
+- **A time that is not the argument of a call it reads**:
+  an option field (`ReplyTimeout:`, `Timeout:`, `Idle:`),
+  a dial's timeout (`net.DialTimeout`),
+  a duration passed through a function's parameter (`answered(300 * time.Millisecond)`),
+  and a duration held in a variable that is no scale
+  (`context.WithTimeout(ctx, d)` with `d := 2 * time.Second`),
+  where `time.Sleep(d)` is read, since a sleep is a wait whatever its length.
+- **A scale applied elsewhere**, as a child process told its length
+  through the environment.
+- **A name assigned in another way**, through a pointer
+  or as a package variable that a function sets,
+  and **`min` or `max` of a scale and a literal**,
+  **a field of a struct that has one scaled field** (`p.short` beside `p.long`):
+  each is read as scaled where the scale is in it.
+- **A scale and a literal in one argument**:
+  `time.Sleep(testkit.Scale(d) + 5*time.Second)` passes,
+  since a call of `testkit.Scale` is in it,
+  as `min` and `max` do.
+  The same sum through a name, `w = w + 5*time.Second`, fails.
+- **A name looked up without scope**:
+  a closure's parameter or a range variable of the name of a scaled variable
+  makes the name unscaled in the whole function,
+  and the guard fails the sleep falsely: the names differ then.
+  A function that gives its duration as a named result and a bare `return`
+  is not read as scaled, which fails likewise.
+- **An elapsed time that a function returns** (`took := s.stop(t)`),
+  and **a method value** (`sleep := time.Sleep`).
+- **A helper that is any function of the module**:
+  the guard reads that the name is declared, so a bare `String` passes.
+- **A `testkit.Within` whose answer is dropped**:
+  the test fails on the lines after it that check what it waited for,
+  so the timeout fails the test, with a message of its own.
+- **A sleep inside a script a Go test writes**,
+  a string with `sleep 0.1` in it.
+- **A wait on the wrong moment** where nothing sleeps:
+  a step that runs before the state it needs.

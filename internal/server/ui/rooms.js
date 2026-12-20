@@ -215,7 +215,7 @@ function typeName(type) {
 // the tile is gone; state marks what is under way, "waiting", which is no
 // result yet.
 function showTileResult(roomKey, text, ok, state) {
-  if (!MassimoParts.rooms.result(roomKey, text, ok, state)) showMessage(text, ok);
+  if (!MassimoParts.rooms.result(roomKey, text, ok, state)) showMessage(text, ok, state);
 }
 
 // --- actions ----------------------------------------------------------

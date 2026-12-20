@@ -32,8 +32,10 @@ draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
 toast_gone, toast_says, wait_toast and close_toasts look at the messages
-at the page's foot and close them; reading_ms is how long reading a text
-takes, as the page times it.
+at the page's foot and close them, wait_toast returning what a message says
+by the page's text (ToastWords), which a card has before it is drawn, where
+its rendered text is none; reading_ms is how long reading a text takes, as
+the page times it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
@@ -2377,8 +2379,30 @@ def show_view(page, view):
     page.locator(VIEW_SECTION[view]).wait_for(state="visible")
 
 
+def show_view_again(page, view):
+    """The page of the main area that is shown already, shown again by the
+    page's own call (MassimoParts.pages.showView) and no click: the
+    viewshown event its loaders read again at, with nothing else done.
+    For a test that has a floating question open and needs it open
+    until what the page draws from its reads takes it away: a click
+    outside a floating box closes it (popup.ts), so show_view, which
+    clicks ☰ and its entry, closes the question at the click, before
+    the answer the test waits for has come, and a wait for "the
+    question gone" holds at once."""
+    page.evaluate(f"MassimoParts.pages.showView({view!r})")
+    page.locator(VIEW_SECTION[view]).wait_for(state="visible")
+
+
 # The fake Cube's panel in System settings → Cubes.
 CUBE_PANEL = "#cubes-list .cube-panel[data-serial='KEQ0000100']"
+# The same Cube's panel on its own page (Cube settings), and the route of its clock command.
+CUBE_PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
+CUBE_CLOCK = "**/api/v1/cubes/KEQ0000100/clock"
+
+
+def question_box(page):
+    """The question open, one at a time: the floating box of the shared parts."""
+    return page.locator(".float.confirm-box")
 
 
 def open_cube_panel(page):
@@ -3189,6 +3213,25 @@ PROOF_HEADER = "X-Massimo-Password-Proof"
 ASK_OPEN = "!!document.querySelector('dialog.password-ask[open]')"
 
 
+def assert_password_kept(page, password, what, eye=True):
+    """The password dialog's field after a wrong password, or the one
+    whose code's step ended (AP AppPages v1.4, Block 16): it holds
+    password, masked, in focus with the whole text selected, the eye of
+    the page (eye: it has one, the server's setting being on; the connect
+    page's has one where /healthz says so, Block 18) offering to show it;
+    then the next typed key replaces the text, so that the field ends holding "x". The caller leaves the eye as it
+    submitted: pressed to show the password, it is masked again here."""
+    field = "password-ask-input"
+    assert wait_until(page, f"document.activeElement && document.activeElement.id === '{field}'", 3), f"{what}: the focus in the field"
+    s = page.evaluate(EYE_STATE, field)
+    assert (s["type"], s["value"], s["focused"], s["caret"]) == ("password", password, True, [0, len(password)]), f"{what}: kept, masked, selected: {s}"
+    assert s["eye"] == eye, f"{what}: the eye {'is' if eye else 'is not'} there: {s}"
+    if eye:
+        assert s["pressed"] == "false", f"{what}: the eye offers to show it: {s}"
+    page.keyboard.type("x")
+    assert page.locator(f"#{field}").input_value() == "x", f"{what}: the next typed key replaces it"
+
+
 def proofs_of(page, path_part, method="PUT"):
     """The requests of method (a PUT by default) page sends to a path
     holding path_part, each as (its body, whether it carries a proof of
@@ -3211,6 +3254,47 @@ def answer_ask(page, user, password):
     page.locator("#password-ask-input").fill(password)
     ask.locator("button[type=submit]").click()
     assert wait_until(page, "!" + ASK_OPEN, 10), "the dialog closes once the password is taken"
+
+
+# A control of the page's, in the page's own content and in a corner of the
+# window, with the focus, as the control that asks for the password has it,
+# and a count of the clicks it gets; the ask, not awaited, its answer kept
+# in window.__answer.
+ASKED_FROM = """(user) => {
+  const b = document.createElement('button');
+  b.id = 'ask-opener';
+  b.textContent = 'opener';
+  Object.assign(b.style, { position: 'fixed', left: '0', top: '0', width: '12px', height: '12px', padding: '0' });
+  window.__opened = 0;
+  b.addEventListener('click', () => { window.__opened++; });
+  document.querySelector('main').append(b);
+  b.focus();
+  window.__answer = 'waiting';
+  MassimoParts.askPassword({ user, way: 'password' }).then((a) => { window.__answer = a; });
+}"""
+
+
+def ask_from(page, user):
+    """The password dialog opened from a control of the page's own
+    (ASKED_FROM: #ask-opener, which has the focus, and window.__answer,
+    window.__opened), asking for user's password, and settled: open, its
+    field visible, and the draws done that carry the form's late focus.
+    dialog.show() gives the field the focus at the draw that opens the
+    dialog, and the form's effect gives it again a frame later (a passive
+    effect, which Preact flushes at the next animation frame and a task
+    after); no signal shows that it ran, since its focus changes nothing
+    on a field that has the focus already. A test that moves the focus to
+    a node outside the dialog right after the open, and reads it, would
+    meet that second focus between its own and its read on a loaded runner
+    (test_an_escape_from_a_node_of_the_body_leaves_the_dialog, 1100-en and
+    390-de on CI, 2026-12-18); the wait is for the draws (frames), never
+    for a time. No other helper opens the dialog this way: answer_ask
+    takes a dialog that is open and answers it, and keeps no control, nor
+    its answer, in the page."""
+    page.evaluate(ASKED_FROM, user)
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    frames(page)
 
 
 # --- a page of its own ------------------------------------------------------
@@ -3773,6 +3857,108 @@ def has_focus(page, sel, seconds=0):
     return ok
 
 
+def x_room(page, line, boxes=()):
+    """What the × of a result line (shared/result.tsx) takes: its width and
+    height, and the line's height and the top of each of boxes (selectors,
+    the buttons under the line) with the ×, with its width kept and no
+    height (a spacer: not seen, no height, no vertical margin) and with it
+    away altogether, at one look, as {"width", "high", "with", "kept",
+    "without"}; each of the last three {"height", "tops"}. "with" and "kept"
+    differ where the × itself makes the line taller; "kept" and "without"
+    where its width makes a text that fills the line wrap one line sooner.
+    The × is put back as it was."""
+    return page.evaluate("""([s, boxes]) => { const p = document.querySelector(s), b = p.querySelector('.result-x');
+      const read = () => ({height: p.getBoundingClientRect().height, tops: boxes.map((q) => document.querySelector(q).getBoundingClientRect().top)});
+      const box = b.getBoundingClientRect(), withIt = read(), was = b.getAttribute('style');
+      b.style.visibility = 'hidden'; b.style.height = '0'; b.style.marginTop = '0'; b.style.marginBottom = '0';
+      const kept = read();
+      if (was === null) b.removeAttribute('style'); else b.setAttribute('style', was);
+      b.style.display = 'none'; p.classList.remove('result-closable');
+      const without = read();
+      if (was === null) b.removeAttribute('style'); else b.setAttribute('style', was);
+      p.classList.add('result-closable');
+      return {width: box.width, high: box.height, with: withIt, kept, without}; }""", [line, list(boxes)])
+
+
+def close_result(page, line, focus=None):
+    """Presses the × of a result line (shared/result.tsx) and waits for what
+    it does: the line closed, which is gone from the page, hidden, or, where
+    it stands there empty (kept), its text empty and its × away; and where
+    focus (a selector) is given, the focus given back to it, which the page
+    does in the drawing that follows (has_focus). Each says what it waited
+    for."""
+    page.locator(line + " .result-x").click()
+    closed = """((s) => { const p = document.querySelector(s); if (!p) return true; const x = p.querySelector('.result-x');
+      return p.classList.contains('hidden') || (p.querySelector('.result-text').textContent === '' && (!x || x.hidden)); })(%s)""" % json.dumps(line)
+    assert wait_until(page, closed, 5), f"the × of {line} closed the line"
+    if focus:
+        assert has_focus(page, focus, 5), \
+            f"the × of {line} gave the focus back to {focus}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
+
+
+def assert_error_x(page, line, boxes=(), field=None, back=None):
+    """The shown error line of a dialog or a form (AP UiCleanup, Block 6)
+    has its ×, named Close, with the page's tooltip and no title, 24 px to
+    press, and the × makes nothing taller: the line is as tall and each of
+    boxes (the buttons under it) as far down with it as with a spacer of
+    its width and no height (x_room), whatever the text; its width is room,
+    which a text that fills the line at 390 px gives up by wrapping one
+    line sooner; and the line took the focus from nobody: it is not in the
+    line, and where field (a selector) is given it is in that field, which
+    a part that gives it there may take a drawing to do (has_focus). Where
+    field or back is given, the × is pressed then (close_result) and the
+    focus is back in back, else in field: field is where the focus is now,
+    back the control that the × gives it to where that is another; a wrong
+    code has emptied its field by then, and so has the user a password's,
+    and so the submit button, the control last used, is off, which the
+    error then has to name itself. The line is closed after."""
+    close = page.locator(line + " .result-x")
+    assert close.is_visible(), f"{line} has a ×"
+    named = page.evaluate("t('action.close')")
+    assert close.get_attribute("aria-label") == named and close.get_attribute("data-tip") == named and close.get_attribute("title") is None, \
+        f"the × of {line} is named {named!r} by its label and its tooltip"
+    room = x_room(page, line, boxes)
+    assert room["width"] >= 24 and room["high"] >= 24, f"the × of {line} is 24 px to press: {room}"
+    assert room["with"] == room["kept"], f"the × of {line} makes neither the line nor the buttons' place taller: {room}"
+    assert not page.evaluate("(s) => document.querySelector(s).contains(document.activeElement)", line), f"the focus is not in {line}"
+    if field:
+        assert has_focus(page, field, 3), f"the focus stays in {field}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
+    if field or back:
+        close_result(page, line, back or field)
+
+
+def assert_error_colour(page, line, dialog=None):
+    """The shown error line (a result line that failed: the class bad) is
+    in the error colour, the colour of an ordinary result line's error,
+    in light and in dark (AP UiCleanup, Block 6): read in the same page
+    from a `p.cubes-msg.bad` set beside it for the reading and taken away,
+    and not the colour of the same text that did not fail (`p.cubes-msg`),
+    so that the reading means something, whatever token the colour is.
+    Where dialog (a selector) is given, axe finds nothing in it in either,
+    with the error shown; the line must be open then. The page's theme is
+    put back as it was."""
+    classes = page.locator(line).get_attribute("class").split()
+    assert "bad" in classes, f"{line} is an error line: {classes}"
+    theme_to = "(t) => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }"
+    probe = """(s) => { const line = document.querySelector(s);
+      const colour = (cls) => { const p = document.createElement('p'); p.className = cls;
+        p.style.cssText = 'position: fixed; visibility: hidden; pointer-events: none'; document.body.append(p);
+        const c = getComputedStyle(p).color; p.remove(); return c; };
+      return {line: getComputedStyle(line).color, error: colour('cubes-msg bad'), plain: colour('cubes-msg')}; }"""
+    was = page.evaluate("document.documentElement.dataset.theme || null")
+    try:
+        for theme in ("light", "dark"):
+            page.evaluate(theme_to, theme)
+            got = page.evaluate(probe, line)
+            assert got["error"] != got["plain"], f"the reading means something in {theme}: an error's colour is not the text's: {got}"
+            assert got["line"] == got["error"], f"{line} is in the error colour in {theme}: {got}"
+            if dialog:
+                results = axe_results(page, dialog)
+                assert results.violations_count == 0, f"axe on {dialog} with its error, in {theme}:\n{results.generate_report()}"
+    finally:
+        page.evaluate(theme_to, was)
+
+
 def open_house(page):
     """The House panel opened with AUTO."""
     page.locator("#house-auto").click()
@@ -3780,7 +3966,8 @@ def open_house(page):
 
 
 # A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
-# for the length of its move), in the order of the page, the oldest first; the rest is by its cell's data-state.
+# for the length of its move), in the order of the page, the oldest first (a pile's front card is where the open pile
+# has its foot, whatever its age: the cells' order in the page is not their order on the screen); the rest is by its cell's data-state.
 TOAST = "#toasts .toast-card:not(.leaving)"
 
 
@@ -3791,24 +3978,57 @@ def toast_gone(page):
 
 def toast_says(page, key, seconds=10):
     """Waits until a message at the page's foot has the text of key in the
-    page's language."""
+    page's language, by the page's text (textContent), which a card has
+    before it is drawn (ToastWords)."""
     return wait_until(page, "[...document.querySelectorAll('#toasts .toast-card:not(.leaving) .toast-text')]"
                       f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
+
+
+class ToastWords(str):
+    """What a message at the page's foot says, as wait_toast reads it: the
+    str is the words of the whole message, its title and its text one after
+    the other; heading (its .toast-title, "" where it has none) and text are
+    its parts, actions the labels of its buttons in their order, and kind its
+    kind (the card's data-kind). Every one is the page's text (textContent),
+    as the card has it from the moment it is added, drawn or not. The title is
+    the heading here, since str has a method of that name."""
+
+    def __new__(cls, message, heading, text, actions, kind):
+        words = super().__new__(cls, message)
+        words.heading, words.text, words.actions, words.kind = heading, text, actions, kind
+        return words
+
+
+# One look at the messages at the page's foot for the first that says text, an error where bad and none where not, and of kind where
+# it is not null: its words, by textContent (wait_toast).
+_TOAST_WORDS = """([text, bad, kind]) => {
+  const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>
+    (e.dataset.kind === 'error') === bad && (kind === null || e.dataset.kind === kind)
+    && e.querySelector('.toast-message').textContent.includes(text));
+  if (!card) return null;
+  const one = (sel) => { const e = card.querySelector(sel); return e ? e.textContent : ''; };
+  return { message: one('.toast-message'), heading: one('.toast-title'), text: one('.toast-text'),
+    actions: [...card.querySelectorAll('.toast-action')].map((e) => e.textContent), kind: card.dataset.kind };
+}"""
 
 
 def wait_toast(page, text="", bad=False, kind=None, seconds=5):
     """Waits until a message at the page's foot says text, in its title or
     its text, an error where bad and none where not, and of kind where
-    given, and returns its title and text, read at the same look: a message
-    read goes by itself."""
-    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].find((e) =>"
-          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
-          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
-          " return card ? card.querySelector('.toast-message').textContent : null; })()")
-    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
+    given, and returns its words (ToastWords), read at the same look: a
+    message read goes by itself. The words are the page's text
+    (textContent), which a card has from the moment it is added: the card
+    need not be drawn, and a new one is not, for the first frames, or for as
+    long as the pointer holds another card back. Its cell is hidden then
+    (visibility: hidden, `waiting`), and what Playwright reads of it by what
+    is rendered (inner_text, is_visible) is nothing. A test that checks what
+    a message says takes its words from here, never by inner_text; one that
+    checks how it looks, its box, its colour or whether it shows, waits for
+    toasts_placed first."""
+    ok, got = settled(page, lambda: page.evaluate(_TOAST_WORDS, [text, bad, kind]), lambda g: g is not None, seconds)
     cards = "[...document.querySelectorAll('#toasts .toast-card:not(.leaving)')].map((e) => [e.dataset.kind, e.textContent])"
     assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
-    return got
+    return ToastWords(got["message"], got["heading"], got["text"], got["actions"], got["kind"])
 
 
 def show_toast(page, text, **opts):
@@ -3829,13 +4049,72 @@ def toast_look(page):
     card, the cards held, the oldest held preview, whether something moves and
     whether time counts, the column's height, "hide previews" (its place and
     whether it is off), whether the bar shows and whether less motion is asked
-    for (`less`, as the store follows the system's setting)."""
+    for (`less`, as the store follows the system's setting), and whether the pile
+    is open (`open`); each card too whether the app took it back while the pile
+    was open (`resolved`, which stays until the pile closes) and whether it is
+    flashing (`flash`: the second after a tap or the keyboard opened the pile by it)."""
     return page.evaluate("MassimoParts.toast.inspect()")
 
 
 def toast_card(page, text):
     """The look (toast_look) of the card whose text starts with text, None where there is none."""
     return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
+
+
+def motion(page, setting):
+    """The system's setting for motion, "reduce" or "no-preference", and the page's store has taken it (`less` of toast_look): the page hears of the
+    change by an event of the browser, in a frame of its own, which the paused clock does not run, so that what a test reads right after
+    emulate_media may be what it was before. Where the setting is what it was, no event comes and the store has it already."""
+    page.emulate_media(reduced_motion=setting)
+    assert wait_until(page, f"MassimoParts.toast.inspect().less === {'true' if setting == 'reduce' else 'false'}", 5), \
+        f"the page's store follows the setting {setting}: {toast_look(page)['less']}"
+
+
+def toast_open(page, want=True, seconds=5):
+    """Waits until the store says the pile of the messages is open (closed, with want False) and the column is drawn and placed there
+    (toasts_placed: its transitions and animations over, the card's flash of a second included), for seconds (scaled) at most, and returns
+    whether it was. The clock may be paused: the store's word is read, no time is waited for."""
+    return wait_until(page, f"MassimoParts.toast.inspect().open === {json.dumps(want)}", seconds) and toasts_placed(page, seconds)
+
+
+def toast_box(page, text):
+    """The box of the card whose text starts with text, once the column is placed (toasts_placed), None where there is none."""
+    assert toasts_placed(page, arrivals_wait=True), f"the column is placed before the box of {text!r} is read"
+    return page.locator(TOAST).filter(has_text=text).bounding_box()
+
+
+def click_in(page, box, fx=0.5, fy=0.5):
+    """A mouse click at fx, fy (shares of its width and height) of box, a bounding box: for what a locator's click would wait for the page's frames to
+    settle, which a paused clock does not run. Returns the point (x, y)."""
+    x, y = box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
+    page.mouse.click(x, y)
+    return x, y
+
+
+def touch_drag(page, x, y, dx=0, dy=0, steps=6, hold_ms=0, lift=True):
+    """A finger put down at x, y and dragged by dx, dy in steps moves, through the browser's own touch events (Input.dispatchTouchEvent): the
+    pointer events and the gestures follow as for a finger. hold_ms is run on the paused clock before the first move (a hold); with lift False
+    the finger stays down, and the call returns what lifts it (touch_lift). Returns None where lifted."""
+    cdp = page.context.new_cdp_session(page)
+
+    def at(kind, px, py):
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": px, "y": py, "id": 1}]})
+    at("touchStart", x, y)
+    if hold_ms:
+        page.clock.run_for(hold_ms)
+    for i in range(1, steps + 1):
+        at("touchMove", x + dx * i / steps, y + dy * i / steps)
+    if not lift:
+        return cdp
+    at("touchEnd", x + dx, y + dy)
+    cdp.detach()
+    return None
+
+
+def touch_lift(held):
+    """Lifts the finger that touch_drag left down (lift False): held is what it returned."""
+    held.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    held.detach()
 
 
 def toast_calm(page, seconds=3):
@@ -3854,6 +4133,31 @@ def toast_calm(page, seconds=3):
             return animations_done(page, "#toasts", seconds, but=".toast-clock")
         page.clock.run_for(100)
     return False
+
+
+def toast_stay(page, text, kind="error"):
+    """A message that stays until closed."""
+    show_toast(page, text, kind=kind, timeout=0)
+
+
+def toast_settle(page):
+    """Every message drawn and placed, and calm (the clock paused: it is run on until nothing moves)."""
+    assert wait_until(page, "MassimoParts.toast.inspect().counts.waiting === 0", 3), "no message waits"
+    assert toast_calm(page), "calm: nothing moves, nothing guarded"
+
+
+def toast_pile(page, *kinds, prefix="P", fold=True, end=""):
+    """Messages that stay, one of each of kinds, the first the pile's front card, the others previews over it, or with fold (more than one) put
+    into the pile by "hide previews"; each text is the prefix, its number, the kind and end; returns the texts in the order of the pile."""
+    texts = [f"{prefix}{i} {kind}{end}" for i, kind in enumerate(kinds)]
+    for text, kind in zip(texts, kinds):
+        toast_stay(page, text, kind)
+    toast_settle(page)
+    if fold and len(kinds) > 1:
+        page.locator(".toast-hide").click()
+        page.mouse.move(0, 0)
+        toast_settle(page)
+    return texts
 
 
 def toast_counted(page, text, limit_ms=20000, step=100):
@@ -4488,7 +4792,8 @@ _RULE_LINE = """(id) => {
   const next = row && row.nextElementSibling;
   if (!l) return {id: d, line: false};
   const use = l.querySelector('use');
-  return {id: d, line: true, role: l.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
+  const said = l.querySelector(':scope > .result-text');  // the line's role is its text's (result.tsx)
+  return {id: d, line: true, role: said.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
           invalid: f.getAttribute('aria-invalid'),
           height: Math.round(l.getBoundingClientRect().height), next: next ? Math.round(next.getBoundingClientRect().top) : null};
 }"""
