@@ -237,5 +237,12 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 		s.log.Info("second factor turned on", "user", u.Name, "at", "sign-in", "others_ended", req.EndOthers, "remote", ip)
 		s.tellFactor(u.ID, factorOn, nil)
 	}
-	return secondPassed{p: p, u: u, made: &done}, nil
+	second := p.passedBy
+	switch {
+	case in.Skip:
+		second = "skip"
+	case in.Secret != nil:
+		second = "setup"
+	}
+	return secondPassed{p: p, u: u, made: &done, second: second}, nil
 }

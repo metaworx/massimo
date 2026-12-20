@@ -454,7 +454,10 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       if (s.reason === "duty_cycle") return t("log.sum.holdDuty", { duty: num(s.duty_pct), until: s.until ? fmtTimeOfDay(new Date(s.until)) : "–" });
       return t("log.sum.holdSlots", { slots: num(s.free_slots), wait: num(s.wait_s) });
     case "login":
+      if (s.second) return t("log.sum.loginSecond", { user: s.user || "–", remote: s.remote || "–", second: signInWord("log.second.", s.second) });
       return t("log.sum.login", { user: s.user || "–", remote: s.remote || "–" });
+    case "login_pending":
+      return t("log.sum.loginPending", { user: s.user || "–", remote: s.remote || "–", step: signInWord("log.step.", s.step) });
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
     case "second_factor_reset":
@@ -749,6 +752,14 @@ function logOwnText(line: LogLine): string {
   if (line.state) return logStateText(line.state);
   if (line.cube) return t(line.kind === "cube_gone" ? "log.sum.cubeGone" : "discover.log", { serial: line.cube.serial, address: line.cube.address || "–" });
   return line.text;
+}
+
+/** signInWord is the words of a step a sign-in waits for, or of how its factor passed, under prefix; the name as the server wrote it where the page has no words for it. */
+function signInWord(prefix: string, name: string | undefined): string {
+  if (!name) return "–";
+  const key = prefix + name;
+  const s = t(key);
+  return s === key ? name : s;
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

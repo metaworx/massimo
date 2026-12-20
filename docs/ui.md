@@ -2272,6 +2272,11 @@ The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
 The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
+a sign-in that waits for its second step is a **sign-in waiting** line
+("anna signed in from 192.0.2.7, waiting for the app's code"), and the line
+of one that ends says how its factor passed ("…, with a recovery code"),
+which a sign-in without a second step does not;
+a sign-in waiting is no alert;
 a failed sign-in is also an open alert of a holder of `users` or `guests`
 who may settle it (below).
 A line of a command has a button, **command 42**,
