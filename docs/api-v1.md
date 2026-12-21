@@ -4333,14 +4333,21 @@ The keep-alive stays the check for what a write changes.
 The stream carries the user's own `notification` events (Block 11), which the
 Cube's stream, closed to a scoped user, carried: of the kinds `window_open`,
 `battery_low`, `battery_weak`, `device_error`, `frost` and `device_stale`, for
-a room the stream holds, and the user's own account's `second_factor`,
-once whichever Cubes are open.
-Every other kind (`cube_offline`, `cube_online`, `paired`, `cube_found`,
+a room the stream holds, the user's own account's `second_factor`,
+once whichever Cubes are open, and `cube_offline` and `cube_online` (D63-B) of
+a Cube that holds a room of the user's scope (its own rooms, never a Cube the
+scope does not reach), so that a guest learns its heating is out of reach:
+each comes once on the stream of an apartment that holds a room on that Cube,
+and never on one that holds none there.
+Every other kind (`paired`, `cube_found`,
 `update`, `server_backup_failed`, and any added later) is not told to a scoped
 user, as one of a room outside its scope is not.
 The notification has no `cube` or `serial`, and the names of its device and
 room are their labels in the caller's language, else the Cube's own name, as
 the scoped view's `name`.
+A `cube_offline` or `cube_online` that names no Cube is shown as the heating's
+(the page's and the push's text: "Heating out of reach", "Heating back"),
+not as a Cube's.
 A user with two current apartments gets the rooms of the apartment the stream
 is of; those of the other come by push.
 An unscoped user's apartment stream carries none: its Cube's stream does.
@@ -4958,7 +4965,9 @@ A scoped user may hold a subscription (`notifications` is kept).
 Push is filtered by its scope at each send, by the scope as it is then, so that
 a stay that ends between two sends takes the second: it is sent only the
 notifications of the kinds the apartment's stream lists, of a room in its
-scope, and its own account's, and the message has no `cube` or `serial`,
+scope, a Cube offline or back for a Cube that holds a room of its scope (by the
+rooms the store has, so that a Cube not reached since the server started is
+told too), and its own account's, and the message has no `cube` or `serial`,
 and the labels of its device and room.
 
 The server decides from the Cubes' events what to tell each user with a push subscription,
@@ -4998,7 +5007,7 @@ keep the default:
 | Kind | Told when | Default |
 |---|---|---|
 | `cube_offline` | the Cube disconnected and is not back within `after_min` | on, 10 min |
-| `cube_online` | the Cube is back after a `cube_offline` was told | on |
+| `cube_online` | the Cube is back after a `cube_offline` was told (the memory is per user, whatever its scope dropped: a scoped user whose stay began during the outage can be told `cube_online` without having been told `cube_offline`) | on |
 | `window_open` | a window opened and is still open after `after_min` | on, 30 min |
 | `battery_low` | a device's battery flag held for 15 minutes: change the batteries (its `battery` `low`) | on |
 | `battery_weak` | a device's battery flag seen, as under the valve motor's load, and still weak after 15 minutes (its `battery` `weak`); once until a long valve move goes by without it | on |
@@ -5069,7 +5078,8 @@ with a VAPID token (RFC 8292) signed by the server's key for the push service's 
 valid for 12 hours, its subject the box's node, `urn:uuid:<node_id>`.
 The request asks the push service to keep it a day (`TTL: 86400`),
 says `Urgency: high` for `frost` and `cube_offline`, `normal` for the rest,
-and `Topic: <kind>-<device or Cube>`,
+and `Topic: <kind>-<device or Cube>`
+(`<kind>` alone for a scoped user's Cube offline or back, which names no Cube),
 so that a newer one replaces one not delivered yet.
 A `2xx` is delivered and sets the subscription's `last_ok_at`;
 `404` and `410` remove the subscription;

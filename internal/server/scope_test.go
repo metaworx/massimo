@@ -736,7 +736,7 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	}
 	anna, bob := r.user(t, "anna", "pusher", 0), r.user(t, "bob", "pusher", 0)
 	r.stay(t, "casa", anna.Name, -1, fh(1))
-	failed, offline := notify.KindServerBackupFailed, notify.KindCubeOffline
+	failed, offline, paired := notify.KindServerBackupFailed, notify.KindCubeOffline, notify.KindPaired
 	for _, c := range []struct {
 		who  store.User
 		kind string
@@ -773,7 +773,7 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	bmark, amark := bStream.Mark(), aStream.Mark()
 	n := func(kind string) notify.Notification {
 		room := 1
-		if kind == offline {
+		if kind == offline || kind == paired {
 			room = 0 // a Cube's: of no room
 		}
 		return notify.Notification{Kind: kind, Cube: "KEQ0000100", Room: room, Values: map[string]any{"step": "x"}, Time: r.clock.Now(), URL: "/"}
@@ -781,7 +781,8 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	kept := notify.KindWindowOpen
 	r.s.deliverNotification(anna.ID, n(failed))  // a kind the scope drops
 	r.s.deliverNotification(bob.ID, n(failed))   // bob's role holds it
-	r.s.deliverNotification(anna.ID, n(offline)) // no room: not told (AP Apartments v1.5, Block 11)
+	r.s.deliverNotification(anna.ID, n(paired))  // a kind of no room, and no Cube kind: not told
+	r.s.deliverNotification(anna.ID, n(offline)) // a Cube that holds her rooms: told (AP Apartments v1.5, Block 11, D63-B)
 	r.s.deliverNotification(anna.ID, n(kept))
 	bStream.Await(t, bmark, "bob's notification", testkit.Kind("notification"))
 	if n := bStream.Count(bmark, testkit.Kind("notification")); n != 1 {
@@ -795,11 +796,11 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	for _, e := range aStream.Since(amark, testkit.Kind("notification")) {
 		told = append(told, notificationOf(e).Kind)
 	}
-	if !slices.Equal(told, []string{kept}) {
-		t.Errorf("anna's apartment stream was told %v, want the kept kind alone", told)
+	if !slices.Equal(told, []string{offline, kept}) {
+		t.Errorf("anna's apartment stream was told %v, want the Cube's kind and the kept kind", told)
 	}
-	if r.s.scopeToldTo(t.Context(), anna.ID, n(offline)) || !r.s.scopeToldTo(t.Context(), bob.ID, n(offline)) {
-		t.Error("a Cube's notification: anna is told, or bob is not")
+	if r.s.scopeToldTo(t.Context(), anna.ID, n(paired)) || !r.s.scopeToldTo(t.Context(), bob.ID, n(paired)) || !r.s.scopeToldTo(t.Context(), anna.ID, n(offline)) {
+		t.Error("a Cube's notification: anna is told a kind that is not hers, or bob is not, or anna is not told a Cube offline")
 	}
 	// a scope that is not read tells nobody
 	r.failWith(errors.New("disk gone"))

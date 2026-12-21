@@ -36,9 +36,10 @@ NAME = "<b>Casa</b>"  # a name that looks like a tag
 GIVEN_MS = 5000  # a time a caller gives
 
 
-def notify(page, kind, at, cube="KEQ0000001", **values):
-    """A notification as the page takes one from its stream."""
-    page.evaluate("(n) => notifyToast(n)", {"kind": kind, "cube": cube, "device": "0a0101", "time": at, "values": values})
+def notify(page, kind, at, cube="KEQ0000001", part=None, **values):
+    """A notification as the page takes one from its stream: part the keyed
+    part of its Cube on an apartment's stream, where the notification names none."""
+    page.evaluate("([n, part]) => notifyToast(n, part)", [{"kind": kind, "cube": cube, "device": "0a0101", "time": at, "values": values}, part])
 
 
 @pytest.mark.clock
@@ -409,6 +410,73 @@ def another_cube(page, listed):
 
 def read_cubes(page):
     page.evaluate("async () => { await loadCubes().catch(() => {}); }")
+
+
+@pytest.mark.clock
+def test_a_cube_offline_without_a_cube_names_the_heating(page):
+    """A "Cube offline" or "Cube back" that names no Cube, a scoped user's
+    (AP Apartments v1.5, Block 11, D63-B), says "the heating" in the page's
+    language, with no Cube, serial or empty place, and a Cube's own text keeps
+    naming its Cube; the six languages have the four texts, none naming a
+    Cube, as the JSON tables hold them (the service worker takes the same
+    notifyText with its own lookup, which this test does not run)."""
+    pause_clock(page)
+    for kind, values, key in (("cube_offline", {"minutes": 10}, "notify.cube_offline.scoped"), ("cube_online", {"down_minutes": 12}, "notify.cube_online.scoped")):
+        got = page.evaluate("(n) => notifyText(n, t, fmtNum)", {"kind": kind, "device": "", "time": "2026-01-01T10:00:00Z", "values": values})
+        assert got["title"] == page.evaluate("(k) => t(k)", key + ".title"), f"{kind}: the title is the heating's"
+        assert got["title"] != page.evaluate("(k) => t(k)", key.replace(".scoped", "") + ".title"), f"{kind}: not the Cube's title"
+        assert "{" not in got["body"] and "undefined" not in got["body"] and "KEQ" not in got["body"], f"{kind}: a broken text {got}"
+        assert not got["body"].startswith(" "), f"{kind}: an empty place at its start {got}"
+        named = page.evaluate("(n) => notifyText(n, t, fmtNum)", {"kind": kind, "cube": "KEQ0000001", "time": "2026-01-01T10:00:00Z", "values": values})
+        assert "KEQ0000001" in named["body"], f"{kind}: a Cube's own text names its Cube: {named}"
+    notify(page, "cube_offline", "2026-01-01T10:00:01Z", cube="", minutes=10)
+    wait_toast(page, page.evaluate("t('notify.cube_offline.scoped.title')"), kind="warning")
+    for lang in ("en", "de", "fr", "it", "nl", "pl"):
+        texts = page.evaluate("(l) => fetch('ui/i18n/' + l + '.json').then((r) => r.json()).then((d) => ['cube_offline', 'cube_online'].flatMap((k) => [d['notify.' + k + '.scoped.title'], d['notify.' + k + '.scoped.body']]))", lang)
+        assert all(texts), f"{lang}: the four texts of the heating: {texts}"
+        assert all("{cube}" not in x and "{serial}" not in x and "Cube" not in x for x in texts), f"{lang}: a text names the Cube: {texts}"
+        assert "{minutes}" in texts[1] and "{down}" in texts[3], f"{lang}: the minutes: {texts}"
+
+
+@pytest.mark.clock
+def test_a_guests_heating_out_of_reach_stays_until_it_is_back(page):
+    """A scoped user's "Heating out of reach", from its apartment's stream,
+    stays under the Cube's part past any time and goes on the part's "Heating
+    back", not on that of another part; the push's copy, which has no part,
+    makes none beside it, coming after the stream's or before (the stream's
+    then takes the place of the push's, which goes by itself), and its "back"
+    takes it away as well, before or after the stream's."""
+    pause_clock(page)
+    one = lambda: page.locator(TOAST).count()
+    notify(page, "cube_offline", "2026-01-01T10:00:00Z", cube="", part="p1", minutes=10)
+    wait_toast(page, page.evaluate("t('notify.cube_offline.scoped.title')"), kind="warning")
+    notify(page, "cube_offline", "2026-01-01T10:00:00Z", cube="", minutes=10)  # the push's copy after
+    assert one() == 1, "the push's copy makes no second message"
+    page.clock.run_for(120000)
+    assert one() == 1, "it stays while its heating is away"
+    notify(page, "cube_online", "2026-01-01T10:05:00Z", cube="", part="p2", down_minutes=5)
+    wait_toast(page, page.evaluate("t('notify.cube_online.scoped.title')"), kind="success")
+    page.clock.run_for(60000)
+    page.clock.run_for(60000)
+    assert one() == 1, "another part's back takes nothing away, its own message gone by itself"
+    notify(page, "cube_online", "2026-01-01T11:00:00Z", cube="", part="p1", down_minutes=60)
+    wait_toast(page, page.evaluate("t('notify.cube_online.scoped.title')"), kind="success")
+    assert page.locator(TOAST).count() == 1, "the offline message goes with its part's back"
+    page.clock.run_for(60000)
+    page.clock.run_for(60000)
+    # the push's copy first, then the stream's: one message, which stays
+    notify(page, "cube_offline", "2026-01-01T12:00:00Z", cube="", minutes=10)
+    assert one() == 1, "the push's copy shows a message"
+    notify(page, "cube_offline", "2026-01-01T12:00:00Z", cube="", part="p1", minutes=10)
+    page.clock.run_for(120000)
+    assert one() == 1, "the stream's copy takes the push's place, once, and it stays"
+    # the push's "back" first, then the stream's: it goes with the stream's
+    notify(page, "cube_online", "2026-01-01T13:00:00Z", cube="", down_minutes=60)
+    notify(page, "cube_online", "2026-01-01T13:00:00Z", cube="", part="p1", down_minutes=60)
+    wait_toast(page, page.evaluate("t('notify.cube_online.scoped.title')"), kind="success")
+    page.clock.run_for(60000)
+    page.clock.run_for(60000)
+    assert toast_gone(page), "the offline message went with the part's back, whichever copy came first"
 
 
 @pytest.mark.clock

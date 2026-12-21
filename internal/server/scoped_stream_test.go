@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -257,7 +258,7 @@ func kindsOf(ns []notify.Notification) string {
 
 // The apartment's stream carries the user's own notifications of its rooms,
 // of the kinds a scoped user is told (scopedKinds, and second_factor): one of
-// a room outside the scope, one of no room (a Cube offline), one of a kind that
+// a room outside the scope, one of a Cube that holds none of her rooms, one of a kind that
 // is dropped, and another user's are not sent; the Cube's serial and the
 // device's are left out; one of the user's own account comes once, though two
 // Cubes are open; an unscoped user's apartment stream carries none; and what
@@ -286,9 +287,11 @@ func TestScopedStreamCarriesItsOwnNotifications(t *testing.T) {
 	d := v.s.deliverNotification
 	d(gina.ID, n(notify.KindWindowOpen, "KEQ0000100", 2))  // a room of the other apartment, in gina's scope: not on casa's stream
 	d(gina.ID, n(notify.KindWindowOpen, "KEQ0000300", 1))  // a room that is in no apartment of hers
-	d(gina.ID, n(notify.KindCubeOffline, "KEQ0000100", 0)) // no room
+	d(gina.ID, n(notify.KindCubeOffline, "KEQ0000100", 0)) // a Cube that holds a room of hers: told, once (D63-B)
+	d(gina.ID, n(notify.KindCubeOffline, "KEQ0000400", 0)) // the dark Cube holds a room of her other apartment: told, not on casa's stream
+	d(gina.ID, n(notify.KindCubeOffline, "KEQ0000500", 0)) // a Cube the server does not serve: not told
 	d(gina.ID, n(notify.KindPaired, "KEQ0000100", 1))      // a kind that is not told, of a room of the scope
-	d(gina.ID, n(notify.KindCubeOnline, "KEQ0000100", 1))  // the same: only the list of kinds drops it
+	d(gina.ID, n(notify.KindCubeOnline, "KEQ0000300", 0))  // the second Cube holds a room of hers too: told
 	d(gina.ID, n(notify.KindUpdate, "", 0))                // a kind that names no room
 	d(gina.ID, n(notify.KindServerBackupFailed, "", 0))    // a kind its role lacks the capability for
 	d(otto.ID, n(notify.KindWindowOpen, "KEQ0000100", 1))  // another user's
@@ -301,7 +304,7 @@ func TestScopedStreamCarriesItsOwnNotifications(t *testing.T) {
 	})
 	v.keepAlive("after the deliveries", []eventStream{w, kw}, nil)
 	got := notificationsOf(w, c)
-	if want := "second_factor window_open frost"; kindsOf(got) != want {
+	if want := "cube_offline cube_online second_factor window_open frost"; kindsOf(got) != want {
 		t.Errorf("the kinds told %s, want %s", kindsOf(got), want)
 	}
 	for _, g := range got {
@@ -319,8 +322,8 @@ func TestScopedStreamCarriesItsOwnNotifications(t *testing.T) {
 	for _, l := range logs.Since(0, func(r testkit.Record) bool { return r.Msg == "notification" && r.Attrs["user"] == gina.Name }) {
 		told = append(told, l.Attrs["kind"])
 	}
-	// the first is the room of her other apartment, told by push and not on casa's stream
-	if want := "window_open second_factor window_open frost"; strings.Join(told, " ") != want {
+	// the first is the room of her other apartment, and the second cube_offline the dark Cube's, her other apartment's: told by push and not on casa's stream
+	if want := "window_open cube_offline cube_offline cube_online second_factor window_open frost"; strings.Join(told, " ") != want {
 		t.Errorf("the notification lines of gina: %v, want %s", told, want)
 	}
 }
@@ -344,12 +347,12 @@ func TestPushFollowsTheScopeAtEachSend(t *testing.T) {
 		Values: map[string]any{"minutes": 5}, Time: clock.Now(), URL: "/"}
 	theirs := mine
 	theirs.Room = 2 // a room of another apartment
-	offline := mine
-	offline.Kind, offline.Room = notify.KindCubeOffline, 0
+	paired := mine
+	paired.Kind, paired.Room = notify.KindPaired, 0 // a Cube's, and no kind of hers
 	if !v.s.admitPush(t.Context(), subs[0], mine) {
 		t.Error("the first send, in the stay, is refused")
 	}
-	if v.s.admitPush(t.Context(), subs[0], theirs) || v.s.admitPush(t.Context(), subs[0], offline) {
+	if v.s.admitPush(t.Context(), subs[0], theirs) || v.s.admitPush(t.Context(), subs[0], paired) {
 		t.Error("a room outside the scope, or a Cube's notification, is sent")
 	}
 	v.s.deliverNotification(gina.ID, theirs)
@@ -412,11 +415,143 @@ func TestScopedNotificationsCarryTheLabels(t *testing.T) {
 	}
 }
 
+// cubeLevel is a Cube-level notification as the rules make it: the Cube, no room
+// and no device, with the minutes and the Cube's own serial in the fields a
+// scoped user's copy must lose.
+func cubeLevel(kind, cube string, at time.Time) notify.Notification {
+	return notify.Notification{Kind: kind, Cube: cube, Serial: "MEQ0000001", Values: map[string]any{"minutes": 10}, Time: at, URL: "/"}
+}
+
+// A Cube offline or back is told to a scoped user for a Cube that holds a room
+// of its scope, shaped without the Cube and its serial, in push and for the
+// user's other deliverers as on the stream; for a Cube that holds none, and
+// once the stay has ended, it is not (AP Apartments v1.5, Block 11, D63-B).
+// The scope's own rooms decide, as the store has them, not as the Cube has sent
+// them since the server started: otto stays in another apartment, whose rooms
+// are on the first Cube and on the dark one, which never connected; the second
+// Cube holds none of them.
+func TestCubeKindsAreToldForACubeHoldingARoom(t *testing.T) {
+	t.Parallel()
+	v, clock, gina, key := scopedStreamRig(t)
+	otto, _ := v.guest(t, "otto", lodgerN, 0)
+	v.stayBetween(t, clock, "other", otto.Name, -1, 1)
+	at := func(kind, cube string) notify.Notification { return cubeLevel(kind, cube, clock.Now()) }
+	for _, c := range []struct {
+		who  store.User
+		kind string
+		cube string
+		want bool
+	}{
+		{gina, notify.KindCubeOffline, "KEQ0000100", true}, {gina, notify.KindCubeOnline, "KEQ0000300", true},
+		{gina, notify.KindCubeOffline, "KEQ0000400", false}, {gina, notify.KindCubeOffline, "KEQ0000900", false},
+		{otto, notify.KindCubeOffline, "KEQ0000100", true}, {otto, notify.KindCubeOffline, "KEQ0000300", false},
+		{otto, notify.KindCubeOffline, "KEQ0000400", true},
+		{gina, notify.KindCubeFound, "KEQ0000100", false}, {gina, notify.KindUpdate, "KEQ0000100", false},
+	} {
+		if got := v.s.scopeToldTo(t.Context(), c.who.ID, at(c.kind, c.cube)); got != c.want {
+			t.Errorf("%s told %s of %s: %v, want %v", c.who.Name, c.kind, c.cube, got, c.want)
+		}
+	}
+	svc := pushService(t, v.ts)
+	if code, text := callAPI(t, v.ts, "POST", "/api/v1/me/push", key, svc.Subscription("/send/gina", "phone")); code != 201 {
+		t.Fatalf("subscribe: %d %s", code, text)
+	}
+	subs, err := v.st.PushSubscriptions(t.Context(), gina.ID)
+	if err != nil || len(subs) != 1 {
+		t.Fatalf("subscriptions: %v %v", subs, err)
+	}
+	if n, ok := v.s.admitShaped(t.Context(), subs[0], at(notify.KindCubeOffline, "KEQ0000100")); !ok || n.Cube != "" || n.Serial != "" || n.Values["minutes"] != 10 {
+		t.Errorf("a Cube offline by push: %+v %v", n, ok)
+	}
+	if v.s.admitPush(t.Context(), subs[0], at(notify.KindCubeOffline, "KEQ0000900")) {
+		t.Error("a Cube that is not served is sent by push")
+	}
+	clock.Add(2 * time.Hour)
+	if v.s.admitPush(t.Context(), subs[0], at(notify.KindCubeOffline, "KEQ0000100")) {
+		t.Error("a Cube offline is sent by push after the stay's end")
+	}
+}
+
+// A user in two apartments that hold rooms on one Cube gets a Cube offline once
+// on each stream, that of each apartment: the Cube's subscriber of a stream
+// carries it, and never on a stream whose apartment has no room on that Cube
+// (the second Cube's, here, on the other apartment's stream); a Cube the server
+// has not reached since it started (the dark one, whose room "other" holds) is
+// told as any, the rooms being the store's; the Cube and its serial are stripped (AP Apartments v1.5, Block 11, D63-B).
+func TestCubeKindComesOncePerStream(t *testing.T) {
+	t.Parallel()
+	v, clock, gina, key := scopedStreamRig(t)
+	v.stayBetween(t, clock, "other", gina.Name, -1, 1)
+	casa := v.openApt(t, key, "", "")
+	other := openAptStream(t, v.ts, "other", key, "", "")
+	v.keepAlive("both streams are open", []eventStream{casa, other}, nil)
+	at := func(kind, cube string) notify.Notification { return cubeLevel(kind, cube, clock.Now()) }
+	dark := at(notify.KindCubeOffline, "KEQ0000400") // never connected since the server started; "other" holds a room on it
+	dark.Values = map[string]any{"minutes": 20}
+	v.s.deliverNotification(gina.ID, dark)
+	v.s.deliverNotification(gina.ID, at(notify.KindCubeOffline, "KEQ0000100"))
+	v.s.deliverNotification(gina.ID, at(notify.KindCubeOnline, "KEQ0000300"))
+	v.keepAlive("after the deliveries", []eventStream{casa, other}, nil)
+	if got := kindsOf(notificationsOf(casa, 0)); got != "cube_offline cube_online" {
+		t.Errorf("casa's stream was told %q, want each once", got)
+	}
+	// the other apartment's stream: the dark Cube's, whose rooms the server has
+	// not learned (the store has them), and the first Cube's, once each
+	var minutes []any
+	for _, n := range notificationsOf(other, 0) {
+		minutes = append(minutes, n.Values["minutes"])
+	}
+	if got := kindsOf(notificationsOf(other, 0)); got != "cube_offline cube_offline" || len(minutes) != 2 || !slices.Contains(minutes, any(20.0)) || !slices.Contains(minutes, any(10.0)) {
+		t.Errorf("the other apartment's stream was told %q %v, want the dark Cube's and the first Cube's, once each", got, minutes)
+	}
+	for _, n := range append(notificationsOf(casa, 0), notificationsOf(other, 0)...) {
+		if n.Cube != "" || n.Serial != "" {
+			t.Errorf("a Cube's notification names the Cube or the serial: %+v", n)
+		}
+	}
+}
+
+// A Cube offline goes to a stream by the store's rooms of its apartment on that
+// Cube, not by the rooms the Cube has sent: casa's room numbers on the first
+// Cube, dropped by a metadata event, leave the stream's held rooms empty until
+// its keep-alive ends it, and the notification of that Cube still comes on it,
+// once, as the apartment's rooms are there (AP Apartments v1.5, Block 11, D63-B).
+func TestCubeKindRoutesByTheStoresRooms(t *testing.T) {
+	t.Parallel()
+	v, clock, gina, key := scopedStreamRig(t)
+	v.stayBetween(t, clock, "other", gina.Name, -1, 1)
+	casa := v.openApt(t, key, "", "")
+	other := openAptStream(t, v.ts, "other", key, "", "")
+	v.keepAlive("open", []eventStream{casa, other}, nil)
+	v.rt.vwt.mu.Lock()
+	delete(v.rt.vwt.info, 1)
+	delete(v.rt.vwt.info, 3)
+	v.rt.vwt.mu.Unlock()
+	v.rt.send(event{Kind: "metadata", Source: "cube", Time: clock.Now()})
+	testkit.Eventually(t, "casa's subscriber of the first Cube holds no room", func() bool {
+		v.rt.subsMu.Lock()
+		defer v.rt.subsMu.Unlock()
+		for _, sub := range v.rt.subs {
+			if sub.rooms != nil && len(sub.rooms) == 0 && len(sub.uids) > 0 {
+				return true
+			}
+		}
+		return false
+	})
+	v.s.deliverNotification(gina.ID, cubeLevel(notify.KindCubeOffline, "KEQ0000100", clock.Now()))
+	v.keepAlive("after", []eventStream{casa, other}, nil)
+	if got := kindsOf(notificationsOf(casa, 0)); got != "cube_offline" {
+		t.Errorf("casa's stream, whose rooms on the first Cube the Cube has not sent, was told %q, want it once", got)
+	}
+}
+
 // A subscription made through an integration for a user linked to a scoped
 // user is sent by the chain's scope, read at the send (admitPush, the
-// integration's branch): a room of the scope with the Cube's serial left out, a
-// room outside it and a Cube's notification not at all, and once the stay has
-// ended no room, with the user's own account's second_factor still sent.
+// integration's branch): a room of the scope, and a Cube offline of a Cube that
+// holds one, with the Cube's serial left out; a room outside it, a Cube that
+// holds none of its rooms and a kind that is not hers not at all; and once the
+// stay has ended no room and no Cube, with the user's own account's
+// second_factor still sent.
 func TestPushThroughAnIntegrationFollowsTheChainsScope(t *testing.T) {
 	t.Parallel()
 	v, clock, _, _ := scopedStreamRig(t)
@@ -432,17 +567,25 @@ func TestPushThroughAnIntegrationFollowsTheChainsScope(t *testing.T) {
 	}
 	sub := subs[0]
 	room := notify.Notification{Kind: notify.KindWindowOpen, Cube: "KEQ0000100", Room: 1, Serial: "MEQ0000001", Time: clock.Now(), URL: "/"}
-	theirs, offline := room, room
+	theirs, paired := room, room
 	theirs.Room = 2
-	offline.Kind, offline.Room = notify.KindCubeOffline, 0
+	paired.Kind, paired.Room = notify.KindPaired, 0 // a Cube's, and no kind of hers
 	second := notify.Notification{Kind: notify.KindSecondFactor, Time: clock.Now(), URL: "/"}
 	if n, ok := v.s.admitShaped(t.Context(), sub, room); !ok || n.Serial != "" || n.Cube != "" {
 		t.Errorf("a room of the scope through the integration: %+v %v", n, ok)
 	}
-	if v.s.admitPush(t.Context(), sub, theirs) || v.s.admitPush(t.Context(), sub, offline) {
-		t.Error("a room outside the scope, or a Cube's notification, is sent through the integration")
+	offline := cubeLevel(notify.KindCubeOffline, "KEQ0000100", clock.Now())
+	if n, ok := v.s.admitShaped(t.Context(), sub, offline); !ok || n.Serial != "" || n.Cube != "" || n.Values["minutes"] != 10 {
+		t.Errorf("a Cube holding a room of the scope through the integration: %+v %v", n, ok)
+	}
+	if v.s.admitPush(t.Context(), sub, theirs) || v.s.admitPush(t.Context(), sub, paired) ||
+		v.s.admitPush(t.Context(), sub, cubeLevel(notify.KindCubeOffline, "KEQ0000400", clock.Now())) {
+		t.Error("a room outside the scope, a Cube that holds none of its rooms, or a kind that is not hers, is sent through the integration")
 	}
 	clock.Add(2 * time.Hour)
+	if v.s.admitPush(t.Context(), sub, offline) {
+		t.Error("a Cube offline is sent through the integration after the stay ended")
+	}
 	if v.s.admitPush(t.Context(), sub, room) {
 		t.Error("a room notification is sent through the integration after the stay ended")
 	}
@@ -492,8 +635,8 @@ func TestChainScopedStreamIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	w.Await(t, c, "frost", func(e testkit.Event) bool {
 		return e.Kind == "notification" && notificationOf(e).Kind == notify.KindFrost
 	})
-	if got := kindsOf(notificationsOf(w, c)); got != "frost" {
-		t.Errorf("the kinds told on a chain-scoped stream: %q, want frost", got)
+	if got := kindsOf(notificationsOf(w, c)); got != "cube_offline frost" {
+		t.Errorf("the kinds told on a chain-scoped stream: %q, want cube_offline frost", got)
 	}
 }
 
@@ -575,24 +718,37 @@ func TestDeliverersGetOnlyWhatTheScopeKeeps(t *testing.T) {
 	at := func(kind string, room int, device string) notify.Notification {
 		return notify.Notification{Kind: kind, Cube: "KEQ0000100", Room: room, Device: device, DeviceName: "Raw device", Serial: "MEQ0000001", Time: clock.Now(), URL: "/"}
 	}
-	v.s.deliverNotification(gina.ID, at(notify.KindWindowOpen, 2, "out"))  // outside the scope
-	v.s.deliverNotification(gina.ID, at(notify.KindCubeOffline, 0, "off")) // no room
+	v.s.deliverNotification(gina.ID, at(notify.KindWindowOpen, 2, "out"))                          // outside the scope
+	v.s.deliverNotification(gina.ID, at(notify.KindPaired, 0, "off"))                              // a kind that is not told
+	v.s.deliverNotification(gina.ID, cubeLevel(notify.KindCubeOffline, "KEQ0000100", clock.Now())) // a Cube that holds a room of hers (D63-B), as a real one: no device or names
 	v.s.deliverNotification(gina.ID, at(notify.KindWindowOpen, 1, dev.RFAddress))
 	lines := logs.Since(0, func(r testkit.Record) bool { return r.Msg == "notification" })
-	if len(lines) != 1 || lines[0].Attrs["kind"] != notify.KindWindowOpen {
+	if len(lines) != 2 || lines[0].Attrs["kind"] != notify.KindCubeOffline || lines[1].Attrs["kind"] != notify.KindWindowOpen {
 		t.Errorf("the notification lines, written before any deliverer is started: %+v", lines)
 	}
 	testkit.Eventually(t, "the deliverer", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return len(got) >= 1
+		return len(got) >= 2
 	})
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 1 || got[0].Kind != notify.KindWindowOpen || got[0].Device != dev.RFAddress {
-		t.Fatalf("the deliverer got %+v, want the room of the scope alone", got)
+	if len(got) != 2 {
+		t.Fatalf("the deliverer got %+v, want the Cube's and the room of the scope alone", got)
 	}
-	if n := got[0]; n.Cube != "" || n.Serial != "" || n.DeviceName != "Bedside" {
-		t.Errorf("the deliverer's notification names the Cube or the serial, or not the label: %+v", n)
+	slices.SortFunc(got, func(a, b notify.Notification) int { return strings.Compare(a.Kind, b.Kind) })
+	if got[0].Kind != notify.KindCubeOffline || got[1].Kind != notify.KindWindowOpen || got[1].Device != dev.RFAddress {
+		t.Fatalf("the deliverer got %+v, want the Cube's and the room of the scope alone", got)
+	}
+	for _, n := range got {
+		if n.Cube != "" || n.Serial != "" {
+			t.Errorf("the deliverer's notification names the Cube or the serial: %+v", n)
+		}
+	}
+	if got[1].DeviceName != "Bedside" {
+		t.Errorf("the deliverer's device name: %q, want the label", got[1].DeviceName)
+	}
+	if got[0].DeviceName != "" || got[0].RoomName != "" || got[0].Device != "" {
+		t.Errorf("the deliverer's Cube offline names a device or a room: %+v", got[0])
 	}
 }

@@ -1970,7 +1970,11 @@ async function connectCubeEvents() {
   on("restore_done", logged((data) => MassimoParts.backups.restoreEvent(data)));
   // A notification for the signed-in user, about any Cube, which only that
   // user's streams get: a toast, not a line of the log (notify.js).
-  on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
+  // its Cube offline stays under the part of the Cube (the event's cube), which names none (notifyToast)
+  on("notification", (ev) => {
+    const data = JSON.parse(ev.data);
+    notifyToast(data.notification, data.cube);
+  });
   // The log's other kinds (ui/src/log/kinds.ts): the server's own lines, a
   // Cube's address and its leaving the LAN, the changes, for the log, and
   // for the parts that follow the server while their page is shown

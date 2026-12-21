@@ -919,6 +919,11 @@ type event struct {
 	// inRoom is the room the event resolves to (markRoom), which an
 	// apartment's stream shows it by; 0 for none, the Cube's own events.
 	inRoom uint8
+	// ofCube is a Cube-level notification (a Cube offline or back) of the
+	// Cube whose runtime marked it, which an apartment's stream shows to
+	// that Cube's subscriber where it holds a room (AP Apartments v1.5,
+	// Block 11, D63-B).
+	ofCube bool
 	// part is the keyed part of the Cube whose event it is, set as an
 	// apartment's stream is handed it (subscriber.stamp), for its writer.
 	part string

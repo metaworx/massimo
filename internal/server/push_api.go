@@ -30,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -627,34 +628,74 @@ func (s *Server) admitShaped(ctx context.Context, sub store.PushSubscription, n 
 // scopedKinds are the kinds of notification a scoped user is told, those that
 // name a device or a room (AP Apartments v1.5, Block 11, items 3 and 5): of a
 // room in its scope alone. The user's own account's second_factor is told too,
-// which names no room. Every other kind (a Cube offline or back, a device
-// paired or found, a release, a backup), and any kind added later, is dropped:
-// they name the house, not a room of the scope.
+// which names no room, and a Cube offline or back (cubeKinds, D63-B) for a
+// Cube that holds a room of the scope. Every other kind (a device paired or
+// found, a release, a backup), and any kind added later, is dropped: they name
+// the house, not a room of the scope.
 var scopedKinds = map[string]bool{
 	notify.KindWindowOpen: true, notify.KindBatteryLow: true, notify.KindBatteryWeak: true,
 	notify.KindDeviceError: true, notify.KindFrost: true, notify.KindDeviceStale: true,
 }
 
+// cubeKinds are the kinds of notification that name a Cube and no room, a
+// scoped user being told them for a Cube that holds a room of its scope (AP
+// Apartments v1.5, Block 11, D63-B).
+var cubeKinds = map[string]bool{notify.KindCubeOffline: true, notify.KindCubeOnline: true}
+
 // scopeTold reports whether a notification goes to a user with the scope
 // sc: any to an unscoped one; to a scoped one only of a kind in scopedKinds
 // of a room of its scope, found by its Cube's serial and the room's number or
-// its device's, and second_factor. It is the one place the policy lives.
+// its device's; cubeKinds of a Cube that holds a room of its scope (D63-B);
+// and second_factor. It is the one place the policy lives.
 func (s *Server) scopeTold(sc *store.Scope, n notify.Notification) bool {
 	if sc == nil || n.Kind == notify.KindSecondFactor {
 		return true
 	}
-	if !scopedKinds[n.Kind] {
+	cubeLevel := cubeKinds[n.Kind]
+	if !scopedKinds[n.Kind] && !cubeLevel {
 		return false
 	}
 	rt := s.runtimeOfSerial(n.Cube)
 	if rt == nil {
 		return false
 	}
+	if cubeLevel {
+		return s.cubeHoldsScopeRoom(sc, rt)
+	}
 	room := rt.notificationRoom(n)
 	if room == 0 {
 		return false
 	}
 	return sc.Reaches(rt.roomInfo()[room].UID)
+}
+
+// cubeHoldsScopeRoom reports whether the Cube of rt holds a room that the
+// scope reaches, by the rooms the store has of it and not by those the Cube has
+// sent since the server started (rt.roomInfo, filled at its first connection):
+// a Cube the server has not reached since it started is just the one a guest is
+// to be told is out of reach (AP Apartments v1.5, Block 11, D63-B). The scope's
+// own rooms, never a Cube it does not reach; a store that cannot be read tells
+// nobody.
+func (s *Server) cubeHoldsScopeRoom(sc *store.Scope, rt *runtime) bool {
+	ctx := context.Background()
+	id := rt.storeID.Load()
+	if id == 0 {
+		row, ok, err := s.opts.Store.Cube(ctx, rt.cubeSerial())
+		if err != nil || !ok {
+			return false
+		}
+		id = row.ID
+	}
+	rows, err := s.opts.Store.Rooms(ctx, id)
+	if err != nil {
+		return false
+	}
+	for _, r := range rows {
+		if r.RoomID != cube.HiddenRoom && sc.Reaches(r.UUID) {
+			return true
+		}
+	}
+	return false
 }
 
 // shapedBy is scopeTold with the notification as the scoped user is sent it,

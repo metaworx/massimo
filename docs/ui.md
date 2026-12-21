@@ -6461,8 +6461,17 @@ and asks `GET /api/v1/app-link` as it did; part 10e answers `404` for it.
 
 The notification toasts of such a user come on the apartment's stream
 (AP Apartments v1.5, Block 11: `on("notification")` of `connectAptEvents`,
-the same `notifyToast`), those of the rooms of the apartment shown and its own
-account's; the push's are not affected.
+the same `notifyToast`), those of the rooms of the apartment shown, its own
+account's, and a Cube offline or back for a Cube holding a room of the
+apartment (D63-B), which names no Cube and reads "Heating out of reach" or
+"Heating back" (`notify.<kind>.scoped.*`); the "Heating out of reach" stays
+until the heating is back, as a Cube offline does, kept under the keyed part of
+the Cube that the event carries (`notifyToast(n, part)`, the part never a
+serial) and taken back by the "Heating back" of the same part; the push's copy
+(no part) shows nothing twice, and one that came first is taken the place of by
+the stream's; the push's are not affected. A page that missed the "Heating
+back" (the rule switched off, or a stream gap) keeps the message until it is
+closed, as a guest has no read of the Cubes to take it back by.
 What it loses is what came over the Cube's stream alone:
 the log's live lines (the log's poll reads it every few seconds,
 and on opening), a pairing, a restore's progress, and the header's Cube events.

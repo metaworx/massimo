@@ -32,10 +32,12 @@ const NOTIFY_FACTOR_KINDS = new Map([["on", "success"], ["renewed", "success"], 
 const NOTIFY_UNNAMED = new Set(["window_open", "frost", "battery_low", "battery_weak", "device_error", "device_stale"]);
 
 // notifyOffline are the "Cube offline" messages shown, by the Cube's
-// serial, each taken back once its Cube is back.
+// serial, or for a scoped user, who is given no serial, by the keyed part of
+// the Cube of its apartment's stream, each taken back once its Cube is back.
 const notifyOffline = new Map();
 
-// notifySeen are the notifications shown lately: key → when.
+// notifySeen are the notifications shown lately: key → { at: when, part: the
+// part of the stream's copy ("" for a push's, which has none), toast }.
 const notifySeen = new Map();
 
 async function workerRegistration() {
@@ -74,23 +76,42 @@ function notifyTitle(n, title) {
 // notifyToast shows a notification at the foot of the page, once: the
 // stream's copy and the push's of one show one message. A "Cube offline"
 // stays until its Cube is back (cubeBack); "Cube back" takes it away.
-function notifyToast(n) {
+// part is the keyed part of the Cube on an apartment's stream, whose copy of
+// a scoped user's notification names no Cube (AP Apartments v1.5, Block 11,
+// D63-B): the Cube's offline message then stays under the part, and the
+// part's "Cube back" takes it away. A push's copy has no part: coming first it
+// shows an ordinary message, which the stream's copy, when it comes, takes the
+// place of with the staying one; coming after, it shows nothing again.
+function notifyToast(n, part) {
   if (!n || !n.kind) return;
   const now = Date.now();
-  for (const [k, at] of notifySeen) if (now - at > NOTIFY_SEEN_MS) notifySeen.delete(k);
+  for (const [k, e] of notifySeen) if (now - e.at > NOTIFY_SEEN_MS) notifySeen.delete(k);
   const key = [n.kind, n.cube, n.device, n.time].join("|");
-  if (notifySeen.has(key)) return;
-  notifySeen.set(key, now);
+  const id = n.cube || (part ? "part|" + part : ""); // a part is no serial: a read of the Cubes (cubesBack) leaves it
+  const seen = notifySeen.get(key);
+  if (seen) {
+    const upgrade = !!part && !n.cube && !seen.part && (n.kind === "cube_offline" || n.kind === "cube_online");
+    if (!upgrade) return;
+    seen.part = part;
+    if (n.kind === "cube_online") {
+      cubeBack(id); // the push's copy came first and took nothing back
+      return;
+    }
+    if (seen.toast) seen.toast.cancel(); // the ordinary message, replaced by the staying one below
+  } else {
+    notifySeen.set(key, { at: now, part: part || "", toast: null });
+  }
   const { title, body } = notifyText(n, t, fmtNum);
-  if (n.kind === "cube_online") cubeBack(n.cube);
-  const offline = n.kind === "cube_offline" && !!n.cube;
-  const stays = offline ? { key: "cube_offline|" + n.cube, timeout: 0 } : {};
+  if (n.kind === "cube_online") cubeBack(id);
+  const offline = n.kind === "cube_offline" && !!id;
+  const stays = offline ? { key: "cube_offline|" + id, timeout: 0 } : {};
   const toast = showToast(body, { title: notifyTitle(n, title), kind: notifyKind(n), ...stays }); // components.js
+  notifySeen.get(key).toast = toast;
   if (!offline) return;
-  notifyOffline.set(n.cube, toast);
+  notifyOffline.set(id, toast);
   // forgotten with its message, however that goes: its ×, a sign-out's clearToasts
   toast.done.then(() => {
-    if (notifyOffline.get(n.cube) === toast) notifyOffline.delete(n.cube);
+    if (notifyOffline.get(id) === toast) notifyOffline.delete(id);
   });
 }
 
@@ -109,6 +130,7 @@ function cubeBack(serial) {
 // may be lost, and a Cube removed sends none.
 function cubesBack(served) {
   for (const serial of [...notifyOffline.keys()]) {
+    if (serial.startsWith("part|")) continue; // a scoped user's, by the part of its apartment's Cube
     const cube = served.find((c) => c.serial === serial);
     if (!cube || cube.connected) cubeBack(serial);
   }
