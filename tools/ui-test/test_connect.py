@@ -473,6 +473,82 @@ def test_connect_names(new_context, case, watch, guard):
     assert_axe(page, "the names")
 
 
+def test_connect_slow_save_keeps_another_panel(new_context, case, watch, guard):
+    """A Save on its way closes its server's settings when it is done, and
+    only while they are the open ones: the settings of another server
+    opened meanwhile stay open, and show Open at start as the save left it
+    (AP AppPages v2.2, Block 32, D42-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN, start=True)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel input").first.fill("Home sweet")
+    home.locator(".server-panel label.switch").first.click()
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for()
+    assert cabin.locator(".server-panel input[name=start]").is_checked(), "Cabin opens at start"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home sweet")
+    assert page.evaluate("conn.open") == "s2", "the other server's settings are the open ones"
+    assert cabin.locator(".server-panel").is_visible(), "and stay open when the save is done"
+    assert home.locator(".server-panel").count() == 0, "the first server's are gone"
+    assert not cabin.locator(".server-panel input[name=start]").is_checked(), "and Open at start is on at Home now, not here"
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for(state="detached")
+
+    # the settings it was made for are closed when they are still the open ones
+    page.evaluate("window.__fakeBridgeConfig.holdSave = false")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel input").first.fill("Home again")
+    home.locator(".server-panel button[type=submit]").click()
+    home.locator(".server-panel").wait_for(state="detached")
+    assert page.evaluate("conn.open") is None
+
+    # and so are they where they were closed and opened again while it was on its way
+    page.evaluate("window.__fakeBridgeConfig.holdSave = true")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel input").first.fill("Home third")
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 3", 3)
+    home.locator(".server-cog").click()
+    home.locator(".server-panel").wait_for(state="detached")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home third")
+    assert page.evaluate("conn.open") is None and home.locator(".server-panel").count() == 0, "its own settings, opened again, close"
+
+
+def test_connect_slow_save_keeps_a_switch_turned_meanwhile(new_context, case, watch, guard):
+    """The settings of another server kept open show Open at start as the
+    save left it, but not where the user turned the switch while the save
+    was on its way (AP AppPages v2.2, Block 32, D42-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel label.switch").first.click()
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel label.switch").first.click()
+    assert cabin.locator(".server-panel input[name=start]").is_checked(), "the user turns Open at start on"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home")
+    assert page.evaluate("conn.open") == "s2"
+    assert cabin.locator(".server-panel input[name=start]").is_checked(), "and the save leaves it as it is"
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

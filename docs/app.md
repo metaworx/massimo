@@ -81,7 +81,10 @@ What the page shows:
   which opens the server's page at My profile with the key marked (`unrevoked`),
   off while the probe finds the server at neither address,
   its title saying why (AP MobileApp, F33), "Notify me on this phone" (`push`,
-  where the app has push), Cancel and Save, and under them, after a rule,
+  where the app has push), Cancel and Save (which closes these settings when
+  it is done, and not those of another server opened meanwhile, whose Open at
+  start it brings up to date unless the switch was turned meanwhile), and under
+  them, after a rule,
   **Remove server** on a line of its own (F34), with a line saying what it does:
   the server leaves the list,
   and where it answers the phone is signed out there first,

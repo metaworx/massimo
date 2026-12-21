@@ -495,6 +495,7 @@ function settingsPanel(s) {
   msg.setAttribute("role", "status");
   const form = formEl(() => saveSettings(s.id, form, { name, lan, remote, start, ask, push, msg }), "panel server-panel");
   form.tabIndex = -1;
+  form.dataset.start = s.start ? "1" : "0"; // what the switch was drawn with (saveSettings, AP AppPages v2.2, Block 32)
   form.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
   const remove = button(t("connect.removeServer"), "server-remove", () => {
     const now = serverById(s.id) || s;
@@ -562,13 +563,28 @@ async function saveSettings(id, form, f) {
     await whileBusy(form.querySelector("button[type=submit]"), async () => {
       keepServer(await conn.bridge.save(want));
       // Open at start on here is off at every other server
-      if (want.start && !s.start) await loadServers();
+      if (want.start && !s.start) {
+        await loadServers();
+        // the settings of another server that are open (D42-A) show its Open at
+        // start as the list has it now, unless the user turned the switch
+        // meanwhile (AP AppPages v2.2, Block 32)
+        const other = conn.open && conn.open !== id && conn.panel ? serverById(conn.open) : null;
+        const on = other && conn.panel.querySelector("input[name=start]");
+        if (on && on.checked === (conn.panel.dataset.start === "1")) {
+          on.checked = !!other.start;
+          conn.panel.dataset.start = other.start ? "1" : "0";
+        }
+      }
     });
   } catch (e) {
     return showResult(f.msg, t("connect.saveFailed", { error: e.message }), false);
   }
-  conn.open = null;
-  conn.panel = null;
+  // Only the settings this save was made for close: those of another server
+  // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
+  if (conn.open === id) {
+    conn.open = null;
+    conn.panel = null;
+  }
   say(t("connect.saved", { name }));
   probeServer(serverById(id));
 }

@@ -30,6 +30,10 @@
 //            saveSettingsError where that is set
 //   holdSettings true: settings() answers only once the test calls
 //            window.__fakeBridge.answerSettings()
+//   holdSave true: save() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerSave() (the last held call), as
+//            holdSettings does
+//            (AP AppPages v2.2, Block 32)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -239,6 +243,13 @@
     return at < 0 || /^profile\?key=[1-9][0-9]{0,14}$/.test(url.slice(at + 1));
   };
   let seq = 0;
+  // saved answers a save, at once or, with holdSave, when the test says
+  const saved = (s) => {
+    if (!cfg.holdSave) return later(s);
+    return new Promise((resolve) => {
+      rec.answerSave = () => resolve(copy(s));
+    });
+  };
   window.massimo = {
     version: 5,
     servers() {
@@ -260,7 +271,7 @@
         s.unrevoked = old.unrevoked || [];
         s.unended = old.unended || [];
         Object.assign(old, s);
-        return later(old);
+        return saved(old);
       }
       s.id = "new" + ++seq;
       s.fp = "";
@@ -271,7 +282,7 @@
       s.unrevoked = [];
       s.unended = [];
       rec.servers.push(s);
-      return later(s);
+      return saved(s);
     },
     remove(id, url) {
       call("remove", id, url);
