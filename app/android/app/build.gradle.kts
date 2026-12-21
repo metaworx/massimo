@@ -27,6 +27,18 @@ val appVersion: Pair<String, Int> =
     (providers.gradleProperty("massimo.version").orNull ?: fileVersion.first) to
         (providers.gradleProperty("massimo.versionCode").orNull?.toInt() ?: fileVersion.second)
 
+// The server as a library, which make app-core-android binds from app/core
+// into app/android/core/core.aar (docs/app.md, "The core"; gitignored). Where
+// the .aar is there, the app is built with it: src/withCore holds the one
+// class that calls it (CoreLib) and the .aar is a dependency, its libraries
+// for the four ABIs in the APK. Where it is not, src/noCore holds a CoreLib
+// that has none and the app is the client alone, which builds, lints and
+// passes its JVM tests as before: the bridge has no `core` then. A source set
+// that is chosen, and not a flavour or reflection, so that neither the variants
+// nor the app's code change with it, and a call of the core's is checked by
+// the compiler wherever the core is. The build that ships is the one with it.
+val coreAar = rootProject.file("core/core.aar")
+
 android {
     namespace = "ch.metaworx.massimo"
     compileSdk = 37
@@ -95,9 +107,12 @@ android {
 
     // The icon's layers, written from Massimo's mark by make ui-brand
     // (tools/brand/README.md), beside the resources written by hand.
+    // The core is the one source set more, which of the two it is depends on
+    // the .aar (coreAar, above).
     sourceSets {
         getByName("main") {
             res.directories.add("src/main/res-brand")
+            kotlin.directories.add(if (coreAar.isFile) "src/withCore/kotlin" else "src/noCore/kotlin")
         }
     }
 
@@ -276,8 +291,11 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.core)
     implementation(libs.androidx.fragment)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.webkit)
+
+    if (coreAar.isFile) implementation(files(coreAar))
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
