@@ -46,7 +46,7 @@ class ServerApiBoundTest {
     private fun seenAs(base: String): String = if (asPlain) base else base.replaceFirst("http://", "https://")
 
     private val proofs = object : Proofs {
-        override fun header(base: String): String? {
+        override fun header(server: String, base: String): String? {
             if (!bound) return null
             if (!keys.has(alias)) throw BindGone()
             return proof.header(alias, seenAs(base), 42)

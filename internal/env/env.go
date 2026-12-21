@@ -115,6 +115,13 @@ const (
 	// AllowedHosts are the names an open server answers to besides its
 	// own: the box's address and host names (server.ParseAllowedHosts).
 	AllowedHosts = "MASSIMO_ALLOWED_HOSTS"
+	// LANAddresses are the box's addresses in the home network, which
+	// GET /api/v1/app-link and the link name in the place of those the
+	// server finds itself (applink.ParseHosts).
+	LANAddresses = "MASSIMO_LAN_ADDRESSES"
+	// ProxyLANAddress is the reverse proxy's address in the home network,
+	// which GET /api/v1/app-link names apart (applink.ParseHosts).
+	ProxyLANAddress = "MASSIMO_PROXY_LAN_ADDRESS"
 )
 
 // Moved lists the per-Cube variables whose values serve keeps in its
@@ -276,7 +283,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, ProxyCerts, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts, AppContractMin,
+		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, ProxyCerts, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts, AppContractMin, LANAddresses, ProxyLANAddress,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":

@@ -1523,4 +1523,78 @@ class TrustTest {
         const val NODE = "node-a"
         val PASSWORD = "test".toCharArray()
     }
+
+    // The reverse proxy's address in the home network (AP ServerTrust, D53-A): dialled under the public name, a name of
+    // the site's certificate at a port where nothing listens.
+    private val publicUrl = "https://localhost:1/"
+
+    private fun there(site: Site, pin: Pin?, url: String = publicUrl) = prober().probe(listOf(url), pin, site.base).single()
+
+    @Test
+    fun theReverseProxysAddressIsDialledUnderThePublicName() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(site.leaf!!.cert)
+        site.answers()
+        assertFalse("nothing at the public address itself", prober().probe(listOf(publicUrl), caPin()).single().ok)
+        val r = there(site, caPin())
+        assertTrue(r.error, r.ok)
+        assertEquals(publicUrl, r.at)
+        assertEquals(listOf("/healthz", "/api/v1/server-proof", "/healthz"), site.paths())
+        assertTrue("the public name is asked", site.seen.all { it.headers["host"] == "localhost:1" })
+    }
+
+    @Test
+    fun nothingThePhoneHoldsWidensWhatTheReverseProxysAddressShows() {
+        // the box's own certificate, which the pinned CA, a learned key and a pinned certificate each take at its address
+        val site = Site(TestCerts.leaf(box))
+        val pins = listOf(caPin(), Pin(learned = box.ca, node = NODE, id = "s1"), Pin(fp = site.fp, node = NODE, id = "s1"))
+        for (pin in pins) {
+            assertFalse(there(site, pin).ok)
+            assertEquals(pin.toString(), emptyList<String>(), site.paths())
+        }
+        val dialer = Dialer().apply { take(publicUrl, site.base) }
+        val api = ServerApi("Massimo/test", system, proven = Proven(), learnt = notes, dialer = dialer)
+        for (pin in pins) {
+            assertThrows(IOException::class.java) { api.me(publicUrl, pin, "session") }
+            api.proves(publicUrl, pin, again = true)
+            assertEquals(pin.toString(), emptyList<String>(), site.paths())
+        }
+        assertTrue(notes.got.isEmpty())
+    }
+
+    @Test
+    fun aCertificateOfAnotherNameIsRefusedAtTheReverseProxysAddress() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(site.leaf!!.cert)
+        site.answers()
+        assertFalse(there(site, caPin(), "https://massimo.example.invalid/").ok)
+        assertEquals(emptyList<String>(), site.paths())
+    }
+
+    @Test
+    fun aRedirectAtTheReverseProxysAddressIsNotFollowed() {
+        val target = Site(TestCerts.leaf(box))
+        val site = Site(TestCerts.leaf(box))
+        vouched.add(site.leaf!!.cert)
+        vouched.add(target.leaf!!.cert)
+        site.redirect("/healthz", 301, "${target.base}healthz")
+        val r = there(site, caPin())
+        assertFalse(r.ok)
+        assertEquals("${R.string.probe_redirect_bad}", r.error)
+        assertEquals(emptyList<String>(), target.paths())
+    }
+
+    @Test
+    fun theAppsRequestsGoToTheAddressTaken() {
+        val site = Site(TestCerts.leaf(box))
+        vouched.add(site.leaf!!.cert)
+        site.routes["/api/v1/me"] = { site.send(it, 200, JSONObject().put("user", JSONObject().put("name", "anna")).toString()) }
+        val dialer = Dialer()
+        val api = ServerApi("Massimo/test", system, proven = Proven(), learnt = notes, dialer = dialer)
+        dialer.take(publicUrl, site.base)
+        assertEquals("anna", api.me(publicUrl, caPin(), "session"))
+        assertTrue(site.sent("authorization"))
+        dialer.take(publicUrl, null)
+        assertThrows(IOException::class.java) { api.me(publicUrl, caPin(), "session") }
+    }
 }

@@ -50,13 +50,13 @@ class BoundLockedTest {
     @Test
     fun aLockedPhoneFailsTheRequestAndKeepsTheLoginAndItsKey() {
         val (proofs, logins, id) = setup()
-        assertNotNull("signs while unlocked", proofs.header(base))
+        assertNotNull("signs while unlocked", proofs.header("", base))
         locked = true
         // another window, so that no kept signature serves
         val later = KeyProof(keys) { 1_797_000_090_000L }
         val lockedProofs = LoginProofs(ServerStore(File(tmp.root, "servers.json")), logins, later, keys)
         try {
-            lockedProofs.header(base)
+            lockedProofs.header("", base)
             fail("a locked phone signs nothing")
         } catch (e: BindGone) {
             fail("a locked phone is no gone key: $e")
@@ -66,7 +66,7 @@ class BoundLockedTest {
         assertNotNull("the login stays", logins.get(id))
         assertTrue("and its key", inner.has(BindKey.alias(id)))
         locked = false
-        assertNotNull("signs again once unlocked", lockedProofs.header(base))
+        assertNotNull("signs again once unlocked", lockedProofs.header("", base))
     }
 
     @Test
@@ -88,7 +88,7 @@ class BoundLockedTest {
         val (proofs, _, id) = setup()
         inner.delete(BindKey.alias(id))
         try {
-            proofs.header(base)
+            proofs.header("", base)
             fail("no key, no signature")
         } catch (e: BindGone) {
             assertEquals(false, inner.has(BindKey.alias(id)))

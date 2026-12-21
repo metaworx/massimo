@@ -846,7 +846,7 @@ the page sees only what follows.
 
 | Field | |
 |---|---|
-| `url` | the URL probed, as given |
+| `url` | the URL probed, as given; where a saved server's public address does not answer, the result can hold one the page did not ask for, an address of its box in the home network that the app learned of ("The way at home"), which the page takes as the home network's |
 | `moved_to` | version 11: the address a redirect led to, which answered in `url`'s place and is the one to open; absent without a redirect |
 | `moved_for_good` | version 11, with `moved_to`: `true` where every redirect to it was a `301` over HTTPS from an address that passed its check, and it passed without a question: an address that may be saved in `url`'s place |
 | `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts: plain HTTP (never the own answer of an `http://` address of a saved server with a CA, whose redirect alone counts), or a certificate "The server's CA" accepts |
@@ -883,7 +883,9 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
-| `appLink(id, url)` | `{link, qr}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `null` without a session; the session never goes to the page |
+| `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
+| `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
+| `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
 
 ### The calls of a server's page
 
@@ -1398,8 +1400,9 @@ and no trust of the user's replaces the CA for it.
   the public address is then added under Connection in the server's settings,
   or by Add, which fills the empty address of a server whose CA is pinned
   where the address passes its check.
-  A later block of AP ServerTrust, "LAN through the proxy", is to make the
-  LAN address of such a server work without a question.
+  Where the server has told the app of a reverse proxy in the home network,
+  such a server is reached there under its public address
+  ("The way at home").
   The first proof is trust on first use:
   a wrong key learned then makes the real server's public address fail
   until the server is removed and added again.
@@ -1484,6 +1487,138 @@ and no trust of the user's replaces the CA for it.
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
+
+### The way at home
+
+A server with a public `https://` address keeps one page, the public address's,
+at home and away: one origin and one sign-in, and a change of network keeps
+the page (AP ServerTrust, Block 13).
+There are two ways at home:
+
+- **The box's own address**, for a server whose CA the app has pinned, so that
+  the box's certificate is taken there: saved as its LAN address or told by the
+  server, with the same path as the public one.
+- **The reverse proxy's address** (D53-A), for any server, one of which the app
+  holds only a key learned on first use among them: told by the server alone
+  ([reverse-proxy.md](reverse-proxy.md), "At home, past the proxy").
+  The certificate there is the public one, and only the system's check for the
+  public name counts: no pinned CA, pinned certificate or learned key widens
+  it, for the page and for the app's own requests.
+
+Both need a WebView that can be told to use a proxy (`PROXY_OVERRIDE`).
+A server without a way is opened at the address its probe found, as before;
+so a server of which the app holds only a learned key, and that names no
+proxy's address, shows the error of "**Never less than before**" at its home
+address.
+
+- **Which way.**
+  The box's address where its probe passes, the saved one before a told one;
+  else the reverse proxy's where its probe passes; else the public address.
+  All are asked at once, and an earlier one is waited for only a moment after a
+  later one passed.
+  The box's address is probed by the address itself and checked against the
+  pinned CA before anything goes there that names the public host.
+  A saved plain `http://` LAN address is asked for its redirect alone,
+  and the `https://` address it leads to is the way.
+  The proxy's address is asked under the public name, and nothing is sent there
+  before the system's check of the certificate and its name passes;
+  the server's other checks, its node and its signed answer, then hold as at
+  the public address, and a redirect is not followed.
+- **The proxy in the app.**
+  The page is loaded at the public address, and the WebView reaches that host
+  through a proxy inside the app, on `127.0.0.1` alone, at a port new for each
+  way.
+  It opens a tunnel to the one address of the way and nowhere else, and ends no
+  TLS: the WebView checks the certificate as for any page.
+  On the box's way the box's own certificate is taken by the pinned CA;
+  on the reverse proxy's way nothing the app pinned opens a page.
+  The proxy asks a password that is made anew for each process, so that another
+  app on the phone cannot use it.
+  Few connections without it wait at once, each a short time, and they take no
+  tunnel's place.
+  The WebView asks the app for it by host alone, with no port, so it is given
+  only from the moment the WebView has taken the proxy until it is told to
+  drop it, and the WebView then reaches `127.0.0.1`, the one
+  host it is given for, through the proxy too, which refuses it: another app's
+  server there cannot ask for it in the proxy's name.
+  Of a name's addresses, one that does not answer is waited for a moment alone
+  before the next is tried beside it.
+  The app's own requests go to the box's address directly, and to the reverse
+  proxy's through a proxy of the same kind of their own, under the public name.
+- **A change of network.**
+  When the phone's default network changes, when the app comes to the front on
+  another network, and when the way reaches nothing or shows a certificate the
+  app does not take,
+  the app chooses again and moves the page to the way that holds, without
+  loading it again.
+  A certificate refused at a way at home, or in the moment after it was left,
+  is told to the user where no other way holds, and where the same way comes
+  back, whatever was refused there, though not where the word came late from a
+  way just left; where another holds, the page is moved to it, and loaded again
+  if it was the page that was refused.
+  Where no way holds, the page stays and says that the server cannot be reached.
+  A way at home that the app first learns of while the page is shown is taken at
+  the next such change or opening, and loads the page once more.
+  On a way at home the WebView's cache is cleared; on the reverse proxy's way
+  and on the public one, what the WebView took of the box's certificate is
+  forgotten.
+- **Where the box is at home.**
+  Over the session it holds, at an `https://` address, the app asks
+  `GET /api/v1/app-link` and keeps the answer's `lan` and `proxy_lan` addresses
+  with the server: at a probe of the list, when the page asks for its token,
+  and when it signs in, so that it has them before the public address is lost.
+  The list's probe asks a told address only where the saved ones do not answer.
+  A told address that another saved server has is left out, so that no
+  server's word takes what the app sends to another.
+  A box that listens on loopback alone names none, and one in a container may
+  name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
+  ([server.md](server.md), "One name at home and away").
+  The reverse proxy's is named by `MASSIMO_PROXY_LAN_ADDRESS` alone.
+- **A public address for a server found on the LAN.**
+  A server added from the LAN holds the box's address and its CA but no public
+  address, so that away from home it has no way and the box's addresses are not
+  learned.
+  Once the app holds a session there and the page has the server answering at an
+  `https://` address, the page asks the app for an offer (`remoteOffer`): the app
+  reads the link's `addresses` over the pinned route and offers the one
+  `https://` address of a public host: a DNS name or a public IP address, not an
+  IP address of a private, loopback, link-local or shared range (one of IPv6 that
+  holds an IPv4 address, as `::ffff:`, NAT64 and 6to4 do, is judged by it, and an
+  IPv4 octet with a leading zero is none), not a name of the home network:
+  `.local`, `.localhost`, `.lan`, `.home`, `.internal`, `.home.arpa`,
+  `.localdomain`, `.corp` or `.intranet`, or one without a dot; not any place the
+  server is reached at in the home network: its own LAN address, those it told of
+  before and those its link tells of now (`lan` and `proxy_lan`, the box's
+  configured names among them, which may be no reserved name); with no user,
+  query or fragment.
+  Where the server has a public address already (by link, QR code or by hand),
+  the link names no such address or **several**, or the user said No to it
+  before, there is no question and nothing is done; the user can still type an
+  address in the server's settings.
+  The question, in the move sheet, reads "Also use *host* when you are away from
+  home?" and names the host as the app dials it, with its name in its own letters
+  beside it where it is written in punycode; the address is not used before Yes.
+  Yes saves it as the server's remote address through the same checks as any
+  saved address and learns the box's addresses at home (`remoteAnswer`); No
+  keeps the address as declined with the server, as its origin, so that no other
+  path of the same host is offered; Escape and Back answer nothing, and the
+  question comes again when the page loads again.
+  An answer counts only for the address the app offered last for that server and
+  the node it had then: Yes writes the address only where the server still has no
+  remote address, as one change, and nothing is changed otherwise.
+  The question never queues behind or over another sheet or dialog, nor another
+  server's question; the server is asked at a later check.
+  Every way proves the box's key before it is used, so a wrong address cannot take
+  the server over.
+- **The end of a way.**
+  Leaving the server's page ends it, as do removing the server and changing its
+  addresses.
+  A new process starts without one and restores no page of a server with a CA:
+  the list, or the open at start, takes it again.
+
+A debug build also trusts a certificate authority the user added on the phone
+(`app/src/debug/res/xml/network_security_config.xml`, for the emulator's tests);
+a release build trusts the system's authorities alone.
 
 ## The login by fingerprint
 

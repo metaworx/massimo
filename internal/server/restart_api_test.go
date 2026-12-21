@@ -58,7 +58,7 @@ func sameRefusals(a, b []Refusal) bool {
 func TestNewRefusal(t *testing.T) {
 	t.Parallel()
 	seen := map[*errCode]bool{}
-	for check := StartLogFormat; check <= StartTLSPairUnusable; check++ {
+	for check := StartLogFormat; check <= StartLANAddress; check++ {
 		if c := startCheckCodes[check]; c == nil || seen[c] {
 			t.Errorf("the start's refusal %d has no code of its own", check)
 		} else {

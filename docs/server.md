@@ -185,6 +185,31 @@ each need the command.
 A theft of the running box is more than a theft of the key:
 whoever had root there had the data.
 
+## One name at home and away
+
+A box with a public address, behind a reverse proxy or with a public
+certificate, is best opened by that name everywhere:
+one origin, one sign-in, one page.
+The Android app does that by itself at home, by the box's address there
+or the reverse proxy's (docs/app.md, "The way at home").
+A browser can too, without any change of Massimo,
+where the home network's DNS answers the public name with the box's address:
+
+- the box must listen on the public address's port there, commonly 443,
+  and present a certificate the browser takes for the name:
+  its public certificate (`-tls files` or `-tls acme`),
+  or the box's own where its CA is installed;
+- an open server, one without users, answers only names it knows:
+  set `MASSIMO_PUBLIC_URL` to the public address;
+- a phone or browser that asks a DNS server of its own choosing,
+  Android's Private DNS set to a named provider among them,
+  does not see the home network's answer and goes the public way.
+
+Without such a DNS entry a browser at home reaches the box by its own
+address while the public one cannot be reached:
+the page offers "Open at home address" (docs/ui.md),
+a new origin, which asks for its own sign-in.
+
 ## The key scheme
 
 - One **data key** per tenant (the "main key"): 256 random bits,

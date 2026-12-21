@@ -273,6 +273,20 @@ def test_connect_open_the_app_did_not_reach(new_context, case, watch, guard):
     assert len(bridge_calls(page, "probe")) == probes, "nothing probed"
 
 
+def test_connect_home_address_the_app_learned(new_context, case, watch, guard):
+    """A server whose public address does not answer is at its box's address
+    in the home network where the app learned one (AP ServerTrust, D45-A):
+    the row says it is there, and a tap opens it by that address."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
+    home["ca_fingerprint"] = CA1
+    home["home"] = [HOME_TLS]
+    page = open_connect(new_context, guard, watch, {"servers": [home], "answers": {HOME_TLS: {"node": NODE1, "ca": CA1}}})
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    row(page, "Home").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "a tap opens the server"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_TLS]], "by the learned address, which the app takes on from there"
+
+
 def test_connect_add_by_address(new_context, case, watch, guard):
     """An address typed is probed at the URLs it may mean, HTTPS first,
     and added at the first that answers, as a LAN server for a private
@@ -2002,6 +2016,154 @@ def test_connect_server_info_shows_the_link(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "info")
     panel.locator(".server-certificate").wait_for()
     assert panel.locator(".server-app-link-fold").count() == 0, "no session, no link"
+
+
+PUBLIC_BOX = "https://box.example.invalid/"
+PUBLIC_IDN = "https://xn--bcher-kva.example.invalid/"
+
+
+def an_offer(address=PUBLIC_BOX, host="box.example.invalid", unicode=""):
+    """What the app's remoteOffer answers (PublicOffer, AP ServerTrust v1.4, Block 13, D57-B)."""
+    offer = {"address": address, "host": host}
+    if unicode:
+        offer["unicode"] = unicode
+    return offer
+
+
+def test_connect_offers_the_public_address_once_signed_in(new_context, case, watch, guard):
+    """A server added from the LAN has no public address; once signed in, the
+    app reads its link and the page asks, in the move sheet, whether to use
+    the one public address it lists when away from home, naming the host as
+    the app dials it (D57-B). Nothing is saved before Yes; Yes has the app
+    save it as the server's remote address, and the sheet's buttons are the
+    move sheet's again afterwards; the link is read once for the page load."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": an_offer()}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    assert "Shed" in page.locator("#move-title").inner_text()
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.remoteText", host="box.example.invalid")
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.remoteYes")
+    assert page.locator("#move-no").inner_text() == page_text(page, "connect.remoteNo")
+    assert page.evaluate("document.activeElement.id") == "move-no", "No has the focus"
+    assert bridge_calls(page, "remoteOffer") == [["remoteOffer", "s1", LINK_LAN]], "the link is read over the address found"
+    assert bridge_calls(page, "remoteAnswer") == [] and bridge_calls(page, "save") == [], "nothing is used or saved before Yes"
+    assert page.evaluate("window.__fakeBridge.servers[0].remote") == ""
+    named_buttons(page, "the public address sheet")
+    assert_axe(page, "the public address sheet")
+    page.locator("#move-yes").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, f"window.__fakeBridge.servers[0].remote === {PUBLIC_BOX!r}", 5), "Yes saves the address as the remote one"
+    assert bridge_calls(page, "remoteAnswer") == [["remoteAnswer", "s1", PUBLIC_BOX, True, LINK_LAN]]
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.moveYes"), "the move sheet's words again"
+    assert page.locator("#move-no").inner_text() == page_text(page, "connect.moveNo")
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert len(bridge_calls(page, "remoteOffer")) == 1, "asked once for the page load, and not where the address is saved"
+    assert sheet.is_hidden()
+
+
+def test_connect_public_address_questions_come_one_at_a_time(new_context, case, watch, guard):
+    """Two servers with a public address to offer: one question shows, and
+    never a second over it or behind it (the move sheet's rule, AP AppPages
+    v2.2, Block 33); the other server is asked at a later check, once the
+    first is answered, and not again after its own answer."""
+    barn_lan = "https://192.168.1.61:62910/"
+    barn_box = "https://barn.example.invalid/"
+    config = {"servers": [server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator"),
+                          server("s2", "Barn", NODE3, lan=barn_lan, session="operator")],
+              "answers": {LINK_LAN: {"node": NODE2}, barn_lan: {"node": NODE3}},
+              "remoteOffers": {"s1": an_offer(), "s2": an_offer(barn_box, "barn.example.invalid")}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    first = "Shed" if "Shed" in page.locator("#move-title").inner_text() else "Barn"
+    other = "Barn" if first == "Shed" else "Shed"
+    assert page.locator("dialog[open]").count() == 1, "one question shows"
+    assert other not in page.locator("#move-title").inner_text()
+    assert page.evaluate("sheets.waiting.length") == 0, "the second does not wait behind the first"
+    page.locator("#move-yes").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "the first is answered"
+    page.locator("#probe-btn").click()  # the next check asks the other
+    sheet.wait_for(state="visible")
+    assert other in page.locator("#move-title").inner_text(), "the other server is asked once the first is answered"
+    page.locator("#move-no").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 2", 5), "the other is answered"
+    answers = {c[1]: c[3] for c in bridge_calls(page, "remoteAnswer")}
+    assert answers == {"s1" if first == "Shed" else "s2": True, "s2" if first == "Shed" else "s1": False}, f"each answered once: {answers}"
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert sheet.is_hidden() and len(bridge_calls(page, "remoteAnswer")) == 2, "nothing is asked again"
+
+
+def test_connect_declined_public_address_is_not_asked_again(new_context, case, watch, guard):
+    """No keeps the address declined: nothing saved, the sheet gone, and not
+    asked at the next check nor, the app having noted it, after the page
+    loads again. Escape and Back answer nothing: asked again when the page
+    loads again."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": an_offer()}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    assert bridge_calls(page, "remoteAnswer") == [], "Escape answers nothing"
+    page.reload()
+    sheet.wait_for(state="visible")
+    page.locator("#move-no").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "No is answered"
+    assert bridge_calls(page, "remoteAnswer") == [["remoteAnswer", "s1", PUBLIC_BOX, False, LINK_LAN]]
+    assert bridge_calls(page, "save") == [] and page.evaluate("window.__fakeBridge.servers[0].remote") == "", "No saves nothing"
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert len(bridge_calls(page, "remoteOffer")) == 1, "not read again in this page load"
+    page.reload()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteOffer').length === 1", 5), "the link is read again"
+    wait_state(page, "Shed", STATE[case.lang]["lan"])
+    assert sheet.is_hidden(), "the address declined is not offered again"
+    assert bridge_calls(page, "remoteAnswer") == []
+
+
+def test_connect_no_question_without_a_public_candidate(new_context, case, watch, guard):
+    """No question where the server has a public address already, where the
+    app holds no session there, where the link has no address to offer (the
+    app answers none) or where reading it fails; the first two are not read
+    at all."""
+    config = {"servers": [server("s1", "Has", NODE1, lan=LINK_LAN, remote=HOME_REMOTE, session="operator"),
+                          server("s2", "Out", NODE2, lan="https://192.168.1.61:62910/", session=None),
+                          server("s3", "None", NODE3, lan="https://192.168.1.62:62910/", session="operator"),
+                          server("s4", "Fails", "44444444-4444-4444-8444-444444444444", lan="https://192.168.1.63:62910/", session="operator")],
+              "answers": {LINK_LAN: {"node": NODE1}, HOME_REMOTE: {"node": NODE1}, "https://192.168.1.61:62910/": {"node": NODE2},
+                          "https://192.168.1.62:62910/": {"node": NODE3}, "https://192.168.1.63:62910/": {"node": "44444444-4444-4444-8444-444444444444"}},
+              "remoteOffers": {"s1": an_offer(), "s2": an_offer(), "s4": "error:status 403"}}
+    page = open_connect(new_context, guard, watch, config)
+    for name in ("Has", "Out", "None", "Fails"):
+        wait_state(page, name, STATE[case.lang]["lan"])
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteOffer').length === 2", 5)
+    asked = sorted(c[1] for c in bridge_calls(page, "remoteOffer"))
+    assert asked == ["s3", "s4"], f"the link of a server with a public address, or without a session, is not read: {asked}"
+    assert page.locator("#move-dialog").is_hidden()
+    assert bridge_calls(page, "remoteAnswer") == [] and bridge_calls(page, "save") == []
+
+
+def test_connect_public_address_asked_by_its_ascii_name(new_context, case, watch, guard):
+    """The question names the host as the app dials it, and where that is a
+    name of other scripts in punycode, its own letters beside it."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    offer = an_offer(PUBLIC_IDN, "xn--bcher-kva.example.invalid", "bücher.example.invalid")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": offer}}
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#move-dialog").wait_for(state="visible")
+    text = page.locator("#move-text").inner_text()
+    assert "xn--bcher-kva.example.invalid" in text and "bücher.example.invalid" in text, f"both forms: {text!r}"
+    assert text.startswith(page_text(page, "connect.remoteText", host="xn--bcher-kva.example.invalid")), "the question names the ASCII form first"
+    page.locator("#move-yes").click()
+    assert wait_until(page, f"window.__fakeBridge.servers[0].remote === {PUBLIC_IDN!r}", 5), "the address saved is the ASCII one"
 
 
 def test_connect_menu_and_add_card(new_context, case, watch, guard):

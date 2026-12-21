@@ -7853,11 +7853,13 @@ components:
     AppLink:
       type: object
       description: The link that adds the server to the Android app, GET /api/v1/app-link
-      required: [link, qr, addresses]
+      required: [link, qr, addresses, lan, proxy_lan]
       properties:
         link: {type: string, description: "The app's page with the server in the fragment; empty where the server has no address a phone could reach it at, or no store", example: "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&name=massimo"}
         qr: {type: string, description: "The link's QR code, a data URL of a PNG; empty where link is"}
         addresses: {type: array, items: {type: string}, description: "The addresses the link holds, in its order", example: ["https://heating.example.invalid/"]}
+        lan: {type: array, items: {type: string}, description: "The https:// addresses the box itself is reached at in the home network: those MASSIMO_LAN_ADDRESSES names, else those the server finds itself; empty without a store", example: ["https://192.0.2.7:62910/"]}
+        proxy_lan: {type: array, items: {type: string}, description: "The https:// address of the reverse proxy in the home network, as MASSIMO_PROXY_LAN_ADDRESS names it; the link does not hold it", example: ["https://192.0.2.3/"]}
         why:
           type: string
           enum: [proxy_cert_several, proxy_cert_wildcard]

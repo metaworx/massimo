@@ -1641,6 +1641,17 @@ export interface AppLink {
   /** The addresses the link holds, in its order */
   addresses: string[];
   /**
+   * The https:// addresses the box itself is reached at in the home network:
+   * those MASSIMO_LAN_ADDRESSES names, else those the server finds itself;
+   * empty without a store
+   */
+  lan: string[];
+  /**
+   * The https:// address of the reverse proxy in the home network, as
+   * MASSIMO_PROXY_LAN_ADDRESS names it; the link does not hold it
+   */
+  proxy_lan: string[];
+  /**
    * Where link is empty because the proxy's certificate files
    * (MASSIMO_PROXY_CERTS) give no address, and MASSIMO_PUBLIC_URL is not set,
    * why: they name several hosts, or only a wildcard; absent otherwise

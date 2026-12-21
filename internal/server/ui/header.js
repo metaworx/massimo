@@ -175,9 +175,38 @@ function renderServerSign() {
 // answer, and redraws the sign where that changed.
 function serverReached(ok, cannotSign = "") {
   if (state.serverDown === !ok && state.cannotSign === cannotSign) return;
+  const back = ok && state.serverDown;
   state.serverDown = !ok;
   state.cannotSign = cannotSign; // the app could not sign the request: its notice, not a server that is gone
   renderServerSign();
+  if (back) loadHomeAddress(); // a server that was gone may name another address at home
+}
+
+// loadHomeAddress reads where the box is at home (GET /api/v1/app-link's
+// lan), in a browser alone, the app taking that way itself: the first
+// https:// address of another origin than the page's, for the pile's "Open
+// at home address" while the server cannot be reached
+// (ui/src/header/ServerSign.tsx; AP ServerTrust, Block 13, D45-A). Read at
+// the page's start (app.js init), at a sign-in (login.js afterLogin) and
+// where the server is back after it was gone, never by the poll, and kept
+// while it is gone. Nothing behind the sign-in card or the first owner's,
+// as no read of the page's is made there.
+async function loadHomeAddress() {
+  if (appBridge() || loginPromise || !state.me || !hasCap("read")) return; // loginPromise: login.js, the card open
+  let link;
+  try {
+    link = await apiRequest("GET", "api/v1/app-link");
+  } catch (e) {
+    return; // the address read before, if any, is kept
+  }
+  let origins;
+  try {
+    origins = ((link && link.lan) || []).map((a) => new URL(a));
+  } catch (e) {
+    return;
+  }
+  const home = origins.find((u) => u.protocol === "https:" && u.origin !== location.origin);
+  state.homeAddress = home ? home.href : "";
 }
 
 // updateDue loads, for one who may install updates or choose their
