@@ -36,7 +36,9 @@ and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
 Its cards are parts too (AP AppPages v2.1, Block 29, `ui/src/connect/cards.ts`):
 the Add card, with the servers found and the Add form (`addcard.tsx`),
 App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`),
-drawn into the sections `#add`, `#app-card` and `#core-card` of `connect.html`,
+drawn into the sections `#add`, `#app-card` and `#core-card` of `connect.html`
+(their elements exist once the page has started, as the sheets' do;
+`#core-card`'s `aria-labelledby="core-h"` names `#core-h`, which the part draws),
 with the ids, classes and texts the markup had
 (`#add-form`, `#add-address`, `#add-warn`, `#add-msg`, `#found-list`,
 `#found-state`, `#search-btn`, `#app-appearance`, `#app-msg`,

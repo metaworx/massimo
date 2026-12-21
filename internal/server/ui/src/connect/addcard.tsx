@@ -15,7 +15,7 @@ import { render } from "preact";
 import { mounter } from "../shared/region";
 import { AddForm } from "./addform";
 import { FoundList, type FoundView } from "./foundlist";
-import { conn } from "./state";
+import { $, conn } from "./state";
 
 function AddCard({ view }: { view: FoundView | null }) {
   return (
@@ -36,5 +36,5 @@ export function renderFound() {
   if (conn.searching) state = t("connect.searching");
   else if (conn.searchError) state = t("connect.searchFailed", { error: conn.searchError });
   else if (!conn.found.length) state = t("connect.foundNone");
-  render(<AddCard view={{ rows: conn.found, state, searching: conn.searching }} />, document.getElementById("add")!);
+  render(<AddCard view={{ rows: conn.found, state, searching: conn.searching }} />, $("add"));
 }

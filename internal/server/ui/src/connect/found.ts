@@ -6,7 +6,8 @@
  *
  * Discovery on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's section "discovery"): the search
  * for servers on the LAN (search), the name discovery heard for a saved one (namedByAddress, takeHeardName), a server found
- * (onFound, foundRow) and the list of those found with the search's state (plainState, renderFound).
+ * (onFound), and the state line's text (plainState). The list of those found, the search's state and the button are a part
+ * since Block 29 (foundlist.tsx, drawn by renderFound of addcard.tsx), which this module's search and onFound call.
  */
 
 import { renderFound } from "./addcard";

@@ -12,14 +12,19 @@
 import { mountApp } from "./appcard";
 import { mountAdd } from "./addcard";
 import { mountCore } from "./corecard";
+import { $ } from "./state";
 
 /**
  * mountCards draws the three cards into their sections and says whether it could: the elements are there, and empty, since a
  * part draws into an empty element.
  */
 export function mountCards(): boolean {
-  for (const id of ["add", "app-card", "core-card"]) {
-    const box = document.getElementById(id);
+  const boxes = [
+    ["add", $("add")],
+    ["app-card", $("app-card")],
+    ["core-card", $("core-card")],
+  ] as const;
+  for (const [id, box] of boxes) {
     if (box && box.firstChild) throw new Error(`connect.html's #${id} is not empty: the card draws into an empty element`);
   }
   const added = mountAdd();

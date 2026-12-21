@@ -5264,8 +5264,9 @@ list; a section that is not empty is an error, as is a page without it),
 and `TestUIPage` holds the five mounts to the page's ids.
 The ids and classes, the order and the texts are the markup's;
 a text is `t()`'s at its drawing, no `data-i18n` (a part carries none),
-so that a language set after the page's start is not followed by what is drawn already,
-which the app never does, the page being loaded anew.
+so that a language set after the page's start is followed only where the card is drawn again:
+the Add card at each `renderFound`, the server on the phone at each `renderCore`,
+App settings not (it is drawn once), which the app never does, the page being loaded anew.
 Nothing is drawn again that the hand-drawn page did not draw again:
 the Add form and App settings are drawn once, their elements the page's for as long
 as it lives, so that what is typed, its caret and its focus, a busy submit or select

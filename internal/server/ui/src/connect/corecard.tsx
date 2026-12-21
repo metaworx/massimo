@@ -18,6 +18,7 @@ import { mounter } from "../shared/region";
 import { hostOf } from "./addresses";
 import { coreCalls, coreDo } from "./core";
 import { plainState } from "./found";
+import { $ } from "./state";
 import type { CoreStatus } from "./types";
 
 /** CoreCard is the card's content; with no status, as the page starts: nothing said, both buttons at rest. */
@@ -67,5 +68,5 @@ export const mountCore = mounter("core-card", () => <CoreCard st={null} />);
 
 /** renderCore says what state the server on the phone is in and turns Start and Stop on and off, now. */
 export function renderCore(st: CoreStatus | undefined) {
-  render(<CoreCard st={st || {}} />, document.getElementById("core-card")!);
+  render(<CoreCard st={st || {}} />, $("core-card"));
 }
