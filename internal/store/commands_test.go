@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -354,35 +353,25 @@ func TestCommandsPruneSoon(t *testing.T) {
 	}
 	startWriter(t, s)
 	flush(t, s) // the writer's own prune at its start has ended
-	var chunks, after atomic.Int32
-	var written atomic.Bool
-	inPrune := make(chan struct{})
-	pruneStep = func() {
-		if chunks.Add(1) == 1 {
-			close(inPrune)
-		}
-		if written.Load() {
-			after.Add(1)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	// The prune waits after its first chunk until the test lets it go
+	// (testkit.Gate), the store's connection free: the audit row is
+	// written before the prune's end however long its write takes.
+	var gate testkit.Gate
+	release := gate.Hold()
+	t.Cleanup(release) // after the writer's start: before its stop
+	chunks := holdPrune(&gate)
 	s.PruneCommandsSoon()
 	if got := time.Unix(0, s.commandsPruned.Load()); !got.Equal(clock.Now()) {
 		t.Fatalf("the hour's prune counted from %v, want the request's %v", got, clock.Now())
 	}
-	select {
-	case <-inPrune:
-	case <-time.After(testkit.Scale(5 * time.Second)):
-		t.Fatal("no prune of the commands")
+	gate.Held(t, "the prune after its first chunk")
+	actx, cancel := context.WithTimeout(ctx, testkit.Scale(5*time.Second))
+	defer cancel()
+	if _, err := s.Audit(actx, AuditEntry{Action: "setpoint"}); err != nil {
+		t.Fatalf("the audit row waited for the prune, held after chunk %d: %v", chunks.Load(), err)
 	}
-	if _, err := s.Audit(ctx, AuditEntry{Action: "setpoint"}); err != nil {
-		t.Fatal(err)
-	}
-	written.Store(true)
+	release()
 	testkit.Eventually(t, "the prune's end", func() bool { return finished() == 0 }, testkit.For(10*time.Second))
-	if after.Load() == 0 {
-		t.Fatalf("the audit row waited for the whole prune (%d chunks)", chunks.Load())
-	}
 }
 
 // A write prunes one chunk at most (AddCommand), so that a backlog past

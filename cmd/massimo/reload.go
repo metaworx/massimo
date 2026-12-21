@@ -59,6 +59,7 @@ var flagVars = map[string]string{
 	"acme-directory": env.ACMEDirectory, "tls-http": env.TLSHTTP, "trusted-proxies": env.TrustedProxies, "plain-http": env.PlainHTTP, "proxy-certs": env.ProxyCerts,
 	"acme-dns-hook": env.ACMEDNSHook, "hsts": env.HSTS, "restart": restartVar, "sighup": sighupVar, "allow-reboot": rebootVar,
 	"announce": env.Announce, "common-passwords": env.CommonPasswords, "key-in-backups": env.KeyInBackups,
+	"app-contract-min": env.AppContractMin,
 }
 
 // fixedSettings are the variables of the flags given (flag name to its

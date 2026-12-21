@@ -26,7 +26,7 @@
 import type { Ref } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Cube, StoredBackup, UnservedCube } from "../api";
-import type { Outcome } from "../shared/action";
+import { type Outcome, outcomeOf } from "../shared/action";
 import { CubeIcon, CubeSign } from "../model/cube";
 import { Badge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
@@ -41,22 +41,8 @@ import { useLook } from "../shared/look";
 import { isShown } from "../shared/pages";
 import {
   boxOf, closePlan, compareBackup, deleteBackup, downloadNow, downloadStored, foldUI, of, planFile, planStored, readUnloaded, running, sendRestore, takeBackup,
-  unserved, type Run,
+  unserved,
 } from "./store";
-
-/**
- * How each run of a restore ended, one object a run, so that its line, closed
- * or gone, stays so at the next drawing (shared/result.tsx); its text follows
- * the page's language.
- */
-const ends = new WeakMap<Run, Outcome>();
-
-function endOf(run: Run, made: Outcome): Outcome {
-  const kept = ends.get(run);
-  if (kept) return Object.assign(kept, made);
-  ends.set(run, made);
-  return made;
-}
 
 /** Diff is what changed from the backup before: the planner's steps. */
 function Diff({ d }: { d: { steps?: { what?: string }[] } }) {
@@ -157,9 +143,9 @@ function PlanBox({ place, serial }: { place: string; serial: string }) {
   let result: Outcome | null = null;
   if (!run && !n) result = { text: t("restore.nothing"), ok: true, state: true };
   else if (run?.state === "running") result = { text: t("restore.running", { done: run.results.filter((r) => r).length, n }), ok: true, state: true };
-  else if (run?.state === "unseen") result = endOf(run, { text: t("restore.unseen"), ok: false });
+  else if (run?.state === "unseen") result = outcomeOf(run, { text: t("restore.unseen"), ok: false });
   else if (run) {
-    result = endOf(run, run.state === "done" ? { text: t("restore.done", { sent: run.sent || 0, n }), ok: true }
+    result = outcomeOf(run, run.state === "done" ? { text: t("restore.done", { sent: run.sent || 0, n }), ok: true }
       : { text: t("restore.failedAt", { sent: run.sent || 0, n, error: refusalText(run, serial, run.error || "") }), ok: false });
   }
   const plan = p.plan;

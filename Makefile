@@ -61,7 +61,7 @@ export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || date 
 # The container the package test runs in (make deb-test).
 DEB_IMAGE ?= debian:trixie-slim
 
-.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
+.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
 
 # Development happens on main; a release is a tag on main, or on the
 # maintenance branch maint/<x.y> of its line once that line is frozen
@@ -588,13 +588,34 @@ deb-systemd-test:
 apt-test:
 	packaging/apt/test.sh $(DEB_IMAGE)
 
+# The F-Droid repository made and signed with throwaway keys from the
+# releases of a gh of the test's own (packaging/fdroid/test.sh; its head names
+# what it needs: a JDK 17, the Android SDK's build-tools, and the network for
+# fdroidserver, or FDROID_VENV, a virtual environment that has it). It runs
+# on the host, so at TEST_NICE like the Go tests.
+fdroid-test:
+	$(NICE) packaging/fdroid/test.sh
+
+# The rolling F-Droid repository (the nightly and devel builds' app) made and
+# signed the same way from the two rolling releases of a gh of the test's own
+# (packaging/fdroid/test-rolling.sh; the same needs as fdroid-test).
+fdroid-rolling-test:
+	$(NICE) packaging/fdroid/test-rolling.sh
+
+# The site's build with the rolling F-Droid repository beside the numbered one,
+# both made and signed with throwaway keys (packaging/fdroid/test-rolling-site.sh;
+# the same needs as fdroid-test): the pages, the checks under the rolling
+# profile, and what leaves the rolling repository out of the site.
+fdroid-rolling-site-test:
+	$(NICE) packaging/fdroid/test-rolling-site.sh
+
 # The site's pages and the docs of the commit checked out, without the apt
-# repository, into $(OUT)/site, every link checked (packaging/site/build.sh;
-# packaging/README.md, "The site"). Serve it to read it, the links are
-# root-relative: python3 -m http.server -d $(OUT)/site
+# repository and the F-Droid repository, into $(OUT)/site, every link checked
+# (packaging/site/build.sh; packaging/README.md, "The site"). Serve it to read
+# it, the links are root-relative: python3 -m http.server -d $(OUT)/site
 site:
 	rm -rf $(OUT)/site
-	packaging/site/build.sh --out $(OUT)/site --no-apt --ref main=HEAD
+	packaging/site/build.sh --out $(OUT)/site --no-apt --no-fdroid --ref main=HEAD
 
 # build-release builds every binary and package and the files a GitHub release
 # carries besides them: the build record (packaging/build-record.sh), which

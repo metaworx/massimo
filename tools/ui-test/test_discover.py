@@ -65,9 +65,9 @@ def test_search_held_then_answered(page, case):
         held[0].continue_()  # on to the server, which asks the fake Cube
     page.unroute("**/api/v1/cubes/discover")
     assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "search done"
-    wait_toast(page, found_text(case.lang, 1), kind="question")  # a question: it offers Show
-    assert toast.locator(".toast-text").inner_text() == found_text(case.lang, 1), "the outcome in the message"
-    assert toast.locator(".toast-action").inner_text() == page.evaluate("t('discover.show')"), "with Show"
+    said = wait_toast(page, found_text(case.lang, 1), kind="question")  # a question: it offers Show
+    assert said.text == found_text(case.lang, 1), "the outcome in the message"
+    assert said.actions == [page.evaluate("t('discover.show')")], "with Show"
     assert page.locator("#cube-search").count() == 0, "no line beside the Cube choice"
     toast.locator(".toast-close").click()
     assert toast_gone(page), "× closes it"

@@ -128,7 +128,9 @@ func TestOpenSelfSigned(t *testing.T) {
 		t.Fatalf("broken file: %v %+v", err, s.Status())
 	}
 
-	// Watch calls Check on the ticker.
+	// Built by hand, not through Scale: Watch calls Check on the ticker until
+	// this context ends, a window the product waits out, and no tick is
+	// asserted.
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	Watch(ctx, s, 20*time.Millisecond)

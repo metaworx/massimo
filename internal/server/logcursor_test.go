@@ -13,7 +13,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,25 +151,13 @@ func (c logCursor) read(t testing.TB) []event {
 
 // page reads a page of the log as the cursor's caller; a 409, a cursor
 // beyond the log's newest line, fails the test, as any answer but a
-// page does.
+// page does. It sends through testkit.Request, which takes the
+// testing.TB, with the token's header only where the cursor has a token
+// and no content type.
 func (c logCursor) page(t testing.TB, path string) []event {
 	t.Helper()
-	req, err := http.NewRequest("GET", c.ts.URL+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
-	}
+	opts := []testkit.RequestOption{testkit.WithoutContentType(), testkit.WithoutEmptyToken()}
+	resp, body := testkit.Request(t, c.ts.URL, "GET", path, c.token, "", opts...)
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusConflict:
@@ -179,7 +166,7 @@ func (c logCursor) page(t testing.TB, path string) []event {
 		t.Fatalf("GET %s: %d %s", path, resp.StatusCode, body)
 	}
 	var page []event
-	if err := json.Unmarshal(body, &page); err != nil {
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
 	return page

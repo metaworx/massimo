@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 The Massimo Authors -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- A stand-in for an authenticator app, so that an otpauth: link the app hands to Android shows on an emulator
+             with no handler of its own (AddLinkTest, AP AppPages v1.4, Block 19). -->
+        <activity
+            android:name="ch.metaworx.massimo.OtpauthStub"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="otpauth" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

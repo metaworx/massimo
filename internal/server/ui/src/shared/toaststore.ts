@@ -20,8 +20,9 @@
  * preview of those that will be gone counts its full time, and the front
  * card waits for it (D79-A, D91-A); a card's own time runs only while it is
  * seen and not held, hidden cards and waiting arrivals count nothing, and no
- * time runs while a card moves (D90-A): the store knows its own moves
- * (moveUntil) and the ticker counts when all rested at its two last ticks.
+ * time runs while a card moves, and none while the help is open (D90-A,
+ * setHelp): the store knows its own moves (moveUntil) and the ticker counts
+ * when all rested at its two last ticks.
  *
  * A move the page makes by itself guards the cards that moved (their buttons
  * do nothing and look dimmed for a moment), the user's own close shields
@@ -39,10 +40,10 @@ import { signal } from "@preact/signals";
 import { focusedNode, pointing, sinceMouse, startInput, touching } from "./toastinput";
 import { autoMs, msOf } from "./time";
 import {
-  BRIEF_MS, BUTTON, BAR_EXTRA, CROSS_MS, CURVES, DURATIONS, EDGES, FRACTIONS, GUARD_MS, NEAR, PREVIEW_MS, ROUND_MS, SHIELD_MS,
+  BRIEF_MS, BUTTON, BAR_EXTRA, CROSS_MS, CURVES, DURATIONS, EDGES, FLASH_MS, FRACTIONS, GUARD_MS, NEAR, PREVIEW_MS, ROUND_MS, SHIELD_MS,
   SHOWN_DEFAULT, SHOWN_PERCENTS, STEP, timeAt, type ToastShown,
 } from "./toastconst";
-import { type Env, type Held, type Spot, type Spots, arrange, columnHeight, inside, pileOf, promoted, sameSpot, seating, turn } from "./toastlayout";
+import { type Env, type Held, type Spot, type Spots, arrange, arrangeOpen, columnHeight, inside, pileOf, promoted, sameSpot, seating, turn } from "./toastlayout";
 import { type ToastKind, timesOut, TOAST_KINDS } from "./toastkinds";
 
 /** A part of a text with tags (tTags of i18n.js): a string, a tag around parts, or a line break. */
@@ -103,9 +104,10 @@ export interface ToastEntry {
   elapsed: number;
   /** The control used last when it was added, which gets the focus back where there is nothing else to give it to. */
   readonly from: HTMLElement | null;
-  readonly done: Promise<ToastEnd>;
+  /** Settled once it is gone; a new one where the message was taken back in the open pile and is shown again under its key (addMessage). */
+  done: Promise<ToastEnd>;
   /** Resolves done. */
-  readonly resolve: (why: ToastEnd) => void;
+  resolve: (why: ToastEnd) => void;
   /** Its place in the pile's queue, 0 outside the pile. */
   pos: number;
   /** How long it has counted as a preview, ms. */
@@ -140,6 +142,8 @@ export interface ToastEntry {
    * again); a message put under its key again is "new" again.
    */
   told: "new" | "told" | "quiet";
+  /** Withdrawn by what showed it (cancel) while the pile was open: the card stays, marked resolved, until it is closed or the pile is (D108-A). */
+  resolved?: boolean;
   /** How it left: gone off to the right, its time up ("ran"), or closed ("away"); undefined while it is there. */
   leave?: "ran" | "away";
   /** Lets go of the hold of every time (holdMessages), where one is on. */
@@ -161,6 +165,10 @@ export const quick = signal(false);
 let quickTimer: ReturnType<typeof setTimeout> | undefined;
 /** Whether the system asks for less motion, followed live (D96-A). */
 export const lessMotion = signal(false);
+/** Whether the pile is open: every card in one column that scrolls, the page dimmed behind it, and no time running (D95-A, "the open pile"). */
+export const pileOpen = signal(false);
+/** The cards that flash: the one that was tapped, and the one on the other side of a gap that was. */
+export const flashing = signal<ReadonlySet<number>>(new Set());
 
 /** What the column's element tells the store of the page. */
 export interface ColumnHost {
@@ -168,6 +176,8 @@ export interface ColumnHost {
   box(): DOMRect | null;
   /** The button "hide previews", where it is drawn. */
   hideButton(): HTMLElement | null;
+  /** The column's element (#toasts), whose classes say that the pile is open (open) and that nothing slides for a moment (still). */
+  root(): HTMLElement | null;
 }
 
 let host: ColumnHost | null = null;
@@ -187,6 +197,9 @@ let stays: () => boolean = () => false;
 export function stayHost(read: () => boolean): void {
   stays = read;
 }
+
+/** messagesStay says whether every message stays until closed now, as the user chose (the help tells which it is, toasthelp.tsx); a signal read where the setting is one. */
+export const messagesStay = (): boolean => stays();
 
 /** How much of the window the previews may take: 40 % until the web page says where to read the setting (shownHost); the apps' connect page has none (D106-A). */
 let shownAt: () => number = () => SHOWN_DEFAULT;
@@ -233,13 +246,15 @@ const span = (e: ToastEntry): number => (goes(e) ? e.time : PREVIEW_MS);
 /** inPile: the front card or hidden behind it. */
 const inPile = (e: ToastEntry): boolean => e.state === "pileVisible" || e.state === "pileHidden";
 
-/** inSight: whether a card is where it can be seen and reached, not a waiting arrival, not one hidden in the pile, not one that has gone. */
-export const inSight = (e: ToastEntry): boolean => e.state === "preview" || e.state === "pileVisible";
+/** inSight: whether a card is where it can be seen and reached, not a waiting arrival, not one hidden in the pile (unless the pile is open), not one that has gone. */
+export const inSight = (e: ToastEntry): boolean => e.state === "preview" || e.state === "pileVisible" || (pileOpen.value && e.state === "pileHidden");
 
 /** The messages that have room or are placed: not waiting. */
 const shown = (): ToastEntry[] => messages.peek().filter((e) => e.state !== "waiting");
 /** The previews above the pile, the oldest first. */
 const previews = (): ToastEntry[] => shown().filter((e) => !inPile(e));
+/** shownCards are the cards that are placed in the column (not waiting for room): in the order they came. */
+export const shownCards = (): ToastEntry[] => shown();
 /** The preview next to the pile: the one that counts. */
 const lowest = (): ToastEntry | undefined => previews()[0];
 /** How many cards lie behind the front card. */
@@ -264,6 +279,13 @@ let added = 0;
 let queue = 0;
 /** The card on the pile. */
 let pileTop: ToastEntry | null = null;
+/** When the user last closed a card (performance.now): a tap on a card does not open the pile at once, so that a double click on a × does not. */
+let closedAt = -1e9;
+
+/** frontOf is the pile's front card, null where there is none. */
+export const frontOf = (): ToastEntry | null => pileTop;
+/** sinceClose is how long ago the user closed a card, in ms. */
+export const sinceClose = (): number => now() - closedAt;
 /** The oldest held preview and where it stands: it and the newer previews stay (D79-A, "Holding"). */
 let hold: Held | null = null;
 /** The bar's room the front card stands on now, px; null: whatever it is owed. */
@@ -275,6 +297,8 @@ let owed = 0;
 let frozenAll = false;
 /** The column steps aside (a question box is open), the page's window is hidden: no time runs. */
 let aside = false;
+/** The help of the bar is open: all times stand (D90-A, toasthelp.tsx). */
+let helped = false;
 /** Until when something of the column moves, performance.now: no time runs meanwhile (D90-A). */
 let moveUntil = 0;
 /** When the last tick was, whether something moved at it, and whether it counted. */
@@ -318,7 +342,7 @@ function boxOf(): DOMRect {
 }
 
 /** ownerOf is the card that a node belongs to: a node of its cell, which holds the bar and the frames of the pile's front card too; a card hidden in the pile is the front card's. */
-function ownerOf(node: Node | null): ToastEntry | undefined {
+export function ownerOf(node: Node | null): ToastEntry | undefined {
   const el = node instanceof Element ? node : node?.parentElement;
   const cell = el?.closest<HTMLElement>(".toast-cell");
   if (!cell) return undefined;
@@ -341,7 +365,7 @@ function under(point: { x: number; y: number }): ToastEntry | undefined {
 }
 
 /** selected: whether some text in the card of e is selected. */
-function selected(e: ToastEntry): boolean {
+export function selected(e: ToastEntry): boolean {
   const s = getSelection();
   return !!e.el && !!s && !s.isCollapsed && s.toString() !== "" && s.containsNode(e.el, true);
 }
@@ -439,6 +463,15 @@ function stopTicking(): void {
   ticker = undefined;
 }
 
+/** settling is a promise of how a message ends, and what settles it. */
+function settling(): { done: Promise<ToastEnd>; resolve: (why: ToastEnd) => void } {
+  let resolve: (why: ToastEnd) => void = () => {};
+  const done = new Promise<ToastEnd>((r) => {
+    resolve = r;
+  });
+  return { done, resolve };
+}
+
 /**
  * addMessage adds message to the column, or puts it in the place of the one
  * of key, its time started anew (D109-A); timeout as timeOf's, from as
@@ -456,17 +489,24 @@ export function addMessage(message: Message, { key, timeout, from }: { key?: str
     same.left = sticky(same) ? ROUND_MS : same.time;
     same.due = "";
     same.told = "new";
+    // shown again while the pile is open after what showed it took it back: it is live again, not marked resolved, and the pile's close leaves it;
+    // what took it back settled its promise, so that the message shown again has one of its own, which the new handle holds
+    if (same.resolved) Object.assign(same, settling());
+    same.resolved = false;
     messages.value = [...messages.peek()];
+    if (pileOpen.peek()) {
+      // the open pile's bar counts every card, and the new message may be of another kind: counted again at once (it bumps); the cards stand in
+      // the browser's flow, so that a card grown by the new text takes its room at once, and the store measures its height at the next tick
+      layoutOpen();
+      return same;
+    }
     // the new message may be of another kind, at the same height: the frames and the bar's counts follow at once
     const cards = shown();
     pileView.value = { ...pileView.peek(), ...kindsOf(pileOf(cards, new Set(cards.filter(inPile)))) };
     bump();
     return same;
   }
-  let resolve: (why: ToastEnd) => void = () => {};
-  const done = new Promise<ToastEnd>((r) => {
-    resolve = r;
-  });
+  const { done, resolve } = settling();
   const time = timeOf(message, timeout);
   const entry: ToastEntry = {
     id: ++added, key, message, startTime: Date.now(), time, state: "waiting", elapsed: 0, from, done, resolve,
@@ -495,6 +535,13 @@ export function drawn(entry: ToastEntry, el: HTMLElement | null): void {
 
 /** arrive shows the messages just drawn. */
 function arrive(): void {
+  if (pileOpen.peek()) {
+    // the open pile has no room to wait for: a new message lands at the column's top, and the cards in view stay
+    for (const e of messages.peek()) if (e.state === "waiting" && e.el) e.state = "preview";
+    crown();
+    layoutOpen();
+    return;
+  }
   refreshHold();
   apply(true);
 }
@@ -502,6 +549,13 @@ function arrive(): void {
 /** removeMessage takes entry away for why; nothing for one gone already. The user's own close and answer guard nothing and shield what comes into the place. */
 export function removeMessage(entry: ToastEntry, why: ToastEnd): void {
   if (entry.state === "gone") return;
+  if (why === "cancelled" && pileOpen.peek()) {
+    // what showed it has taken it back: in the open pile the card stays, marked resolved, until it is closed (or the pile is)
+    entry.resolved = true;
+    entry.resolve(why);
+    bump();
+    return;
+  }
   if (why === "closed" || why === "answered") clearCard(entry, why);
   else removeCards([entry], "auto", why, []);
 }
@@ -509,6 +563,10 @@ export function removeMessage(entry: ToastEntry, why: ToastEnd): void {
 /** clearCard closes one card at the user's own hand: an error or a question that comes into its place is shielded, so that a quick second press does not dismiss it unread. */
 function clearCard(entry: ToastEntry, why: ToastEnd = "closed"): void {
   let at: { x: number; y: number } | null = null; // where its × stands, or will stand once it has arrived
+  if (pileOpen.peek()) {
+    removeCards([entry], "user", why, []); // nothing is guarded in the open pile, nothing shields
+    return;
+  }
   const x = entry.el?.querySelector<HTMLElement>(".toast-close");
   if (entry.spot && entry.el && x) {
     const card = entry.el.getBoundingClientRect();
@@ -531,8 +589,9 @@ function clearCard(entry: ToastEntry, why: ToastEnd = "closed"): void {
 function removeCards(gone: ToastEntry[], cause: Cause, why: ToastEnd, out: ToastEntry[]): void {
   const here = gone.filter((e) => e.state !== "gone");
   if (!here.length) return;
+  const open = pileOpen.peek();
   for (const e of here) {
-    const moved = !!e.spot && e.spot.place !== "behind" && e.state !== "waiting";
+    const moved = !open && !!e.spot && e.spot.place !== "behind" && e.state !== "waiting";
     e.state = "gone";
     clearTimeout(e.guardTimer);
     clearTimeout(e.shieldTimer);
@@ -557,6 +616,7 @@ function removeCards(gone: ToastEntry[], cause: Cause, why: ToastEnd, out: Toast
     }, ms);
   }
   if (cause === "user") {
+    closedAt = now();
     quick.value = true;
     clearTimeout(quickTimer); // a second close within the 200 ms has its own 200 ms
     quickTimer = setTimeout(() => {
@@ -565,6 +625,7 @@ function removeCards(gone: ToastEntry[], cause: Cause, why: ToastEnd, out: Toast
   }
   layout(cause, here);
   for (const e of here) e.resolve(why);
+  if (open && !messages.peek().length) closePile();
   stopTicking();
 }
 
@@ -616,7 +677,7 @@ function crown(): void {
 
 /** stashOne sends the front card behind all others of the pile: the user's own act. Nothing where it is guarded or nothing lies behind it. */
 export function stashOne(): void {
-  if (behind() < 1 || !pileTop || pileTop.guarded) return;
+  if (pileOpen.peek() || behind() < 1 || !pileTop || pileTop.guarded) return;
   pileTop.pos = ++queue;
   pileTop.due = "";
   crown();
@@ -635,7 +696,7 @@ function reseat(): void {
 
 /** hidePreviews puts the previews into the pile, where they wait; new ones show as ever. */
 export function hidePreviews(): void {
-  if (!previews().length) return;
+  if (pileOpen.peek() || !previews().length) return;
   hold = null;
   for (const e of shown()) {
     if (!inPile(e)) e.state = "pileHidden";
@@ -711,7 +772,7 @@ export function lineOf(e: ToastEntry): Line | null {
     else share = { part: e.left / e.time, gone: true };
   }
   if (!share || e === planned.waiting) return null;
-  const halted = !counting || moving() || aside;
+  const halted = !counting || moving() || aside || helped;
   return { ...share, idle: halted || !planned.runs.has(e) };
 }
 
@@ -727,11 +788,26 @@ export function setAside(on: boolean): void {
   bump();
 }
 
+/** setHelp tells the store that the help of the bar is open, or has closed (toasthelp.tsx): all times stand meanwhile (D90-A), and the lines are gray. */
+export function setHelp(on: boolean): void {
+  if (helped === on) return;
+  helped = on;
+  bump();
+}
+
 /** The tick: counts the time that has run, once all rested at it and at the tick before, and settles what is due. */
 function tick(): void {
   const t = now();
+  if (pileOpen.peek()) {
+    // all times stand in the open pile; a card that grew or shrank is laid out again
+    lastTick = t;
+    counting = false;
+    stirring = true;
+    if (shown().map((e) => natural(e)).join(",") !== heights) layoutOpen();
+    return;
+  }
   const moved = moving();
-  counting = !moved && !stirring && !aside && !frozenAll && document.visibilityState !== "hidden";
+  counting = !moved && !stirring && !aside && !helped && !frozenAll && document.visibilityState !== "hidden";
   const passed = counting ? Math.min(t - lastTick, 250) : 0;
   stirring = moved;
   lastTick = t;
@@ -989,6 +1065,10 @@ function kindsOf(ordered: ToastEntry[]): { tones: ToastKind[]; counts: [ToastKin
  * (no time runs meanwhile), and hands what draws the column the result.
  */
 function layout(cause: Cause, gone: ToastEntry[] = []): void {
+  if (pileOpen.peek()) {
+    layoutOpen();
+    return;
+  }
   const cards = shown();
   const pile = new Set(cards.filter(inPile));
   const spots = arrange(env(), cards, pile);
@@ -1061,12 +1141,168 @@ export function pressHide(): boolean {
   return true;
 }
 
+/* ---- the open pile ------------------------------------------------------------------------------- */
+
+/** Where a card stood on the screen as the pile opened, which it keeps (toastscroll.ts keepPlace). */
+export interface Keep {
+  id: number;
+  /** The distance of the card's top from the window's top, px. */
+  top: number;
+}
+let keep: Keep | null = null;
+
+/** takeKeep hands over, once, the card that opening the pile asked to keep its place; the column's drawing calls it. */
+export function takeKeep(): Keep | null {
+  const k = keep;
+  keep = null;
+  return k;
+}
+
+/** unflash stops every card's flash. */
+function unflash(): void {
+  clearTimeout(flashTimer);
+  if (flashing.peek().size) flashing.value = new Set();
+}
+
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** flash lets cards flash, about a second (FLASH_MS); the same card again starts it anew. */
+export function flash(cards: readonly ToastEntry[]): void {
+  clearTimeout(flashTimer);
+  flashing.value = new Set(cards.map((e) => e.id));
+  flashTimer = setTimeout(unflash, FLASH_MS);
+}
+
+/** nothingMoves tells the style sheet that nothing slides while the column changes into the open pile or back (#toasts.still): the column's drawing takes it off once it has written the places. */
+function nothingMoves(on: boolean): void {
+  host?.root()?.classList.toggle("still", on);
+}
+
+/**
+ * openPile opens the pile (D95-A): every card in one column from the front
+ * card at its foot, the page dimmed, no time running, nothing guarded, every
+ * text in full. card, the one a tap or the keyboard came by, keeps its
+ * vertical place on the screen (toastscroll.ts keepPlace, as far as it then
+ * shows in full) and also, the card on the other side of the gap a tap fell
+ * in, flash with it. Nothing for an open pile or an empty column; says
+ * whether it opened.
+ */
+export function openPile(how: { card?: ToastEntry; also?: ToastEntry; flash?: boolean } = {}): boolean {
+  if (pileOpen.peek() || !shown().length) return false;
+  const card = how.card && how.card.spot && how.card.state !== "waiting" ? how.card : undefined;
+  // where the card stands, or is on its way to, if it is still sliding: before anything moves
+  const s = card?.spot;
+  const top = s ? boxOf().bottom - s.y - s.h : null;
+  for (const e of messages.peek()) {
+    for (const a of e.el?.closest(".toast-cell")?.getAnimations() ?? []) a.cancel();
+    if (e.state === "waiting" && e.el) e.state = "preview";
+    unguard(e);
+    clearTimeout(e.shieldTimer);
+    e.shielded = false;
+  }
+  hold = null;
+  stirring = true;
+  nothingMoves(true);
+  host?.root()?.classList.add("open");
+  pileOpen.value = true;
+  planned = { runs: new Set(), head: null, waiting: undefined, free: () => true };
+  crown();
+  keep = card && top !== null ? { id: card.id, top } : null;
+  layoutOpen();
+  if (how.flash && card) flash(how.also && how.also !== card ? [card, how.also] : [card]);
+  return true;
+}
+
+/**
+ * closePile closes the pile: the cards the app took back while it was open
+ * (resolved) go, the others are seated again by the height limit, as they
+ * stand after a resize, and the time runs on from the next rest. Nothing for
+ * a closed pile.
+ */
+export function closePile(): void {
+  if (!pileOpen.peek()) return;
+  unflash();
+  keep = null;
+  const done = messages.peek().filter((e) => e.resolved);
+  for (const e of done) {
+    e.state = "gone";
+    clearTimeout(e.guardTimer);
+    clearTimeout(e.shieldTimer);
+  }
+  if (done.length) messages.value = messages.peek().filter((e) => !e.resolved);
+  nothingMoves(true);
+  host?.root()?.classList.remove("open");
+  pileOpen.value = false;
+  hold = null;
+  stood = null;
+  stirring = true;
+  counting = false;
+  lastTick = now();
+  if (!messages.peek().length) {
+    crown();
+    columnExtent.value = 0;
+    pileView.value = { tones: [], room: 0, shift: 0, owed: 0, cards: 0, counts: [] };
+    shift = owed = 0;
+    bump();
+    stopTicking();
+    return;
+  }
+  reseat();
+  layout("user");
+}
+
+/** togglePile opens the pile, or closes it. */
+export function togglePile(card?: ToastEntry): void {
+  if (pileOpen.peek()) closePile();
+  else openPile({ card });
+}
+
+/**
+ * layoutOpen puts every card of the open pile in its place: the places are
+ * the browser's (the column is laid out in flow, from its foot up, in the
+ * order arrangeOpen says), so what is given here is each card's height and
+ * rank, and the counts of the bar, which are of all the cards while open.
+ */
+function layoutOpen(): void {
+  const cards = shown();
+  const pile = new Set(cards.filter(inPile));
+  const spots = arrangeOpen(env(), cards, pile);
+  for (const [e, s] of spots) {
+    e.spot = s;
+    e.wait = 0;
+    e.cut = 0;
+    e.textTo = 0;
+    e.sized = true;
+  }
+  heights = cards.map((e) => e.height).join(",");
+  const ordered = pileOf(cards, pile);
+  const all = [...ordered, ...cards.filter((e) => !pile.has(e))];
+  pileView.value = { ...kindsOf(all), room: 0, shift, owed, cards: ordered.length };
+  ticks.value++;
+  bump();
+}
+
+/**
+ * clearKinds takes away the messages of some kinds (Clear all, D86-A), the
+ * user's own act: the pile stays open, and closes with the last card. It
+ * says how many went.
+ */
+export function clearKinds(kinds: readonly ToastKind[]): number {
+  const gone = messages.peek().filter((e) => kinds.includes(e.message.kind));
+  removeCards(gone, "user", "cleared", []);
+  return gone.length;
+}
+
 /* ---- the window ---------------------------------------------------------------------------------- */
 
 if (typeof addEventListener === "function") {
   addEventListener("resize", () => {
     if (!messages.peek().length) return;
     hold = null;
+    if (pileOpen.peek()) {
+      layoutOpen();
+      return;
+    }
     reseat();
     layout("user");
   });
@@ -1074,7 +1310,7 @@ if (typeof addEventListener === "function") {
 
 /** A snapshot of the messages, for the UI tests: each card's state and what it counts, and the store's own facts, whether less motion is asked for among them (less). */
 export function inspect(): {
-  cards: { id: number; text: string; kind: ToastKind; state: ToastState; pos: number; time: number; seen: number; left: number; due: Due; elapsed: number; guarded: boolean; shielded: boolean; cut: number; runs: boolean }[];
+  cards: { id: number; text: string; kind: ToastKind; state: ToastState; pos: number; time: number; seen: number; left: number; due: Due; elapsed: number; guarded: boolean; shielded: boolean; cut: number; runs: boolean; resolved: boolean; flash: boolean }[];
   counts: Record<string, number>;
   front: number | null;
   held: number[];
@@ -1085,6 +1321,8 @@ export function inspect(): {
   hide: { y: number | null; off: boolean };
   bar: boolean;
   less: boolean;
+  open: boolean;
+  help: boolean;
 } {
   const cards = messages.peek();
   const counts: Record<string, number> = { waiting: 0, preview: 0, pileHidden: 0, pileVisible: 0 };
@@ -1093,6 +1331,7 @@ export function inspect(): {
     cards: cards.map((e) => ({
       id: e.id, text: plainText(e.message.text, ""), kind: e.message.kind, state: e.state, pos: e.pos, time: e.time, seen: Math.round(e.seen), left: Math.round(e.left), due: e.due,
       elapsed: Math.round(e.elapsed), guarded: e.guarded, shielded: e.shielded, cut: e.cut, runs: planned.runs.has(e),
+      resolved: !!e.resolved, flash: flashing.peek().has(e.id),
     })),
     counts,
     front: pileTop?.id ?? null,
@@ -1102,8 +1341,10 @@ export function inspect(): {
     counting,
     extent: columnExtent.peek(),
     hide: { y: hideView.peek().y, off: hideView.peek().off },
-    bar: pileView.peek().room > 0,
+    bar: pileView.peek().room > 0 || pileOpen.peek(),
     less: lessMotion.peek(),
+    open: pileOpen.peek(),
+    help: helped,
   };
 }
 

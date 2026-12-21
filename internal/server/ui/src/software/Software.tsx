@@ -23,8 +23,10 @@
 import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Setting, UpdateEntry, UpdateInfo, UpdateStatus } from "../api";
+import { StateLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Field, Select } from "../shared/field";
+import { GroupTitle } from "../shared/grouptitle";
 import { BusyButton, busyProps, Question, useAsk, useSetAtOnce } from "../shared/question";
 import { fmtServerClock } from "../shared/time";
 import { update } from "../shared/update";
@@ -309,7 +311,7 @@ export function Software() {
       {u && setting && can("settings") && <Channel u={u} setting={setting} />}
       {u && data.auto && data.window && can("settings") && <Auto u={u} auto={data.auto} win={data.window} />}
       <div ref={asking.row as Ref<HTMLDivElement>} class="update" aria-live="polite">
-        <p id="update-text">{failed ? failed() : u ? versionLine(u) : "–"}</p>
+        <StateLine id="update-text" text={failed ? failed() : u ? versionLine(u) : "–"} kept />
         <p id="update-backup" class={"muted small" + hid(!backup)}>{backup}</p>
         {askedVersion && (
           // the automatic update's question, as the banner under the header asks it (Ask.tsx)
@@ -322,9 +324,9 @@ export function Software() {
             {u && u.release_url ? t("update.notes", { version: u.released || u.latest || "" }) : ""}
           </a>
         </p>
-        <p id="update-helper" class="muted small">{said ? said() : u ? startLine(u) : ""}</p>
+        <StateLine id="update-helper" text={said ? said() : u ? startLine(u) : ""} cls="muted small" kept />
         <div id="update-history" class={"update-history" + hid(!history.length)}>
-          <h4>{t("update.history")}</h4>
+          <GroupTitle title={t("update.history")} />
           <ul id="update-history-list">{history.slice(0, 3).map((e, i) => <li key={i}>{historyLine(e, i === 0)}</li>)}</ul>
         </div>
         <div class="actions">

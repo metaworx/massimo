@@ -3190,7 +3190,8 @@ although `min_reader` stays 1 (D10-C), since only the alphas had the table.
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,
 is the address a trusted reverse proxy serves it at,
-the announcement's `url` where `MASSIMO_PUBLIC_URL` is not set.
+the announcement's `url` where `MASSIMO_PUBLIC_URL` is not set;
+only a request of a caller who holds `settings` sets it.
 
 ### Later: ownership per Cube
 

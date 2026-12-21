@@ -322,7 +322,7 @@ export function Tile({ room }: { room: PageRoom }) {
   return (
     <article ref={ref} class="tile room" data-id={String(room.id)}>
       <header class="tile-head">
-        <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h2 class="room-name">{room.name}</h2></button>
+        <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h3 class="room-name">{room.name}</h3></button>
         <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
         <RoomMenu room={room} ui={ui} tile={tile} />
       </header>

@@ -92,6 +92,9 @@ func TestCheckPasswordCallerContextEndsFirst(t *testing.T) {
 		want error
 	}{
 		{"deadline", func(t *testing.T) context.Context {
+			// Built by hand, not through Scale: the caller's own deadline is
+			// all that can end the check on a held connection; a slow runner
+			// only tests the wait less.
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 			t.Cleanup(cancel)
 			return ctx

@@ -140,6 +140,9 @@ func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
 			if err != nil {
 				t.Errorf("serve ended on the stop with %v", err)
 			}
+		// Built by hand, not through Scale: stopWait is the product's own wait
+		// for serve, the one the manager is told, and the test waits out the
+		// same time.
 		case <-time.After(stopWait):
 			t.Errorf("serve did not end within %s", stopWait)
 		}
@@ -172,18 +175,9 @@ func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
 	want := `-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`
 	logs().Has(t, 0, "the reason in the log", testkit.MsgAt(slog.LevelWarn, "updates cannot be started from the API", "reason", want))
 	ask := func(method string) (int, map[string]any) {
-		req, err := http.NewRequest(method, "http://"+addr+"/api/v1/update", strings.NewReader("{}"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer test-token")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
+		resp, text := testkit.Request(t, "http://"+addr, method, "/api/v1/update", "test-token", "{}", testkit.WithoutContentType())
 		var out map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			t.Fatalf("%s /api/v1/update: %s, %v", method, resp.Status, err)
 		}
 		return resp.StatusCode, out

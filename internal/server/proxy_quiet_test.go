@@ -41,7 +41,9 @@ func TestProxySendsNothingUnasked(t *testing.T) {
 		st, _ := d["state"].(map[string]any)
 		return st["setpoint"] == setpoint
 	})
-	// The server has seen the change; give an unasked line time to come.
+	// Built by hand, not through Never: the server has seen the change, and an
+	// unasked line is given time to come; a read that times out is the pass, so
+	// no end is waited for.
 	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 	if m, err := r.Read(); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("the proxy sent %v unasked (%v)", m, err)

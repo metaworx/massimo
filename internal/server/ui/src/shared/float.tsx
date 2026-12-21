@@ -28,11 +28,24 @@ import { signOuts, useFloating } from "./popup";
  * back to it where an action of the box closes it (Escape does by itself).
  * align is the button's edge the box lines up with, "right" where not given,
  * or "left"; where the window lacks the room for that, it is moved just far
- * enough to be inside.
+ * enough to be inside. above puts the box above its button, for one at the
+ * window's foot (the bar of the messages' pile): fixed in the window, its
+ * foot just over the button, no higher than the room there is above the
+ * button, its content scrolling inside where that is less; also in a dialog.
+ * With whole, where the room above the button is less than that many px the
+ * box takes the whole window instead, over its button (popup.ts, whole).
  * The focus moves into the box as it opens in one of two ways, both once the
  * box is placed: focus, a selector of what in it takes it, or a layout effect
  * of the component that draws Float. One of the box's content would run
  * before the box is placed, and the page would scroll to where it is not yet.
+ * placed is told after every placing whether the box takes the whole window, over its button (popup.ts, Floating.placed).
+ * leave closes it where the focus moves out of it too, to anything but its
+ * button (a box that takes the focus, and the keyboard can leave while it
+ * stays over what it explains); the focus is not given back then.
+ * scrolls puts the box's body in the Tab order, for content without a
+ * control of its own, which a keyboard could not scroll else; quiet keeps a
+ * screen reader from telling the content as the box opens in a live region
+ * (the column of messages), where the focus gives it already.
  * open and onClose are the caller's state; onClose is asked by Escape, a
  * click outside, a change of page and a sign-out, and by another box opening.
  * held, while something is being sent, keeps it open against all of these but
@@ -40,15 +53,21 @@ import { signOuts, useFloating } from "./popup";
  * labelledBy name it; cls is added to its class "float"; boxRef, where
  * given, holds the box.
  */
-export function Float({ button, boxRef, align = "right", open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, align = "right", above, whole, open, onClose, held, keep, focus, leave, placed, scrolls, quiet, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   align?: "left" | "right";
+  above?: boolean;
+  whole?: number;
   open: boolean;
   onClose: () => void;
   held?: boolean;
   keep?: boolean;
   focus?: string;
+  leave?: boolean;
+  placed?: (covering: boolean) => void;
+  scrolls?: boolean;
+  quiet?: boolean;
   id?: string;
   cls?: string;
   role?: "dialog" | "alertdialog" | "group";
@@ -59,7 +78,7 @@ export function Float({ button, boxRef, align = "right", open, onClose, held, ke
 }) {
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;
-  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align });
+  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align, above, whole, leave, placed });
   // placed again at every drawing: its content changes, and what lies above its button comes and goes
   useLayoutEffect(() => {
     place();
@@ -74,10 +93,11 @@ export function Float({ button, boxRef, align = "right", open, onClose, held, ke
   if (open) openedAt.current = outs;
   const drawn = open || (!!keep && openedAt.current === outs);
   return (
-    <div ref={box} id={id} class={"float" + (cls ? " " + cls : "") + hid(!open)} role={role || "dialog"} aria-label={label} aria-labelledby={labelledBy}>
+    <div ref={box} id={id} class={"float" + (cls ? " " + cls : "") + hid(!open)} role={role || "dialog"} aria-label={label} aria-labelledby={labelledBy}
+      aria-live={quiet ? "off" : undefined}>
       {drawn && (
         <Fragment key={outs}>
-          <div class="float-body">{children}</div>
+          <div class="float-body" tabIndex={scrolls ? 0 : undefined}>{children}</div>
           {foot && <div class="float-foot">{foot}</div>}
         </Fragment>
       )}

@@ -20,4 +20,30 @@
 // whose port a TCP socket holds until the test ends, against the system's
 // choice of a port for another socket: bound and connected to a second
 // socket on unix, bound alone on Windows.
+// requests_test.go keeps a request out of a test's own hands where the kit
+// sends it (AP RequestHelpers v1.0, Block 5): a call of http.NewRequest,
+// http.NewRequestWithContext, http.Get, http.Post or Get on a call of
+// Client, in a test file under cmd, internal, packaging or tools (every
+// build tag, read by a parse, so that a form in a string or a comment is no
+// site), fails unless the comment directly above it reads "Built by hand,
+// not through <helper>: <reason>", the helper a function of internal/testkit
+// (testkit.Request) or of a test file of the same package (callWith) and
+// the reason not empty. The comment is the allowance, and there is no list
+// file; the core's own files, internal/testkit/request*.go, are the one
+// exception. A request for a handler (httptest.NewRequest) and Get on a
+// client of the test's own are not read, and neither is a reason's truth,
+// which review reads.
+// unscaled_test.go keeps a wait by a literal out of the tests (AP
+// UnscaledWaits v1.0, Block 4): a time.Sleep, After, AfterFunc, NewTimer,
+// NewTicker or Tick whose duration is not the kit's scale, a context's
+// WithTimeout, WithDeadline or their Cause forms and a connection's deadline
+// of a duration written out, and time.Since(x) or time.Now().Sub(x), x a
+// variable, compared with one (also through a variable that holds it) fail
+// unless the line says, in a comment, `Built by hand, not through <helper>:
+// <reason>`, the helper a function or a method of the module and the reason
+// three words at least. A duration is the scale's where it comes from
+// testkit.Scale, or from a name, a function or a package value of the
+// module, all of whose values do. It does not read whether the reason is true.
+// Its comment has the form of requests_test.go's, and each guard reads it
+// with a parser of its own.
 package helpers

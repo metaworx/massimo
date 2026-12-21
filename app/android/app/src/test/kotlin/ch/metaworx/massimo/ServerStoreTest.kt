@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -182,7 +183,8 @@ class ServerStoreTest {
     @Test
     fun thePageSeesTheSessionTheFileDoesNot() {
         val st = ServerStore(file())
-        val a = st.save(input("name" to "Home", "lan" to "http://192.168.1.20:8099/"))
+        // a page that sent the field with a save: it is not kept (`capabilities` is read only)
+        val a = st.save(input("name" to "Home", "lan" to "http://192.168.1.20:8099/", "capabilities" to JSONArray(listOf("read"))))
         val page = a.toJson("anna", "bob", 46)
         assertEquals("anna", page.getString("login"))
         assertEquals("the kept login's key (contract version 5)", 46L, page.getLong("login_key"))
@@ -195,8 +197,14 @@ class ServerStoreTest {
         // how a tap opens it (`opening`, within bridge version 10): given by the bridge, never kept in the file
         assertFalse("none unless given", a.toJson().has("opening"))
         assertEquals("ask", a.toJson("anna", "bob", 46, true, "ask").getString("opening"))
+        // what the checked session may do (`capabilities`, AP AppPages v1.4, Block 20): read only, absent for none checked, never kept
+        assertFalse("absent for a session not checked", a.toJson("anna", "bob").has("capabilities"))
+        assertEquals(listOf("read", "log"), a.toJson("anna", "bob", 0, false, "", listOf("read", "log")).getJSONArray("capabilities").let { j -> (0 until j.length()).map { j.getString(it) } })
+        assertEquals("an empty list is still checked", 0, a.toJson("anna", "bob", 0, false, "", emptyList()).getJSONArray("capabilities").length())
         val kept = file().readText()
         assertFalse(kept.contains("opening"))
+        assertFalse(kept.contains("capabilities"))
+        assertFalse("nor after a re-read", ServerStore(file()).get(a.id)!!.toJson().has("capabilities"))
         assertFalse(kept.contains("session"))
         assertFalse(kept.contains("login"))
         assertTrue(kept.contains("\"start\":true"))
@@ -291,11 +299,20 @@ class ServerStoreTest {
         val s = Server("a", "Home", "node-a", "http://192.168.1.20:8099/", "https://home.example.net/", "", Server.ASK_START, false)
         assertEquals("http://192.168.1.20:8099/", s.opening("http://192.168.1.20:8099/"))
         assertEquals("https://home.example.net/", s.opening("https://home.example.net/#profile?key=42"))
+        // the six pages of the server's ☰ (AP AppPages v1.4, Block 20)
+        for (page in listOf("log", "cube", "system", "maintenance", "info", "me")) {
+            assertEquals(page, "https://home.example.net/", s.opening("https://home.example.net/#$page"))
+        }
         for (bad in listOf(
+            "https://home.example.net/#logs",
+            "https://home.example.net/#me?x=1",
+            "https://home.example.net/#profile",
+            "https://home.example.net/#",
+            "https://home.example.net/x#log",
+            "https://other.example.net/#log",
             "https://home.example.net/#profile?key=0",
             "https://home.example.net/#profile?key=abc",
             "https://home.example.net/#profile?key=42&x=1",
-            "https://home.example.net/#system",
             "https://home.example.net/x#profile?key=42",
             "https://other.example.net/#profile?key=42",
             "",

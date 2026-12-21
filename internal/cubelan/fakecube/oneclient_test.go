@@ -37,6 +37,8 @@ func refused(addr string) bool {
 		return true
 	}
 	defer conn.Close()
+	// Built by hand, not through Never: where the port is refused the read is
+	// waited out in full, so no end exists, and a slow runner only proves less.
 	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 	_, err = cube.NewReader(conn).Read()
 	return err != nil

@@ -4,15 +4,19 @@
 /**
  * @file internal/server/ui/src/shared/grouptitle.tsx
  *
- * The title of a section inside a card (AP Dropdowns v1.3, Block 8): My
- * profile's Sessions and keys and Linked accounts, Notifications' groups,
- * Appearance, the server backups' Backups, Targets and Keys. One heading,
- * an h3 of the one class group-title, muted, a line above it (none above
- * the first of Notifications' groups), as the cards' own titles are h3
- * already; the cards' titles (section-title), a column's heading
- * (ColumnHead) and the plain h4s that head lists in a card are not it.
- * It reads no global of the web page: the text is the caller's, and so is
- * what it puts at the row's right end.
+ * The group's title, the third level of the headers (AP UiCleanup, Block 8,
+ * D70-A; docs/ui.md, "Headers and their levels"): the title of a titled
+ * part of a card, My profile's Sessions and keys and Linked accounts,
+ * Notifications' groups, Appearance, the server backups' Backups, Targets
+ * and Keys, Integrations' Waiting and Found, Update history, the repair
+ * box's title. One heading, an h4 of the one class group-title, muted, a
+ * line above it (none above the first of Notifications' groups), below the
+ * card's own title, an h3 of the card's head; the caption (Caption, an h4,
+ * or an h5 inside a group) is the small title over a list or a set of
+ * fields, and a column's heading (ColumnHead) is no title of this model.
+ * The plain scripts write the same element and class. It reads no global
+ * of the web page: the text is the caller's, and so is what it puts at the
+ * row's right end.
  */
 
 import type { ComponentChildren, Ref } from "preact";
@@ -35,9 +39,9 @@ let seq = 0;
 export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
   const [textId] = useState(() => "group-title-" + ++seq);
   return (
-    <h3 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
+    <h4 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
       <span id={end ? textId : undefined} class="group-title-text">{title}</span>
       {end ? <span class="group-title-end">{end}</span> : null}
-    </h3>
+    </h4>
   );
 }

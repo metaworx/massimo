@@ -594,6 +594,9 @@ class TrustTest {
     fun aRedirectOfAServerWithoutACaAsksOnce() {
         val cert = TestCerts.selfSigned()
         val target = Site(cert, null)
+        target.routes["/healthz"] = {
+            target.send(it, 200, """{"ok":true,"node_id":"$NODE","app_contract":{"min":14},"features":{"vwt":"1.0"}}""")
+        }
         val from = Site(cert, null)
         from.redirect("/healthz", 301, "${target.base}healthz")
         val pin = Pin(fp = from.fp, node = NODE, id = "s1")
@@ -603,11 +606,20 @@ class TrustTest {
         assertEquals("", asked.node)
         assertEquals(target.base, asked.movedTo)
         assertFalse(asked.tls!!.trusted)
+        assertNull("a redirect not followed carries no eye", asked.passwordReveal)
+        assertFalse(asked.toJson().has("password_reveal"))
+        assertEquals("a redirect not followed carries no minimum", 0, asked.appMin)
+        assertEquals(emptyMap<String, String>(), asked.features)
+        assertFalse(asked.toJson().has("app_min"))
+        assertFalse(asked.toJson().has("features"))
         assertEquals("what the user's trust takes", target.origin, proven.candidate(target.fp)!!.follow)
         assertEquals(emptyList<String>(), notes.got)
 
         val followed = probe(from, pin.copy(followed = mapOf(target.origin to target.fp)), prober(proven))
         assertTrue(followed.error, followed.ok)
+        assertEquals("the target's own answer, which has no field", true, followed.passwordReveal)
+        assertEquals(14, followed.appMin)
+        assertEquals(mapOf("vwt" to "1.0"), followed.features)
         assertEquals("the saved address stays", listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
         // a server not saved yet holds nothing to compare: any address's check
         assertTrue(probe(from, Pin(fp = from.fp)).ok)

@@ -923,9 +923,12 @@ function forgetDetails(rf) {
 
 // --- helpers ----------------------------------------------------------
 
-// showMessage says how something went on the page's message line.
-function showMessage(text, ok) {
-  showResult($("message"), text, ok);
+// showMessage says how something went on the page's message line: a
+// result (a success goes by itself, an error stays, each with a ×), or a
+// state, as a read that failed is (state, which refresh takes back once a
+// read works).
+function showMessage(text, ok, state) {
+  showResult($("message"), text, ok, state);
 }
 
 // fmtTemp is a temperature with one decimal and a unit ("°C" unless
@@ -1317,6 +1320,16 @@ function splitVirtual(room) {
   return room;
 }
 
+// takeBackStale takes back what the message line says that a read that
+// works ends: a state (a read that failed) and a write not sent, which
+// waited for the sign-in this read follows. A result of its own, a success
+// or an error, stays until its time or its × takes it away.
+function takeBackStale() {
+  const line = $("message");
+  if (failedLines.has(line) && saysNotSent(line.textContent)) showResult(line, "");
+  else takeBackState(line);
+}
+
 // refresh reads the Cubes and the rooms; false where an answer came after
 // the session ended, else true, a failure said on the message line.
 async function refresh() {
@@ -1325,10 +1338,10 @@ async function refresh() {
     if (!(await loadCubes()) || !(await loadRooms())) return false;
     MassimoParts.log.loadAlerts(); // the log button's sign
     if (langError) showLanguageError();
-    else $("message").classList.add("hidden");
+    else takeBackStale();
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return false;
-    showMessage(t("msg.cannotLoad", { error: e.message }), false);
+    showMessage(t("msg.cannotLoad", { error: e.message }), false, true);
   }
   return true;
 }
@@ -1340,6 +1353,8 @@ function isConfigured(c) {
 }
 
 function selectCube(serial) {
+  // what the message line says is of the Cube left; a reconnect of the stream and a read that works leave it (refresh)
+  showMessage("");
   state.serial = serial;
   store("massimo.serial", serial);
   state.details = {};
@@ -1625,7 +1640,7 @@ let langError = null;
 async function changeLanguage(setting) {
   try {
     await setLanguage(setting);
-    if (langError) $("message").classList.add("hidden");
+    if (langError) takeBackState($("message"));
     langError = null;
   } catch (e) {
     langError = e;
@@ -1634,7 +1649,7 @@ async function changeLanguage(setting) {
 }
 
 function showLanguageError() {
-  showMessage(I18N.en ? t("msg.cannotLoad", { error: langError.message }) : langError.message, false);
+  showMessage(I18N.en ? t("msg.cannotLoad", { error: langError.message }) : langError.message, false, true);
 }
 
 // applyLanguage redraws every text after a change of language.

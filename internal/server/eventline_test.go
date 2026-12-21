@@ -143,6 +143,7 @@ func TestEventMessages(t *testing.T) {
 		{event{Kind: "hold", Summary: map[string]any{"reason": engine.HoldDutyCycle}}, "radio duty cycle exhausted, holding radio commands until the budget is read again"},
 		{event{Kind: "hold", Summary: map[string]any{"reason": engine.HoldMemorySlots}}, "few free memory slots on the cube, holding radio commands"},
 		{event{Kind: "login_failed"}, "login failed"},
+		{event{Kind: "login_pending"}, "login pending"},
 		{event{Kind: "restart", Error: "no"}, "restart not started"},
 	} {
 		if got := eventMessage(c.ev); got != c.want {

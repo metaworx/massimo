@@ -27,12 +27,16 @@ func TestSingleClientDialTimesOutOnLinux(t *testing.T) {
 	}
 
 	go func() {
+		// Built by hand, not through Scale: a pace against the kernel's SYN
+		// retransmit, which does not stretch with the scale; the slot is
+		// meant to be free before the first one, at a second.
 		time.Sleep(300 * time.Millisecond)
 		first.conn.Close()
 	}()
-	// The kernel sends the SYN again after a second; the slot is free by
-	// then.
-	conn, err := net.DialTimeout("tcp", addr, testkit.Scale(3*time.Second))
+	// The kernel sends the SYN again after a second, a third and a seventh;
+	// the slot is free by the first, and a late closer is met by one of the
+	// others, which the dial's time must outlast.
+	conn, err := net.DialTimeout("tcp", addr, testkit.Scale(8*time.Second))
 	if err != nil {
 		t.Fatalf("dial while the slot frees: %v", err)
 	}

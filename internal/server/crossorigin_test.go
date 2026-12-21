@@ -4,29 +4,21 @@
 package server
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // sendWith sends a request with the given headers and nothing else, as a
 // browser's fetch from another page would: a plain-text body needs no
-// preflight.
+// preflight. It sends through testkit.Request in its raw mode, which sets
+// neither a token nor a content type of its own.
 func sendWith(t *testing.T, ts *httptest.Server, method, path, body string, headers map[string]string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	resp, text := testkit.Request(t, ts.URL, method, path, "", body, testkit.Raw(), testkit.WithHeaders(headers))
+	return resp.StatusCode, text
 }
 
 // A write another site's page sends is refused before it is routed, on

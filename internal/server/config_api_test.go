@@ -30,16 +30,14 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
+// do sends a request with no token and no content type, through
+// testkit.Request in its raw mode, and returns the status and the answer
+// decoded into a map.
 func do(t *testing.T, ts *httptest.Server, method, path, body string) (int, map[string]any) {
 	t.Helper()
-	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	resp, text := testkit.Request(t, ts.URL, method, path, "", body, testkit.Raw())
 	var out map[string]any
-	json.NewDecoder(resp.Body).Decode(&out)
+	json.NewDecoder(strings.NewReader(text)).Decode(&out)
 	return resp.StatusCode, out
 }
 

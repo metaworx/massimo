@@ -33,6 +33,9 @@ func TestSwapWaitsForAHeldTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the held
+	// target closes 300 ms after the start while the swap retries for the
+	// product's 5 s.
 	time.AfterFunc(300*time.Millisecond, func() { held.Close() })
 	if err := Swap(target); err != nil {
 		t.Fatalf("the swap of a held binary: %v", err)

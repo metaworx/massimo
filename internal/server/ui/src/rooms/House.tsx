@@ -290,10 +290,10 @@ export function House() {
   return (
     <>
       <header class="tile-head">
-        <h2 class="house-title" title={whole} aria-label={whole}>
+        <h3 class="house-title" title={whole} aria-label={whole}>
           <CubeIcon />
           <span class="house-name">{name}</span>
-        </h2>
+        </h3>
       </header>
       <div class="house-modes">
         <span class="muted">{t("house.mode")}</span>

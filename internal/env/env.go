@@ -108,6 +108,10 @@ const (
 	// CommonPasswords switches the refusal of common passwords, which is
 	// on without it: serve's and massimo user's (internal/password).
 	CommonPasswords = "MASSIMO_COMMON_PASSWORDS"
+	// AppContractMin overrides the lowest app contract version /healthz
+	// names, for a test server (serve's hidden -app-contract-min; AP
+	// AppPages v1.4, Block 22).
+	AppContractMin = "MASSIMO_APP_CONTRACT_MIN"
 	// AllowedHosts are the names an open server answers to besides its
 	// own: the box's address and host names (server.ParseAllowedHosts).
 	AllowedHosts = "MASSIMO_ALLOWED_HOSTS"
@@ -279,7 +283,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, ProxyCerts, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts, LANAddresses, ProxyLANAddress,
+		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, ProxyCerts, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts, AppContractMin, LANAddresses, ProxyLANAddress,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":
