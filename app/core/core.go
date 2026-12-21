@@ -18,12 +18,17 @@
 //
 // Start opens the store in dataDir, which it creates, and serves the API
 // and the web UI on listen until Stop. An empty listen is 127.0.0.1:8099,
-// plain HTTP on the loopback, which the server's port speaks to the
-// computer itself; port 0 takes a free port, which Status gives. There
-// is one server at a time: Start while one runs is an error, and Stop
-// where none runs does nothing. Stop returns once the server has stopped
-// and the store is closed. Every call is safe beside the others, from any
-// thread.
+// plain HTTP on the loopback; port 0 takes a free port, which Status
+// gives. The loopback is the device's, not the app's: every program on
+// the same device can reach the port, on Android every app, so the server
+// answers any of them, and a store that has no owner yet can be claimed
+// by the first that asks. What carries the core has to treat the port as
+// open to all of them. There is one server at a time: Start while one
+// runs is an error, and Stop where none runs does nothing. Stop returns
+// once the server has stopped and the store is closed, or with an error
+// after 30 seconds, and then the server still counts as running (Status
+// says so, and Start is refused) until its goroutine has ended. Every
+// call is safe beside the others, from any thread.
 //
 // Status is a JSON object, with these keys always present:
 //
@@ -84,10 +89,20 @@
 //	discover_interval  string; a Go duration; how often the LAN is
 //	                   searched for Cubes; "0" only on request
 //
-// A key left out takes the store's setting where there is one, else the
-// server's default, as massimo serve does for its flag. The Cubes
-// themselves are in the store, which the web UI (System settings, Cubes)
-// and discovery fill.
+// A key left out takes the server's default, and for the three intervals
+// the store's setting where there is one (System settings in the web UI),
+// as massimo serve does for its flags. It does not for proxy and
+// announce: left out, there is no proxy and no announcement, whatever the
+// store holds. And since the proxy is always given to the server, "off"
+// where the options give none, the server takes it as fixed by the
+// command line: a proxy address changed in the web UI is stored, and
+// takes effect at no start of the core. The Cubes themselves are in the
+// store, which the web UI (System settings, Cubes) and discovery fill.
+//
+// A Start that fails returns the server's own error, whose text names
+// the command line's flags and variables ("-listen or MASSIMO_LISTEN:
+// ...") and means nothing in an app: the app shows words of its own, and
+// may log this text.
 //
 // # What gomobile binds
 //
@@ -128,8 +143,8 @@ type Events interface {
 
 const (
 	// defaultListen is where the server listens where Start is given no
-	// address: plain HTTP on the loopback, which a page of the app reaches
-	// alone.
+	// address: plain HTTP on the loopback, which every program of the
+	// device reaches, not the app's page alone (see the package comment).
 	defaultListen = "127.0.0.1:8099"
 	// defaultVersion is the version of a server the options give none.
 	defaultVersion = "v0.0.0-dev"
@@ -154,7 +169,8 @@ func Start(dataDir, listen, optionsJSON string) error {
 }
 
 // Stop stops the server and closes the store, and returns when both are
-// done; where none runs it does nothing.
+// done, or with an error after 30 seconds, the server then still counted
+// as running until it has ended; where none runs it does nothing.
 func Stop() error {
 	return guard(std, "Stop", func() error { return std.stop() })
 }
