@@ -53,6 +53,8 @@
  *   namedByAddress.
  */
 
+"use strict";
+
 import { signal } from "@preact/signals";
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
