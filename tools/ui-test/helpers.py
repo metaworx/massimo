@@ -3946,6 +3946,18 @@ def toast_card(page, text):
     return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
 
 
+def toast_aside(page, text, aside=True):
+    """Waits until the column of messages has stepped aside for a question box (the class `aside` of #toasts; with aside False, until it has come
+    back), for 3 s (scaled), and checks that the message that starts with text is in the store all the while, and has a time: a question drops
+    nothing, the messages that have a time included (AP UiCleanup, D107-A). Reads the store, so the clock may run or be paused; a message that
+    has a time can go by it, so the caller holds it (held_timers "toast")."""
+    assert wait_until(page, f"document.getElementById('toasts').classList.contains('aside') === {json.dumps(aside)}", 3), \
+        f"the column {'steps aside for' if aside else 'comes back from'} the question box: {toast_look(page)}"
+    card = toast_card(page, text)
+    assert card is not None, f"the question dropped nothing, yet {text!r} is gone: {[c['text'] for c in toast_look(page)['cards']]}"
+    assert card["time"] > 0, f"{text!r} has a time, the kind of message a question once dropped: {card}"
+
+
 def motion(page, setting):
     """The system's setting for motion, "reduce" or "no-preference", and the page's store has taken it (`less` of toast_look): the page hears of the
     change by an event of the browser, in a frame of its own, which the paused clock does not run, so that what a test reads right after

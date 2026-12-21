@@ -1242,9 +1242,10 @@ which takes it away (in the open pile it leaves the card marked "Resolved" until
 the pile closes), `done`, which resolves with why it went (closed, timed out,
 answered, cancelled or cleared), and `replace()`, declared and not built:
 it throws.
-`hideToast()`, before a question that would reach the window's foot,
-takes away the messages that have a time;
+`hideToast()` takes away the messages that have a time;
 `clearToasts()`, at a sign-out, every one.
+A question box takes none away: the column steps aside for it and drops
+nothing, on the app's connect page as on the server's (D107-A).
 
 ## Header
 

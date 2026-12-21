@@ -33,7 +33,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -4898,6 +4898,31 @@ def test_connect_forget_login_question_goes_with_its_button(new_context, case, w
     pressed_back(page)
     panel.wait_for(state="detached")
     back_open(page, False)
+
+
+def test_connect_questions_leave_the_messages_alone(new_context, case, watch, guard):
+    """Each of the page's four questions in the shared box (Sign out of all, Forget all, Remove server, Forget login) has the column of
+    messages step aside and drops nothing (AP UiCleanup, D107-A, Block 14): a message that has a time is in the store while the box is open
+    and when it closes. The page's hideToast() before each question took such a message away."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    kept = "Kept while asked."
+    questions = (
+        lambda: menu_entry(page, "menu-sign-out-all").click(),
+        lambda: menu_entry(page, "menu-forget-all").click(),
+        lambda: remove_via_menu(row(page, "Home")),
+        lambda: settings_of(page, "Home", "login").locator(".server-login-off").click(),
+    )
+    with held_timers(page, "toast"):
+        show_toast(page, kept, kind="success")
+        for ask in questions:
+            ask()
+            asked(page)
+            toast_aside(page, kept)
+            page.keyboard.press("Escape")
+            page.locator(".float.confirm-box").wait_for(state="detached")
+            toast_aside(page, kept, aside=False)
 
 
 def test_connect_back_closes_a_question_and_leaves_the_settings(new_context, case, watch, guard):
