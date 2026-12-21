@@ -1404,6 +1404,48 @@ def safe_route(page, pattern, handler):
     return routed
 
 
+class Refusal:
+    """A route on pattern that counts every request of method in `sent` and
+    answers the next `armed` ones with status and {"error": error} (a 401
+    unauthorized unless asked otherwise); the others go to the server, or are
+    answered by answer, a route's handler. match narrows the requests of the
+    method that count to those it accepts. The test sets `armed` again whenever
+    the next ones are to be refused: a save the server does not take, and the
+    one after it that it does. With watch the status is listed there as
+    expected (the browser writes a refused request to the console, which the
+    guard fails else)."""
+
+    def __init__(self, page, pattern, method, armed=1, answer=None, match=None, status=401, error="unauthorized", watch=None):
+        self.method = method
+        self.match = match
+        self.sent = []
+        self.armed = armed
+        self.answer = answer
+        self.status = status
+        self.error = error
+        if watch is not None:
+            watch.expected.append((pattern.lstrip("*"), status))
+        safe_route(page, pattern, self.handle)
+
+    def handle(self, route):
+        if route.request.method != self.method or (self.match and not self.match(route.request)):
+            route.continue_()
+            return
+        self.sent.append(route.request.url)
+        if self.armed > 0:
+            self.armed -= 1
+            route.fulfill(status=self.status, content_type="application/json", body=json.dumps({"error": self.error}))
+        elif self.answer:
+            self.answer(route)
+        else:
+            route.continue_()
+
+
+def message_line(page):
+    """The page's message line, "" while it is hidden."""
+    return page.evaluate("(() => { const m = document.getElementById('message'); return !m || m.classList.contains('hidden') ? '' : m.textContent; })()")
+
+
 def stub_for_life(page, pattern, answer="[]", status=200, handler=None):
     """pattern answered, by safe_route, for the page's whole life: answer, a
     JSON text or a value sent as JSON, with status, or a route handler of the
@@ -2922,11 +2964,9 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     try:
         page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
-        line = page.evaluate("(() => { const m = document.getElementById('message'); "
-                             "return m && !m.classList.contains('hidden') ? m.textContent : ''; })()")
         raise AssertionError(f"the page's start: no {selector} {state} within {scaled(seconds):g} s; "
                              f"the API reads still open: {', '.join(api.pending()) or 'none'}; "
-                             f"the message line: {line or 'empty'}") from None
+                             f"the message line: {message_line(page) or 'empty'}") from None
 
 
 def wait_rooms(page, selector=".room", state="visible"):

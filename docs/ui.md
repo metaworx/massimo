@@ -5529,7 +5529,14 @@ and so does a write that was not sent, which waited for the sign-in the read fol
 Any other result stays until its time or its × takes it away,
 or until the page's script takes it back by name,
 as a runner's empty text does, a field's next valid entry,
-a save of App settings that works and leaving them.
+a save of App settings that works and leaving them,
+and a failed save of the user's settings or of the log's marks
+(`prefs.saveFailed`, `log.markFailed`), which a later save of the same thing
+that works takes back:
+`showResult` and `showMessage` return what takes their text back, and it does
+so only while the line still says that text, so that another message the shared
+line has been given meanwhile stays, and a line closed by its × or its time is
+left alone.
 A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,

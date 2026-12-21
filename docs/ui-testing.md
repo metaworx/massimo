@@ -196,6 +196,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `safe_route`:
   `page.route` with a handler that lets a request go on its failure.
   ("One safe route")
+- `Refusal`:
+  a route that answers the next `armed` requests of a method to a pattern with
+  an error status (401 by default), the others going to the server: a write
+  the server does not take, and the one after it that it does.
+  ("A save the server does not take")
 - `stub_for_life`:
   a pattern answered for the page's whole life, its route never removed.
   ("A stub for the page's whole life")
@@ -380,6 +385,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+- `message_line`:
+  the text of the page's message line, empty while it is hidden.
+  ("A save the server does not take")
 
 **helpers.py, the sign-in**
 
@@ -1239,6 +1247,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `Stream.mark`, `Stream.since`, `Stream.wait`: the number of events so far,
   the events since a mark, and the wait for an event of a kind.
   ("The stream watched")
+- `Refusal.handle`: the route's handler, which counts a request and refuses it
+  while it is armed.
+  ("A save the server does not take")
 - `RepairStub.handle`, `RepairStub.close`: the repairs' route handler,
   and the routes answered by the server again.
   ("The repairs' routes")
@@ -2057,6 +2068,25 @@ the server's and the test's, in order,
   is not removed at all ("A stub for the page's whole life");
   the three `test_integrations.py` stubs of `GET integrations/{GUARD_IG}`
   still remove theirs, and wait with `taken`.
+- **A save the server does not take** (`Refusal`, `message_line` of
+  `helpers.py`):
+  `Refusal(page, pattern, method, armed=1, answer=None, match=None,
+  status=401, error="unauthorized", watch=None)` is a `safe_route` that
+  counts the requests of the method in `sent` and answers the next `armed`
+  of them with the status and `{"error": …}`, the others going to the server
+  or to the test's `answer`; the test sets `armed` again for the next ones it
+  wants refused, and `match` narrows which requests count.
+  A refusal that is not a 401 is written to the console by the browser, which
+  the guard fails unless the test lists it: `watch` does.
+  The page says the error as the server worded it,
+  and `message_line(page)` reads what it says on the message line, `""` while
+  that line is hidden, which `settled` waits on.
+  A failed save's line and what takes it back (AP UiCleanup, D127-A) are read
+  so in `test_preferences.py` and `test_log_alerts.py`,
+  where the next push or mark is the one that works:
+  a take-back is read once the page has taken the answer (the store's own
+  state, or `frames(page)` after the response), never after a fixed time.
+  The refusals of a 401 (`test_sign_in_resend.py`) are the same class.
 - **A stub for the page's whole life** (`stub_for_life`,
   `stub_integration_users` of `helpers.py`):
   a stub of what the server does not have,

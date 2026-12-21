@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (AUTO_TILE, choose_dots, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (AUTO_TILE, Refusal, choose_dots, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
@@ -41,34 +41,6 @@ NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed 
             "de": "nicht gesendet, da Sie abgemeldet waren: tun Sie es angemeldet noch einmal"}
 SERIAL = "KEQ0000100"
 CUBE_PATH = "**/api/v1/cubes/" + SERIAL
-
-
-
-class Refusal:
-    """A route on pattern that counts every request of method in sent and
-    answers the next armed ones 401; the others go to the server, or are
-    answered by answer, a route's handler."""
-
-    def __init__(self, page, pattern, method, armed=1, answer=None, match=None):
-        self.method = method
-        self.match = match
-        self.sent = []
-        self.armed = armed
-        self.answer = answer
-        safe_route(page, pattern, self.handle)
-
-    def handle(self, route):
-        if route.request.method != self.method or (self.match and not self.match(route.request)):
-            route.continue_()
-            return
-        self.sent.append(route.request.url)
-        if self.armed > 0:
-            self.armed -= 1
-            route.fulfill(status=401, content_type="application/json", body=json.dumps({"error": "unauthorized"}))
-        elif self.answer:
-            self.answer(route)
-        else:
-            route.continue_()
 
 
 def ok(route):
