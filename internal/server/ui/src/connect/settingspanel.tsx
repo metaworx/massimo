@@ -11,7 +11,7 @@
  * label, and gives it to MassimoParts.settingsPanel(host, options), which draws the part into it and gives the handle of
  * Connection's form (conn.form); the handle's destroy takes the whole panel off, which the Login section's line is let go with.
  * The part is drawn at the moments the hand-drawn panel was drawn, those of fillFacts (settings.ts), which counts them in
- * conn.drawn (drawn.ts), and reads servers and probes untracked; D41 decides whether it follows the data instead. The head's
+ * conn.drawn (drawn.ts), and reads servers and probes untracked, the server by its id at the moment, not the object an earlier render had; D41 decides whether it follows the data instead. The head's
  * name, Info and the take-on stay as they were where the server is gone from conn.servers. What Connection's fields take of what
  * is kept is fillFacts' too.
  * Where the hand-drawn code drew an element anew (Info's boxes by their key, Login's section by its key) the part does, and

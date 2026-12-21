@@ -551,8 +551,9 @@ draws a server's settings panel into `host`, the panel's element
 `aria-label`), and gives the handle of Connection's form (`conn.form`).
 The panel is one part, drawn from the page's model (`servers`, `probes`) at the
 moments the hand-drawn panel was drawn, those of `fillFacts` (`conn.drawn`,
-`drawn.ts`), not as the model changes; a server that is gone from the list
-leaves the panel as the last of those moments drew it:
+`drawn.ts`), not as the model changes, the server read by its id as it stands
+at the moment (not the object an earlier render held); a server that is gone
+from the list leaves the panel as the last of those moments drew it:
 
 - **the head**, `.server-panel-head`, with the server's name
   (`.server-panel-title`) and the labelled ✕ (`.server-close`), which closes the

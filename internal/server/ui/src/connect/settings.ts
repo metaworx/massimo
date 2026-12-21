@@ -195,7 +195,7 @@ async function saveSettings(id: string) {
 // server, the name in the head, the take-on of another server answering at
 // its addresses, Info and the Login section, the part draws at this call's
 // moment (drawnWrite counts it in conn.drawn and has each part work out
-// what it draws now), not from the signals as they change.
+// what it draws now, the server read by its id as it stands then), not from the signals as they change.
 export function fillFacts(panel: HTMLElement, s: Server) {
   // the moment the panel's parts are drawn at, as the hand-drawn panel was by this call (connect/drawn.ts)
   drawnWrite();

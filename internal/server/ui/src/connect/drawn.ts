@@ -28,7 +28,7 @@ const live = new Set<Held<unknown>>();
 
 /**
  * drawnWrite is the moment the panel is drawn at (fillFacts' call): conn.drawn goes up, and every part that follows it works out
- * what it draws now, from the data as it stands now, though the drawing itself comes later, in a microtask; where the server
+ * what it draws now, from the data as it stands now (a part that draws a server reads it by its id inside make, not from the object an earlier render held), though the drawing itself comes later, in a microtask; where the server
  * is gone by then, the panel keeps what this moment gave it, as the hand-drawn one did.
  */
 export function drawnWrite() {

@@ -26,8 +26,15 @@ import { useDrawn } from "./drawn";
 import { askAppLink, fmtWhen, seenProbe } from "./info";
 import { versionNote } from "./probe";
 import { keyForm } from "./trust";
-import { can, conn } from "./state";
+import { can, conn, serverById } from "./state";
 import type { InfoFact, Probe, ProbeCert, Server } from "./types";
+
+/**
+ * fresh is the server as it stands now: the parts of Info work out what they draw at a drawing moment (drawnWrite), from the
+ * server as the list holds it then, not from the object the last render had (conn.servers is written whole at times); where
+ * it is gone the one the panel kept stands.
+ */
+const fresh = (s: Server): Server => serverById(s.id) || s;
 
 /** factList is the shared list's facts of Info's rows: the value a text, the fingerprint itself or a text that copies itself. */
 export function factList(rows: InfoFact[]): Fact[] {
@@ -69,9 +76,10 @@ function useKept(key: string, make: () => VNode): VNode {
  * answering. Drawn again only where it changed; a probe still running
  * keeps what the last one found (seenProbe).
  */
-function ServerFacts({ s }: { s: Server }) {
-  // drawn at the moments the hand-drawn box was (fillFacts), the data read untracked (drawn.ts)
+function ServerFacts({ s: kept }: { s: Server }) {
+  // drawn at the moments the hand-drawn box was (fillFacts), the data read untracked (drawn.ts), the server as it stands then
   const { key, make } = useDrawn(() => {
+    const s = fresh(kept);
     const p = seenProbe(s);
     const answers = p.state === "lan" || p.state === "remote";
     const other = p.state === "other";
@@ -79,7 +87,7 @@ function ServerFacts({ s }: { s: Server }) {
     const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
     const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
     return { key, make: () => <Drawn key={key}>{serverRows(s, p, answers, other, plain, note)}</Drawn> };
-  }, s);
+  });
   return useKept(key, make);
 }
 
@@ -124,13 +132,14 @@ function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain
  * GET /api/v1/app-link), and again where it is closed and opened after a
  * failure. Drawn anew only for another session or address.
  */
-function AppLink({ s }: { s: Server }) {
+function AppLink({ s: kept }: { s: Server }) {
   const url = useDrawn(() => {
+    const s = fresh(kept);
     const p = seenProbe(s);
-    return can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? p.url : "";
-  }, s);
-  const key = url ? JSON.stringify([url, s.session]) : "";
-  return useKept(key, () => <Drawn key={key}>{url ? <Fold id={s.id} url={url!} /> : null}</Drawn>);
+    return can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? { url: p.url!, session: s.session } : null;
+  });
+  const key = url ? JSON.stringify([url.url, url.session]) : "";
+  return useKept(key, () => <Drawn key={key}>{url ? <Fold id={kept.id} url={url.url} /> : null}</Drawn>);
 }
 
 /** Fold is the link's fold: it asks for the link as it opens, once, until the server has answered (askAppLink). */
@@ -168,7 +177,7 @@ function Fold({ id, url }: { id: string; url: string }) {
  */
 function Certificate({ s }: { s: Server }) {
   const drawn = useRef<{ key: string; view: VNode } | null>(null);
-  return useDrawn(() => certificate(s, drawn), s);
+  return useDrawn(() => certificate(fresh(s), drawn));
 }
 
 function certificate(s: Server, drawn: { current: { key: string; view: VNode } | null }) {
