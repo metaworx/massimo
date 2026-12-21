@@ -3880,10 +3880,8 @@ paths:
       x-capability: guests
       x-mode: maker
       description: |
-        Guarded until the access control of Block 12 lands: 501
-        scope_not_enforced, nothing written. Then, for an owner, 400
-        owner_unscoped, and for an integration's user, 400
-        integration_user_unscoped.
+        For an owner, 400 owner_unscoped, and for an integration's user, 400
+        integration_user_unscoped. Each write nudges the streams.
         Registered with guests: an unscoped holder of apartments gives any
         user a stay; a scoped holder of guests (a maker) only a user it
         made, in an apartment of its scope, within its own stay there, else
@@ -3923,11 +3921,6 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
-        "501":
-          description: "scope_not_enforced: the guard stands"
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/apartments/{id}/users/{name}/stays/{stay}:
     put:
@@ -3935,8 +3928,7 @@ paths:
       x-capability: guests
       x-mode: maker
       description: |
-        Guarded as POST is, and a scoped maker is held to the same rule
-        (400 stay_outside_yours). Both dates are replaced, as POST reads them;
+        A scoped maker is held to POST's rule (400 stay_outside_yours). Both dates are replaced, as POST reads them;
         a date left out is none. A stay that is over is 409 stay_past.
         The new dates are checked as POST checks them.
       parameters:
@@ -3964,18 +3956,13 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
-        "501":
-          description: "scope_not_enforced: the guard stands"
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/NoStore"}
     delete:
       summary: End a stay
       x-capability: guests
       x-mode: maker
       description: |
-        Guarded as POST is. A scoped maker ends the stays of a user it made in
+        A scoped maker ends the stays of a user it made in
         an apartment of its scope, and purge=true is for apartments alone (403).
         A current stay gets ends_local = the apartment's
         local now, to the minute, and is answered; a coming one is deleted; one that is over is 409
@@ -4005,11 +3992,6 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: "stay_past"
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Error"}
-        "501":
-          description: "scope_not_enforced: the guard stands"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6439,9 +6421,20 @@ paths:
       x-capability: read
       x-mode: filtered
       description: |
-        A scoped principal gets its own account's lines alone (its failed
-        sign-ins, as GET /api/v1/me lists them, and for a maker holding
-        guests those of the users it made), no room's line.
+        A scoped principal gets the rows of the rooms of its scope written
+        during one of its own stays (the window of a stay is [starts_local,
+        ends_local) in the apartment's zone, from the stay row's created_at
+        at the earliest and from the apartment's taking the room in at the
+        earliest; the union over its stays in the apartments that hold the
+        room), and its own account's lines (its
+        failed sign-ins, as GET /api/v1/me lists them, and for a maker holding
+        guests those of the users it made); never a row of no room. A row of
+        a room carries no cube_serial, no serial, no stored_name, no summary
+        or error text, and of by, effective_user and real_user only the
+        names of the reader itself and of the users it made. user is
+        accepted for those two only, and a serial, as serial or as device,
+        is refused: both 400 (D64-A). A call through an integration gets
+        no room's row (D65-A).
         Every Cube's log at once, as GET /api/v1/cubes/{sn}/log gives one
         Cube's: the same parameters and events, each Cube's event with the
         Cube's serial number in cube_serial, the server's own once and
@@ -6497,7 +6490,8 @@ paths:
       description: |
         A scoped principal gets the failed sign-ins on its own name, and
         for a maker holding guests on the names of the users it made, each
-        to settle, and no other alert.
+        to settle, and the alerts of the house whose line is a row of its
+        rooms inside its stays' windows; no other alert, no cube_serial.
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
@@ -6551,8 +6545,8 @@ paths:
       x-capability: read
       x-mode: filtered
       description: |
-        A scoped principal settles those failed sign-ins alone (its own
-        and its made users'); any other id is 404 alert_unknown.
+        A scoped principal settles those failed sign-ins and the alerts of
+        its rooms inside its windows; any other id is 404 alert_unknown.
         The open alert of that line among the signed-in user's alerts, of
         a kind that no later event and no end settles, or a command, an
         unconfirmed write or a wall_reset, whose counterpart may never

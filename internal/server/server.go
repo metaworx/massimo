@@ -465,12 +465,6 @@ type Options struct {
 	// proxyAlertEvery is how often the shared-LAN alert's condition is
 	// read again (proxy_alert.go), in the tests alone; 0 is a minute.
 	proxyAlertEvery time.Duration
-	// stayGuardOff lifts the guard of the stay routes (apartments_api.go,
-	// stayGuard; AP Apartments, Q5-A) for the tests of the stays' logic:
-	// until the access control of Block 12 lands they answer 501. Nothing
-	// outside the package sets it, and it is no package variable, so that
-	// each server of a test has its own.
-	stayGuardOff bool
 	// scopeRead replaces the store's read of a user's scope (scope.go), for
 	// the tests: one that fails shows that a scope that cannot be read
 	// refuses, and one that notes its time, that it is read at the call's.
@@ -895,6 +889,11 @@ type event struct {
 	// integration's user of a call through it (log.real_user_id).
 	userID     int64
 	realUserID int64
+	// moved marks a row read by another room than its own: one written during
+	// a device's move, which a scoped reader reads by the room the device left
+	// (S3), so that what it says of the room the device went to is left out
+	// (nameRule.row).
+	moved bool
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool

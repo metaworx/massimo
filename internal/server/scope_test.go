@@ -54,7 +54,6 @@ func startScope(t *testing.T) *scopeRig {
 	sr := &scopeRig{clock: testkit.NewClock(time.Date(2026, 7, 10, 10, 0, 0, 0, time.UTC))}
 	opts := storeOptionsAt(t, t.TempDir(), "secret", sr.clock.Now)
 	opts.clock = kitClock{sr.clock}
-	opts.stayGuardOff = true
 	opts.scopeRead = sr.read
 	sr.rig = startServer(t, withOptions(opts))
 	st, ctx := sr.s.opts.Store, t.Context()

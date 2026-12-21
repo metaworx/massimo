@@ -20,7 +20,7 @@ import (
 // A scoped maker (AP Apartments v1.4, Block 9, part 9e; D36-A, D55-A): a
 // scoped holder of guests manages the users it made alone, gives them
 // codes, resets and stays, and everyone else is no user to it. The stays are
-// given through the stay routes with their guard lifted (stayGuardOff).
+// given through the stay routes (their guard of Block 4 was lifted by Block 12).
 
 // makerRig is a scope rig with mia, a scoped host holding guests (a stay in
 // casa from an hour ago until ten hours ahead), the guests dave and erin she

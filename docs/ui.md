@@ -4212,14 +4212,9 @@ settings forms and have none of it.
   **End now** for a current one, **Change dates…** and **Remove** for a coming one,
   **Remove from the list** (a purge) for one that is over; each asks first
   but **Change dates…**, a warning under ⋯.
-  **While the guard stands every stay part is greyed:** the stay routes answer
-  `501 scope_not_enforced` until the access control of Block 12 lands, and the
-  API has no field that says so, so the page holds a constant,
-  `STAYS_ENFORCED` of `ui/src/apartments/store.ts`, false until Block 12 turns it;
-  the notice above the stays says why, the form's fields are off, **Add stay**
-  and each ⋯ item are greyed with the reason as a tip on a click
-  (`useTipOn`), nothing asks and nothing is sent, and the functions
-  that would send a stay send nothing, as a second lock.
+  The stays work (AP Apartments v1.5, Block 12 lifted the guard of Block 4,
+  which greyed every stay part): the form's fields, **Add stay** and each ⋯
+  item are live, and a stay written ends the guest's open stream at once.
   Everything else works against the server's real routes.
 - **Roles** (with `roles`):
   every role in a panel with its display name and its **Capabilities**,
@@ -6432,7 +6427,7 @@ Where it is in the page:
   `GET /api/v1/me/stays` is read for a user that has stays
   each time who is in is read (`followScope`, `MassimoParts.stays.follow`)
   and as the personal page is shown.
-  The stay routes answer 501 until Block 12, so the card never writes.
+  The card never writes.
 - **The clock and the streams.**
   `followScope` of `app.js` is called at each read of who is in (`takeMe` of `login.js`)
   and at a sign-out, and sets one timer for `me.scope_until`.
@@ -6927,7 +6922,6 @@ drawn into `#sys-apartments-body` and read each time System settings is shown
 with `apartments`; no plain script calls it:
 `store.ts` holds the apartments, the stays of those whose panel is open,
 the Cubes with their rooms (for the picker and the rooms' names),
-the guard's constant `STAYS_ENFORCED` (false until Block 12 of AP Apartments),
 and the requests, a read of each kind dropped where a later one was asked
 (and after a sign-out); the page does no zone arithmetic (D51-E; `zone.ts` is gone):
 a stay's date and time typed are sent as one local text, the defaults 15:00 and 11:00

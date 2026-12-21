@@ -22,9 +22,8 @@ import (
 // 8b): the log's proxy_apartments line at warn while a proxy listens and an
 // apartment has a user; the server settles it once either ends, a holder of
 // settings may settle it, and it then stays quiet until the condition ends
-// and forms again. Memberships are made in the store (st.AddStay), since the
-// stay routes answer 501 until Block 12; one test goes through the routes
-// with stayGuardOff.
+// and forms again. Memberships are made in the store (st.AddStay); one test goes through the
+// stay routes.
 
 // alertRig is a server with a proxy listener, a store whose clock the test
 // moves, an apartment casa and the guests bob and carol; stays are made by
@@ -39,7 +38,6 @@ type alertRig struct {
 func alertOptions(t *testing.T, dir string, clock *testkit.Clock, edit func(*Options)) Options {
 	t.Helper()
 	o := storeOptionsAt(t, dir, "secret", clock.Now)
-	o.stayGuardOff = true
 	if edit != nil {
 		edit(&o)
 	}
@@ -594,16 +592,6 @@ func TestProxyAlertThroughTheStayRoutes(t *testing.T) {
 		t.Fatalf("end the stay: %d %s", code, text)
 	}
 	r.wantSettledByTheServer("the route's end", raised[0].ID)
-
-	// the guard standing
-	gclock := newAlertClock()
-	g := startAlert(t, gclock, alertOptions(t, t.TempDir(), gclock, func(o *Options) { o.stayGuardOff = false }))
-	if code, _ := callAPI(t, g.ts, "POST", stayURL("bob", ""), "secret", `{}`); code != 501 {
-		t.Fatalf("the guard: %d", code)
-	}
-	if got := g.raised(); len(got) != 0 {
-		t.Errorf("a refused stay raised %d lines", len(got))
-	}
 }
 
 // A restore evaluates the alert again where no restart follows: stays that

@@ -2691,7 +2691,6 @@ massimo-week-program { display: contents; }
 .apartment-stay-form { margin-top: 10px; }
 .stay-when { display: flex; flex-wrap: wrap; gap: 6px; }
 .stay-when input { flex: 0 1 auto; min-width: 0; }
-.apartment-stay-form.stay-guarded .field, .apartment-stay-form.stay-guarded .stay-zone { opacity: 0.6; }
 /* the room picker of a role without read: greyed, its reason in a tip (aria-disabled keeps the click) */
 .apartment-room-add-grey button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .apartment-lost { margin: 0 0 8px; }

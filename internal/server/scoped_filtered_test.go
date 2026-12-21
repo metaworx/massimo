@@ -140,22 +140,31 @@ func failedSignInsOf(t *testing.T, ts *httptest.Server, key string, headers map[
 // logIDs are the ids of the lines GET /api/v1/log gives, by the query.
 func logIDsOf(t *testing.T, ts *httptest.Server, key, query string, headers map[string]string) []int64 {
 	t.Helper()
+	return lineIDs(logLinesOf(t, ts, key, query, headers))
+}
+
+// logLinesOf are the lines of GET /log as the key reads them, as JSON objects,
+// by id.
+func logLinesOf(t *testing.T, ts *httptest.Server, key, query string, headers map[string]string) []map[string]any {
+	t.Helper()
 	resp, body := callWith(t, ts, "GET", "/api/v1/log"+query, key, "", headers)
 	if resp.StatusCode != 200 {
 		t.Fatalf("GET /log%s: %d %s", query, resp.StatusCode, body)
 	}
-	var lines []struct {
-		ID   int64  `json:"id"`
-		Kind string `json:"kind"`
-	}
+	var lines []map[string]any
 	if err := json.Unmarshal([]byte(body), &lines); err != nil {
 		t.Fatalf("the log: %v: %s", err, body)
 	}
-	var ids []int64
+	return lines
+}
+
+// lineIDs are the ids of lines.
+func lineIDs(lines []map[string]any) []int64 {
+	var out []int64
 	for _, l := range lines {
-		ids = append(ids, l.ID)
+		out = append(out, int64(l["id"].(float64)))
 	}
-	return ids
+	return out
 }
 
 // A scoped principal's command: its own command of a room of its scope
@@ -388,6 +397,23 @@ func TestScopedLogFilter(t *testing.T) {
 		Summary: map[string]any{"user": "kid"}, audit: true})
 	reset := storeEventID(t, st, 0, kindFactorReset)
 
+	// Since AP Apartments v1.5, Block 12 a guest with a stay also reads the
+	// rows of its rooms written in its stays (TestScopedLogReadsItsWindows):
+	// the pump's lines of casa's rooms here. This test is about the lines it
+	// planted, and the house's, which no scoped principal reads.
+	planted := []int64{house, reset}
+	for _, id := range failed {
+		planted = append(planted, id)
+	}
+	mine := func(ids []int64) []int64 {
+		var out []int64
+		for _, id := range ids {
+			if slices.Contains(planted, id) {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
 	for what, c := range map[string]struct {
 		key  string
 		name string
@@ -409,16 +435,16 @@ func TestScopedLogFilter(t *testing.T) {
 		want := slices.Clone(c.own)
 		want = append(want, c.made...)
 		slices.Sort(want) // the log, oldest first
-		if got := logIDsOf(t, w.ts, c.key, "", nil); !slices.Equal(got, want) {
+		if got := mine(logIDsOf(t, w.ts, c.key, "", nil)); !slices.Equal(got, want) {
 			t.Errorf("%s: the log lists %v, want %v", what, got, want)
 		}
 		for _, q := range []string{"?level=debug", "?limit=1000", "?kind=login_failed", "?source=server"} {
-			if got := logIDsOf(t, w.ts, c.key, q, nil); !slices.Equal(got, want) {
+			if got := mine(logIDsOf(t, w.ts, c.key, q, nil)); !slices.Equal(got, want) {
 				t.Errorf("%s: the log%s lists %v, want %v", what, q, got, want)
 			}
 		}
-		for _, q := range []string{"?kind=connected", "?source=cube", "?device=0a0102", "?user=mia", "?level=error", "?command=1"} {
-			if got := logIDsOf(t, w.ts, c.key, q, nil); len(got) != 0 {
+		for _, q := range []string{"?kind=connected", "?source=cube", "?device=0a0102", "?level=error", "?command=1"} {
+			if got := mine(logIDsOf(t, w.ts, c.key, q, nil)); len(got) != 0 {
 				t.Errorf("%s: the log%s lists %v, want none", what, q, got)
 			}
 		}
@@ -429,6 +455,7 @@ func TestScopedLogFilter(t *testing.T) {
 		}
 		// the alerts: the own ones alone, each to settle, none of the house's
 		alerts, _ := alertsOf(t, w.ts, c.key, "")
+		alerts = slices.DeleteFunc(alerts, func(a alertView) bool { return !slices.Contains(planted, a.ID) })
 		wantAlerts := slices.Clone(want)
 		slices.Reverse(wantAlerts) // the alerts, newest first
 		if gotIDs := alertIDs(alerts); !slices.Equal(gotIDs, wantAlerts) {
@@ -466,7 +493,7 @@ func TestScopedLogFilter(t *testing.T) {
 	if got := failedSignInsOf(t, w.ts, w.ginaKey, nil); !slices.Equal(got, []int64{failed["gina2"]}) {
 		t.Errorf("gina's me after her settle: %v", got)
 	}
-	if got := logIDsOf(t, w.ts, w.ginaKey, "", nil); !slices.Equal(got, []int64{failed["gina2"]}) {
+	if got := mine(logIDsOf(t, w.ts, w.ginaKey, "", nil)); !slices.Equal(got, []int64{failed["gina2"]}) {
 		t.Errorf("gina's log after her settle: %v", got)
 	}
 
@@ -570,7 +597,12 @@ func TestScopedMakerLogThroughAnIntegration(t *testing.T) {
 	w.stayNow(t, time.Now(), "casa", rex.Name)
 	w.guest(t, "kid", store.RoleGuest, rex.ID)
 	own, kid := addFailedSignIn(t, w.st, "rex", time.Time{}), addFailedSignIn(t, w.st, "kid", time.Time{})
-	if got := alertIDs(mustAlerts(t, w.ts, rexKey)); !slices.Equal(got, []int64{kid, own}) {
+	// the pump's alerts of casa's rooms, written in rex's stay, are rex's too
+	// (Block 12): the account's alone are the ones asked for here
+	ofAccount := func(as []alertView) []int64 {
+		return alertIDs(slices.DeleteFunc(as, func(a alertView) bool { return a.Kind != "login_failed" }))
+	}
+	if got := ofAccount(mustAlerts(t, w.ts, rexKey)); !slices.Equal(got, []int64{kid, own}) {
 		t.Fatalf("the maker's own alerts: %v, want %v", got, []int64{kid, own})
 	}
 	i, key := registerHA(t, w.st, []string{"read", "guests"})
@@ -601,4 +633,29 @@ func mustAlerts(t *testing.T, ts *httptest.Server, key string) []alertView {
 	t.Helper()
 	alerts, _ := alertsOf(t, ts, key, "")
 	return alerts
+}
+
+// A call through an integration for a user linked to a scoped guest gets no
+// room's row, though the guest reads it itself (AP Apartments v1.5, Block 12,
+// D65-A).
+func TestScopedLogOfAnIntegrationHasNoRoomRows(t *testing.T) {
+	t.Parallel()
+	w := startFilteredWorld(t)
+	room1 := w.roomRowID(t, "KEQ0000100", 1)
+	id := w.roomLine(t, "KEQ0000100", time.Now().Add(time.Minute), room1, 0, event{Source: "device", Device: "0a0102", Summary: map[string]any{"n": 1}})
+	if got := logIDsOf(t, w.ts, w.ginaKey, "?level=debug", nil); !slices.Contains(got, id) {
+		t.Fatalf("gina reads %v, want the row %d of her room", got, id)
+	}
+	i, key := registerHA(t, w.st, []string{"read", "setpoint"})
+	actsAs(t, w.s, key, haAnna, LevelAdmin)
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+i.UUID+"/users/"+haAnna, "secret", `{"user":"gina"}`); code != 200 {
+		t.Fatalf("the link: %d %s", code, text)
+	}
+	if got := logIDsOf(t, w.ts, key, "?level=debug&limit=1000", as(haAnna, LevelAdmin)); slices.Contains(got, id) {
+		t.Errorf("a call through an integration for gina reads the room's row %d: %v", id, got)
+	}
+	ws, err := w.s.scopedWindows(t.Context(), w.st, &principal{mode: modeUsers, user: w.gina, integration: &store.Integration{}})
+	if err != nil || len(ws) != 0 {
+		t.Errorf("an integration's windows: %v %v", ws, err)
+	}
 }

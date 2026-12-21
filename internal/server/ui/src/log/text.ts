@@ -742,9 +742,11 @@ export function logWord(prefix: string, v: unknown): string {
 export function logText(line: LogLine): string {
   const own = logOwnText(line);
   let text = own;
-  if (line.error) {
+  // a failure is worded by its code and params where the line has no error
+  // text, as a scoped reader's has none (AP Apartments v1.5, Block 12)
+  if (line.error || line.code) {
     const error = refusalText({ error: line.error, code: line.code, params: line.params || undefined }, line.cubeSerial || state.serial || "", line.error);
-    text = own && own !== line.error ? own + ": " + error : error;
+    if (error) text = own && own !== line.error ? own + ": " + error : error;
   }
   if (line.missed && text) text = t("log.whileDisconnected", { text });
   if (line.by || line.who) text = t("log.by", { text, name: (line.who || line.by?.display_name || line.by?.name) as string });

@@ -585,27 +585,89 @@ is scoped as that user is.
   Another's command, its own of a room outside its scope or of its account,
   and an id no command has answer one `404` (`command_unknown`),
   the same but for the id asked.
-- `GET /api/v1/log` gives a scoped principal its own account's lines alone:
+- `GET /api/v1/log` gives a scoped principal the rows of the rooms of its
+  scope that were written during one of its own stays (AP Apartments v1.5,
+  Block 12), and its own account's lines:
   the failed sign-ins that `GET /api/v1/me` lists as `failed_sign_ins`,
   and, where it holds `guests` (a scoped maker), those on the names of the
   users it made, oldest first, with the query's `after`, `before`, `limit`
-  and the rest as for anyone, and no room's line.
+  and the rest as for anyone.
+  The window of a stay is `[starts_local, ends_local)` read in the apartment's
+  zone as it is when the log is read (a skipped local time starts at the
+  instant after the gap, a repeated one at its first occurrence);
+  a window starts at the later of the stay's start and its row's creation
+  (a stay with no start, or one in the past, does not read the guests before
+  it; AP Apartments v1.5, Block 12, D64-A), and at the later of that and the
+  moment the apartment took the room in; a stay with no end runs on.
+  The windows of a room are the union of the user's stays in the apartments
+  that hold it: during a stay the user reads the rows of its earlier stays
+  there, never the rows of the stay before or after it, nor of a gap;
+  after its last stay it reads none.
+  A user bound by its maker alone has the window from its own creation, cut by
+  the maker's stays; where the maker's scope is a copy, none.
+  A row of no room is never read.
+  A row written between a move's radio writes and the new life it starts
+  carries the old life and the new room (S3): it belongs to the old life, and
+  so to the room the device left, which reads it within its window; the
+  new room does not.
+  A row of a device is read by its life as `merged_into` continues it (R4).
+  A row of a room is told by the rule of the stream of an apartment: no
+  `cube_serial` and no `serial` anywhere (not in the state, a change's target
+  or a summary), no `stored_name`, no `mismatches`, no `summary` (a battery's
+  level excepted), no `error` text, no `list_changes`, and of a failure's
+  `params` the numbers and the room alone: `room`, `device` (the radio
+  address), `min`, `max`, `limit`, `minutes`, `steps`, `step`, `tries`,
+  `duty`, `free`, `held`, `cost`, `dead`, `day`, `command`, `status`, `size`,
+  `line`, `kind`, `window` and `after`; any other, a `user` among them, is left
+  out.
+  Of the summary of a command line it keeps `state`, `duty_pct` and
+  `free_slots`, and of an unconfirmed write `write`, `room`, `outcome`,
+  `minutes`, `seconds`, `why`, `program` and each device by its `rf_address`
+  with what it `shows`, so that the page words them; never the target, the key
+  or a serial.
+  A row written during a move, read by the room the device left, has no
+  `room_id` and `room_uid` in its state or its changes.
+  A virtual wall thermostat's serial is the server's own and stays.
+  **Names (AP Apartments v1.5, Block 12, D64-A):** `by`, `effective_user` and
+  `real_user` of a row, and a name in a line of its own account, name the
+  reader itself and the users it made (`invited_by` is the reader, checked by
+  the user's id, so that a name taken again is another user) and no one
+  else: another guest's, its maker's, an owner's and an integration's names
+  are left out, each field on its own, and a name carries its display name
+  alone.
+  `user=` is accepted for the reader itself and the users it made only;
+  any other value, whether the name exists or not, is `400`, with one answer.
+  `serial=` and `device=` given as a serial number are `400` as well
+  (the radio address of a device is kept).
+  The log has no code for a parameter it does not take, so these answer `400`
+  with a plain message, as a bad `limit` does.
+  "Made" has two rules, each for its own question: the names of the log are the
+  owner's rule, "created by the guest themselves" (`invited_by`, any role); the
+  failed sign-ins of the made users are D62-A's sign-in rights (a guest it made,
+  and `guests` held). A failed sign-in on a made user's name is listed to its
+  maker only from the moment that user was made, as the user's own are.
   An `after` beyond the newest id is `200` with `[]`, not `409`:
   a `409` would tell the newest id of the house's log.
   A call through an integration has no account of its own to list,
-  and none of the made users' either.
+  none of the made users', and no room's row (D65-A).
   `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
   no `/cubes` route from Block 10, part 10e, on.
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
-  each with `settle`, and no other alert, not the house's nor a Cube's,
-  nor the failed sign-ins of a user it did not make.
+  each with `settle`, and the alerts of the house whose line is a row of its
+  rooms inside its windows (each line told as in the log, "GET /log" above:
+  no `cube_serial`, no `serial`, no other user's name), read from the windows
+  themselves, so that the house's own alerts never crowd them out, and the
+  flags set on the devices of those rooms, and no other alert:
+  not the server's, a Cube's, nor the failed sign-ins of a user it did not
+  make.
   A reset of a second factor is the audit's line, which a scoped principal,
   holding no `audit`, never gets.
   A limited session whose `guests` waits for its second factor
   gets its own alone.
 - `POST /api/v1/log/alerts/{id}/settle` settles one of them.
-  An alert of the house, another account's failed sign-in, a reset line
-  and an id no alert has answer one `404` (`alert_unknown`).
+  An alert of the house outside its rooms or its windows, another account's
+  failed sign-in, a reset line and an id no alert has answer one `404`
+  (`alert_unknown`).
 
 ### Needing a second factor
 
@@ -1543,7 +1605,6 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
 | `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
 | `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
-| `scope_not_enforced` | 501 | – | a stay route, while the guard stands: nothing is written |
 | `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped; the role `owner` given by `PUT /api/v1/users/{name}` to a user that is scoped |
 | `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
 | `stay_outside_yours` | 400 | – | a scoped maker gives a stay for a user it did not make (or no user has), in an apartment outside its scope, or beyond its own stay there |
@@ -4081,16 +4142,15 @@ or a start removed that makes it start earlier
 as the scoped maker's check reads it).
 A stay that only shrinks or does not change asks nothing,
 as `PUT /api/v1/users/{name}` asks only "an end later, or removed".
-The ask comes after the capability, the guard below
+The ask comes after the capability
 and the refusals of the request (`stay_outside_yours` among them),
 and before anything is written;
 the store's own refusals (`stay_overlap`, `stay_past`) come after it.
 
-**The guard (AP Apartments,
-Q5-A).** Until the access control of Block 12 lands, a stay would give a
-user a scope that no request enforces, so the three stay routes answer
-`501 scope_not_enforced` and write nothing, whatever the body;
-the rest of the routes work. Behind the guard they also refuse
+**The stays are enforced (AP Apartments v1.5, Block 12).** The guard of Block 4
+(Q5-A), which answered the three stay routes `501` and wrote nothing, is gone:
+a stay is a scope that every request keeps and a window of the log
+("A scoped user", "The filtered routes"). The routes refuse
 an owner (`400 owner_unscoped`: an owner is never scoped) and an integration's user
 (`400 integration_user_unscoped`: it takes its linked user's scope;
 give the stay to that user).
@@ -4116,10 +4176,9 @@ a user it did not make, and a name no user has, all alike.
 An owner is still `400 owner_unscoped` and an integration's user
 `400 integration_user_unscoped` for a user it made;
 `purge=true` stays `apartments`' (`403 capability_required`).
-Each write nudges the streams,
-so that the user's own stream looks at its scope again at once.
-Until Block 12 removes the guard every one of these answers `501 scope_not_enforced`
-first, whoever may call them, and writes nothing.
+Each write of the three routes nudges the streams,
+so that the user's own stream looks at its scope again at once:
+a stream whose stay is shortened or ended ends then, not at its keep-alive.
 
 Each change is an audit row and a line of the log's configuration
 (`apartment.add`, `apartment.update`, `apartment.remove`, `apartment.room_add`,
@@ -6932,9 +6991,9 @@ until someone answers with `POST …/devices/{rf}/life`.
 No answer ever comes by itself, and none rewrites the log:
 a log row keeps the `device_id` it was written with,
 and a revived provisional row is marked `merged_into` the life it continues.
-No read follows `merged_into` yet;
-the scoped log window (AP Apartments, Block 12) will resolve a row's life through it,
-one step.
+A read of the log follows `merged_into` one step (AP Apartments v1.5, Block 12):
+the rows written under a provisional life that was revived are the continued
+life's.
 A life another device replaces is not offered for revival:
 the device re-paired starts an answered life.
 
@@ -8558,15 +8617,16 @@ in the order the server kept them;
 the server's own events are kept by each Cube with an `id` of its own,
 and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
-A scoped principal gets its own account's lines alone ("The filtered routes",
-under "A scoped user").
+A scoped principal gets the rows of its rooms inside its stays' windows and its
+own account's lines ("The filtered routes", under "A scoped user").
 
 ### GET /api/v1/log/alerts?after=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
 and the worst of them, for the web UI's log button
-(for a scoped principal the failed sign-ins on its own name alone,
+(for a scoped principal the failed sign-ins on its own name and the alerts of
+its rooms inside its stays' windows,
 "The filtered routes", under "A scoped user"):
 
 ```json

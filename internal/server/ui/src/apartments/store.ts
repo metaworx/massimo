@@ -19,13 +19,6 @@
  * under the section; an answer after a sign-out is dropped
  * (shared/session.ts), and so is one that a later read of its kind was
  * asked after.
- *
- * The guard (AP Apartments, Q5-A): until the access control of Block 12
- * lands, the three stay routes answer 501 scope_not_enforced and write
- * nothing, and no API field says so, so STAYS_ENFORCED, a constant of the
- * page, says it: while it is false every stay part is drawn greyed with
- * its reason and every function that would send one sends nothing.
- * Block 12 turns it to true.
  */
 
 import { signal } from "@preact/signals";
@@ -35,14 +28,6 @@ import { forgetForms } from "../shared/forms";
 import { live, liveMap } from "../shared/live";
 import { can, cubelessOf } from "../shared/me";
 import { session, stillSession } from "../shared/session";
-
-/**
- * STAYS_ENFORCED says whether the server enforces an apartment's scope, so
- * that a stay counts: false until Block 12 of AP Apartments removes the
- * server's guard (the stay routes answer 501 scope_not_enforced). The page
- * has no field to ask, the API gives none.
- */
-export const STAYS_ENFORCED = false;
 
 /** A Cube with its rooms, as the room picker and the room names read them. */
 export interface CubeRooms {
@@ -214,33 +199,18 @@ export function takeRoomOut(a: Apartment, uid: string, label: string | null): Pr
   return run(name, () => api("DELETE", apartmentPath(a.uid, "/rooms/" + encodeURIComponent(uid))), label === null ? t("apartments.roomLostRemoved", { name }) : t("apartments.roomRemoved", { room: label, name }));
 }
 
-/**
- * The functions that send a stay, each sending nothing and saying it did
- * not while the guard stands (STAYS_ENFORCED): the page greys the parts that
- * call them, and this is the second lock, so that no path reaches the
- * server's 501.
- */
-function guarded(): boolean {
-  if (STAYS_ENFORCED) return false;
-  msg(t("apartments.staysGuard"), false);
-  return true;
-}
-
 /** addStay adds a stay of user to an apartment. */
 export async function addStay(a: Apartment, user: string, body: StayWrite): Promise<boolean> {
-  if (guarded()) return false;
   return run(a.name || a.key, () => api("POST", stayPath(a, user), body), t("apartments.stayAdded", { user }));
 }
 
 /** changeStay replaces both dates of a stay. */
 export async function changeStay(a: Apartment, s: Stay, body: StayWrite): Promise<boolean> {
-  if (guarded()) return false;
   return run(a.name || a.key, () => api("PUT", stayPath(a, s.user_uid, s.id), body), t("apartments.stayChanged", { user: s.user || "" }));
 }
 
 /** endStay ends a current stay, deletes a coming one, and with purge deletes a past one. */
 export async function endStay(a: Apartment, s: Stay, purge = false): Promise<boolean> {
-  if (guarded()) return false;
   const ok = s.state === "current" ? t("apartments.stayEnded", { user: s.user || "" }) : t("apartments.stayRemoved", { user: s.user || "" });
   return run(a.name || a.key, () => api("DELETE", stayPath(a, s.user_uid, s.id) + (purge ? "?purge=true" : "")), ok);
 }

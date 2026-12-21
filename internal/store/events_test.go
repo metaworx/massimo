@@ -828,6 +828,25 @@ func TestEventsPageQuery(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE log SET command_id = ? WHERE cube_id = ? AND id % 301 = 0`, cmd.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Rooms of Cube a, whose rows lie in a room by their id: a window is a
+	// room's span of time (AP Apartments v1.5, Block 12).
+	rooms, err := s.SyncRooms(ctx, a.ID, []uint8{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE log SET room_id = CASE WHEN id % 2 = 0 THEN ? ELSE ? END WHERE cube_id = ? AND id % 5 < 3`, rooms[0].ID, rooms[1].ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	// a few warnings in each room, so that a short run has some in the windows
+	if _, err := s.db.Exec(`UPDATE log SET level = 4, room_id = CASE WHEN id % 2 = 0 THEN ? ELSE ? END WHERE cube_id = ? AND id % 53 = 1`, rooms[0].ID, rooms[1].ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	oneWindow := []LogWindow{{RoomID: rooms[0].ID, CubeID: a.ID, From: mid, To: mid.Add(24 * time.Hour)}}
+	var severalWindows []LogWindow
+	for i := 0; i < 6; i++ {
+		from := start.Add(time.Duration(4*i+1) * 24 * time.Hour)
+		severalWindows = append(severalWindows, LogWindow{RoomID: rooms[i%2].ID, CubeID: a.ID, From: from, To: from.Add(36 * time.Hour)})
+	}
 	info, warn, errs := LevelInfo, LevelWarn, LevelError
 	shapes := []struct {
 		name string
@@ -862,6 +881,15 @@ func TestEventsPageQuery(t *testing.T) {
 		{"since and kind", EventQuery{CubeID: a.ID, Kind: "connected", Since: mid}},
 		{"since and before", EventQuery{CubeID: a.ID, Since: start.Add(24 * time.Hour), Before: mid}},
 		{"the other Cube", EventQuery{CubeID: b.ID}},
+		// A scoped reader's windows, over the Cubes of its rooms alone and
+		// with no server row (windowTerm).
+		{"one window", EventQuery{CubeIDs: []int64{a.ID}, Windows: oneWindow, MinLevel: &info}},
+		{"several windows", EventQuery{CubeIDs: []int64{a.ID}, Windows: severalWindows, MinLevel: &info}},
+		{"windows with the server's", EventQuery{CubeIDs: []int64{a.ID}, Server: true, Windows: severalWindows, MinLevel: &info}},
+		{"windows, warnings", EventQuery{CubeIDs: []int64{a.ID}, Windows: severalWindows, MinLevel: &warn}},
+		{"windows, a window open to the end", EventQuery{CubeIDs: []int64{a.ID}, Windows: []LogWindow{{RoomID: rooms[1].ID, CubeID: a.ID, From: mid}}, MinLevel: &info}},
+		{"forward, one window", EventQuery{CubeIDs: []int64{a.ID}, Windows: oneWindow, Forward: true, MinLevel: &info}},
+		{"forward, several windows", EventQuery{CubeIDs: []int64{a.ID}, Windows: severalWindows, Forward: true, AfterID: int64(n / 3), MinLevel: &info}},
 		// Forward from a cursor, oldest first (AP LogCursor).
 		{"forward", EventQuery{CubeID: a.ID, Forward: true, AfterID: int64(n / 2)}},
 		{"forward from the start", EventQuery{CubeID: a.ID, Forward: true}},
@@ -891,7 +919,7 @@ func TestEventsPageQuery(t *testing.T) {
 	// The shapes each walk of which reads migration 0011's index.
 	warnIndex := map[string]bool{"warnings": true, "errors": true, "warnings and id": true,
 		"warnings by time": true, "warnings, with the server's": true, "the server's warnings": true,
-		"forward, warnings": true, "forward, with the server's warnings": true, "forward, errors": true}
+		"forward, warnings": true, "forward, with the server's warnings": true, "forward, errors": true, "windows, warnings": true}
 	// The shapes each walk of which reads the index of its term, also with
 	// the page's bound, which is a filter and no range of the walk.
 	termIndex := map[string]string{"forward, a kind": "log_cube_kind", "forward, a source": "log_cube_source",
@@ -935,6 +963,19 @@ func TestEventsPageQuery(t *testing.T) {
 		if strings.Contains(joined, "TEMP B-TREE") || strings.Contains(joined, "SCAN log") {
 			t.Errorf("%s: %s", sh.name, joined)
 		}
+		if sh.q.Windows != nil {
+			// no walk of the server's rows, and the windows' span is a range of
+			// the walk's index (an id bound), not a read of the whole Cube
+			if slices.Contains(walks, 0) {
+				t.Errorf("%s: a walk of the server's rows: %v", sh.name, walks)
+			}
+			if !strings.Contains(joined, "COVERING INDEX log_cube_time") {
+				t.Errorf("%s: the id bounds of the windows are not read by the covering index log_cube_time: %s", sh.name, joined)
+			}
+			if !strings.Contains(joined, "rowid>?") {
+				t.Errorf("%s: the windows' span is no range of the walk: %s", sh.name, joined)
+			}
+		}
 		if warnIndex[sh.name] && strings.Count(joined, "USING INDEX log_cube_warn (") != len(walks) {
 			t.Errorf("%s: not every walk reads log_cube_warn: %s", sh.name, joined)
 		}
@@ -957,6 +998,18 @@ func TestEventsPageQuery(t *testing.T) {
 				(!q.Since.IsZero() && e.Time.Before(q.Since)) || (q.AfterID > 0 && e.ID <= q.AfterID) ||
 				(i > 0 && !q.Forward && e.ID >= page[i-1].ID) || (i > 0 && q.Forward && e.ID <= page[i-1].ID) {
 				t.Fatalf("%s: event %d: %+v", sh.name, i, e)
+			}
+		}
+		for _, e := range page {
+			if q.Windows == nil {
+				break
+			}
+			// a page of windows holds rows of a room within a window, and no server row
+			ok := e.CubeID != 0 && slices.ContainsFunc(q.Windows, func(w LogWindow) bool {
+				return w.RoomID == e.RoomID && !e.Time.Before(w.From) && (w.To.IsZero() || e.Time.Before(w.To))
+			})
+			if !ok {
+				t.Fatalf("%s: event outside the windows: %+v", sh.name, e)
 			}
 		}
 		if q.UserID != 0 && !slices.ContainsFunc(page, func(e Event) bool { return e.EffectiveUserID == bruno.ID && e.RealUserID == anna.ID }) {

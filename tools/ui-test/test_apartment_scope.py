@@ -8,9 +8,10 @@ the next one starts, and where its stays are, lists its own stays, and reads
 who is in again at the instant its scope may change and where its streams
 end.
 
-A guest's stay is written to the set's store as the stay routes will write
-it (they answer 501 scope_not_enforced until Block 12); the server reads it
-at its next request. The set's Cube is the real one, its rooms put into
+A guest's stay is written to the set's store directly, since the stay
+routes (their guard lifted by AP Apartments v1.5, Block 12) take no stay
+that is over or begins in the past by years; the server reads it at its
+next request. The set's Cube is the real one, its rooms put into
 apartments as test_apartments.py does. The harness cannot move the server's
 clock and a stay's dates are minutes, so the timer is tested with a `me`
 whose scope_until is a few seconds off, once, and the stay ended in the
@@ -48,7 +49,7 @@ def guest_session(name):
 
 class Stay:
     """A stay of a user in an apartment, a row written to the set's store as
-    the stay routes will (until Block 12), from starts to ends (local times
+    the stay routes write it, from starts to ends (local times
     of the apartment, None for none); end() ends it in the past and remove()
     takes it away again."""
 

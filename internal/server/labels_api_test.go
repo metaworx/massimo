@@ -324,7 +324,7 @@ func TestDeviceLabels(t *testing.T) {
 // (its rooms' names too, by the room's own label), the roles, and in me.
 func TestApartmentAndRoleLabels(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	owner := "secret"
 	if code, text := callAPI(t, a.ts, "POST", "/api/v1/apartments", owner, `{"key": "casa", "name": "Casa"}`); code != 201 {
 		t.Fatalf("apartment: %d %s", code, text)
@@ -398,7 +398,7 @@ func TestApartmentAndRoleLabels(t *testing.T) {
 // six, else the Accept-Language header, else none.
 func TestCallerLanguage(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	st := a.s.opts.Store
 	for lang, label := range map[string]string{"default": "Keeper", "de": "Hüter", "fr": "Gardien"} {
 		if code, text := callAPI(t, a.ts, "PUT", "/api/v1/roles/keeper/labels/"+lang, "secret", `{"label": "`+label+`"}`); code != 200 {
@@ -629,7 +629,7 @@ func TestStoredNames(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &d); err != nil || d.Name != "Fensterheizung" || d.StoredName != "Heizung Wohnen Fenster" {
 		t.Errorf("device: %+v %v", d, err)
 	}
-	a := startApartments(t, true)
+	a := startApartments(t)
 	callAPI(t, a.ts, "POST", "/api/v1/apartments", "secret", `{"key": "casa", "name": "Casa"}`)
 	callAPI(t, a.ts, "PUT", "/api/v1/apartments/casa/labels/default", "secret", `{"label": "Haus"}`)
 	_, text = callAPI(t, a.ts, "GET", "/api/v1/apartments/casa", "secret", "")
@@ -662,7 +662,7 @@ func TestDeleteUnsetLabelAudits(t *testing.T) {
 // ui preference's, not the request's header.
 func TestLoginRoleInUsersLanguage(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	if code, text := callAPI(t, a.ts, "POST", "/api/v1/users", "secret", `{"name": "lena", "role": "guest", "password": "bolted-gate-1"}`); code != 201 {
 		t.Fatalf("user: %d %s", code, text)
 	}

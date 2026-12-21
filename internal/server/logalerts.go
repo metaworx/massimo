@@ -482,6 +482,19 @@ func (s *Server) makerReaches(ctx context.Context, st *store.Store, p *principal
 	}
 }
 
+// storeCubes are the Cubes with a row in the store: each row's id with the
+// Cube's S/N, and with its runtime.
+func (s *Server) storeCubes() (map[int64]string, map[int64]*runtime) {
+	cubes := map[int64]string{}
+	rts := map[int64]*runtime{}
+	for _, rt := range s.runtimes() {
+		if id := rt.storeID.Load(); id != 0 {
+			cubes[id], rts[id] = rt.cubeSerial(), rt
+		}
+	}
+	return cubes, rts
+}
+
 // logAlerts are the log's unsettled warnings and errors as p reads them,
 // of every Cube with a row in the store and of the server, audit's lines
 // for a holder of audit only, but for those of namedKinds, which a
@@ -492,13 +505,7 @@ func (s *Server) makerReaches(ctx context.Context, st *store.Store, p *principal
 // which the alerts leave out: a mark is kept in the store, by the
 // store's ids; a Cube removed takes its row and so its alerts (D13).
 func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
-	cubes := map[int64]string{}
-	rts := map[int64]*runtime{}
-	for _, rt := range s.runtimes() {
-		if id := rt.storeID.Load(); id != 0 {
-			cubes[id], rts[id] = rt.cubeSerial(), rt
-		}
-	}
+	cubes, rts := s.storeCubes()
 	rights, err := s.signInRightsOf(ctx, st, p)
 	if err != nil {
 		return nil, err
@@ -697,9 +704,24 @@ func (s *Server) scopedAlerts(ctx context.Context, st *store.Store, p *principal
 	if err != nil {
 		return nil, err
 	}
+	// the made users' lines, as ownLine holds the reader's own: not before the
+	// account was made, so that a name taken again by a user it made inherits
+	// nothing of a removed user's (AP Apartments v1.5, Block 12, the
+	// re-review's item 2). "Made" is the sign-in rights' (D62-A), not the log
+	// names' (nameRule).
+	users, err := st.Users(ctx)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	madeAt := map[string]time.Time{}
+	for _, u := range users {
+		if rights.guests[u.Name] {
+			madeAt[u.Name] = u.CreatedAt
+		}
+	}
 	made := named[:0]
 	for _, line := range named {
-		if rights.manages(&line) {
+		if rights.manages(&line) && !line.Time.Before(madeAt[signInName(&line)]) {
 			made = append(made, line)
 		}
 	}
@@ -715,6 +737,93 @@ func (s *Server) scopedAlerts(ctx context.Context, st *store.Store, p *principal
 	}
 	slices.SortFunc(out, func(a, b logAlert) int { return cmp.Compare(b.ID, a.ID) })
 	return out, nil
+}
+
+// scopedAllAlerts are the alerts a scoped principal gets from the log, and
+// settles (AP Apartments v1.5, Block 12): scopedAlerts, its own account's and
+// the made users' failed sign-ins, and the warnings and errors of the rows
+// of its rooms inside its stays' windows. These are read from the windows
+// directly (the newest alertScan of them, storedLog over the windows), then
+// settled by the rules as the house's are, so that the house's own alerts
+// never crowd out a guest's; the flags set on the devices of those rooms
+// come with them. The server's own, a Cube's, and the rows of no room are
+// never among them. Newest first.
+func (s *Server) scopedAllAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
+	out, err := s.scopedAlerts(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := s.scopedWindows(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	if len(ws) == 0 {
+		return out, nil
+	}
+	serials, rts := s.storeCubes()
+	cubes := map[int64]string{}
+	for _, id := range store.LogWindowsCubes(ws) {
+		cubes[id] = serials[id]
+	}
+	lines, err := s.storedLog(ctx, st, cubes, logQuery{minLevel: store.LevelWarn, limit: alertScan, windows: ws})
+	if err != nil {
+		return nil, err
+	}
+	settling, err := s.settlingLines(ctx, st, cubes, lines, false)
+	if err != nil {
+		return nil, err
+	}
+	house := unsettled(lines, settling, time.Now())
+	for _, id := range slices.Sorted(maps.Keys(cubes)) {
+		if rt := rts[id]; rt != nil {
+			flags, err := s.flagAlerts(ctx, st, id, rt)
+			if err != nil {
+				return nil, err
+			}
+			ids := make([]int64, 0, len(flags))
+			for _, f := range flags {
+				ids = append(ids, f.ID)
+			}
+			in, err := st.EventsInWindows(ctx, ids, ws)
+			if err != nil {
+				return nil, fail(http.StatusInternalServerError, "%v", err)
+			}
+			for _, f := range flags {
+				if in[f.ID] {
+					house = append(house, f)
+				}
+			}
+		}
+	}
+	for _, a := range house {
+		if !slices.ContainsFunc(out, func(o logAlert) bool { return o.ID == a.ID }) {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b logAlert) int { return cmp.Compare(b.ID, a.ID) })
+	return out, nil
+}
+
+// alert is an alert as a scoped reader is told it: the line of a room by the
+// rule of its stream and its names (row) and the alert's own serial and Cube
+// from it; the failed sign-ins of its own account and of the users it made
+// are told as they are but for the Cube and the names not allowed (own), as
+// the lines of its own account are in the log.
+func (r nameRule) alert(a logAlert) logAlert {
+	a.CubeSerial = ""
+	if a.line == nil {
+		a.Serial = ""
+		return a
+	}
+	var l event
+	if ofName(a.line.Kind) {
+		l = r.own(*a.line)
+	} else {
+		l = r.row(*a.line)
+		a.Serial = l.Serial
+	}
+	a.line = &l
+	return a
 }
 
 // openAmong are the lines of namedKinds (oldest first) that nobody has
@@ -904,8 +1013,9 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 		var list []logAlert
 		var err error
 		if p.scoped() {
-			// AP Apartments v1.5, Block 10, part 10d: its own account's alone
-			list, err = s.scopedAlerts(r.Context(), st, p)
+			// AP Apartments v1.5, Blocks 10d and 12: its own account's, the made
+			// users', and those of its rooms inside its windows
+			list, err = s.scopedAllAlerts(r.Context(), st, p)
 		} else {
 			list, err = s.logAlerts(r.Context(), st, p)
 		}
@@ -913,7 +1023,16 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		marks := s.seenOf(r)
+		var names nameRule
+		if p.scoped() {
+			if names, err = s.scopedNames(r.Context(), st, p); err != nil {
+				return err
+			}
+		}
 		for _, a := range list {
+			if p.scoped() {
+				a = names.alert(a)
+			}
 			seen := marks.seen(a.ID)
 			if a.ID <= after || seen && !withSeen {
 				continue
@@ -964,10 +1083,10 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	p := principalOf(r)
 	var list []logAlert
 	if p.scoped() {
-		// a scoped principal settles those of scopedAlerts alone (10d,
-		// D62-A): an alert of the house is as unknown to it as an id no
-		// alert has
-		if list, err = s.scopedAlerts(r.Context(), st, p); err != nil {
+		// a scoped principal settles those of scopedAllAlerts alone (10d,
+		// D62-A, Block 12): an alert of the house outside its rooms and its
+		// windows is as unknown to it as an id no alert has
+		if list, err = s.scopedAllAlerts(r.Context(), st, p); err != nil {
 			return err
 		}
 	} else if list, err = s.logAlerts(r.Context(), st, p); err != nil {

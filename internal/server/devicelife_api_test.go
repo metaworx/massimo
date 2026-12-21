@@ -136,14 +136,33 @@ func TestDeviceLifeRevive(t *testing.T) {
 		t.Fatalf("GET after the revival: %v", got)
 	}
 	after := storedLog(t, r)
+	// The log is not rewritten, but a read follows merged_into, one step (AP
+	// Apartments v1.5, Block 12, R4): a row of the provisional life names the
+	// continued life, and the table still holds the provisional life's id.
+	firstRow, ok, err := r.st.DeviceByUUID(ctx, first["uuid"].(string))
+	if err != nil || !ok {
+		t.Fatalf("the continued life: %v %v", ok, err)
+	}
 	for id, was := range before {
-		if now, ok := after[id]; !ok || !reflect.DeepEqual(now, was) {
+		now, ok := after[id]
+		if !ok {
+			t.Errorf("log row %d is gone", id)
+			continue
+		}
+		if slices.Contains(during, id) {
+			if now.DeviceID != firstRow.ID {
+				t.Errorf("log row %d of the provisional life names life %d after the revival, want the continued %d", id, now.DeviceID, firstRow.ID)
+			}
+			now.DeviceID = was.DeviceID
+		}
+		if !reflect.DeepEqual(now, was) {
 			t.Errorf("log row %d changed: %+v, was %+v", id, now, was)
 		}
 	}
 	for _, id := range during {
-		if after[id].DeviceID != provRow.ID {
-			t.Errorf("log row %d of the provisional life names life %d after the revival", id, after[id].DeviceID)
+		var onDisk int64
+		if err := storekit.Raw(t, r.st).QueryRowContext(ctx, `SELECT device_id FROM log WHERE id = ?`, id).Scan(&onDisk); err != nil || onDisk != provRow.ID {
+			t.Errorf("log row %d on disk names life %d (%v), want the provisional %d: the log is not rewritten", id, onDisk, err, provRow.ID)
 		}
 	}
 	revived := false

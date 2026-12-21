@@ -17,7 +17,6 @@ var (
 	codeApartmentZoneBad        = errorCode("apartment_zone_bad", "%q is no time zone: a name such as Europe/Zurich, or an offset such as +01:00", "zone")
 	codeStayLocalBad            = errorCode("stay_local_bad", "%s: a local date and time as 2026-12-24T15:00, without a zone", "field")
 	codeSettingZoneBad          = errorCode("setting_zone_bad", "%s %q is no time zone: a name such as Europe/Zurich, or an offset such as +01:00", "key", "zone")
-	codeScopeNotEnforced        = errorCode("scope_not_enforced", "stays are not given yet: the server does not enforce an apartment's scope")
 	codeOwnerUnscoped           = errorCode("owner_unscoped", "an owner is never scoped: it takes no stay")
 	codeIntegrationUserUnscoped = errorCode("integration_user_unscoped", "an integration's user takes the scope of its linked user: give the stay to that user")
 	codeScopeChainTooDeep       = errorCode("scope_chain_too_deep", "the chain of who made whom is too long or broken (at most %d)", "limit")

@@ -1103,9 +1103,8 @@ Notes on the tables:
   a revival marks the provisional row `merged_into` the ended life, which
   becomes live again with the provisional row's radio address, type, name
   and room, and never rewrites the log: a log row keeps the `device_id` it
-  was written with. No read follows `merged_into` yet; the scoped log window
-  (AP Apartments, Block 12) will resolve a row's `device_id` through it,
-  one step;
+  was written with. A read of the log follows `merged_into`, one step
+  (AP Apartments v1.5, Block 12, R4): `Events` names the continued life;
   an answer "new" clears the flag;
   `replaces_id` links a successor to the life of another device it replaces,
   unique per predecessor (`devices_replaces`), never the device itself,
@@ -3713,6 +3712,44 @@ which is a scope that grants no room.
   and so is every user that holds a stay row; the flag is never lowered,
   and a restore of the users that brings an older flag cannot unscope a user the
   live rows scope.
+- **The log window (AP Apartments v1.5, Block 12).**
+  `Store.LogWindows(ctx, user, now, rooms)` answers, for the rooms of a scope
+  (by uuid), the windows in which a scoped user may read the log rows of
+  each: a stay's `[starts_local, ends_local)` as instants (`Stay.Window`, in the
+  apartment's zone as it is at the call), a room's windows the union over the
+  user's stays in the live apartments that hold it; a user bound by its maker
+  alone has its creation on, cut by the maker's windows, and none where the
+  maker's scope is a copy; a user with no scope is open on every room asked
+  for, which the caller's scope narrows.
+  A window starts at the later of the stay's start and the stay row's
+  `created_at`, and at the later of that and the `created_at` of the
+  `apartment_rooms` row of the room (D64-A): a stay made late, or a room
+  taken in later, reads none of the rows of before, nor of the guests before
+  it; a room moved out and back reads from its return.
+  Windows are clipped to the log's retention (`log.keep_days` and a day for the
+  daily prune): a span that ended before it is dropped, one that began before
+  begins at it. A creation time that does not read opens nothing: a stay
+  row whose `created_at` does not read is skipped (it has no window), as is a
+  room's, and a bound user's own creation.
+  `EventQuery.Windows` applies them in the events query itself
+  (`windowTerm`): the walk of a Cube reads the id range between the earliest
+  start and the latest end of that Cube's windows (as `Since` and `Before`
+  do, by the covering index `log_cube_time`: the subqueries are `INDEXED BY`
+  it), and the windows are one JSON argument read by `json_each`, a filter and
+  no range of an index, so that a page keeps its own index and the id order
+  and any number of windows is no depth of expression; a row passes where the
+  room it is read by is a window's room and its time lies in it; a nil list is
+  no limit, an empty one no row, a page of windows holds no server row, and a
+  row of no room never passes.
+  A row is read by its room (`effectiveRoom`), but for one written between a
+  move's radio writes and the new life it starts (S3): it carries the old life
+  and the new room, and is read by the room `NewLifeOnMove` wrote back to the
+  old life (the life, found through `merged_into`, ended at or after the row, in
+  another room than the row's, and the life that follows began at that end in the
+  row's room).
+  `Events` names a row's `device_id` through `merged_into`, one step (R4).
+  `Store.EventsInWindows` tells which of some ids the windows let through, for
+  the alerts of a device's flag.
 - **The copy (Q1).**
   Where a write ends a maker's scope,
   the same transaction writes its effective scope at that moment into

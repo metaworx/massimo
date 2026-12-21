@@ -597,9 +597,9 @@ time among them, and the log says so as a warning.
 Where the zone does not fit the Cube's own time-zone rules (a Cube set to CET/CEST in
 an apartment whose zone is `Asia/Tokyo`), the apartment shows a warning naming the Cube
 and its rules.
-For now stays are shown **greyed**: they take effect only once the server
-limits what a guest may see, which comes in a later update, and until then
-the page sends none.
+A stay takes effect as soon as it is saved: the guest sees the apartment's
+rooms from its start and its log only from the moment the stay was saved, and a
+shortened or ended stay ends the guest's page at once.
 The rules are in [api-v1.md](api-v1.md), "Apartments".
 
 ### Looking at an apartment's rooms
@@ -664,6 +664,20 @@ The page never offers it the list of all apartments: it is shown its own.
   and its dates in the apartment's local time.
   A stay of an apartment that was removed says **Removed apartment**.
   The list is read-only: whoever set the stays up changes them.
+- **The log.**
+  The log shows a guest the lines of its rooms written during its own stays,
+  those of its earlier stays there too while a stay goes on, never the lines of
+  the guest before or after it, of the days between two stays, or of a room
+  before the apartment took it in, and none after its last stay.
+  A stay made after the fact reads from the moment it was saved.
+  The lines show no serial number, no name the Cube holds, no address or
+  error text of the house, and no one's name but the guest's own and that of
+  the users it made: who else acted is left out.
+  The alerts of the log follow the same window.
+  A guest may settle, besides its own failed sign-ins and those of the users it
+  made, an alert of its rooms that a person settles, such as a failed command or
+  an unconfirmed write: it is then settled for everyone, the house's own view
+  included.
 - **When a stay ends.**
   At the end (or start) of a stay the page reads who is signed in again by itself,
   without a reload.

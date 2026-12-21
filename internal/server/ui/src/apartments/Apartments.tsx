@@ -22,10 +22,7 @@
  * that is over), and the form that adds one: the user, and date and time
  * for its start and its end as local times, which the page sends as typed,
  * with the apartment's zone named beside them, the times starting at 15:00
- * and 11:00; the page does no zone arithmetic (D51-E). While the
- * guard stands (store.ts STAYS_ENFORCED, AP Apartments Q5-A) every stay
- * part is drawn greyed and says why, the notice above them and a tip on the
- * buttons and menu items, and sends nothing. The form that adds an
+ * and 11:00; the page does no zone arithmetic (D51-E). The form that adds an
  * apartment is in the card's ⋯ (Add an apartment…).
  */
 
@@ -49,7 +46,7 @@ import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/ques
 import { session, stillSession } from "../shared/session";
 import { useTipOn } from "../shared/tip";
 import {
-  addStay, adding, apartmentPath, changeStay, createApartment, data, endStay, formKey, loadApartments, loadDetails, msg, panelUI, putRoom, removeApartment, said, saveApartment, STAYS_ENFORCED, takeRoomOut,
+  addStay, adding, apartmentPath, changeStay, createApartment, data, endStay, formKey, loadApartments, loadDetails, msg, panelUI, putRoom, removeApartment, said, saveApartment, takeRoomOut,
 } from "./store";
 import { ZoneList } from "../shared/zones";
 
@@ -242,15 +239,11 @@ const STATE_KIND: Record<Stay["state"], string> = { current: "ok", coming: "fill
  * state, with ⋯ at the end of that line, then its local dates. ⋯ holds, by the stay's state, Change dates… and End now (a current
  * one), Change dates… and Remove (a coming one: it is deleted), Remove from
  * the list (a past one: a purge); the question each of the last three asks
- * is a warning under ⋯. While the guard stands every item is greyed and
- * sends nothing.
+ * is a warning under ⋯.
  */
 function StayRow({ a, s, edit }: { a: Apartment; s: Stay; edit: (s: Stay) => void }) {
   useLook();
   const ask = useAsk<HTMLElement>();
-  const reason = STAYS_ENFORCED ? "" : t("apartments.staysGuard");
-  const tip = useTipOn(reason);
-  const grey = reason ? tip.greyed : undefined;
   const user = s.user || t("apartments.userLost");
   const past = s.state === "past";
   const confirm = s.state === "current" ? "apartments.stayEndConfirm" : past ? "apartments.stayPurgeConfirm" : "apartments.stayRemoveConfirm";
@@ -261,13 +254,12 @@ function StayRow({ a, s, edit }: { a: Apartment; s: Stay; edit: (s: Stay) => voi
       label={t("apartments.stayMenuLabel", { user })} menuRef={ask.ref} busy={ask.sending.busy}
       items={(
         <>
-          {!past && <MenuItem cls="change-stay" label={t("apartments.stayChange")} greyed={grey} onClick={() => edit(s)} />}
-          {s.state === "current" && <MenuItem cls="end-stay" label={t("apartments.stayEnd")} greyed={grey} disabled={ask.sending.busy} onClick={ask.ask} />}
-          {s.state === "coming" && <MenuItem cls="remove-stay" label={t("apartments.stayRemove")} greyed={grey} disabled={ask.sending.busy} onClick={ask.ask} />}
-          {past && <MenuItem cls="purge-stay" label={t("apartments.stayPurge")} greyed={grey} disabled={ask.sending.busy} onClick={ask.ask} />}
+          {!past && <MenuItem cls="change-stay" label={t("apartments.stayChange")} onClick={() => edit(s)} />}
+          {s.state === "current" && <MenuItem cls="end-stay" label={t("apartments.stayEnd")} disabled={ask.sending.busy} onClick={ask.ask} />}
+          {s.state === "coming" && <MenuItem cls="remove-stay" label={t("apartments.stayRemove")} disabled={ask.sending.busy} onClick={ask.ask} />}
+          {past && <MenuItem cls="purge-stay" label={t("apartments.stayPurge")} disabled={ask.sending.busy} onClick={ask.ask} />}
         </>
       )}>
-      {tip.box}
       {ask.asking && (
         <Question ask={ask} kind="warning" text={t(confirm, { user })} yes={t(yes)} onYes={async () => {
           if (!(await endStay(a, s, past))) ask.done();
@@ -308,9 +300,7 @@ function storedStay(editing: Stay | null): StayFields {
  * local times, sent as typed ("2026-12-24T15:00"), the apartment's zone
  * named under them (the server reads them in it); a date left empty is no
  * start or no end, but a date or a time half typed, or a date whose time
- * is cleared, is a mistake said at the field and never sent as none. Every
- * field is off and the button greyed with its reason while the guard
- * stands; its submit sends nothing then.
+ * is cleared, is a mistake said at the field and never sent as none.
  */
 function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; done: () => void }) {
   useLook();
@@ -328,9 +318,6 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
   useLayoutEffect(() => {
     for (const d of drafts) d.take();
   }, [editing?.id]);
-  const reason = STAYS_ENFORCED ? "" : t("apartments.staysGuard");
-  const tip = useTipOn(reason);
-  const off = !!reason;
   const saving = form.look === "saving";
   const startDateRef = useRef<HTMLInputElement>(null);
   const startTimeRef = useRef<HTMLInputElement>(null);
@@ -349,7 +336,7 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
   };
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (off || saving || (!user.value.trim() && !editing)) return;
+    if (saving || (!user.value.trim() && !editing)) return;
     const starts = localOf(t("apartments.stayFrom"), startDate.value, startTime.value, startDateRef, startTimeRef);
     if (starts === undefined) return;
     const ends = localOf(t("apartments.stayTo"), endDate.value, endTime.value, endDateRef, endTimeRef);
@@ -364,15 +351,15 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
   const when = (what: string, id: string, date: Draft<string>, time: Draft<string>, dateRef: RefObject<HTMLInputElement | null>, timeRef: RefObject<HTMLInputElement | null>) => (
     <Field label={what} id={id + "-date"} wide>
       <span class="inline stay-when">
-        <input ref={dateRef} type="date" id={id + "-date"} name={id + "-date"} value={date.value} disabled={off} aria-label={t("apartments.stayDate", { what })} onInput={(ev) => date.set(ev.currentTarget.value)} />
-        <input ref={timeRef} type="time" id={id + "-time"} name={id + "-time"} value={time.value} disabled={off} aria-label={t("apartments.stayTime", { what })} onInput={(ev) => time.set(ev.currentTarget.value)} />
+        <input ref={dateRef} type="date" id={id + "-date"} name={id + "-date"} value={date.value} aria-label={t("apartments.stayDate", { what })} onInput={(ev) => date.set(ev.currentTarget.value)} />
+        <input ref={timeRef} type="time" id={id + "-time"} name={id + "-time"} value={time.value} aria-label={t("apartments.stayTime", { what })} onInput={(ev) => time.set(ev.currentTarget.value)} />
       </span>
     </Field>
   );
   return (
-    <form {...form.props} class={"apartment-stay-form" + (off ? " stay-guarded" : "")} noValidate onSubmit={submit}>
+    <form {...form.props} class="apartment-stay-form" noValidate onSubmit={submit}>
       {editing && <p class="small stay-editing">{t("apartments.stayEditing", { user: editing.user || "" })}</p>}
-      <TextField label={t("apartments.stayUser")} id={"stay-user-" + a.uid} name="stay-user" maxLength={254} hint={t("apartments.stayUserHint")} disabled={off || !!editing}
+      <TextField label={t("apartments.stayUser")} id={"stay-user-" + a.uid} name="stay-user" maxLength={254} hint={t("apartments.stayUserHint")} disabled={!!editing}
         value={user.value} set={user.set} />
       {when(t("apartments.stayFrom"), "stay-from-" + a.uid, startDate, startTime, startDateRef, startTimeRef)}
       {when(t("apartments.stayTo"), "stay-to-" + a.uid, endDate, endTime, endDateRef, endTimeRef)}
@@ -380,17 +367,15 @@ function StayForm({ a, editing, done }: { a: Apartment; editing: Stay | null; do
       <div class="actions">
         <span class="actions-right">
           {editing && <button type="button" class="form-cancel" onClick={() => { form.reset(); done(); }}>{t("action.cancel")}</button>}
-          <button type="submit" {...busyProps("primary add-stay", saving)} {...(off ? tip.greyed : {})}>{t(editing ? "apartments.staySave" : "apartments.stayAdd")}</button>
+          <button type="submit" {...busyProps("primary add-stay", saving)}>{t(editing ? "apartments.staySave" : "apartments.stayAdd")}</button>
         </span>
       </div>
-      {tip.box}
     </form>
   );
 }
 
 /**
- * StaysBlock is the users with their stays: the notice of the guard while it
- * stands, each user's stays (the apartment's read, past ones too, grouped by
+ * StaysBlock is the users with their stays: each user's stays (the apartment's read, past ones too, grouped by
  * user in the server's order, by start), and the form. A row's Change dates…
  * fills the form with that stay.
  */
@@ -405,7 +390,6 @@ function StaysBlock({ a }: { a: Apartment }) {
   return (
     <>
       <h4>{t("apartments.staysTitle")}</h4>
-      {!STAYS_ENFORCED && <p class="notice small apartment-stays-guard" role="note">{t("apartments.staysGuard")}</p>}
       {stays && !stays.length && <p class="muted small apartment-stays-none">{t("apartments.staysNone")}</p>}
       {[...byUser.entries()].map(([uid, list]) => (
         <div key={uid} class="apartment-stay-group" data-user={list[0].user || ""}>

@@ -641,7 +641,7 @@ func TestLabelLanguagesSettingAPI(t *testing.T) {
 // those otherwise (AP Apartments v1.4, Block 6).
 func TestLabelLanguagesInMe(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	st := a.s.opts.Store
 	for _, role := range []store.Role{
 		{Key: "namer", Capabilities: []string{"read", "rename"}},

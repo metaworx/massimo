@@ -355,7 +355,7 @@ func TestGreetingKeepsTheCubesRules(t *testing.T) {
 // offset than the Cube's stored rules at some instant of the coming year.
 func TestApartmentZoneMismatch(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	ts, st := a.ts, a.s.opts.Store
 	callAPI(t, ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
 	callAPI(t, ts, "PUT", "/api/v1/apartments/casa/rooms/"+a.rooms[0].UUID, a.keeper, "")
@@ -423,7 +423,7 @@ func TestApartmentZoneMismatch(t *testing.T) {
 // stay's local times and moves their moments.
 func TestApartmentZoneField(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	ts := a.ts
 	code, text := callAPI(t, ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa", "time_zone": "Pacific/Auckland"}`)
 	var d apartmentDetail
@@ -483,7 +483,7 @@ func json_(text string, v any) error { return json.Unmarshal([]byte(text), v) }
 // source "system".
 func TestApartmentZoneNullAndSystem(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	ts := a.ts
 	get := func() apartmentDetail {
 		var d apartmentDetail

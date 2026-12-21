@@ -8,8 +8,8 @@ package server
 // stay to a user it made, in an apartment of its scope, and within its own
 // stay there; anything else is 400 stay_outside_yours, and a user it did not
 // make, or one that does not exist, is not told apart from it. An unscoped
-// holder of apartments gives stays as Block 4 has it. The stay routes still
-// answer 501 until Block 12 (stayGuard).
+// holder of apartments gives stays as Block 4 has it. The stay routes' guard (Q5-A)
+// is lifted by AP Apartments v1.5, Block 12.
 
 import (
 	"context"

@@ -110,6 +110,10 @@ type logQuery struct {
 	audit    bool   // the rows of the audit visibility too: the caller holds audit
 	minLevel int
 	limit    int
+	// windows, where not nil, hold the page to the rows of a room within a
+	// window (store.EventQuery.Windows): a scoped principal's log (AP
+	// Apartments v1.5, Block 12).
+	windows []store.LogWindow
 }
 
 // parseLogQuery reads after (an event's id, 0 for the start: the page
@@ -261,6 +265,22 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	lq.audit = principalOf(r).has("audit")
+	var names nameRule
+	if p := principalOf(r); p.scoped() {
+		// What a filter would tell, as a row would, is refused (checkParams;
+		// AP Apartments v1.5, Block 12, D64-A). No code of the log route
+		// names a parameter it does not take: it answers 400 as for a bad one.
+		var err error
+		if names, err = s.scopedNames(r.Context(), s.opts.Store, p); err != nil {
+			return err
+		}
+		if err := names.checkParams(r.URL.Query(), lq); err != nil {
+			return err
+		}
+		if err := s.checkUser(r.Context(), s.opts.Store, names, lq); err != nil {
+			return err
+		}
+	}
 	if none, err := s.logUser(r.Context(), &lq); err != nil || none {
 		if none {
 			writeJSON(w, http.StatusOK, []event{})
@@ -268,9 +288,9 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if p := principalOf(r); p.scoped() {
-		// AP Apartments v1.5, Block 10, part 10d: its own account's lines
-		// alone, no room's (until Block 12 gives the log its later form).
-		evs, err := s.ownLog(r.Context(), p, lq)
+		// AP Apartments v1.5, Blocks 10d and 12: its own account's lines and
+		// the rows of its rooms inside its stays' windows, no others.
+		evs, err := s.scopedLog(r.Context(), p, lq, names)
 		if err != nil {
 			return err
 		}
@@ -300,6 +320,81 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// scopedWindows are the windows of the log rows a scoped principal reads:
+// its stays' (store.LogWindows), of the rooms its scope reaches now; none for
+// a call through an integration. An error
+// refuses: a window that cannot be read is never an open one.
+func (s *Server) scopedWindows(ctx context.Context, st *store.Store, p *principal) ([]store.LogWindow, error) {
+	if p.integration != nil || p.user.IntegrationID != 0 {
+		// A call through an integration gets none of a room's rows, as it
+		// gets none of the own account's (ownAlerts): its scope is the
+		// intersection of several users', and no one user's stays say when
+		// (AP Apartments v1.5, Block 12, D65-A).
+		return []store.LogWindow{}, nil
+	}
+	ws, err := st.LogWindows(ctx, p.user, st.Now(), p.scope.Rooms)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "the log's windows are not read: %v", err)
+	}
+	return ws, nil
+}
+
+// scopedLog is the page of the log a scoped principal gets (AP Apartments
+// v1.5, Block 12): the rows of the rooms of its scope that lie in one of its
+// stays' windows, read by the store's query (store.EventQuery.Windows), with
+// the lines of its own account's alerts and, for a maker holding guests, of
+// the users it made (ownLog), merged by id; neither the Cube's S/N nor the
+// serial of a Cube's own line is left on a row. A cursor beyond the newest id is
+// no 409 (it would tell the house log's newest id): the page is empty.
+func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names nameRule) ([]event, error) {
+	st := s.opts.Store
+	if st == nil {
+		return []event{}, nil
+	}
+	own, err := s.ownLog(ctx, p, lq, names)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := s.scopedWindows(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	var rows []event
+	if len(ws) > 0 {
+		if err := st.FlushEvents(ctx); err != nil {
+			s.log.Warn("api: the log's pending events not written", "error", err)
+		}
+		newest, err := st.NewestEventID(ctx)
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !lq.forward || lq.after <= newest {
+			cubes := map[int64]string{}
+			for _, id := range store.LogWindowsCubes(ws) {
+				cubes[id] = ""
+			}
+			lq.windows = ws
+			if rows, err = s.storedLog(ctx, st, cubes, lq); err != nil {
+				return nil, err
+			}
+			for i := range rows {
+				rows[i] = names.row(rows[i])
+			}
+		}
+	}
+	all := append(append([]event{}, rows...), own...)
+	slices.SortFunc(all, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+	all = slices.CompactFunc(all, func(a, b event) bool { return a.ID == b.ID })
+	if len(all) > lq.limit {
+		if lq.forward {
+			all = all[:lq.limit]
+		} else {
+			all = all[len(all)-lq.limit:]
+		}
+	}
+	return all, nil
+}
+
 // ownLog is the page of the log a scoped principal gets: the lines of its
 // own account's open alerts (ownAlerts, which GET /api/v1/me lists as
 // failed_sign_ins) and, for a maker holding guests, those of the users it
@@ -307,7 +402,7 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 // as the query asks for them; no other line is read. A cursor beyond the
 // newest id is no 409 here (it would tell the house log's newest id): the
 // page is empty.
-func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery) ([]event, error) {
+func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery, names nameRule) ([]event, error) {
 	st := s.opts.Store
 	if st == nil {
 		return []event{}, nil
@@ -318,7 +413,7 @@ func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery) ([]event
 	}
 	lines := make([]event, 0, len(own))
 	for _, a := range own {
-		lines = append(lines, *a.line)
+		lines = append(lines, names.own(*a.line))
 	}
 	slices.SortFunc(lines, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
 	return filterEvents(lines, lq), nil
@@ -440,7 +535,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	ids := slices.Sorted(maps.Keys(cubes))
 	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: true, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, MinLevel: &minLevel, Audit: lq.audit, Limit: lq.limit})
+		CommandID: lq.command, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}
@@ -461,6 +556,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		}
 		ev.ID, ev.Source, ev.Level, ev.By, ev.EffectiveUser, ev.RealUser = rows[i].ID, rows[i].Source, store.LevelName(rows[i].Level), nil, nil, nil
 		ev.Command = rows[i].CommandID
+		ev.moved = lq.windows != nil && rows[i].ReadRoomID != rows[i].RoomID
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}

@@ -196,6 +196,36 @@ def test_log_room_check_lines(page, case, reads):
     show_view(page, "tiles")
 
 
+def test_log_words_a_scoped_readers_lines_by_code_and_summary(page, case, reads):
+    """The lines of a room as a guest reads them (AP Apartments v1.5, Block
+    12) have no error text and no full summary: a failed command is worded by
+    its code, a command's step by its state, and an unconfirmed write by what
+    the server leaves of its summary (the write, the room, how it ended, each
+    device by its radio address)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const r = state.rooms[0];
+      const d = r.devices.filter((x) => !x.virtual)[0];
+      const now = () => new Date().toISOString();
+      const send = (kind, ev) => state.events.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify(Object.assign({ kind, time: now() }, ev)) }));
+      send("command", { source: "queue", level: "warn", command: 1, device: d.rf_address, code: "command_discarded", summary: { state: "dropped" } });
+      send("command", { source: "queue", level: "info", command: 2, device: d.rf_address, summary: { state: "acknowledged" } });
+      send("unconfirmed", { source: "device", level: "warn", summary: { write: "setpoint", room: r.id, outcome: "not_confirmed", minutes: 5,
+        devices: [{ rf_address: d.rf_address, shows: { setpoint: 18 } }] } });
+    }""")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-unconfirmed').length > 0", 5), "the unconfirmed line"
+    want = page.evaluate("""() => [t("err.command_discarded"), t("log.sum.command", { state: t("log.cmdState.acknowledged") })]""")
+    cmds = page.locator("#log-lines .log-line.kind-command")
+    assert cmds.count() == 2, "the two command lines"
+    texts = [cmds.nth(i).locator(".log-text").inner_text() for i in range(2)]  # newest first
+    assert texts[1].endswith(want[0]) and texts[0] == want[1], f"the commands' text: {texts}, want {want}"
+    unconfirmed = page.locator("#log-lines .log-line.kind-unconfirmed").first.locator(".log-text").inner_text()
+    assert "5" in unconfirmed and unconfirmed.strip() not in ("", "–"), f"the unconfirmed write's text: {unconfirmed!r}"
+    show_view(page, "tiles")
+
+
 ROOM_CHECK_HELD_SAYS = {
     "en": {
         "newest": "{room}: manual set 19.0 sent again to its thermostats, as the thermostat changed last has it",

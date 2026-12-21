@@ -10,18 +10,18 @@ in the field's placeholder) and the warning where the zone in use does not
 match the rules of its Cube; the stays of each user, with their local dates
 as the server keeps them, no zone arithmetic in the page (the apartment's
 zone named beside the fields, the times starting at 15:00 and 11:00; AP
-Apartments v1.4, Block 4, D51-E), every stay part greyed with its reason and sending nothing while
-the guard stands (AP Apartments, Q5-A: the server answers 501
-scope_not_enforced to the three stay routes); and the rows' ⋯ menus read
-top down. The lost room and the stays are the server's answers stubbed
-(GET /api/v1/apartments and …/{id}), since the guard keeps the server from
-making a stay and no restore is run here; the apartments, the rooms of the
-set's own Cube and the changes of the first tests are the server's."""
+Apartments v1.4, Block 4, D51-E), the stay parts live since AP Apartments
+v1.5, Block 12 lifted the server's guard (Q5-A) and a stay added, changed
+and ended through the form at the real server; and the rows' ⋯ menus read
+top down. The lost room and the listing of stays are the server's answers
+stubbed (GET /api/v1/apartments and …/{id}), since no restore is run here to
+lose a room; the apartments, the rooms of the set's own Cube, the stays of
+the form's test and the changes of the first tests are the server's."""
 import json
 
 from conftest import CUBE, api_call
-from helpers import (answered, card_dots, choose_dots, held_poll, key_of, make_apartment, named_buttons, page_text, reads_of, safe_route, scroll_width,
-                     sent_requests, show_view, stub_me, undo, wait_held, wait_until)
+from helpers import (OWNER_PASSWORD, answer_ask, answered, card_dots, choose_dots, held_poll, key_of, make_apartment, named_buttons, own_id, page_text, reads_of, remove_user,
+                     safe_route, scroll_width, sent_requests, show_view, stub_me, undo, wait_held, wait_until)
 
 SECOND = "KEQ0000200"
 LOFT = "01a9a000-0000-7000-8000-0000000000f1"
@@ -309,24 +309,23 @@ def test_a_lost_room_says_so_until_it_is_taken_out(page, case):
     show_view(page, "tiles")
 
 
-def test_the_stay_parts_are_greyed_and_send_nothing(page, case):
-    """While the guard stands the stays are listed, each user's, with their
-    state and dates, and every part that would send one is shown and greyed
-    with its reason: the form's fields off, with the times at 15:00 and
-    11:00 and the apartment's zone named under them, Add stay and each row's
-    ⋯ items greyed, a click on one showing the reason in a tip and asking
-    nothing; no request that changes anything is sent. The rows read top
-    down, ⋯ at the end of the first line and the dates under it; ⋯ holds,
-    top down, Change dates… then End now (a current stay), Change dates…
-    then Remove (a coming one) and Remove from the list (a past one)."""
+def test_the_stays_are_listed_and_their_parts_are_live(page, case):
+    """The stays are listed, each user's, with their state and dates, and the
+    parts that send one are live (the guard of Block 4 is lifted, Block 12):
+    no notice above the stays, the form's fields on, with the times at 15:00
+    and 11:00 and the apartment's zone named under them, Add stay and each
+    row's ⋯ items enabled, an item that asks (End now, Remove, Remove from the
+    list) asking first, a No sending nothing. The rows read top down, ⋯ at the
+    end of the first line and the dates under it; ⋯ holds, top down, Change
+    dates… then End now (a current stay), Change dates… then Remove (a coming
+    one) and Remove from the list (a past one)."""
     sent = stub_apartment(page)
     zone = STUB["time_zone"]
     show_view(page, "system")
     panel = open_panel(panel_of(page, "stub"))
-    reason = page_text(page, "apartments.staysGuard")
-    assert panel.locator(".apartment-stays-guard").inner_text() == reason, "the reason said above the stays"
     group = panel.locator(".apartment-stay-group[data-user='guest1']")
     group.wait_for()
+    assert panel.locator(".apartment-stays-guard").count() == 0, "no notice of a guard above the stays"
     states = group.locator(".apartment-stay .flag").all_inner_texts()
     assert states == [page_text(page, "apartments.state." + s) for s in ("past", "current", "coming")], f"the states, by their start: {states}"
     shown = group.locator(".apartment-stay-dates").all_inner_texts()
@@ -337,18 +336,14 @@ def test_the_stay_parts_are_greyed_and_send_nothing(page, case):
     form = panel.locator(".apartment-stay-form")
     for sel in ("input[name=stay-user]", f"input[name='stay-from-{STUB_UID}-date']", f"input[name='stay-from-{STUB_UID}-time']",
                 f"input[name='stay-to-{STUB_UID}-date']", f"input[name='stay-to-{STUB_UID}-time']"):
-        assert form.locator(sel).is_disabled(), f"{sel} is off"
+        assert form.locator(sel).is_enabled(), f"{sel} is on"
     assert form.locator(f"input[name='stay-from-{STUB_UID}-time']").input_value() == "15:00", "the start's time at 15:00"
     assert form.locator(f"input[name='stay-to-{STUB_UID}-time']").input_value() == "11:00", "the end's time at 11:00"
     assert form.locator("input[type=date]").evaluate_all("(l) => l.map((i) => i.value)") == ["", ""], "no date"
     assert wait_until(page, f"document.querySelector('.stay-zone-name').textContent === {json.dumps(page_text(page, 'apartments.stayZone', zone=zone))}", 5), \
         f"the apartment's zone named beside the fields: {zone!r}"
     assert panel.locator(".stay-zone-name").is_visible(), "shown"
-    add = form.locator("button.add-stay")
-    assert add.get_attribute("aria-disabled") == "true", "Add stay greyed"
-    add.click(force=True)  # aria-disabled: Playwright would wait for it to be enabled
-    form.locator(".tip-text").wait_for(state="visible")
-    assert form.locator(".tip-text").inner_text() == reason, "its reason in a tip"
+    assert form.locator("button.add-stay").get_attribute("aria-disabled") is None, "Add stay on"
 
     # the rows read top down, ⋯ the last item of the first line
     row = group.locator(".apartment-stay.stay-current")
@@ -357,18 +352,17 @@ def test_the_stay_parts_are_greyed_and_send_nothing(page, case):
         return { dotsRight: d.right, rowRight: r.getBoundingClientRect().right, dotsTop: d.top, titleTop: t.top, subTop: s.top, titleBottom: t.bottom, dotsBottom: d.bottom }; }""")
     assert got["dotsRight"] >= got["rowRight"] - 12, f"⋯ at the row's right end: {got}"
     assert got["subTop"] >= max(got["titleBottom"], got["dotsBottom"]) - 2, f"the dates under the first line: {got}"
-    for state, items in (("current", ["change-stay", "end-stay"]), ("coming", ["change-stay", "remove-stay"]), ("past", ["purge-stay"])):
+    for state, items, ask in (("current", ["change-stay", "end-stay"], "end-stay"), ("coming", ["change-stay", "remove-stay"], "remove-stay"),
+                              ("past", ["purge-stay"], "purge-stay")):
         r = group.locator(f".apartment-stay.stay-{state}")
         r.locator("details.dots > summary").click()
         classes = r.locator(".menu-items button").evaluate_all("(l) => l.map((b) => b.className.split(' ')[0])")
         assert classes == items, f"{state}: ⋯ read top down: {classes}"
-        assert all(a == "true" for a in r.locator(".menu-items button").evaluate_all("(l) => l.map((b) => b.getAttribute('aria-disabled'))")), f"{state}: every item greyed"
-        r.locator(".menu-items button").last.click(force=True)  # aria-disabled
-        r.locator(".tip-text").wait_for(state="visible")
-        assert r.locator(".tip-text").inner_text() == reason, f"{state}: the reason in a tip"
-        assert page.locator(".confirm-box").count() == 0, f"{state}: it asks nothing"
-        for _ in range(2):  # the tip, then the menu
-            page.keyboard.press("Escape")
+        assert all(a is None for a in r.locator(".menu-items button").evaluate_all("(l) => l.map((b) => b.getAttribute('aria-disabled'))")), f"{state}: every item on"
+        r.locator(f".menu-items button.{ask}").click()
+        page.locator(".confirm-box.confirm-warning").wait_for()
+        page.locator(".confirm-box.confirm-warning .confirm-no").click()
+        assert wait_until(page, "document.querySelectorAll('.confirm-box').length === 0", 5), f"{state}: the question answered No"
         assert wait_until(page, "document.querySelectorAll('details.menu[open]').length === 0", 5), f"{state}: the menu closed"
     # the apartment's own ⋯
     choose_dots(panel, ".remove-apartment", own=True)
@@ -376,6 +370,55 @@ def test_the_stay_parts_are_greyed_and_send_nothing(page, case):
     named_buttons(page, "System settings → Apartments, the stays")
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     assert sent() == [], f"nothing that changes anything was sent: {sent()}"
+    show_view(page, "tiles")
+
+
+def test_a_stay_is_added_changed_and_ended_through_the_form(page, case, watch, after_pages):
+    """The stay form at the real server (AP Apartments v1.5, Block 12): the
+    user's name and the dates typed as local times are sent, the stay shows in
+    the user's group as coming, Change dates… fills the form and saves the new
+    end (a stay that grows asks for the password, as a new one does), and Remove
+    (a coming stay is deleted) asks first and takes it away; the server holds
+    what the page says at each step."""
+    key, uid = make_apartment(case, after_pages)
+    name = "stay-" + own_id()[:10]
+    api_call("POST", "api/v1/users", {"name": name, "role": "guest", "password": "quiet-harbour-attempt"})
+    after_pages(lambda: remove_user(name))
+    watch.expected.append((f"/api/v1/apartments/{uid}/users/{name}/stays", 403))  # the ask is the test's
+    show_view(page, "system")
+    panel = open_panel(panel_of(page, key))
+    form = panel.locator(".apartment-stay-form")
+    form.wait_for()
+    form.locator("input[name=stay-user]").fill(name)
+    form.locator(f"input[name='stay-from-{uid}-date']").fill("2099-07-12")
+    form.locator(f"input[name='stay-to-{uid}-date']").fill("2099-07-19")
+    form.locator("button.add-stay").click()
+    answer_ask(page, "owner", OWNER_PASSWORD)
+    added = page_text(page, "apartments.stayAdded", user=name)
+    assert wait_until(page, f"document.querySelector('#apartments-msg').textContent.includes({json.dumps(added)})", 10), "the stay added, said"
+    stays = api_call("GET", "api/v1/apartments/" + key)["stays"]
+    assert [(x["user"], x["starts_local"], x["ends_local"], x["state"]) for x in stays] == [(name, "2099-07-12T15:00", "2099-07-19T11:00", "coming")], \
+        f"the stay at the server: {stays}"
+    row = panel.locator(f".apartment-stay-group[data-user='{name}'] .apartment-stay.stay-coming")
+    row.wait_for()
+    assert row.locator(".apartment-stay-dates").inner_text() == page_text(page, "apartments.stayRange", **{"from": "2099-07-12 15:00", "to": "2099-07-19 11:00"}), "listed"
+
+    watch.expected.append((f"/api/v1/apartments/{uid}/users/{stays[0]['user_uid']}/stays/{stays[0]['id']}", 403))  # the ask of the longer stay is the test's
+    choose_dots(row, ".change-stay")
+    assert form.locator(f"input[name='stay-to-{uid}-date']").input_value() == "2099-07-19", "Change dates… fills the form"
+    form.locator(f"input[name='stay-to-{uid}-date']").fill("2099-07-20")
+    form.locator("button.add-stay").click()
+    answer_ask(page, "owner", OWNER_PASSWORD)
+    changed = page_text(page, "apartments.stayChanged", user=name)
+    assert wait_until(page, f"document.querySelector('#apartments-msg').textContent.includes({json.dumps(changed)})", 10), "the stay changed, said"
+    assert api_call("GET", "api/v1/apartments/" + key)["stays"][0]["ends_local"] == "2099-07-20T11:00", "the new end at the server"
+
+    choose_dots(row, ".remove-stay")
+    page.locator(".confirm-box.confirm-warning .confirm-yes").click()
+    removed = page_text(page, "apartments.stayRemoved", user=name)
+    assert wait_until(page, f"document.querySelector('#apartments-msg').textContent.includes({json.dumps(removed)})", 10), "the stay removed, said"
+    assert api_call("GET", "api/v1/apartments/" + key)["stays"] == [], "the coming stay is deleted at the server"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
     show_view(page, "tiles")
 
 

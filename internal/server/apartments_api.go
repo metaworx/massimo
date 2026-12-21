@@ -20,11 +20,11 @@ package server
 //	POST         /api/v1/apartments/{id}/users/{name}/stays
 //	PUT, DELETE  /api/v1/apartments/{id}/users/{name}/stays/{stay}
 //
-// The three stay routes are guarded (Q5-A): until the access control of
-// Block 12 lands, a stay would give a user a scope no request enforces, so
-// they answer 501 scope_not_enforced and write nothing
-// (Options.stayGuardOff lifts the guard for one server, in the tests alone).
-// A stay is refused for an owner, who is never scoped, and for an
+// A stay gives a user a scope that every request enforces and a log window
+// (AP Apartments v1.5, Block 12): the guard of Block 4 (Q5-A), which answered
+// the three stay routes 501 scope_not_enforced, is lifted, and each write
+// nudges the streams (streamNudge) so that a stream whose scope or whose
+// until changed ends at once. A stay is refused for an owner, who is never scoped, and for an
 // integration's user, who takes the scope of its linked user.
 
 import (
@@ -475,16 +475,6 @@ func (s *Server) apartmentRoom(w http.ResponseWriter, r *http.Request, add bool)
 	return nil
 }
 
-// stayGuard is Q5-A's guard, the one check at the top of the three stay
-// routes: until Block 12 enforces an apartment's scope they answer 501 and
-// write nothing. Options.stayGuardOff lifts it for a server in a test.
-func (s *Server) stayGuard() error {
-	if s.opts.stayGuardOff {
-		return nil
-	}
-	return refuse(http.StatusNotImplemented, codeScopeNotEnforced)
-}
-
 // stayUser reads the user a stay is for: {name} is the user's login name or
 // its uid, which stays when the user is renamed, and is the only way to a
 // removed user, whose stays are listed lost; a stay route that only takes
@@ -569,9 +559,6 @@ func (s *Server) putStay(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) error {
 	if err := stayCapability(principalOf(r)); err != nil {
-		return err
-	}
-	if err := s.stayGuard(); err != nil {
 		return err
 	}
 	st, err := s.userStore()
@@ -689,9 +676,6 @@ func stayGrows(old store.Stay, starts, ends string) bool {
 // (409 stay_past) unless purge=true, which deletes it.
 func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
 	if err := stayCapability(principalOf(r)); err != nil {
-		return err
-	}
-	if err := s.stayGuard(); err != nil {
 		return err
 	}
 	st, err := s.userStore()

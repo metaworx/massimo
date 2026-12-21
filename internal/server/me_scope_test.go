@@ -96,16 +96,31 @@ func (v viewRig) stayBetween(t *testing.T, clock *testkit.Clock, apt, who string
 	at := func(h float64) string {
 		return clock.Now().Add(time.Duration(h * float64(time.Hour))).In(zone).Format(store.LocalLayout)
 	}
-	ends := at(h2)
+	starts, ends := at(h1), at(h2)
 	if h2 <= 0 {
-		ends = at(1)
+		starts, ends = at(1000), at(1001) // made far ahead, clear of any stay, and moved back
 	}
-	s, err := v.st.AddStay(t.Context(), apt, who, at(h1), ends, 0)
+	s, err := v.st.AddStay(t.Context(), apt, who, starts, ends, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h2 <= 0 {
-		if _, err := storekit.Raw(t, v.st).ExecContext(t.Context(), `UPDATE apartment_users SET ends_local = ? WHERE uuid = ?`, at(h2), s.ID); err != nil {
+		if _, err := storekit.Raw(t, v.st).ExecContext(t.Context(), `UPDATE apartment_users SET starts_local = ?, ends_local = ? WHERE uuid = ?`, at(h1), at(h2), s.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h1 < 0 {
+		// A stay that began before now was made when it began, in an
+		// apartment that held its rooms by then: the log window reads a
+		// stay from the moment its row was made and a room from the moment
+		// its apartment took it in (AP Apartments v1.5, Block 12). A test
+		// of a stay made late adds it with the store's own AddStay.
+		made := clock.Now().Add(time.Duration(h1 * float64(time.Hour))).UTC().Format("2006-01-02T15:04:05.000Z")
+		raw := storekit.Raw(t, v.st)
+		if _, err := raw.ExecContext(t.Context(), `UPDATE apartment_users SET created_at = ? WHERE uuid = ?`, made, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(t.Context(), `UPDATE apartment_rooms SET created_at = ? WHERE created_at > ? AND apartment_id = (SELECT id FROM apartments WHERE key = ?)`, made, made, apt); err != nil {
 			t.Fatal(err)
 		}
 	}

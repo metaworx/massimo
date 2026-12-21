@@ -26,13 +26,12 @@ type apartmentRig struct {
 	rooms           []store.Room
 }
 
-func startApartments(t *testing.T, open bool) apartmentRig {
+func startApartments(t *testing.T) apartmentRig {
 	t.Helper()
 	// a summer day with no change of the clocks within days of it, in
 	// Europe/Zurich, the zone every rig starts from (TestMain)
 	clock := testkit.NewClock(time.Date(2026, 7, 10, 10, 0, 0, 0, time.UTC))
 	opts := storeOptionsAt(t, t.TempDir(), "secret", clock.Now)
-	opts.stayGuardOff = open
 	r := startServer(t, withOptions(opts))
 	st := r.s.opts.Store
 	ctx := t.Context()
@@ -98,7 +97,7 @@ func stayURL(name, stay string) string {
 // needs it.
 func TestApartmentsNeedTheCapability(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	if slices.Contains(integrationCeiling, "apartments") || !slices.Contains(adminCapabilities, "apartments") || !validCapability("apartments") {
 		t.Fatal("apartments is in the integrations' ceiling, or not among the administrative capabilities")
 	}
@@ -144,7 +143,7 @@ func TestApartmentsNeedTheCapability(t *testing.T) {
 // and a line of the log.
 func TestApartmentsAPI(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	ts := a.ts
 	code, text := callAPI(t, ts, "POST", "/api/v1/apartments", a.keeper, `{"key": " Casa ", "name": "Casa Esempio"}`)
 	var d apartmentDetail
@@ -259,64 +258,71 @@ func TestApartmentsAPI(t *testing.T) {
 	}
 }
 
-// The guard (Q5-A): the three stay routes answer 501 scope_not_enforced,
-// whatever the body, and write nothing: no stay, whoever the user is.
-func TestStayRoutesAreGuarded(t *testing.T) {
+// The guard of Block 4 (Q5-A) is lifted (AP Apartments v1.5, Block 12): the
+// three stay routes answer as their rules say, not 501 scope_not_enforced,
+// and a stay is written, audited and told on the log.
+func TestStayRoutesAreOpen(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, false)
+	a := startApartments(t)
 	callAPI(t, a.ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
-	for _, r := range []struct{ method, path, body string }{
-		{"POST", stayURL("bob", ""), `{}`},
-		{"POST", stayURL("bob", ""), `{"starts_local": "` + a.local(1) + `"}`},
-		{"POST", stayURL("bob", ""), `not even json`},
-		{"POST", stayURL("nobody", ""), `{}`},
-		{"PUT", stayURL("bob", "0196aaaa-0000-7000-8000-000000000000"), `{}`},
-		{"DELETE", stayURL("bob", "0196aaaa-0000-7000-8000-000000000000") + "?purge=true", ""},
+	var added struct{ ID string }
+	for _, r := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"POST", stayURL("bob", ""), `{"starts_local": "` + a.local(1) + `"}`, 201},
+		{"POST", stayURL("bob", ""), `not even json`, 400},
+		{"POST", stayURL("nobody", ""), `{}`, 404},
+		{"PUT", stayURL("bob", "0196aaaa-0000-7000-8000-000000000000"), `{}`, 404},
+		{"DELETE", stayURL("bob", "0196aaaa-0000-7000-8000-000000000000") + "?purge=true", "", 404},
 	} {
 		code, text := callAPI(t, a.ts, r.method, r.path, a.keeper, r.body)
-		if code != 501 || answerCode(text) != "scope_not_enforced" {
-			t.Errorf("%s %s: %d %s", r.method, r.path, code, text)
+		if code != r.want || code == 501 || answerCode(text) == "scope_not_enforced" {
+			t.Errorf("%s %s: %d %s, want %d", r.method, r.path, code, text, r.want)
 		}
-	}
-	if n := len(a.stays(t)); n != 0 {
-		t.Errorf("%d stays written behind the guard", n)
-	}
-	// a refused write is audited all the same, as the apartment the path names
-	refused := 0
-	for _, row := range auditRows(t, a.ts, "secret", "?limit=200") {
-		if strings.HasPrefix(row.Action, "apartment.stay_") {
-			refused++
-			if row.Target != "apartment:casa" || row.Result == store.ResultOK {
-				t.Errorf("the audit row of a refused stay write: %s target %q result %q", row.Action, row.Target, row.Result)
+		if r.method == "POST" && code == 201 {
+			if err := json.Unmarshal([]byte(text), &added); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
-	if refused != 6 {
-		t.Errorf("%d audit rows of refused stay writes, want 6", refused)
+	if n := len(a.stays(t)); n != 1 {
+		t.Errorf("%d stays written, want 1", n)
+	}
+	if code, text := callAPI(t, a.ts, "PUT", stayURL("bob", added.ID), a.keeper, `{"starts_local": "`+a.local(2)+`"}`); code != 200 {
+		t.Errorf("a stay changed: %d %s", code, text)
+	}
+	if code, text := callAPI(t, a.ts, "DELETE", stayURL("bob", added.ID), a.keeper, ""); code != 200 {
+		t.Errorf("a stay ended: %d %s", code, text)
 	}
 	for _, action := range []string{"apartment.stay_add", "apartment.stay_update", "apartment.stay_end"} {
-		if sums := changeSummaries(t, a.rig, action, "apartment:casa"); len(sums) != 0 {
-			t.Errorf("a change line of a refused %s: %+v", action, sums)
+		if sums := changeSummaries(t, a.rig, action, "apartment:casa"); len(sums) != 1 {
+			t.Errorf("the change lines of %s: %+v", action, sums)
 		}
 	}
-	var list []apartmentView
-	if getJSON(t, a.ts, a.keeper, "/api/v1/apartments", &list); len(list) != 1 || list[0].CurrentStays != 0 {
-		t.Errorf("the list: %+v", list)
+	// each write left its audit row, result ok, on the apartment
+	audited := map[string]int{}
+	for _, row := range auditRows(t, a.ts, "secret", "?limit=200") {
+		if strings.HasPrefix(row.Action, "apartment.stay_") && row.Result == store.ResultOK {
+			if row.Target != "apartment:casa" {
+				t.Errorf("the audit row of a stay write: %s target %q", row.Action, row.Target)
+			}
+			audited[row.Action]++
+		}
 	}
-	// the guard is the server's own: another server of the same test is open
-	b := startApartments(t, true)
-	callAPI(t, b.ts, "POST", "/api/v1/apartments", b.keeper, `{"key": "casa"}`)
-	if code, text := callAPI(t, b.ts, "POST", stayURL("bob", ""), b.keeper, `{}`); code != 201 {
-		t.Errorf("a server with the guard lifted: %d %s", code, text)
+	for _, action := range []string{"apartment.stay_add", "apartment.stay_update", "apartment.stay_end"} {
+		if audited[action] != 1 {
+			t.Errorf("%d audit rows of %s, want 1: %v", audited[action], action, audited)
+		}
 	}
 }
 
-// With the guard lifted: the range of a stay, the overlap and its back-to-back
+// The range of a stay, the overlap and its back-to-back
 // exception, the instants kept in UTC whatever their offset, ending and
 // purging; each change an audit row and a line of the log.
 func TestStayRoutes(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	ts := a.ts
 	callAPI(t, ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
 	add := func(user, body string) (int, stayView, string) {
@@ -495,7 +501,7 @@ func TestStayRoutes(t *testing.T) {
 // integration's user, which takes its linked user's scope.
 func TestStayUsersRefused(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	st := a.s.opts.Store
 	callAPI(t, a.ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
 	userToken(t, st, "olga", store.RoleOwner)
@@ -525,7 +531,7 @@ func TestStayUsersRefused(t *testing.T) {
 // ended and purged through it, though no stay is added or changed for it.
 func TestStayRoutesTakeTheUserByUID(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	st := a.s.opts.Store
 	callAPI(t, a.ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
 	code, text := callAPI(t, a.ts, "POST", stayURL("bob", ""), a.keeper, `{"ends_local": "`+a.local(2)+`"}`)
@@ -573,7 +579,7 @@ func TestStayRoutesTakeTheUserByUID(t *testing.T) {
 // elsewhere: the rooms' names and the zone the stays are read in.
 func TestApartmentAnswersCarryNamesAndZone(t *testing.T) {
 	t.Parallel()
-	a := startApartments(t, true)
+	a := startApartments(t)
 	callAPI(t, a.ts, "POST", "/api/v1/apartments", a.keeper, `{"key": "casa"}`)
 	callAPI(t, a.ts, "PUT", "/api/v1/apartments/casa/rooms/"+a.rooms[0].UUID, a.keeper, "")
 	var list []apartmentView

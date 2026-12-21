@@ -134,6 +134,10 @@ type Event struct {
 	DeviceID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
+	// ReadRoomID is the room a row of a windowed page is read by, which is
+	// RoomID but for a row written during a move (S3: effectiveRoom); 0 for
+	// none, and on any page without windows.
+	ReadRoomID int64
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
@@ -164,7 +168,12 @@ type EventQuery struct {
 	CommandID int64     // 0: any command's and none's
 	MinLevel  *int      // nil: every level
 	Audit     bool      // the rows of the audit visibility too
-	Limit     int
+	// Windows, where not nil, hold the page to the rows of a room within
+	// one of its windows, a row of a move read by the room it left
+	// (windowTerm; AP Apartments v1.5, Block 12): a scoped user's log, with
+	// no server row. An empty list is no row at all, nil no limit.
+	Windows []LogWindow
+	Limit   int
 	// byReal makes a walk of UserID's rows by their real user alone
 	// (Events).
 	byReal bool
@@ -662,7 +671,8 @@ func pageWalks(q EventQuery) (cubes []int64, queries []EventQuery, bounded bool)
 	if len(q.CubeIDs) > 0 {
 		cubes = slices.Compact(slices.Sorted(slices.Values(q.CubeIDs)))
 	}
-	if q.Server && !slices.Contains(cubes, 0) {
+	// the server's rows are no room's: a page of windows has none of them
+	if q.Server && q.Windows == nil && !slices.Contains(cubes, 0) {
 		cubes = append(cubes, 0)
 	}
 	queries = []EventQuery{q}
@@ -718,14 +728,14 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 	out := []Event{}
 	for rows.Next() {
 		var e Event
-		var cubeID, userID, realID, commandID, roomID, deviceID sql.NullInt64
+		var cubeID, userID, realID, commandID, roomID, deviceID, readRoom sql.NullInt64
 		var at sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID); err != nil {
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID, &readRoom); err != nil {
 			return nil, fmt.Errorf("store: events: %w", err)
 		}
 		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64
-		e.RoomID, e.DeviceID = roomID.Int64, deviceID.Int64
+		e.RoomID, e.DeviceID, e.ReadRoomID = roomID.Int64, deviceID.Int64, readRoom.Int64
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -747,6 +757,22 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 // tell that of a bound value. The page then reads those rows alone
 // instead of every row of the Cube.
 func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
+	// A page of windows reads the id range between the earliest start and
+	// the latest end of the windows of its Cube, as it reads Since and
+	// Before, and the windows themselves are a filter (windowTerm): the
+	// walk keeps its own index and the id order (AP Apartments v1.5,
+	// Block 12).
+	var ws []LogWindow
+	if q.Windows != nil {
+		ws = windowsOfCube(q.Windows, cube)
+		from, to := windowsBounds(ws)
+		if from.After(q.Since) {
+			q.Since = from
+		}
+		if !to.IsZero() && (q.Before.IsZero() || to.Before(q.Before)) {
+			q.Before = to
+		}
+	}
 	where, args := []string{cubeTerm(cube)}, cubeArgs(cube)
 	if q.AfterID > 0 {
 		where, args = append(where, "id > ?"), append(args, q.AfterID)
@@ -763,12 +789,12 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if !q.Before.IsZero() {
 		at := formatTime(q.Before)
-		where = append(where, "id <= (SELECT max(id) FROM log WHERE "+cubeTerm(cube)+" AND time < ?)", "+time < ?")
+		where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)", "+time < ?")
 		args = append(args, cubeArgs(cube, at, at)...)
 	}
 	if !q.Since.IsZero() {
 		at := formatTime(q.Since)
-		where = append(where, "id >= (SELECT min(id) FROM log WHERE "+cubeTerm(cube)+" AND time >= ?)", "+time >= ?")
+		where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)", "+time >= ?")
 		args = append(args, cubeArgs(cube, at, at)...)
 	}
 	if q.Kind != "" {
@@ -795,6 +821,10 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.CommandID != 0 {
 		where, args = append(where, "command_id = ?"), append(args, q.CommandID)
 	}
+	if q.Windows != nil {
+		term, a := windowTerm(ws)
+		where, args = append(where, term), append(args, a...)
+	}
 	if !q.Audit {
 		// A filter, as the level: few rows are the audit's.
 		where = append(where, "+visibility = '"+VisibilityRead+"'")
@@ -809,7 +839,12 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Forward {
 		order = "ASC"
 	}
-	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id FROM log WHERE ` + strings.Join(where, " AND ") +
+	read := "NULL"
+	if q.Windows != nil {
+		read = effectiveRoom
+	}
+	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id,
+		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
 }
 
