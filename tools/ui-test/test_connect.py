@@ -622,6 +622,42 @@ def test_connect_slow_save_keeps_a_switch_turned_meanwhile(new_context, case, wa
     assert cabin.locator(".server-panel input[name=start]").is_checked(), "and the save leaves it as it is"
 
 
+def test_connect_slow_remove_keeps_another_panel(new_context, case, watch, guard):
+    """A removal on its way takes its server off the list and closes its own
+    settings, and not those of another server opened meanwhile (AP AppPages
+    v2.2, Block 32, D45-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdRemove": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home")
+    panel.locator(".server-remove").click()
+    page.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3), "the removal is under way"
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerRemove()")
+    row(page, "Home").wait_for(state="detached")
+    wait_toast(page, "Home")
+    assert page.evaluate("conn.open") == "s2", "the other server's settings are the open ones"
+    assert cabin.locator(".server-panel").is_visible(), "and stay open when the removal is done"
+    assert not page.evaluate("document.activeElement === document.querySelector('#servers-menu > summary')"), "the focus is not moved to the ☰"
+
+    # the settings of the server removed, closed and opened again meanwhile, close with it
+    cabin.locator(".server-panel .server-remove").click()
+    page.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remove').length === 2", 3)
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for(state="detached")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerRemove()")
+    cabin.wait_for(state="detached")
+    assert page.evaluate("conn.open") is None and page.evaluate("conn.panel") is None, "its own settings close"
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

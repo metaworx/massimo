@@ -91,6 +91,8 @@ What the page shows:
   a kept login turned off first as **Turn off** does;
   its question says so and warns of a key left,
   its toast naming the keys still valid there;
+  a removal closes these settings when it is done, and not those of another
+  server opened meanwhile;
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the

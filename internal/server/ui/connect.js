@@ -923,8 +923,12 @@ async function removeServer(id, msg) {
   }
   conn.servers = conn.servers.filter((x) => x.id !== id);
   delete conn.probes[id];
-  conn.open = null;
-  conn.panel = null;
+  // only this server's settings close: another server's, opened while the
+  // removal ran, stay (AP AppPages v2.2, Block 32, D45-A)
+  if (conn.open === id) {
+    conn.open = null;
+    conn.panel = null;
+  }
   renderServers();
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
   const ids = (list) => (Array.isArray(list) ? list.filter((k) => Number.isInteger(k) && k > 0 && k <= MAX_KEY_ID) : []);
@@ -935,8 +939,12 @@ async function removeServer(id, msg) {
   if (unended.length) text += " " + tn("connect.removedSessions", unended.length, { ids: unended.join(", ") });
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
   say(text);
-  if (conn.servers.length) menuButton().focus();
-  else $("add").focus();
+  // the focus moves only where no settings are open: another server's, kept
+  // open (D45-A), may have a user typing in them
+  if (!conn.panel) {
+    if (conn.servers.length) menuButton().focus();
+    else $("add").focus();
+  }
 }
 
 // --- the Add card and App settings --------------------------------------

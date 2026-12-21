@@ -41,6 +41,9 @@
 //            sign-out when they answer, 30 ms after the call without a hold
 //   signOutError a message: signOut() and signOutAll() reject with it
 //            where they answer, and the session stays
+//   holdRemove true: remove() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerRemove() (the last held call)
+//            (AP AppPages v2.2, Block 32)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -310,7 +313,11 @@
       const keys = s ? (s.unrevoked || []).map((k) => k.id) : [];
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
-      return later({ revoked: went === "revoked", keys, sessions, local: went === "local" }, 30);
+      const answer = { revoked: went === "revoked", keys, sessions, local: went === "local" };
+      if (!cfg.holdRemove) return later(answer, 30);
+      return new Promise((resolve) => {
+        rec.answerRemove = () => resolve(copy(answer));
+      });
     },
     discover(ms) {
       call("discover", ms);
