@@ -12,16 +12,51 @@
  */
 
 import { untracked } from "@preact/signals";
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { conn } from "./state";
 
+/** What a part holds of what it draws: the moment (conn.drawn) it was worked out at, and the dependency it was worked out for. */
+interface Held<T> {
+  at: number;
+  dep: unknown;
+  make: () => T;
+  value: T;
+}
+
+// the parts that are on the page, so that a write works out what each draws at the write, as the hand-drawn panel drew at the call
+const live = new Set<Held<unknown>>();
+
 /**
- * useDrawn gives what make works out of the data, worked out untracked at the first drawing and again at each write of
- * conn.drawn (and where dep is another), the same value otherwise: the part follows conn.drawn, no signal of the data.
+ * drawnWrite is the moment the panel is drawn at (fillFacts' call): conn.drawn goes up, and every part that follows it works out
+ * what it draws now, from the data as it stands now, though the drawing itself comes later, in a microtask; where the server
+ * is gone by then, the panel keeps what this moment gave it, as the hand-drawn one did.
+ */
+export function drawnWrite() {
+  conn.drawn++;
+  for (const h of live) {
+    h.value = untracked(h.make);
+    h.at = conn.drawn;
+  }
+}
+
+/**
+ * useDrawn gives what make works out of the data, worked out untracked at the first drawing and at each drawnWrite (and again
+ * where dep is another), the same value otherwise: the part follows conn.drawn, no signal of the data.
  */
 export function useDrawn<T>(make: () => T, dep?: unknown): T {
   const at = conn.drawn;
-  const held = useRef<{ at: number; dep: unknown; value: T } | null>(null);
-  if (!held.current || held.current.at !== at || held.current.dep !== dep) held.current = { at, dep, value: untracked(make) };
-  return held.current.value;
+  const held = useRef<Held<T> | null>(null);
+  if (!held.current) held.current = { at, dep, make, value: untracked(make) };
+  const h = held.current;
+  h.make = make;
+  if (h.at !== at || h.dep !== dep) {
+    h.value = untracked(make);
+    h.at = at;
+    h.dep = dep;
+  }
+  useLayoutEffect(() => {
+    live.add(h as Held<unknown>);
+    return () => void live.delete(h as Held<unknown>);
+  }, [h]);
+  return h.value;
 }

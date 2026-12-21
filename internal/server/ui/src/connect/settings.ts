@@ -14,6 +14,7 @@
 import { hostOf, parseURL } from "./addresses";
 import { askCan } from "./app";
 import { panelShown, syncBack } from "./back";
+import { drawnWrite } from "./drawn";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { nextSection } from "./settingspanel";
 import { keepServer, loadServers, probeServer } from "./probe";
@@ -131,7 +132,7 @@ export function closeSettingsAsked() {
 // in, the link that adds the server to another phone. While another server
 // answers at its addresses (D164-C), Connection holds the take-on above its
 // form. The panel is one part (MassimoParts.settingsPanel, settingspanel.tsx;
-// AP AppPages v2.1, Block 27) that draws all of it from conn's signals: the
+// AP AppPages v2.1, Block 27) that draws all of it at fillFacts' moments (drawn.ts): the
 // tabs and Connection (connection.tsx, AP AppPages v1.1, Block 8), Login
 // (loginsection.tsx, Block 26) and Info (infosection.tsx) are its own. This
 // makes its element, which the part is drawn into, and which takes the focus
@@ -192,11 +193,12 @@ async function saveSettings(id: string) {
 // Connection's form: what its untouched fields take of what is kept now
 // (kept of the part, whose drafts follow it). What the panel says of the
 // server, the name in the head, the take-on of another server answering at
-// its addresses, Info and the Login section, is not drawn here: the part
-// follows conn's signals.
+// its addresses, Info and the Login section, the part draws at this call's
+// moment (drawnWrite counts it in conn.drawn and has each part work out
+// what it draws now), not from the signals as they change.
 export function fillFacts(panel: HTMLElement, s: Server) {
   // the moment the panel's parts are drawn at, as the hand-drawn panel was by this call (connect/drawn.ts)
-  conn.drawn++;
+  drawnWrite();
   if (panel !== conn.panel) return;
   conn.form!.kept(keptValues(s));
 }
