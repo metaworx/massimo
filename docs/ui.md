@@ -5280,10 +5280,12 @@ a found row is taken by its address as the hand-drawn list took it from the DOM'
 and made anew where there is none,
 new rows last and none moved (the hand-drawn list's order);
 where two servers found stand at one address (a node found again at another's address),
-each has a row, and a row left behind stays as it was drawn last,
+each has a row, and while they share the address every drawing leaves one more row
+behind (the first leaves one, the next another, and a search alone draws twice),
+a row left behind stays as it was drawn last,
 never updated or removed, as the hand-drawn list did, until the owner decides,
-its name and address written at each drawing (`showWhere`),
-and its Add adds the server as found when the row was made;
+and it shows the last name drawn into it (`showWhere`) while its Add adds
+the server it was made for, as found when the row was made;
 the state lines say a state through `plainState`,
 the search's button turns busy (`setBusy`),
 and Start and Stop are turned off through `setOff`,

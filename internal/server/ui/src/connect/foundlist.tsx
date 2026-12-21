@@ -70,7 +70,7 @@ export function FoundList({ view }: { view: FoundView | null }) {
   // The hand-drawn list's algorithm, kept until the owner decides: the rows are taken by address from the DOM's children, the
   // last child of an address standing for it; an entry takes the row of its address out of that map, so a second entry at the same
   // address gets a row of its own; a row that no entry takes and the map does not hold (an earlier row at a doubled address) is
-  // left behind, as it was drawn last, for good; the rows the map still holds when the entries are done are removed.
+  // left behind, as it was drawn last, for good (so every drawing, a search's two included, leaves one more row behind while two entries share an address, and such a row shows the last name drawn into it while its Add adds the server it was made for); the rows the map still holds when the entries are done are removed.
   const byUrl = new Map<string, Row>();
   for (const r of made.current) byUrl.set(r.url, r);
   const next = [...made.current];
