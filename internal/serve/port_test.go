@@ -240,6 +240,19 @@ func TestPortPlainHTTP(t *testing.T) {
 				t.Errorf("%s: a plain connection speaks of TLS: %+v %q", c.what, h.TLS, resp.Header.Get("Strict-Transport-Security"))
 			}
 		}
+		if c.what == "a trusted proxy" {
+			// a request from a trusted proxy is told nothing of the box's certificate (D36-B)
+			resp, err := p.client("", nil).Get("https://" + p.addr + "/healthz")
+			if err != nil {
+				t.Fatal(c.what, err)
+			}
+			var h healthz
+			if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || !h.OK || h.TLS != nil {
+				t.Errorf("%s over TLS: healthz %v %+v, want no tls", c.what, err, h)
+			}
+			resp.Body.Close()
+			continue
+		}
 		p.shows(t, p.client("", nil), c.what+" over TLS", "self-signed", p.box, "")
 	}
 }
