@@ -13,7 +13,9 @@
  * answered; the box's button says how many messages it clears and is off
  * with none checked. Cancel, Escape and a press outside close the box and
  * leave the pile as it is, the focus back on the button that opened it; the
- * pile stays open after a clear, and closes with its last card.
+ * pile stays open after a clear, and closes with its last card. The column is
+ * a polite live region and the box opens in it: Float's quiet keeps a screen
+ * reader from reading the box as it opens, the focus on Cancel gives it.
  *
  * It is no question of the page's own kind (ConfirmBox), whose open box has
  * the column step aside (toastover.ts): the column stays in view with it.
@@ -75,7 +77,7 @@ export function ClearBox() {
   const kinds: string[] = open ? (picked.value ? picked.value.filter((k) => counts.has(k as ToastKind)) : defaults(present)) : [];
   const n = kinds.reduce((sum, k) => sum + (counts.get(k as ToastKind) ?? 0), 0);
   return (
-    <Float button={clearButton} align="right" above open={open} onClose={closeClear} focus=".toast-clear-no" role="dialog" labelledBy={id} cls="toast-clear"
+    <Float button={clearButton} align="right" above quiet open={open} onClose={closeClear} focus=".toast-clear-no" role="dialog" labelledBy={id} cls="toast-clear"
       foot={
         <>
           <button type="button" class="toast-clear-no" onClick={closeClear}>{t("action.cancel")}</button>

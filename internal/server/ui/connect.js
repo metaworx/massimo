@@ -1429,7 +1429,6 @@ async function signOut(id, btn, msg) {
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 function signOutAll() {
-  hideToast();
   window.MassimoParts.confirm(menuButton(), {
     kind: "warning",
     text: t("connect.signOutAllQuestion"),
@@ -1738,7 +1737,6 @@ function fillCert(panel, s) {
 // toast.
 function turnOff(id, btn, msg, menu) {
   const s = serverById(id);
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu ? menu.button() : btn, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
@@ -1800,7 +1798,6 @@ function menuButton() {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
@@ -1848,7 +1845,6 @@ function askRemove(id, menu) {
   if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
   if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
   if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu.button(), { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
 }
 

@@ -1079,6 +1079,8 @@ Escape and a press outside close the box and leave the pile as it is,
 the focus back on the button that opened it.
 The pile stays open after a clear and closes with the last card.
 The box is no `confirm-box`: the column does not step aside for it.
+The column is a live region, so the box says `aria-live="off"` (`quiet`),
+as the help's does, and the focus (on Cancel) gives a screen reader the box.
 A finger dragged on the box's foot or on a scroll arrow (`touch-action: none`)
 scrolls nothing behind it, and on the box's rows or its title it pans the box's
 body where that has more than it shows (a low window), the page behind
@@ -1135,7 +1137,7 @@ and is no card and no result line:
 no test that counts cards finds a sample of it.
 Nothing of it is drawn while it is closed.
 The column is a live region, so the box says `aria-live="off"` (`quiet`),
-and the focus gives a screen reader the text.
+as Clear all's does, and the focus gives a screen reader the text.
 The box follows the bar through every place it takes
 (a resize, the front card stepping in),
 shuts as the bar goes
@@ -1197,7 +1199,7 @@ is a new, pending one (the first was settled by the take-back).
 | `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; the help **?** at its left end; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) while closed, "Clear all" (`icon-basket-clear`) while open, and at its right end the toggle (`icon-basket-open` to open, `icon-basket-pile` to close) |
 | `toastgesture.ts` | The taps, the keys and the swipe of the column: `mountGestures` (once, on `#toasts`), `swipeable` (each card) |
 | `toastscroll.ts` | The open column's scroll: the arrows, a page's move, the card that keeps its place as the pile opens, the bounce at its ends |
-| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button with a `Choices` in the check look |
+| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button, `quiet`, with a `Choices` in the check look |
 | `HelpBox` (`toasthelp.tsx`) | The box of the **?** in the bar: a `Float` above its button, left-aligned, `whole` under 240 px of room, `scrolls`, `quiet`, `leave`; where it takes the whole window, a **?** of its own in the pressed look in its foot, fixed where the bar's is (`placed`, `seat`), the bar's `inert` meanwhile; its sections, samples and numbers |
 | `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
 | `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
@@ -1240,9 +1242,10 @@ which takes it away (in the open pile it leaves the card marked "Resolved" until
 the pile closes), `done`, which resolves with why it went (closed, timed out,
 answered, cancelled or cleared), and `replace()`, declared and not built:
 it throws.
-`hideToast()`, before a question that would reach the window's foot,
-takes away the messages that have a time;
+`hideToast()` takes away the messages that have a time;
 `clearToasts()`, at a sign-out, every one.
+A question box takes none away: the column steps aside for it and drops
+nothing, on the app's connect page as on the server's (D107-A).
 
 ## Header
 

@@ -1057,6 +1057,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   (`resolved`) and whether it flashes (`flash`).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
+- `toast_aside`:
+  waits until the column has stepped aside for a question box
+  (or come back, with `aside` false) and checks that a message that has a time
+  is still in the store, which a question drops nothing of;
+  the message is raised by `show_toast` and held by `held_timers(page, "toast")`.
+  ("A timed state held")
 - `motion`:
   emulates the system's setting for motion and waits until the store follows it
   (see "A setting the page follows by an event").

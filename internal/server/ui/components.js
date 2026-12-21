@@ -249,9 +249,9 @@ function showToast(text, opts) {
   };
 }
 
-// hideToast takes away the messages that have a time, before a question
-// that would reach the foot of the window; one that stays until closed
-// stays.
+// hideToast takes away the messages that have a time; one that stays until
+// closed stays. A question box needs none of it: the column steps aside for
+// the box and drops nothing (toastover.ts).
 function hideToast() {
   const call = (toast) => toast.clear();
   if (toastPart()) call(toastPart());
