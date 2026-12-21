@@ -9,6 +9,7 @@
  * initBack).
  */
 
+import { untracked } from "@preact/signals";
 import { firstPage, focusLinks, pageNow, showPage } from "./pages";
 import { closeSettingsAsked } from "./settings";
 import { $, back, can, conn } from "./state";
@@ -16,8 +17,8 @@ import { $, back, can, conn } from "./state";
 // panelShown notes that a server's settings panel ("settings") was opened,
 // or closed, and tells the app what is open (syncBack).
 export function panelShown(name: string, on: boolean) {
-  conn.panels = conn.panels.filter((x) => x !== name);
-  if (on) conn.panels = [...conn.panels, name];
+  const rest = conn.panels.filter((x) => x !== name);
+  conn.panels = on ? [...rest, name] : rest;
   syncBack();
 }
 
@@ -95,5 +96,5 @@ export function closeTop() {
 // among them, opening and closing tell the app what is open.
 export function initBack() {
   const parts = window.MassimoParts;
-  if (parts && typeof parts.watch === "function") parts.watch(syncBack);
+  if (parts && typeof parts.watch === "function") parts.watch(() => untracked(syncBack));
 }
