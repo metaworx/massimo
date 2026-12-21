@@ -60,7 +60,7 @@ export async function init() {
   $("search-btn").addEventListener("click", search);
   initMenu();
   initBack();
-  mountSheets();
+  if (!mountSheets()) throw new Error("connect.html has no #sheets: the sheets are not drawn");
   initVersion();
   await loadServers();
   renderServers();

@@ -380,7 +380,11 @@ func TestUIPage(t *testing.T) {
 	if len(sources) == 0 {
 		t.Fatal("ui/src/connect/*.ts* matches no file: the page's modules are not read")
 	}
-	fromSources := 0
+	// A part the page draws is mounted into an element of connect.html by
+	// mounter("<id>", …), which the lookups' pattern does not see: a missing
+	// element draws nothing, so each id there is held to the page too.
+	mount := regexp.MustCompile(`mounter\("([^"]+)"`)
+	fromSources, mounts := 0, 0
 	for _, f := range append(sources, "ui/src/connect.tsx") {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -393,12 +397,23 @@ func TestUIPage(t *testing.T) {
 				t.Errorf("%s looks up %q, which is not an id of ui/connect.html", f, m[1])
 			}
 		}
+		for _, m := range mount.FindAllStringSubmatch(string(b), -1) {
+			mounts++
+			fromSources++
+			if !idsOf[uiPageScripts["ui/connect.html"]][m[1]] {
+				t.Errorf("%s mounts into %q, which is not an id of ui/connect.html", f, m[1])
+			}
+		}
+	}
+	if mounts < 1 {
+		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets) are one", mounts)
 	}
 	if n < 50 {
 		t.Fatalf("only %d lookups found in the scripts", n)
 	}
-	if fromSources < 30 {
-		t.Fatalf("only %d lookups found in the page's modules, which are most of what it looks up", fromSources)
+	// 39 lookups and 1 mount at the last count.
+	if fromSources < 36 {
+		t.Fatalf("only %d lookups and mounts found in the page's modules, which are most of what it looks up", fromSources)
 	}
 	// A plain script reaches what a part draws only through MassimoParts:
 	// it looks up by selector in the whole page only what every element of
