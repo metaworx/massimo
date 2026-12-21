@@ -157,7 +157,7 @@ function Content({ o, s, v }: { o: LoginOptions; s: Server; v: Lines }) {
       {left.map((k) => (
         <p class="server-fact server-key-left" key={`key:${k.user}:${k.id}`}>
           {k.pending === true ? t("connect.keyPending", { id: k.id, name: k.user }) : t("connect.keyLeft", { id: k.id, name: k.user })}{" "}
-          <Act cls="server-key-show" label={t("connect.keyLeftShow")} aria={t("connect.keyLeftShowLabel", { id: k.id })} title={why} off={!answers}
+          <Act cls="server-key-show" label={t("connect.keyLeftShow")} aria={t("connect.keyLeftShowLabel", { id: k.id })} title={why || undefined} off={!answers}
             run={(el) => void showInProfile(s.id, k.id, el)} />
         </p>
       ))}
