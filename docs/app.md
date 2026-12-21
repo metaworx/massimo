@@ -2515,6 +2515,179 @@ Two costs of the build, for Block 7, which ships the `.aar` in the APK, to settl
   where `app/README.md` names NDK 27.2 for a build at hand:
   to reproduce a tag's `.aar` elsewhere needs the same NDK.
 
+## The server on the phone
+
+The Android app can carry the core and run it (AP MobileApp v2.0, Block 7):
+the phone then holds the Cube's one client, and other devices may use it
+as a server.
+It is optional.
+A build without `app/android/core/core.aar` has none of it,
+a build with it has it off until the user turns it on,
+and either is the client alone that every earlier version is.
+The adapter (`CoreController`, `CoreService`, `CoreSettings`, `KeepOpen`)
+keeps three choices of its own, in `files/core_settings.json`,
+never in the core's store:
+
+| `mode` | the core runs | the service |
+| --- | --- | --- |
+| `off` (the default) | never; its library is not even loaded | none |
+| `foreground` ("While the app is open") | while the app is in front: it starts when the app comes in front and stops when it leaves | none |
+| `permanent` ("Always") | all the time | `CoreService`, a foreground service |
+
+- **`foreground`** is `ProcessLifecycleOwner`'s STARTED:
+  the core goes with the app's being in front,
+  and the Cubes are connected only then.
+  A screen turned off, a home button and another app on top all leave the front,
+  and the core stops a moment after, with no service to keep the process.
+- **`permanent`** starts `CoreService` first,
+  which Android keeps while the phone runs,
+  then the core.
+  The app being in front changes nothing.
+- **`lan`**, "Other devices", counts in both modes that run the core.
+  Off, the core listens on `127.0.0.1:8099` and the page of the app is its only user,
+  on: on every address, port 8099,
+  announced on the LAN under the phone's model name (`Build.MODEL`),
+  with the TLS the core's port speaks beyond the loopback.
+  A change restarts a running core.
+- **`boot`**, "Start with the phone", counts in `permanent` alone:
+  a receiver for `BOOT_COMPLETED` starts the service,
+  which starts the core, with no app opened.
+  It starts nothing in another mode.
+
+Every rule above, row for row, is `CoreRule`'s
+and has its test (`CoreRuleTest.kt`);
+`CoreController` is the one owner that brings the core and the service to them
+after every change of the mode, of `lan`,
+of the app's being in front and of the service,
+on a single worker thread, so that `Start` and `Stop`
+(which may take 30 s) never run on a caller's thread or beside each other.
+A change answers at once, with `starting` where a start is asked,
+and the page learns the rest from the `core` event.
+
+### The service
+
+- It is a foreground service of type `connectedDevice`
+  (permission `FOREGROUND_SERVICE_CONNECTED_DEVICE`,
+  which `CHANGE_WIFI_MULTICAST_STATE`, already in the manifest, qualifies for),
+  a type that has no time limit and may start from `BOOT_COMPLETED`.
+  It is not exported and has no intent filter.
+- It holds a Wi-Fi lock (`massimo:core`) while it runs,
+  `WIFI_MODE_FULL_LOW_LATENCY` from Android 14 and `WIFI_MODE_FULL_HIGH_PERF` before,
+  so that the Cube connections and the LAN listener survive the screen being off.
+  Whether the lock does that on a phone is not known from here (a phone check).
+- Its notification (channel "Server on this phone", low importance, ongoing)
+  says what the core is: starting, running on this phone only at its address,
+  running with other devices allowed on the port, not running, or the error;
+  a tap opens the app, and **Switch off** sets the mode to `off`.
+- Android 13 and later asks for `POST_NOTIFICATIONS`;
+  the app asks once, when the user chooses `permanent`.
+  A refusal does not stop the service,
+  which Android then lists in its task manager alone.
+- The battery: the app asks no exemption by itself.
+  After the notifications, `permanent` opens the system's list of apps
+  that are not optimised (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`)
+  with a hint to find Massimo there.
+  The direct dialog needs `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`,
+  which Google Play allows only where the core function needs it,
+  and the manifest does not hold it
+  (`ManifestTest.kt` keeps the list of permissions exact).
+  Whether the phone leaves the app out is `battery` in the status.
+- After a start with the phone or any start by Android (a process that came back),
+  `serviceStarted` has the core follow;
+  the service of a mode that is not `permanent` is stopped at once.
+  An app update stops the service with the process,
+  and `permanent` runs again only once the app is opened.
+
+### The store, the data and `keep_open`
+
+- The core's data directory is `noBackupFilesDir/core`:
+  the store, `identity.key` and the box's CA.
+  Android never backs it up,
+  and the backup and the device-transfer rules exclude every domain besides
+  (`ManifestTest.kt`).
+  A lost phone, an uninstalled app and "Clear storage" lose it with the rest,
+  and nothing restores it: the server on a new phone starts empty
+  and has to meet its Cubes anew.
+- A store that has no owner is claimed by whoever opens it first.
+  On the phone the first page that opens is the app's,
+  and `auth.keep_open` (FirstOwner, D18-A) lets it in without a sign-in:
+  the adapter sets it through the loopback
+  (`PUT /api/v1/settings`, no token, `KeepOpen`)
+  after each start at the loopback
+  and shuts it before the LAN opens.
+  A core meant for the LAN is therefore started at the loopback first,
+  shut, stopped and started again with the LAN listener,
+  because the setting is kept in the store and an earlier run may have left it on.
+  A server that has users refuses the tokenless write (401),
+  which is read as "nothing to shut".
+  Where the setting cannot be shut, the LAN stays shut
+  and the status says so (`core_err_open`).
+  `KeepOpen` sends to the loopback address alone and nothing elsewhere.
+- The announcement's `name` is the model name,
+  not the name the user gave the phone,
+  which often carries a person's name onto the LAN.
+  The server's version is the app's.
+
+### Errors
+
+The status's `error` is in the app's words and in the phone's language;
+the core's own text names the command line's flags and goes to the log (`Massimo`).
+A taken port 8099 says which, a start that failed says the log holds the reason,
+a stop that did not end in 30 s keeps the core counted as running,
+and a core that ended by itself is said and not started again.
+No failure starts a loop: the next try is the next change of the mode,
+of `lan`, of the app's being in front or of the service.
+
+### Limits
+
+- **The loopback is the phone's.**
+  Every app on the phone can reach `127.0.0.1:8099`.
+  A server kept open for the page (`keep_open`) can be claimed
+  and used by any of them before its first owner exists,
+  and any of them can try a signed-in server's login:
+  the phone's own server has the protection of the server's login alone.
+  The plan accepts this; the owner decides on a mitigation.
+- **No kept login at the phone's own address.**
+  The app's own server is `http://127.0.0.1:8099/`, plain HTTP,
+  and `Origins.keyAllowed` refuses the long-lived key to every plain address
+  (AP ServerTrust, D26-A), the loopback too:
+  the sign-in there is the password's, and the "Over plain HTTP" notices apply.
+  A change to `Origins`, `ServerApi` or the probe would be ServerTrust's.
+- **No `ca_fingerprint` and no `link`** in the status.
+  Another phone adds this one by the address of the server's own page,
+  as it adds any server, and the app's link (`appLink`) is the way for its CA.
+- **The credits are not settled.**
+  `golang.org/x/mobile` is not in `internal/credits/credits.json`,
+  and `-X=runtime.modinfo=` blanks the module versions in the core
+  ("The core", above): both are the server's credits and the Makefile's,
+  which Block 7 leaves as they are.
+- **The Play Console** has to declare the foreground service type
+  `connectedDevice` for a release there; F-Droid needs nothing.
+- **Phone makers** that kill a foreground service in the background
+  are not known from here; the exemption above is the one remedy the app offers.
+
+### The build
+
+`app/android/app/build.gradle.kts` chooses a source set:
+`src/withCore/` if `app/android/core/core.aar` exists (`make app-core-android`),
+else `src/noCore/`, whose `CoreLib.factory` is `null`,
+so that the bridge has no `core` object and no class of `core.*` is linked.
+The manifest is the same either way.
+Lint's `Aligned16KB` refuses a native library with 4 KB pages
+in an app that targets Android 15 and later,
+so the `.aar` has to be bound with
+`-extldflags=-Wl,-z,max-page-size=16384` among gomobile's `-ldflags`:
+without it `lintFossDebug` fails with the core built in.
+Where the core is built in, an APK carries the library for the four ABIs;
+`app/README.md` has the sizes.
+The JVM tests (`CoreRuleTest`, `BootTest`, `CoreSettingsTest`, `KeepOpenTest`,
+`CoreControllerTest`, `CoreCallsTest`, `ManifestTest`)
+need neither phone nor `.aar`:
+the core is a fake of `CoreHost`, and `KeepOpen` meets `FakeServer`.
+What no test here can see is the phone's:
+the service's survival with the screen off,
+the notification, the battery list, the start with the phone.
+
 ## Testing
 
 The pytest suite of `tools/ui-test/` covers the connect page with a fake

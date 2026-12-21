@@ -65,7 +65,7 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | Class | What it does |
 |---|---|
 | `MainActivity` | an `AppCompatActivity` with the one WebView: the connect page from `https://appassets.androidplatform.net/ui/connect.html` (`WebViewAssetLoader`), then the server's page; at a start, the server marked Open at start in place of the list, where it answers (`Addresses`); the server's certificate, under its CA or pinned, in `onReceivedSslError`; the notice of a server's new key; links to another origin open in the browser; for a server whose login is asked at each return, the cover while the app is hidden and no picture in Recents (`setRecentsScreenshotEnabled`, before Android 13 `FLAG_SECURE`); the app's appearance as AppCompat's night mode, set before the theme is applied |
-| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 12, which rises with every app release that changes what the app asks of a server or what a page of it needs, not for bridge changes alone: the server's `/healthz` names the lowest one its page works with, `app_contract.min`, and the app and the page say "Update the app" below it): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
+| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 13, which rises with every app release that changes what the app asks of a server or what a page of it needs, not for bridge changes alone: the server's `/healthz` names the lowest one its page works with, `app_contract.min`, and the app and the page say "Update the app" below it): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
 | `ServerStore` | the servers, in a JSON file of the app's own, each with when its fingerprint is asked (`ask`), whether it opens at start (`start`, one at most, the first added until the user chooses), when its fingerprint was trusted (`trusted_at`) and the keys and the sessions of the phone's left valid there (`unrevoked`, `unended`, user and id, no secret); version 1's switch is reset once, its session forgotten |
 | `TokenStore`, `KeystoreSealer` | a session per server, sealed with AES-256-GCM under a key of the Android Keystore, the server's id bound into the seal |
 | `SessionKeeper` | where a server's session is kept: in memory alone for a kept login asked at each return or start, else in `TokenStore` |
@@ -82,6 +82,12 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `Prober` | `GET <url>healthz` of each address in parallel; a certificate the server's CA signed, else one of the pinned fingerprint or one the system trusts for the host counts, any other is reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`); it follows the hand-over to the CA, a new key and a redirect (docs/app.md, "The server's CA"); `PinningTrustManager` is the rule, `ServerApi`'s too |
 | `CaTrust`, `SignedTexts`, `Proven` | the rules of a box's CA: which certificate is the server's, the signed answer and the key statements as they are verified, the requests for both, which carry nothing the app holds, and what was found of addresses while the app runs |
 | `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |
+| `CoreHost`, `CoreLib` | the server on the phone's seam to the core (docs/app.md, "The server on the phone"): `CoreHost` is what the adapter asks of it (`start`, `stop`, `status`, `setEvents`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`), so that the page has no `core` and no class of the core is linked |
+| `CoreSettings`, `CoreRule` | the three choices of the user, kept in a JSON file of the app's own and never in the core's store: the mode (`off`, `foreground`, `permanent`), the switch for other devices and the switch for the start with the phone; `CoreRule` is the rule of what runs when, pure, with a table of cases for each answer |
+| `CoreController` | the one owner of the server on the phone: knows the choices and whether the app is in front (`ProcessLifecycleOwner`), and brings the core and the service to what the rule wants after each change, one `Start` or `Stop` at a time on a worker thread of its own, never on a caller's; says what went wrong in the app's words and tries again only at the next change; the `core` event's status |
+| `CoreService`, `BootReceiver`, `CoreAndroid` | the mode Always: a foreground service of type `connectedDevice` with a notification, its Switch off action and a Wi-Fi lock, started by the controller and by the phone's start (`BOOT_COMPLETED`, where the choice is on); `CoreAndroid` is what the controller asks of Android: the notification permission, the battery list, the model name, the data directory (`noBackupFilesDir/core`) |
+| `KeepOpen` | the one request of the server on the phone that the adapter makes itself: `auth.keep_open` at the loopback, set so that the page opens a server that has no owner yet, shut before the LAN opens; plain HTTP to `127.0.0.1` and to no other host, no token |
+| `CoreCalls` | the connect page's `core.status`, `core.setMode`, `core.setLan` and `core.setBoot`, which refuse what is not a mode or a boolean before anything is changed |
 
 The icon is Massimo's mark as an adaptive icon,
 with a monochrome layer for themed icons:
@@ -268,6 +274,15 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   one under `ANDROID_HOME/ndk/`, or the one `ANDROID_NDK_HOME` names.
 - Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
   Gradle runs the web UI's bundler with it (above, `makeUi`).
+- The server on the phone, which is optional in the build too: with
+  `app/android/core/core.aar` (`make app-core-android`, at the repository's root,
+  with the NDK above and the JDK 17) the app carries the core and offers the
+  three modes; without it the build is the client alone, as before, with no
+  `core` for the page. Gradle looks for the file at each build and takes the
+  source set `src/withCore/` or `src/noCore/` by it, so a build after
+  `make app-core-android` needs nothing else, and `make distclean` takes the
+  file away. The `.aar` must have 16 KB pages (lint's `Aligned16KB`;
+  `docs/app.md`, "The server on the phone", "The build").
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
   SHA-256 in `gradle/wrapper/gradle-wrapper.properties`;
   the first build downloads it and the dependencies into `~/.gradle`,
@@ -284,6 +299,10 @@ cd app/android
 ```
 
 The debug APK is `app/build/outputs/apk/foss/debug/app-foss-debug.apk`.
+With the core built in an APK is much larger: the `foss` debug APK is
+5.9 MB without and 118 MB with it, the unsigned release APK 2.0 MB and 114 MB.
+The core's library for the four ABIs is 27 to 29 MB each, stored uncompressed
+in the APK (the `.aar` is 44 MB); there is no split by ABI yet.
 Lint runs with every warning an error.
 The unit tests run on the JVM (`app/src/test/`): the server store,
 the token store with a JVM key, the probe against a local HTTP server,
@@ -301,7 +320,14 @@ revoked at the next session (`FakeServer`),
 the certificate's details (`src/test/resources/san.pem`, made for the test,
 its key thrown away), the address the server opened at start is taken at,
 the app's settings,
-and the merged manifest without the emoji font's initializer (`ManifestTest`).
+the merged manifest without the emoji font's initializer, with the service and
+the boot receiver of the server on the phone, the exact list of permissions
+and nothing of the core's data in a backup (`ManifestTest`);
+and the server on the phone: the rule of the three modes row for row
+(`CoreRuleTest`, `BootTest`), the choices kept (`CoreSettingsTest`),
+the controller over a fake core, a fake phone and a fake service
+(`CoreControllerTest`, with `CoreRig`), `auth.keep_open` against a fake server
+(`KeepOpenTest`) and the connect page's calls (`CoreCallsTest`).
 No JVM test bounds the time a thing takes, nor waits a fixed time for one,
 which a loaded host overruns (AP SteadyTests, Block 25):
 an answer the code waits for, a probe's or a server's,
