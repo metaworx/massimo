@@ -707,3 +707,27 @@ def test_connect_logic_words(new_context, case, watch, guard):
             row("no user at all", [{}, {}], {"message": asked(""), "said": True, "isError": True}),
         ]),
     })
+
+
+# ---- the model's signals --------------------------------------------------
+
+# The fields state.ts adopts as signals (its adopt(conn, [...])) and the ones it leaves plain; the page cannot tell them, so
+# they are written out here, and a field moved from one list to the other in state.ts moves here too (AP AppPages v2.1, Block 24).
+SIGNAL_FIELDS = ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open",
+                 "opening", "panels", "can", "version", "listed"]
+PLAIN_FIELDS = ["bridge", "links", "panel", "form", "menu", "toast", "moveNo", "linking", "linkWaits"]
+
+
+def test_connect_logic_model_fields(new_context, case, watch, guard):
+    """conn's data fields are signals underneath (a getter, which adopt of
+    ui/src/shared/adopt.ts defines), its handles plain data properties; so that
+    a field adopted by mistake, or one left out, fails by its name."""
+    page = ready_page(new_context, guard, watch)
+    got = page.evaluate("""(fields) => {
+      const kind = (f) => { const d = Object.getOwnPropertyDescriptor(conn, f); return !d ? "none" : typeof d.get === "function" ? "signal" : "plain"; };
+      return Object.fromEntries(fields.map((f) => [f, kind(f)]));
+    }""", SIGNAL_FIELDS + PLAIN_FIELDS)
+    want = {**{f: "signal" for f in SIGNAL_FIELDS}, **{f: "plain" for f in PLAIN_FIELDS}}
+    assert got == want
+    every = page.evaluate("Object.keys(conn).sort()")
+    assert every == sorted(SIGNAL_FIELDS + PLAIN_FIELDS), "a field of conn this test does not list"
