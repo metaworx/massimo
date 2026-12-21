@@ -10,8 +10,10 @@
  * another server that answers at the server's addresses. The page makes the panel's element, with its class, its focus and its
  * label, and gives it to MassimoParts.settingsPanel(host, options), which draws the part into it and gives the handle of
  * Connection's form (conn.form); the handle's destroy takes the whole panel off, which the Login section's line is let go with.
- * The part is drawn from conn's signals (servers, probes), so that it follows them without a call from renderServers: the head's name,
- * Info, the take-on and Login; what Connection's fields take of what is kept is fillFacts' (settings.ts).
+ * The part is drawn at the moments the hand-drawn panel was drawn, those of fillFacts (settings.ts), which counts them in
+ * conn.drawn (drawn.ts), and reads servers and probes untracked; D41 decides whether it follows the data instead. The head's
+ * name, Info and the take-on stay as they were where the server is gone from conn.servers. What Connection's fields take of what
+ * is kept is fillFacts' too.
  * Where the hand-drawn code drew an element anew (Info's boxes by their key, Login's section by its key) the part does, and
  * where it kept one it keeps it: the panel's head, tabs, sections and Connection's fields stay as long as the panel does.
  */
@@ -21,11 +23,11 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { register } from "../shared/region";
 import { type Core, Connection, type ConnectionHandle, type ConnectionOptions, handleOf, newCore } from "./connection";
 import { InfoSection } from "./infosection";
+import { useDrawn } from "./drawn";
 import { seenProbe } from "./info";
 import { shownName } from "./list";
 import { LoginSection, type LoginOptions } from "./loginsection";
-import { can, serverById } from "./state";
-import type { Server } from "./types";
+import { can, conn, serverById } from "./state";
 
 /** What MassimoParts.settingsPanel is given: Connection's options and the id of the server the panel is of. */
 export interface PanelOptions extends ConnectionOptions {
@@ -64,12 +66,14 @@ export function nextSection(): number {
  * another id sends nothing; the field is no part of Connection's draft.
  * What is typed stays while the form stays.
  */
-function TakeOn({ node, take }: { node: string; take: PanelOptions["take"] }) {
+function TakeOn({ node, take, at }: { node: string; take: PanelOptions["take"]; at: number }) {
   const host = useRef<HTMLDivElement>(null);
   const [n] = useState(nextSection);
+  // told again at each moment the panel is drawn at (at), as fillTakeOn did, a new onTake each time so that the part is drawn again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: at is the moment, not a value the call reads
   useLayoutEffect(() => {
-    window.MassimoParts.takeOn(host.current!, { n, node, onTake: take });
-  });
+    window.MassimoParts.takeOn(host.current!, { n, node, onTake: (typed, taken) => take(typed, taken) });
+  }, [at, n, node, take]);
   useLayoutEffect(() => {
     const el = host.current!;
     return () => window.MassimoParts.takeOn(el, null);
@@ -81,33 +85,36 @@ function TakeOn({ node, take }: { node: string; take: PanelOptions["take"] }) {
 const sectionClass = (cls: string, hidden: boolean) => "server-section " + cls + (hidden ? " hidden" : "");
 
 function SettingsPanel({ c, o, login, line }: { c: Core; o: PanelOptions; login: LoginOptions; line: { current: HTMLElement | null } }) {
-  const s = serverById(o.id);
-  // the head and Info keep what they had where the server is gone from the list, until the panel is dropped
-  const name = useRef("");
-  const last = useRef<Server | null>(null);
-  if (s) {
-    name.current = shownName(s);
-    last.current = s;
-  }
+  // drawn at the moments the hand-drawn panel was drawn, fillFacts' (conn.drawn: renderServers' path; D41 decides whether the
+  // parts follow the data), the data read untracked; the head, Info and the take-on keep what they had where the server is gone
+  const at = conn.drawn;
+  const now = useDrawn(() => {
+    const s = serverById(o.id);
+    if (!s) return null;
+    const p = seenProbe(s);
+    return { s, name: shownName(s), node: p.state === "other" && can("takeNode") ? p.node! : "" };
+  });
+  const held = useRef(now);
+  if (now) held.current = now;
+  const last = held.current && held.current.s;
   // the words of the head and the headings were set as the panel was built, as the hand-drawn panel's were
   const [words] = useState(() => ({ close: t("action.close"), server: t("connect.info.server"), certificate: t("connect.info.certificate") }));
-  const p = s ? seenProbe(s) : {};
-  const node = s && p.state === "other" && can("takeNode") ? p.node : "";
+  const node = held.current ? held.current.node : "";
   const shown = c.section.value;
   const tabId = (key: string) => `server-tab-${o.n}-${key}`;
   const sectionId = (key: string) => `server-section-${o.n}-${key}`;
   return (
     <>
       <div class="server-panel-head">
-        <h3 class="server-panel-title">{name.current}</h3>
+        <h3 class="server-panel-title">{held.current ? held.current.name : ""}</h3>
         <button type="button" class="icon-btn card-close server-close" aria-label={words.close} data-tip={words.close} onClick={() => o.close()}>×</button>
       </div>
-      <Connection c={c} before={node ? <TakeOn node={node} take={o.take} /> : null} />
+      <Connection c={c} before={node ? <TakeOn node={node} take={o.take} at={at} /> : null} />
       <div class={sectionClass("server-login", shown !== "login")} id={sectionId("login")} data-section="login" role="tabpanel" aria-labelledby={tabId("login")}>
         <div class="server-facts"><LoginSection o={login} /></div>
         <Line line={line} />
       </div>
-      {last.current && <InfoSection s={last.current} id={sectionId("info")} label={tabId("info")} hidden={shown !== "info"} words={words} />}
+      {last && <InfoSection s={last} id={sectionId("info")} label={tabId("info")} hidden={shown !== "info"} words={words} />}
     </>
   );
 }

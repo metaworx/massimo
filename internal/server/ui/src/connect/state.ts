@@ -75,13 +75,14 @@ export const conn: Conn = {
   linking: false, // a link an intent carried is being asked about (takeLinks)
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
+  drawn: 0, // counts the moments an open settings panel is drawn at (fillFacts): the panel's parts follow it (connect/drawn.ts)
 };
 
 // conn's data fields are signals underneath (AP AppPages v2.1, Block 24; shared/adopt.ts, as the server page's state
 // in shared/data.ts): a plain write is an assignment, as before, and a field is written whole, never in place
 // (TestStateWrittenWhole). The handles stay plain: bridge, links, panel, form, menu, toast (the messages' handles),
 // moveNo (a set only moveNo's own functions read) and the two flags of the links' taking (linking, linkWaits).
-adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed"]);
+adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed", "drawn"]);
 
 // back is what the page last told the app (backOpen, contract version 10;
 // AP AppPages v1.1, Block 3): whether anything is open that Back closes

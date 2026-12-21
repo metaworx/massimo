@@ -7,7 +7,7 @@
  * The Info section of a server's settings on the apps' connect page as a part (AP AppPages v2.1, Block 27; fillServer,
  * fillAppLink and fillCert of info.ts drew it by hand): the server's version and id under Server, the link that adds the server
  * to another phone, and the Certificate, each fact list the shared KvList (shared/kv.tsx). The section is the settings panel's
- * (settingspanel.tsx), which draws it from conn's signals (servers, probes) as it draws the rest.
+ * (settingspanel.tsx), which draws it at the moments the hand-drawn one was drawn (conn.drawn; drawn.ts).
  * As the hand-drawn code redrew a box only where its key changed (box.dataset.key: fillServer, fillCert, fillAppLink) and kept
  * its elements otherwise, so does the part: each box's content is made once per key (Kept) and handed on as the same element
  * while the key stands, so that it is neither patched nor redrawn in place, the language's change included; a Certificate that
@@ -16,11 +16,13 @@
  */
 
 import type { ComponentChildren, VNode } from "preact";
+import { untracked } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { Copy } from "../shared/copy";
 import { Fingerprint } from "../shared/fingerprint";
 import { type Fact, KvList } from "../shared/kv";
 import { hasCA, hostOf, plainHTTP } from "./addresses";
+import { useDrawn } from "./drawn";
 import { askAppLink, fmtWhen, seenProbe } from "./info";
 import { versionNote } from "./probe";
 import { keyForm } from "./trust";
@@ -53,7 +55,7 @@ function Facts({ rows }: { rows: InfoFact[] }) {
  */
 function useKept(key: string, make: () => VNode): VNode {
   const kept = useRef<{ key: string; view: VNode } | null>(null);
-  if (!kept.current || kept.current.key !== key) kept.current = { key, view: make() };
+  if (!kept.current || kept.current.key !== key) kept.current = { key, view: untracked(make) };
   return kept.current.view;
 }
 
@@ -68,13 +70,17 @@ function useKept(key: string, make: () => VNode): VNode {
  * keeps what the last one found (seenProbe).
  */
 function ServerFacts({ s }: { s: Server }) {
-  const p = seenProbe(s);
-  const answers = p.state === "lan" || p.state === "remote";
-  const other = p.state === "other";
-  const plain = answers && plainHTTP(p.url);
-  const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
-  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
-  return useKept(key, () => <Drawn key={key}>{serverRows(s, p, answers, other, plain, note)}</Drawn>);
+  // drawn at the moments the hand-drawn box was (fillFacts), the data read untracked (drawn.ts)
+  const { key, make } = useDrawn(() => {
+    const p = seenProbe(s);
+    const answers = p.state === "lan" || p.state === "remote";
+    const other = p.state === "other";
+    const plain = answers && plainHTTP(p.url);
+    const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
+    const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
+    return { key, make: () => <Drawn key={key}>{serverRows(s, p, answers, other, plain, note)}</Drawn> };
+  }, s);
+  return useKept(key, make);
 }
 
 /** Drawn is what a box holds, remounted as its key changes (Kept). */
@@ -119,8 +125,10 @@ function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain
  * failure. Drawn anew only for another session or address.
  */
 function AppLink({ s }: { s: Server }) {
-  const p = seenProbe(s);
-  const url = can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? p.url : "";
+  const url = useDrawn(() => {
+    const p = seenProbe(s);
+    return can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? p.url : "";
+  }, s);
   const key = url ? JSON.stringify([url, s.session]) : "";
   return useKept(key, () => <Drawn key={key}>{url ? <Fold id={s.id} url={url!} /> : null}</Drawn>);
 }
@@ -160,6 +168,10 @@ function Fold({ id, url }: { id: string; url: string }) {
  */
 function Certificate({ s }: { s: Server }) {
   const drawn = useRef<{ key: string; view: VNode } | null>(null);
+  return useDrawn(() => certificate(s, drawn), s);
+}
+
+function certificate(s: Server, drawn: { current: { key: string; view: VNode } | null }) {
   const p = conn.probes[s.id] || {};
   let st = p.state;
   if (st === undefined || st === "probing") {

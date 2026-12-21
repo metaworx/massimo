@@ -195,6 +195,8 @@ async function saveSettings(id: string) {
 // its addresses, Info and the Login section, is not drawn here: the part
 // follows conn's signals.
 export function fillFacts(panel: HTMLElement, s: Server) {
+  // the moment the panel's parts are drawn at, as the hand-drawn panel was by this call (connect/drawn.ts)
+  conn.drawn++;
   if (panel !== conn.panel) return;
   conn.form!.kept(keptValues(s));
 }

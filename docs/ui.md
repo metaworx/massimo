@@ -5341,7 +5341,9 @@ makes their fields signals underneath as `parts.js` loads, before `init` runs
 which the connect page's model `conn` uses too for its data fields,
 as `connect/state.ts` starts: `conn.servers`, `probes`, `probeSeq`,
 `seen`, `heard`, `found`, `app`, `panels` and the flags and texts beside them,
-its handles plain):
+its handles plain; `conn.drawn` counts the moments a server's open settings
+are drawn at, `fillFacts` writing it, which the panel's parts follow and read
+the data untracked, as the hand-drawn panel was drawn, until D41 decides):
 a plain write is an assignment, as before,
 and a part that reads a field in its drawing is drawn again when it is written.
 A field is written whole, never in place (`TestStateWrittenWhole`,
