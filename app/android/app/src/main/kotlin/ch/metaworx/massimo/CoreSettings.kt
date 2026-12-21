@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo
+
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+
+/**
+ * CoreMode is what the user chose for the server on the phone (AP MobileApp
+ * v2.0, Block 7; docs/app.md, "The server on the phone"): [OFF], the app is a
+ * client alone and nothing of the core is ever started or loaded, [FOREGROUND],
+ * the core runs while the app is open, [PERMANENT], a foreground service runs it
+ * around the clock. [wire] is the name the page uses.
+ */
+enum class CoreMode(val wire: String) {
+    OFF("off"),
+    FOREGROUND("foreground"),
+    PERMANENT("permanent"),
+    ;
+
+    companion object {
+        /** of is the mode the page's [wire] names, null for any other text. */
+        fun of(wire: Any?): CoreMode? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/**
+ * CoreSettings are the adapter's own choices about the server on the phone,
+ * never the core's: the [mode], whether other devices may connect ([lan], which
+ * counts in [CoreMode.FOREGROUND] and [CoreMode.PERMANENT]) and whether the
+ * service starts with the phone ([boot], which counts in [CoreMode.PERMANENT]
+ * alone).
+ */
+data class CoreSettings(val mode: CoreMode = CoreMode.OFF, val lan: Boolean = false, val boot: Boolean = false) {
+    fun toJson(): JSONObject = JSONObject().put("mode", mode.wire).put("lan", lan).put("boot", boot)
+}
+
+/**
+ * CoreSettingsStore keeps [CoreSettings] in one JSON file of the app's own,
+ * as [AppSettings] keeps the appearance: written at each change through a
+ * file beside it renamed over it; a file it cannot read, a key of the wrong
+ * kind or a mode it does not know is the default for that key. A file of its
+ * own and not the `settings` call's, so that the page's `settings()` and
+ * `saveSettings()` keep the shape they have.
+ */
+class CoreSettingsStore(private val file: File) {
+    /** get is the settings as kept. */
+    @Synchronized
+    fun get(): CoreSettings {
+        val o = try {
+            if (file.isFile) JSONObject(file.readText()) else JSONObject()
+        } catch (e: JSONException) {
+            JSONObject()
+        } catch (e: IOException) {
+            JSONObject()
+        }
+        return CoreSettings(
+            mode = CoreMode.of(o.opt("mode")) ?: CoreMode.OFF,
+            lan = o.opt("lan") == true,
+            boot = o.opt("boot") == true,
+        )
+    }
+
+    /** save keeps [settings], and throws where the phone could not write them. */
+    @Synchronized
+    fun save(settings: CoreSettings) {
+        val tmp = File(file.path + ".new")
+        tmp.writeText(settings.toJson().toString())
+        if (!tmp.renameTo(file)) throw IOException("cannot replace ${file.name}")
+    }
+}
+
+/** CoreRule is the rule of the three modes, pure, so that a table of cases holds every combination (docs/app.md, "The server on the phone"). */
+object CoreRule {
+    /** The port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
+    const val PORT = 8099
+
+    /** wantRunning says whether the core is to run: always in [CoreMode.PERMANENT], with the app in front in [CoreMode.FOREGROUND], never in [CoreMode.OFF]. */
+    fun wantRunning(mode: CoreMode, appInForeground: Boolean): Boolean =
+        mode == CoreMode.PERMANENT || (mode == CoreMode.FOREGROUND && appInForeground)
+
+    /** wantService says whether the foreground service is to run: in [CoreMode.PERMANENT] alone. */
+    fun wantService(mode: CoreMode): Boolean = mode == CoreMode.PERMANENT
+
+    /** wantLan says whether the core is to listen beyond the loopback: where it runs and the switch is on. */
+    fun wantLan(settings: CoreSettings): Boolean = settings.mode != CoreMode.OFF && settings.lan
+
+    /** startsAtBoot says whether the phone's start starts the service: in [CoreMode.PERMANENT] with the switch on, and in no other. */
+    fun startsAtBoot(settings: CoreSettings): Boolean = settings.mode == CoreMode.PERMANENT && settings.boot
+
+    /** listen is the address the core serves on: the loopback, or every interface where the LAN is open. */
+    fun listen(lan: Boolean): String = if (lan) ":$PORT" else "127.0.0.1:$PORT"
+
+    /**
+     * options is the core's options (docs/app.md, "The core"): the announcement
+     * on the LAN where [lan] is on, under [name], and the app's [version] as the
+     * server names it, with its `v`. No proxy, no other key: the loopback answers
+     * plain HTTP to this phone alone, and the LAN speaks TLS with the box's own CA.
+     */
+    fun options(lan: Boolean, name: String, version: String): String =
+        JSONObject().put("announce", lan).put("name", name).put("version", if (version.startsWith("v")) version else "v$version").toString()
+}
