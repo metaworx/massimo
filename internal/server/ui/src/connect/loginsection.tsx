@@ -8,8 +8,11 @@
  * showsKeys of login.ts drew it by hand): the session the app holds at the server with Sign out, the login by fingerprint
  * kept there with Forget login (or Store login where the app holds a session and keeps none), the clock note, each key and
  * each session of the phone's left valid there, and a line where there is none of these. It is drawn from conn's signals
- * (servers, probes, can), so that it follows them in place, the focus and the elements staying as the data changes, and
- * is mounted by the panel into the section's .server-facts (mountLogin), by element, as the panel is built per server.
+ * (servers, probes, can), so that it follows them without a call from renderServers; what else it reads is plain: conn.bridge
+ * (can("keep")) and the language (t()), fixed after init or changed with a reload, and is mounted by the panel into the
+ * section's .server-facts (mountLogin), by element, as the panel is built per server. As fillLogin drew the section anew
+ * where its key changed (session, login, key, Store login, down, keys and sessions left, bind, clock), so does the part (Content,
+ * keyed so); otherwise it follows the data in place, the focus and the elements staying.
  * Its buttons call the logic as they did: signOut and turnOff (signout.ts), storeLogin and showInProfile (login.ts).
  * The logic turns a button while it runs on the element (whileBusy of components.js), which the part leaves as it is;
  * the part sets only whether it is off (setOff, which a busy button keeps turning) and its title.
@@ -22,7 +25,7 @@ import { shownDown } from "./list";
 import { keysLeft, MAX_KEY_ID, sessionsLeft, showInProfile, storeLogin } from "./login";
 import { signOut, turnOff } from "./signout";
 import { can, conn, serverById } from "./state";
-import type { Server } from "./types";
+import type { LeftKey, LeftSession, Server } from "./types";
 
 /** What the panel gives the part: the server, the section's message line, and Login's tab's dot. */
 export interface LoginOptions {
@@ -96,6 +99,32 @@ function LoginSection({ o }: { o: LoginOptions }) {
   else if (!answers) storeTitle = why;
   else if (plain) storeTitle = t("login.fingerprintPlain");
   const none = !s.session && !s.login && !clock && !stores && !left.length && !unended.length;
+  // as the hand-drawn section was drawn anew as its key changed (fillLogin's box.dataset.key; D41 decides whether it stays):
+  // the elements, a button's busy turn, the focus and a question box inserted into a line go with it, kept while it stands
+  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, stores, down, left, unended, bind, clock]);
+  const v = { down, answers, why, clock, bind, id, stores, plain, storeTitle, none, left, unended };
+  return <Content key={key} o={o} s={s} v={v} />;
+}
+
+/** What LoginSection works out for Content: the lines to draw, and the state that turns the buttons on and off in place. */
+interface Lines {
+  down: boolean;
+  answers: boolean;
+  why: string;
+  clock: number;
+  bind: string;
+  id: number;
+  stores: boolean;
+  plain: boolean;
+  storeTitle: string;
+  none: boolean;
+  left: LeftKey[];
+  unended: LeftSession[];
+}
+
+/** Content is the section's lines, remounted by its key (LoginSection), updated in place otherwise. */
+function Content({ o, s, v }: { o: LoginOptions; s: Server; v: Lines }) {
+  const { down, answers, why, clock, bind, id, stores, plain, storeTitle, none, left, unended } = v;
   return (
     <>
       {!!s.session && (
