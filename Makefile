@@ -500,27 +500,40 @@ app-emulator-test: ui
 # lacks the toolchain: the NDK, an SDK platform and a JDK for Android; macOS
 # and Xcode for iOS. gomobile and gobind are built from the module's own
 # version into $(APP_CORE_TOOLS), which gomobile finds on the PATH.
-# -trimpath, -buildvcs=false and an empty build id keep an output the same
-# bytes at any path (the job Android app compares two); -s -w leave out the
-# symbols as the release binaries do. gomobile builds the library in a
-# module of its own, which replaces the main module and the two directories
-# of go.mod's replace by their absolute paths, and the build information
-# would carry them into the library: -X=runtime.modinfo= leaves the build
-# information out (debug.ReadBuildInfo then reports none, and the server's
-# credits show no module versions), which makes the bytes the same at any
-# path. The recipes use no feature of GNU Make 4 and no GNU-only tool,
-# since the iOS one runs on macOS's make 3.81 and sh. Nothing in the apps
-# uses an output yet (Block 7 does).
+# -trimpath, -buildvcs=false and an empty build id, with the build
+# information left out below, make the .aar the same bytes at any path
+# (the job Android app compares two); -s -w leave out the symbols as the
+# release binaries do. gomobile builds the library in a module of its own,
+# which replaces the main module and the two directories of go.mod's
+# replace by their absolute paths, and the build information would carry
+# them into the library: -X=runtime.modinfo= leaves the build information
+# out, so that debug.ReadBuildInfo reports none inside the core and the
+# server's credits show no module versions (Block 7 settles that). That
+# holds for the .aar alone: the iOS XCFramework is not reproducible yet.
+# Measured on a Mac, no path is in it, but gomobile writes the framework's
+# CFBundleVersion as 0.0.<build time> and the modification time of an ar
+# member inside the Mach-O differs by two bytes between builds; Block 9
+# has to give both a fixed time. The recipes use no feature of GNU Make 4
+# and no GNU-only tool, since the iOS one runs on macOS's make 3.81 and sh.
+# Nothing in the apps uses an output yet (Block 7 does).
 APP_CORE_PKG   = ./app/core
 APP_CORE_TOOLS = $(OUT)/app-core-tools
 APP_CORE_AAR   = app/android/core/core.aar
 APP_CORE_XCF   = app/ios/Frameworks/Core.xcframework
 APP_CORE_BIND  = -trimpath -ldflags="-s -w -buildid= -X=runtime.modinfo="
 APP_CORE_BUILD_TOOLS = GOOS= GOARCH= GOARM= go build -o $(APP_CORE_TOOLS)/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+# The Android SDK as gomobile finds it (internal/sdkpath in x/mobile):
+# ANDROID_HOME, else the default of the system, which is
+# ~/Library/Android/sdk on macOS and ~/Android/Sdk elsewhere (on Windows
+# gomobile's is ~/AppData/Local/Android/sdk: set ANDROID_HOME there). The
+# bind below is given what the check chose, so that both look in one place.
+APP_CORE_SDK = sdk="$$ANDROID_HOME"; \
+	if [ -z "$$sdk" ]; then \
+		if [ "$$(uname -s)" = Darwin ]; then sdk="$$HOME/Library/Android/sdk"; else sdk="$$HOME/Android/Sdk"; fi; fi
 
 app-core-android: ui
-	@ndk="$$ANDROID_NDK_HOME"; \
-	sdk="$${ANDROID_HOME:-$$HOME/Android/Sdk}"; \
+	@$(APP_CORE_SDK); \
+	ndk="$$ANDROID_NDK_HOME"; \
 	if [ -z "$$ndk" ]; then ndk=$$(ls -d "$$sdk"/ndk/*/ 2>/dev/null | tail -n 1); fi; \
 	if [ -z "$$ndk" ] || [ ! -d "$$ndk" ]; then \
 		echo "app-core-android: no Android NDK: set ANDROID_NDK_HOME, or install one under ANDROID_HOME/ndk/ (ANDROID_HOME is '$$sdk')" >&2; exit 1; fi; \
@@ -531,7 +544,8 @@ app-core-android: ui
 		echo "app-core-android: no javac and jar, in JAVA_HOME/bin or on the PATH: a JDK (17) is needed for the Java classes of the .aar" >&2; exit 1; fi
 	mkdir -p $(dir $(APP_CORE_AAR))
 	$(APP_CORE_BUILD_TOOLS)
-	PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
+	@$(APP_CORE_SDK); \
+	ANDROID_HOME="$$sdk" PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
 		$(APP_CORE_TOOLS)/gomobile bind -target android -androidapi 26 $(APP_CORE_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
 
 app-core-ios: ui
@@ -716,10 +730,11 @@ clean-tests:
 # clean and clean-tests, and what make installed into the checkout: the
 # type check's tools/ui-check/node_modules, where npm installed it there
 # (tools/ui-check/README.md), the brand generator's Python environment
-# and the app's Gradle builds. Never .env, a store, tools/ui-test/.venv,
+# the app's Gradle builds and the core's .aar and XCFramework (make
+# app-core-android, make app-core-ios). Never .env, a store, tools/ui-test/.venv,
 # which is made by hand (tools/ui-test/README.md), or what every checkout
 # shares: Go's caches, npm's, the type check's install in the main
 # checkout's GUIDELINES/temp/ui-check/ and Docker's images (AP CleanRuns,
 # D5-A).
 distclean: clean clean-tests
-	rm -rf tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin
+	rm -rf tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
