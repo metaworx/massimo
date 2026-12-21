@@ -335,6 +335,36 @@ func Home(r Reach) []string {
 	return out
 }
 
+// AtHome reports whether host, a request's Host, is the host and port of
+// one of the addresses of Home(r): the name in any case, with or without
+// the dot at its end, port 443 where it names none.
+func AtHome(r Reach, host string) bool {
+	want := hostPort(host)
+	return want != "" && slices.ContainsFunc(Home(r), func(a string) bool {
+		u, err := url.Parse(a)
+		return err == nil && hostPort(u.Host) == want
+	})
+}
+
+// hostPort is a Host as AtHome compares it, "" for none.
+func hostPort(host string) string {
+	name, port, err := net.SplitHostPort(host)
+	if err != nil {
+		name, port = host, "443"
+		if strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]") {
+			name = name[1 : len(name)-1]
+		}
+	}
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if ip := net.ParseIP(name); ip != nil {
+		name = ip.String()
+	}
+	if name == "" {
+		return ""
+	}
+	return net.JoinHostPort(name, port)
+}
+
 // homeOf are the addresses of Home, the announced name apart, "" for
 // none.
 func homeOf(r Reach) (lan []string, announced string) {

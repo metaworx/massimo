@@ -7,7 +7,7 @@
  * The globals of the plain script ui/header.js that the parts call: a
  * Cube's radio budget, and its link's sign and word; the server's sign
  * drawn again, the version checked, a version split
- * and a certificate in words.
+ * and a certificate in words, and the address "Open at home address" opens.
  */
 
 import type { CertStatus, Cube } from "../api";
@@ -25,6 +25,8 @@ declare global {
   function checkVersion(): Promise<void>;
   /** Draws the server's sign again from the server's state (a part of the header). */
   function renderServerSign(): void;
+  /** The address at home "Open at home address" opens at its click, with the session's handover token where the page holds one. */
+  function homeLink(): string;
 }
 
 export {};

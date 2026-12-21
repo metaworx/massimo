@@ -312,7 +312,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -1252,6 +1252,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_wrong` | 401 | – | a wrong name or password |
 | `login_not_started` | 401 | – | no sign-in by OPAQUE was started under `login`, or it took too long |
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
+| `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
+| `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
+| `handover_not_home` | 403 | – | a handover token is exchanged at the box's home address alone, directly, not through a proxy ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -2160,6 +2163,83 @@ and a registered integration's key are `403`;
 `409` on a server without users or without a store.
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
+
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+
+A browser signed in at an address it loses at home, such as a public one,
+takes its session to the box's home address
+(the web page's "Open at home address").
+The browser keeps each address's storage apart,
+so the page at home has no session of its own:
+the page asks for a handover token while it is connected,
+puts it into the link's fragment at the click,
+and the page at home exchanges it.
+
+`POST /api/v1/me/handover`, without a body,
+answers `{"token": "…", "expires_at": "…"}`:
+a handover token for the session that calls,
+in the place of any it holds, good once and for four hours.
+Only a session of a sign-in gets one:
+an API key, a session made from a key, an integration's call,
+on a user's behalf or not, and a session handed over are `403`
+`handover_refused`.
+The store keeps the token's hash alone, on the session's row.
+Every change of the user's password empties it:
+one's own, another's, a reset, a new key, a restore and the command line;
+a sign-in's upgrade of a stored password record changes no password
+and leaves it.
+The call is not audited.
+
+`POST /api/v1/login/handover` with `{"token": "…"}`, without a bearer,
+ends the session that holds the token
+and answers a new session of its user, as `POST /api/v1/login` does,
+in one transaction: of two exchanges at once one succeeds.
+The old session ends as a sign-out ends it,
+its push subscriptions with it, so that the browser subscribes anew.
+The new one is an ordinary session,
+with the old one's second-factor mark and no password or code entered on it,
+so that its first change that gives access answers `403` `password_needed`
+(or asks for the factor's code, as for any session),
+and a label that names the old one.
+It gets no handover token of its own.
+
+The exchange is taken at home alone; anything else is `403`
+`handover_not_home`, which uses the token up not and counts nothing:
+
+- the request comes over TLS, its connection from a private or link-local
+  address that is neither the loopback, one of the box's own interface
+  addresses nor one of `MASSIMO_TRUSTED_PROXIES`
+  (where the box cannot read its own addresses, it takes no exchange);
+- the name in TLS's SNI, where the client sends one, is the `Host`'s,
+  as a browser's is; it sends none for an IP address;
+- it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
+  `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
+- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
+
+A forwarder that passes the TCP connection through unread adds no header:
+one that routes by a public name is refused by the SNI,
+another, from an address of the home network not named as a trusted proxy,
+is not told apart from a browser at home,
+and nor is a container's port publishing that rewrites the source address.
+At the exchange every token the box does not know is `401` `handover_gone`
+and counts toward the address's lockout, as a wrong bearer does:
+a wrong one, one replaced by a newer one,
+one emptied by a password change and one discarded.
+One the box knows that ended (past its time, with its session,
+or by its exchange) is the same answer and does not count:
+a try again after a lost answer counts nothing,
+and a password change forgets an ended one too.
+`POST /api/v1/login/handover/discard` with `{"token": "…"}`,
+without a bearer, ends a token unexchanged,
+as the page at home does where its user does not take the session.
+It is taken at home alone, as the exchange is (`403` `handover_not_home`),
+ends the token and nothing else, and answers `204`
+for a token the box does not know too, counting nothing.
+It is not audited.
+
+The exchange's audit action is `session.handover`,
+whose detail names the two sessions, `from_token` and `to_token`,
+never the token.
 
 ### The sign-in by OPAQUE: POST /api/v1/login/start, POST /api/v1/login/finish
 
@@ -7791,7 +7871,9 @@ the addresses and the announced name of "The link" below.
 `MASSIMO_PUBLIC_URL` is none of them.
 The app keeps them beside the server's saved addresses,
 and the web page offers the first `https://` one that is not its own
-while the server cannot be reached ("Open at home address").
+while the server cannot be reached ("Open at home address"),
+with its session's handover token
+("A session taken to the home address").
 `proxy_lan` is the reverse proxy's address in the home network,
 as `MASSIMO_PROXY_LAN_ADDRESS` names it,
 at port 443 where it names none, else empty.

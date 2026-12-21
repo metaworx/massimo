@@ -627,7 +627,7 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 		}
 	}
 	now := s.nowText()
-	return s.setCredential(ctx, name, password != "",
+	return s.setCredential(ctx, name, password != "", true,
 		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
@@ -694,6 +694,9 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 	took.Code = n > 0
 	if err := s.revokeSessions(ctx, tx, id); err != nil {
 		return Pruned{}, err
+	}
+	if err := endHandovers(ctx, tx, id); err != nil {
+		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
@@ -922,6 +925,9 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	now := s.nowText()
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
+		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+	}
+	if err := endHandovers(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {

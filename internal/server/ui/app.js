@@ -551,6 +551,8 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     err.sentWith = bearer || ""; // the token it carried, for dropToken
     throw err;
   }
+  // a password set (by OPAQUE's record, or plain) empties the handover tokens: the kept one is dead (header.js)
+  if (method !== "GET" && body && (body.record || body.password)) dropHandover();
   return data;
 }
 
@@ -1681,6 +1683,7 @@ async function init() {
   initHelpSlots();
   initAppearance(); // theme.js: the system's changes the appearance follows
   applySettings();
+  await takeHandover(); // login.js: opened with a session handed over, asked before anything is read with one
   checkVersion();
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
   initRooms();
@@ -1691,7 +1694,7 @@ async function init() {
   const hadSerial = !!state.serial;
   MassimoParts.pages.showAddress(); // the page the address names, the log with its choices
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card
-  loadHomeAddress(); // header.js
+  loadHomeAddress().then(keepHandover); // header.js: the address at home and the session's handover token, had before the server is lost
   refresh().then((fresh) => {
     if (!fresh) return; // another user signed in meanwhile: their sign-in started the data (login.js afterLogin)
     store("massimo.serial", state.serial);

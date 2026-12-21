@@ -197,6 +197,38 @@ func TestHomeFound(t *testing.T) {
 	}
 }
 
+// AtHome takes a request's Host that is one of Home's, however the name is
+// written, and no other: not the public address, another port or an empty
+// one.
+func TestAtHome(t *testing.T) {
+	t.Parallel()
+	lan, err := ParseHosts("192.0.2.9, box.example.invalid:443, [2001:db8::9]:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Reach{Listen: ":62910", PublicURL: "https://heating.example.invalid", Node: node, LAN: lan, Interfaces: interfaces()}
+	for host, want := range map[string]bool{
+		"192.0.2.9:62910":               true,
+		"box.example.invalid":           true,
+		"Box.Example.INVALID.":          true,
+		"box.example.invalid:443":       true,
+		"[2001:db8:0:0::9]:8443":        true,
+		"massimo-000abcde.local:62910":  true,
+		"192.0.2.9":                     false,
+		"192.0.2.9:8443":                false,
+		"192.0.2.7:62910":               false,
+		"box.example.invalid:62910":     false,
+		"heating.example.invalid":       false,
+		"heating.example.invalid:62910": false,
+		"":                              false,
+		":62910":                        false,
+	} {
+		if got := AtHome(r, host); got != want {
+			t.Errorf("AtHome(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 func TestParseHosts(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string][]Host{

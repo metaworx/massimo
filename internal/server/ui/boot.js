@@ -3,7 +3,7 @@
 
 // The Massimo web UI, the start: what must happen before the page's first
 // paint, loaded in <head>. It is a file of its own, not an inline script,
-// since the page's Content-Security-Policy refuses one. Two things, each
+// since the page's Content-Security-Policy refuses one. Three things, each
 // small, the rest staying with the scripts at the end of the body:
 //
 // - The stored Light or Dark choice goes on <html> now, as theme.js
@@ -16,6 +16,8 @@
 //   answered after BOOT_SECONDS, whatever the page's scripts are doing
 //   (login.js endLoading ends the state, bootError shows or hides the
 //   error). A read that fails ends the state as it always did.
+// - A session handed over in the address (handedOver) is read and removed
+//   from the address bar before anything else reads the address.
 "use strict";
 
 try {
@@ -26,6 +28,22 @@ try {
   }
 } catch (e) {
   // storage blocked: the system's mode
+}
+
+// handedOver is the link of "Open at home address" the page was opened by
+// (header.js homeLink): {token, user}, the session's handover token and the
+// user's name, for login.js takeHandover to ask about; null for none. Read
+// and removed from the address bar here, before the router or anything else
+// of the page starts.
+let handedOver = null;
+if (location.hash.startsWith("#handover=")) {
+  const m = /^#handover=([0-9a-f]+)&user=([^&]+)$/.exec(location.hash);
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    if (m) handedOver = { token: m[1], user: decodeURIComponent(m[2]) };
+  } catch (e) {
+    // a name that does not decode: no link of this page's
+  }
 }
 
 const BOOT_SECONDS = 15;

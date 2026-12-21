@@ -208,7 +208,9 @@ where the home network's DNS answers the public name with the box's address:
 Without such a DNS entry a browser at home reaches the box by its own
 address while the public one cannot be reached:
 the page offers "Open at home address" (docs/ui.md),
-a new origin, which asks for its own sign-in.
+a new origin, which takes the page's session along after a question
+(docs/api-v1.md, "A session taken to the home address")
+or else asks for its own sign-in.
 
 ## The key scheme
 
