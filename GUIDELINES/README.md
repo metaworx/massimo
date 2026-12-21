@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.38.0)
+# Massimo — Project Contract (v1.39.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -309,8 +309,9 @@ the ones an agent trips over most come first:
     they have no unit-test runner.
   - **The data are signals:**
     `state` of `app.js` and `themeState` of `theme.js` stay the plain scripts' objects,
-    and `shared/data.ts` makes their fields signals.
-    A field is written whole, never in place (`TestStateWrittenWhole`):
+    and `shared/data.ts` makes their fields signals;
+    the connect page's model `conn` (`src/connect/state.ts`) has its data fields signals by `shared/adopt.ts`.
+    A field of any of them is written whole, never in place (`TestStateWrittenWhole`):
     by the loads of `app.js` (the Cubes, the rooms, the settings,
     a sign-out's clearing), and beside them by `home.js` (a Cube found),
     `rooms.js` (a device's state), `header.js` (the server's answer,

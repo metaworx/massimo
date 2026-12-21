@@ -21,8 +21,12 @@ made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
 The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
-in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place;
+in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place
+(a server's session too: the list is written with the item replaced by a copy);
 its handles to elements and objects stay plain.
+`TestStateWrittenWhole` reads a field's writes by the name `conn.<field>`:
+a property of an item taken from a field, through `find`, `serverById` or `for … of`,
+it does not see, so that review holds those.
 A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 

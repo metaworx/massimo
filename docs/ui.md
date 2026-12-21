@@ -5294,12 +5294,21 @@ with what the parts call alone.
 The page's data are signals (UiParts D123-A).
 `app.js`' `state` and `theme.js`' `themeState` stay the plain objects the plain
 scripts read and write, and `shared/data.ts`, imported first by the bundle,
-makes their fields signals underneath as `parts.js` loads, before `init` runs:
+makes their fields signals underneath as `parts.js` loads, before `init` runs
+(`shared/adopt.ts`' `adopt` does it,
+which the connect page's model `conn` uses too for its data fields,
+as `connect/state.ts` starts: `conn.servers`, `probes`, `probeSeq`,
+`seen`, `heard`, `found`, `app`, `panels` and the flags and texts beside them,
+its handles plain):
 a plain write is an assignment, as before,
 and a part that reads a field in its drawing is drawn again when it is written.
 A field is written whole, never in place (`TestStateWrittenWhole`,
-which reads the written name alone), by the places the table names,
-each of them:
+which reads the written name alone: `state`, `themeState`,
+the log's and `conn`'s fields; assignments of any kind, `++` and `--`,
+brackets in brackets and a `window.` before the name;
+a property of an item taken through `find`, `for … of`
+or a local name it does not see), by the places the table names,
+each of them (the table is of the web page's; `conn`'s are in `connect/`):
 
 | Field | Written by | A part reads it as |
 |---|---|---|
@@ -5720,6 +5729,7 @@ for the first owner's toast and the log's `open_setup` line.
 | Part or helper | File | For | Properties or arguments |
 |---|---|---|---|
 | `register`, `mounter` | `region.ts` | a region's functions as `MassimoParts.<name>`; its root drawn once into the page's container | `name`, `fns`; `id`, `root` |
+| `adopt` | `adopt.ts` | the fields of a plain object made signals underneath, each from its plain value: a write is an assignment, a read tracks (`state`, `themeState` and the like in `data.ts`, the connect page's `conn` in `connect/state.ts`) | the object; the names of its fields |
 | `live`, `liveMap` | `live.ts` | objects whose properties are signals, for what a region keeps per place; the plain code reads and writes them as before | `init`; `make`, then `of(key)`, `forget(key)` (what it was kept for is gone), `clear()` |
 | `lang`, `useLang`, `languageChanged`, `tParts`, `joinParts`, `languageOptions` | `lang.ts` | the page's language as a signal, raised by `applyLanguage` (`MassimoParts.language`, `languageChanged`); a text with parts in it (`tNodes`); parts joined with " · ", the empty ones left out; the choices of the language, from the browser first (My settings, the sign-in's ☰) | `key`, `texts`, `parts`; `parts`, `lead` (" · " before the first too) |
 | `PageLinks`, `PageLink` | `pagelinks.tsx` | the row of page links (AP AppPages v1.1, Block 11; the page-switch of `chrome/Bar.tsx` before): a button per page with its icon and its name (`.page-link-label`), the page shown filled and `aria-current`, a click on it opening nothing, all as wide as the longest name among those shown (`--tab-name`, measured while the row is shown); the icon alone below 900 px but for the page shown (style.css). The settings pages of a server's page (`chrome/Bar.tsx`) and the app's list (`connect.tsx`, `MassimoParts.pageLinks`, Servers, Add server and Settings) draw it; it takes no global of the web page | `pages` (`view`, `icon`, `key`, `needs`), `current`, `onPick`, `shown`, `watch` |

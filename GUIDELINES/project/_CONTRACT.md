@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.38.0)
+# {{project_name}} — Project Contract (v1.39.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -237,8 +237,9 @@ the ones an agent trips over most come first:
     they have no unit-test runner.
   - **The data are signals:**
     `state` of `app.js` and `themeState` of `theme.js` stay the plain scripts' objects,
-    and `shared/data.ts` makes their fields signals.
-    A field is written whole, never in place (`TestStateWrittenWhole`):
+    and `shared/data.ts` makes their fields signals;
+    the connect page's model `conn` (`src/connect/state.ts`) has its data fields signals by `shared/adopt.ts`.
+    A field of any of them is written whole, never in place (`TestStateWrittenWhole`):
     by the loads of `app.js` (the Cubes, the rooms, the settings,
     a sign-out's clearing), and beside them by `home.js` (a Cube found),
     `rooms.js` (a device's state), `header.js` (the server's answer,
