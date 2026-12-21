@@ -411,6 +411,8 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     for setting in ("de", "auto"):
         page.locator("#fp-cancel").click()
         dlg.wait_for(state="hidden")
+        wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+        close_toasts(page)  # an error stays, and two of them at 390 px cover the Certificate section's copy icon later
         page.evaluate("async (s) => { await setLanguage(s); applyI18n(document); }", setting)
         page.locator("#add-form button[type=submit]").click()
         dlg.wait_for(state="visible")
