@@ -883,7 +883,9 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
-| `appLink(id, url)` | `{link, qr}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `null` without a session; the session never goes to the page |
+| `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
+| `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
+| `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
 
 ### The calls of a server's page
 
@@ -1572,6 +1574,42 @@ address.
   name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
   ([server.md](server.md), "One name at home and away").
   The reverse proxy's is named by `MASSIMO_PROXY_LAN_ADDRESS` alone.
+- **A public address for a server found on the LAN.**
+  A server added from the LAN holds the box's address and its CA but no public
+  address, so that away from home it has no way and the box's addresses are not
+  learned.
+  Once the app holds a session there and the page has the server answering at an
+  `https://` address, the page asks the app for an offer (`remoteOffer`): the app
+  reads the link's `addresses` over the pinned route and offers the one
+  `https://` address of a public host: a DNS name or a public IP address, not an
+  IP address of a private, loopback, link-local or shared range (one of IPv6 that
+  holds an IPv4 address, as `::ffff:`, NAT64 and 6to4 do, is judged by it, and an
+  IPv4 octet with a leading zero is none), not a name of the home network:
+  `.local`, `.localhost`, `.lan`, `.home`, `.internal`, `.home.arpa`,
+  `.localdomain`, `.corp` or `.intranet`, or one without a dot; not any place the
+  server is reached at in the home network: its own LAN address, those it told of
+  before and those its link tells of now (`lan` and `proxy_lan`, the box's
+  configured names among them, which may be no reserved name); with no user,
+  query or fragment.
+  Where the server has a public address already (by link, QR code or by hand),
+  the link names no such address or **several**, or the user said No to it
+  before, there is no question and nothing is done; the user can still type an
+  address in the server's settings.
+  The question, in the move sheet, reads "Also use *host* when you are away from
+  home?" and names the host as the app dials it, with its name in its own letters
+  beside it where it is written in punycode; the address is not used before Yes.
+  Yes saves it as the server's remote address through the same checks as any
+  saved address and learns the box's addresses at home (`remoteAnswer`); No
+  keeps the address as declined with the server, as its origin, so that no other
+  path of the same host is offered; Escape and Back answer nothing, and the
+  question comes again when the page loads again.
+  An answer counts only for the address the app offered last for that server and
+  the node it had then: Yes writes the address only where the server still has no
+  remote address, as one change, and nothing is changed otherwise.
+  The question never queues behind or over another sheet or dialog, nor another
+  server's question; the server is asked at a later check.
+  Every way proves the box's key before it is used, so a wrong address cannot take
+  the server over.
 - **The end of a way.**
   Leaving the server's page ends it, as do removing the server and changing its
   addresses.
