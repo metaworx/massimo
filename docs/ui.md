@@ -5174,11 +5174,13 @@ the script `connect.js` there; every function kept its name, body and calls):
 `adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
 web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
 `addresses.ts`, `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts`
-(a server's settings panel, its tabs and the take-on), `login.ts` (its Login
+(a server's settings: opening, closing, saving, the take-on; its panel is the part
+`settingspanel.tsx`), `login.ts` (its Login
 section's logic: the keys and sessions left, Show in My profile, Store login;
 the section's drawing is the part `loginsection.tsx`), `password.ts`
 (the password asked again and its proof), `signout.ts`
-(sign out and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts`
+(sign out and forget), `info.ts` (its Info section's logic: the time, the probe seen,
+the link asked; the drawing is the part `infosection.tsx`), `remove.ts`, `pages.ts`
 (the page links), `app.ts` (the app's appearance, ☰ and version), `back.ts`,
 `trust.ts` (the question whether to trust a certificate), `add.ts` (adding a
 server), `link.ts` (the link that adds one), `found.ts` (discovery), `core.ts`
@@ -5198,12 +5200,9 @@ dialog's own `close` event (Escape, Back: false), which also tells the app what 
 (`syncBack`); `back.ts` reads `sheetOpen` and closes the sheet with `closeSheet`.
 The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
 A server's Login section is a part since AP AppPages v2.1, Block 26
-(`loginsection.tsx`), drawn from `conn`'s signals (`servers`, `probes`, `can`):
-the panel, still built by hand (`settingsPanel`, until Block 27), mounts it by
-element into its section's `.server-facts` (`mountLogin`) and takes it off with
-the panel (`unmountLogin`, in `dropPanelLine`), so that the section follows the
-data in place, the focus and the elements staying, and no module draws it again
-(`fillFacts` no longer does).
+(`loginsection.tsx`), drawn from `conn`'s signals (`servers`, `probes`, `can`),
+so that the section follows the data in place, the focus and the elements
+staying, and no module draws it again (`fillFacts` no longer does).
 Its ids, classes, texts and order are those `fillLogin` drew: `.server-session`
 with Sign out, `.server-login-kept` with Forget login and the bound, unbound
 or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
@@ -5211,6 +5210,19 @@ or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
 Its buttons call the logic as before (`signOut`, `turnOff`, `storeLogin`,
 `showInProfile`) with the element, which the logic turns while it works; the part
 sets only whether it is off and its title.
+A server's settings panel is one part since Block 27 (`settingspanel.tsx`,
+`MassimoParts.settingsPanel`): its head, the tabs and Connection's form
+(`connection.tsx`), the Login section and Info (`infosection.tsx`),
+drawn from `conn`'s signals into the element `settings.ts` makes
+(`settingsPanel`), which gives the handle of Connection's form (`conn.form`);
+`destroy` takes the whole panel off, the Login section's line let go of with it.
+Where the hand-drawn code drew an element anew the part does,
+by a key from the same inputs
+(Info's boxes by their key, as `box.dataset.key` did, Login's section by its key),
+and where it kept one it keeps it.
+Info's fact lists are the shared `KvList`
+(`factList` of `infosection.tsx` makes its facts,
+which `MassimoParts.facts` uses too, for the link's body).
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
 Android tests read by name are on `window`, each at the end of its module and
@@ -5246,9 +5258,10 @@ and a listener of the stack, which the page's Back reads
 (the web page registers `closeTop` too, AP AppPages v1.4, Block 15: the app's
 Back on a server's page runs `MassimoParts.closeTop()` in the page shown,
 which answers `true` for a held box and leaves it open); and
-`connection` (AP AppPages v1.1, Block 8), a server's settings' tabs and
-Connection's form, drawn by `Tabs`, `TextField`, `Select`, `Switch` and
-`FormFooter` with a `useDraft` of each field (`ui/src/connect/connection.tsx`,
+`settingsPanel` (AP AppPages v1.1, Block 8; v2.1, Block 27), a server's settings
+panel: its head, tabs and Connection's form, drawn by `Tabs`, `TextField`, `Select`,
+`Switch` and `FormFooter` with a `useDraft` of each field (`ui/src/connect/connection.tsx`),
+the Login section and Info (`ui/src/connect/settingspanel.tsx`,
 docs/app.md, "A server's settings"); `toast`, the messages at the page's
 foot (`shared/toast.ts`, "Toasts"); `result`, the line of an element of the
 page that its script owns, as `showResult` hands it over (`shared/result.tsx`

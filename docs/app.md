@@ -199,8 +199,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
     the tabs and the form are drawn by the shared parts
-    (`MassimoParts.connection` of `ui/src/connect/connection.tsx`, AP AppPages v1.1,
-    Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
+    (`ui/src/connect/connection.tsx`, AP AppPages v1.1, Block 8: `Tabs`,
+    `TextField`, `Select`, `Switch`, `FormFooter`; the panel part, below),
     each field a draft of what is kept (`useDraft`): a field the user has not
     changed takes what is kept where it changed meanwhile (a name discovery
     heard, a LAN address found again), no change of the user's; a field the
@@ -267,8 +267,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     while a key or a session is left there;
   - **Info**, no form, in parts, each under its heading (AP MobileApp v1.7,
     D163-A; the Certificate section before it), their facts drawn by the
-    shared list `KvList` through `MassimoParts.facts` of the apps' bundle
-    (AP AppPages, Block 9), each value in an element of its class
+    shared list `KvList` (Info is a part, `ui/src/connect/infosection.tsx`,
+    AP AppPages v2.1, Block 27), each value in an element of its class
     (`.server-version`, `.server-node`, `.cert-subject`, `.cert-fp`, …):
     - **Server**:
       the version the last probe found the server at (the probe's `version`),
@@ -533,12 +533,17 @@ the questions are asked from.
 
 ### A server's settings
 
-`MassimoParts.connection(host, options)`
-(AP AppPages v1.1, Block 8; `ui/src/connect/connection.tsx`)
-draws a server's settings' row of tabs and Connection's form into `host`,
-an element the page's modules made and put in the panel
-with its head, Login and Info:
+`MassimoParts.settingsPanel(host, options)`
+(AP AppPages v2.1, Block 27; `ui/src/connect/settingspanel.tsx`)
+draws a server's settings panel into `host`, the panel's element
+(`div.panel.server-panel`, which the page makes with its focus and its
+`aria-label`), and gives the handle of Connection's form (`conn.form`).
+The panel is one part, drawn from the page's model (`servers`, `probes`),
+so that it follows the server as it changes:
 
+- **the head**, `.server-panel-head`, with the server's name
+  (`.server-panel-title`) and the labelled ✕ (`.server-close`), which closes the
+  panel as Back does;
 - **the tabs** are `Tabs`: the classes `page-link server-tab`, `current` for
   the one shown, `data-tab`, the ids `server-tab-<n>-<key>` and the
   `aria-controls` of their section; Connection's carries the "changed here"
@@ -549,22 +554,45 @@ with its head, Login and Info:
   `.server-connection`: `TextField`s for the name and the two addresses, a
   `Switch` for Open at start and one for notifications where the app has push,
   a `Select` for when the fingerprint is asked, the line `.server-msg`,
-  `FormFooter` with Cancel and Save;
-- **the options** are `kept` (what the app keeps now), `asks`, `push`, `n`
-  (the panel's number), `tab` (the tab shown first: the panel opens at a tab
-  given, the way in of a row's menu), `pick(key)`, `save()`;
+  `FormFooter` with Cancel and Save (`connection.tsx`, AP AppPages v1.1, Block 8);
+  above the form the take-on of another server (`.server-take-on-host`, while
+  one answers at the server's addresses and the app can take it on);
+- **Login** and **Info**, below;
+- **the options** are Connection's (`kept`, what the app keeps now; `asks`;
+  `push`; `n`, the panel's number; `tab`, the tab shown first: the panel opens
+  at a tab given, the way in of a row's menu; `pick(key)`; `save()`) and the
+  panel's: `id` (the server's), `take(typed, taken)` and `close()`;
 - **the handle** it returns has `kept(k)` (the app keeps these now: a field not
   changed follows them), `differs()`, `values()` (the fields, the texts
-  trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
+  trimmed), `say(text, ok)`, `show(key)` (the tab and section shown: the part
+  hides and shows the sections as it draws), `left(on)` and `destroy()`, which
+  takes the whole panel off the element.
+
+The part draws again what the hand-drawn panel drew again, and keeps what it
+kept: Info's Server, Certificate and link boxes are drawn anew only where their
+key changes (the same keys: the answer, the id, the versions, the certificate;
+the link's address and session), a Certificate waiting for a probe keeps what
+was drawn, the link's fold asks the server as it opens, once, until the server
+has answered; the take-on's form stays while another server answers, with what
+is typed in it; the head, tabs, sections and Connection's fields stay as long
+as the panel does, a field being typed in keeping its value, caret and focus
+across a probe.
 
 The Login section is a part too (AP AppPages v2.1, Block 26;
-`ui/src/connect/loginsection.tsx`): the panel mounts it into the section's
-`.server-facts` by element, and it is drawn from the page's model (`servers`,
+`ui/src/connect/loginsection.tsx`), which the panel part draws into the
+section's `.server-facts`; it is drawn from the page's model (`servers`,
 `probes`, `can`), so that it follows the server as it changes, with the same
 classes and texts: `.server-session` and Sign out, `.server-login-kept` and
 Forget login, Store login, the clock note, `.server-key-left` with
-`.server-key-show`, `.server-session-left`.
-The page's modules (`settings.ts`) keep the panel's head and the section of Info.
+`.server-key-show`, `.server-session-left`; the section's line `.server-msg`
+is the part's, written by `showResult` and let go of with the panel.
+Info is the part `ui/src/connect/infosection.tsx` (Block 27): the Server's facts
+(`.server-node-facts`), the Certificate (`.server-certificate`, with `.cert-ca`),
+and the link's fold (`.server-app-link`), their lists the shared `KvList`.
+The page's modules (`settings.ts`) keep the logic: opening and closing the
+panel (`toggleSettings`, `showSection`), saving (`saveSettings`, which takes the
+draft through the handle), what the form is told of what is kept (`fillFacts`),
+the take-on (`takeOn`) and the link asked of the server (`askAppLink`).
 
 ### A server's row
 

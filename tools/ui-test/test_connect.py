@@ -2135,6 +2135,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
         for lang in LANGUAGES:
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                           "showSection(conn.panel, 'login'); }", lang)
+            section_shown(page, "login")
             panel = row(page, "Office").locator(".server-panel")
             panel.wait_for(state="visible")
             assert panel.locator(".server-session").inner_text().startswith(page_text(page, "connect.sessionDown", name="bob")), f"in {lang}"
@@ -2143,6 +2144,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
             assert not cut, f"cut or out of the window in {lang}: {cut}"
         page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                       "showSection(conn.panel, 'login'); }")
+        section_shown(page, "login")
         panel = row(page, "Office").locator(".server-panel")
         panel.wait_for(state="visible")
 
@@ -2254,6 +2256,7 @@ def test_connect_certificate(new_context, case, watch, guard):
         for lang in LANGUAGES:
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                           "showSection(conn.panel, 'info'); }", lang)
+            section_shown(page, "info")
             row(page, "Home").locator(".server-certificate .cert-fp").wait_for(state="visible")
             cut = page.evaluate(FITS, ".server-panel .server-certificate, .server-panel .server-certificate *")
             assert not cut, f"cut or out of the window in {lang}: {cut}"
@@ -2297,6 +2300,13 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certPlain"), "plain HTTP while the probe runs"
 
 
+def section_shown(page, key):
+    """Waits for the open settings' section key to be the one shown. showSection
+    only tells the panel, the part of settingspanel.tsx (AP AppPages v2.1, Block
+    27), which hides and shows the sections as it draws, a microtask later."""
+    page.wait_for_function("(key) => !!conn.panel && !!conn.panel.querySelector(`.server-section[data-section=\"${key}\"]:not(.hidden)`)", arg=key)
+
+
 def fits_in_every_language(page, name, section, shown, where):
     """At 390 px: the open settings of the server name, drawn anew in each
     of the six languages with the section shown, show shown, and nothing of
@@ -2305,11 +2315,13 @@ def fits_in_every_language(page, name, section, shown, where):
     for lang in LANGUAGES:
         page.evaluate("async ([l, key]) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                       "showSection(conn.panel, key); }", [lang, section])
+        section_shown(page, section)
         row(page, name).locator(shown).wait_for(state="visible")
         cut = page.evaluate(FITS, where)
         assert not cut, f"cut or out of the window in {lang}: {cut}"
     page.evaluate("async (key) => { await setLanguage('auto'); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
                   "showSection(conn.panel, key); }", section)
+    section_shown(page, section)
     row(page, name).locator(shown).wait_for(state="visible")
 
 

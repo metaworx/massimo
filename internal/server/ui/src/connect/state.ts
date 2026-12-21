@@ -66,7 +66,7 @@ export const conn: Conn = {
   open: null, // the id of the server whose settings are open
   opening: false, // a server being opened, its prompt perhaps shown (openServer)
   panel: null, // their form
-  form: null, // its tabs and Connection's form, which MassimoParts.connection draws (ui/src/connect/connection.tsx)
+  form: null, // its tabs and Connection's form, which MassimoParts.settingsPanel draws (ui/src/connect/settingspanel.tsx)
   panels: [], // the panels open, "settings" for a server's (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   version: "", // the app's version, as about() said (the ☰'s first row), "" for none

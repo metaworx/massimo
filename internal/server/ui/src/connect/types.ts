@@ -17,7 +17,8 @@ import type { CodeGiven } from "../shared/host";
 import type { Kind } from "../shared/question";
 import type { Passed, Step } from "../shared/second";
 import type { ToastHandle } from "../shared/toast";
-import type { ConnectionHandle, ConnectionOptions } from "./connection";
+import type { ConnectionHandle } from "./connection";
+import type { PanelOptions } from "./settingspanel";
 import type { ListMenuActions, ListMenuHandle } from "./listmenu";
 import type { ServerHeadActions, ServerHeadHandle } from "./serverhead";
 
@@ -352,7 +353,7 @@ export interface Conn {
   opening: boolean;
   /** Their form. */
   panel: HTMLElement | null;
-  /** Its tabs and Connection's form, which MassimoParts.connection draws (connection.tsx). */
+  /** Its tabs and Connection's form, which MassimoParts.settingsPanel draws (settingspanel.tsx, connection.tsx). */
   form: ConnectionHandle | null;
   /** The panels open, "settings" for a server's (closeTop). */
   panels: string[];
@@ -436,7 +437,7 @@ export interface InfoFact {
 declare module "../index" {
   interface MassimoParts {
     serverHead: (host: HTMLElement, actions: ServerHeadActions) => ServerHeadHandle;
-    connection: (host: HTMLElement, o: ConnectionOptions) => ConnectionHandle;
+    settingsPanel: (host: HTMLElement, o: PanelOptions) => ConnectionHandle;
     confirm: (from: HTMLElement, q: Confirmation) => void;
     takeOn: (host: HTMLElement, p: TakeOnArgs | null) => void;
     facts: (host: HTMLElement, rows: InfoFact[]) => void;

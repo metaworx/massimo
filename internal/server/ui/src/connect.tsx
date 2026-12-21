@@ -26,6 +26,9 @@
  * components.js, then this bundle, without app.js; the page starts (init of src/connect/start.ts) as the document is
  * read, DOMContentLoaded.
  *
+ * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, drawn from
+ * conn's signals into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
+ *
  * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
  * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
  *
@@ -34,8 +37,8 @@
  * "A confirmation on the connect page", and the Info bullet of a server's settings), and the boxes open as
  * MassimoParts.open (their count), closeTop and watch, which Back reads (docs/app.md, "Back"), MassimoParts.takeOn,
  * the form of the take-on of another server, the shared TypedConfirm (AP AppPages v1.1, Block 7; docs/app.md), the
- * list's row of page links as MassimoParts.pageLinks (Block 11), the server settings' tabs and Connection's form as
- * MassimoParts.connection (src/connect/connection.tsx, Block 8), the password's dialog as
+ * list's row of page links as MassimoParts.pageLinks (Block 11), a server's settings panel, its tabs, Connection's form,
+ * Login and Info, as MassimoParts.settingsPanel (src/connect/settingspanel.tsx, Blocks 8, 26 and 27), the password's dialog as
  * MassimoParts.askPassword(params, host), the host the page's own (Block 5), the dialog's eye as
  * MassimoParts.reveal(on) (Block 18), and the list's ☰ as MassimoParts.menu (src/connect/listmenu.tsx, Block 6), and a
  * server's row, its head and ⋯, as MassimoParts.serverHead (src/connect/serverhead.tsx, Blocks 12 and 14), and the
@@ -67,7 +70,6 @@ import "./connect/add";
 import "./connect/addresses";
 import "./connect/app";
 import "./connect/back";
-import "./connect/connection";
 import "./connect/core";
 import "./connect/fragment";
 import "./connect/found";
@@ -84,15 +86,15 @@ import "./connect/probe";
 import "./connect/remove";
 import "./connect/sheets";
 import "./connect/serverhead";
+import "./connect/settingspanel";
 import "./connect/settings";
 import "./connect/signout";
 import "./connect/state";
 import "./connect/trust";
+import { factList } from "./connect/infosection";
 import { init } from "./connect/start";
 import type { Confirmation, InfoFact, LinksHandle, TakeOnArgs } from "./connect/types";
-import { Copy } from "./shared/copy";
-import { Fingerprint } from "./shared/fingerprint";
-import { type Fact, KvList } from "./shared/kv";
+import { KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
 import { reveal } from "./shared/password";
@@ -229,16 +231,9 @@ function mountPageLinks(box: HTMLElement, onPick: (view: string) => void): Links
   return { show: (current, settings) => { state.value = { current, settings }; } };
 }
 
-/** facts draws Info's facts into the element host of the page (a list of KvList), again in place at each call. */
+/** facts draws Info's facts into the element host of the page (a list of KvList, as the Info part's, infosection.tsx), again in place at each call. */
 function facts(host: HTMLElement, rows: InfoFact[]): void {
-  const list: Fact[] = rows.map((r) => [
-    r.name,
-    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} />
-      : r.copy ? <Copy text={r.value} cls={"mono " + r.copy.cls} icon /> : r.value,
-    r.mono,
-    r.cls,
-  ]);
-  render(<KvList facts={list} />, host);
+  render(<KvList facts={factList(rows)} />, host);
 }
 
 register("confirm", confirm);

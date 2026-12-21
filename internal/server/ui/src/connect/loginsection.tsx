@@ -9,8 +9,8 @@
  * kept there with Forget login (or Store login where the app holds a session and keeps none), the clock note, each key and
  * each session of the phone's left valid there, and a line where there is none of these. It is drawn from conn's signals
  * (servers, probes, can), so that it follows them without a call from renderServers; what else it reads is plain: conn.bridge
- * (can("keep")) and the language (t()), fixed after init or changed with a reload, and is mounted by the panel into the
- * section's .server-facts (mountLogin), by element, as the panel is built per server. As fillLogin drew the section anew
+ * (can("keep")) and the language (t()), fixed after init or changed with a reload, and is drawn by the settings panel
+ * (settingspanel.tsx, AP AppPages v2.1, Block 27) into the section's .server-facts, as the panel is built per server. As fillLogin drew the section anew
  * where its key changed (session, login, key, Store login, down, keys and sessions left, bind, clock), so does the part (Content,
  * keyed so); otherwise it follows the data in place, the focus and the elements staying.
  * Its buttons call the logic as they did: signOut and turnOff (signout.ts), storeLogin and showInProfile (login.ts).
@@ -18,7 +18,6 @@
  * the part sets only whether it is off (setOff, which a busy button keeps turning) and its title.
  */
 
-import { render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { plainHTTP } from "./addresses";
 import { shownDown } from "./list";
@@ -72,7 +71,7 @@ function Act({ cls, label, aria, title, off, run }: {
  * has no strong biometric enrolled (conn.can) and at an address of plain HTTP, the home network's included, where the app
  * makes and sends no key (D36-A, D27-A), its title saying what it does where it is on.
  */
-function LoginSection({ o }: { o: LoginOptions }) {
+export function LoginSection({ o }: { o: LoginOptions }) {
   const s = serverById(o.id);
   const p = (s && conn.probes[s.id]) || {};
   // a refused key left has no line (AP MobileApp, D142-A): the app cannot tell whether it lives
@@ -169,14 +168,4 @@ function Content({ o, s, v }: { o: LoginOptions; s: Server; v: Lines }) {
       {none && <p class="muted server-fact server-login-none">{t("connect.loginNone")}</p>}
     </>
   );
-}
-
-/** mountLogin draws the section into a panel's .server-facts, drawn from then on by conn's signals. */
-export function mountLogin(facts: HTMLElement, o: LoginOptions) {
-  render(<LoginSection o={o} />, facts);
-}
-
-/** unmountLogin takes the section off the panel's .server-facts, which runs no more when the panel goes. */
-export function unmountLogin(facts: HTMLElement) {
-  render(null, facts);
 }
