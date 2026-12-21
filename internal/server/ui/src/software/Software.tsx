@@ -26,6 +26,7 @@ import type { Setting, UpdateEntry, UpdateInfo, UpdateStatus } from "../api";
 import { StateLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Field, Select } from "../shared/field";
+import { GroupTitle } from "../shared/grouptitle";
 import { BusyButton, busyProps, Question, useAsk, useSetAtOnce } from "../shared/question";
 import { fmtServerClock } from "../shared/time";
 import { update } from "../shared/update";
@@ -325,7 +326,7 @@ export function Software() {
         </p>
         <StateLine id="update-helper" text={said ? said() : u ? startLine(u) : ""} cls="muted small" kept />
         <div id="update-history" class={"update-history" + hid(!history.length)}>
-          <h4>{t("update.history")}</h4>
+          <GroupTitle title={t("update.history")} />
           <ul id="update-history-list">{history.slice(0, 3).map((e, i) => <li key={i}>{historyLine(e, i === 0)}</li>)}</ul>
         </div>
         <div class="actions">

@@ -826,7 +826,7 @@ hence `failed_checks_forgotten`.
   and, for a guest's page with no column,
   flush right in the row without a tint (AP Dropdowns v1.3, D27-B).
 - `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
-  each title of a section inside a card is an `h3.group-title` of one size,
+  each title of a section inside a card is an `h4.group-title` of one size,
   weight and colour, in My profile (Sessions and keys, Linked accounts),
   a user's panel, an integration's user, Notifications,
   My settings' Appearance (its title alone in the first cell, its ⋯ in the column's cell),

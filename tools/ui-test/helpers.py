@@ -2686,6 +2686,90 @@ def lacking_tooltip(page, where):
     return seen, wrong
 
 
+# The headings the page shows now, in the order of the page, each with the
+# level its element has, the kind of title it is by the model of the
+# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# and, for a caption, whether it stands inside a group (a box of groupBoxes),
+# and its look as the style gives it (font size, weight and the line above):
+# the product's name (h1, the header's), a page's title (h2: the page bar's,
+# Rooms' own, the log's and the app's Servers'), a card's (the head of a
+# section card, a tile's, the app's Add page), a group's (.group-title), a
+# caption (.caption), a title of a dialog, the box of the messages' help
+# and what a dialog's steps title, whose outline is its own, or the name of
+# a panel or of the scheme editor, which stay what they are; anything else
+# is "none". A heading that is not drawn (display, visibility, a closed
+# fold, a hidden ancestor) is left out, one that only a screen reader meets
+# is not. The outlines: the page's, and each open dialog's apart.
+HEADINGS = """(groupBoxes) => {
+  const H = 'h1, h2, h3, h4, h5, h6';
+  const PAGE = '.page-bar > *, .page-bar .page-title > *, #rooms-title, #logview > .tile-head > *, #servers > .tile-head > *';
+  const CARD = '.section-head > *, .tile-head > *, .tile-head button > *, #add .connect-sub, #cube-page-body > .cube-page-name';
+  const OWN = '.server-panel-title, #scheme-editor-title';
+  const kindOf = (h) => {
+    if (h.matches('.group-title')) return 'group';
+    if (h.matches('.caption')) return 'caption';
+    if (h.closest('dialog, [role="dialog"]')) return 'dialog';
+    if (h.matches('.brand-name')) return 'product';
+    if (h.matches(PAGE)) return 'page';
+    if (h.matches(CARD)) return 'card';
+    if (h.matches(OWN)) return 'own';
+    return 'none';
+  };
+  const out = [];
+  for (const h of document.querySelectorAll(H)) {
+    if (!h.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }) || h.closest('[hidden], .hidden')) continue;
+    const dlg = h.closest('dialog, [role="dialog"]');
+    const cs = getComputedStyle(h);
+    out.push({
+      tag: h.tagName.toLowerCase(), level: Number(h.tagName[1]), kind: kindOf(h), text: (h.querySelector('.group-title-text') || h).textContent.trim().slice(0, 40),
+      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
+      outline: dlg ? (dlg.id || dlg.className || 'dialog') : 'page',
+    });
+  }
+  return out;
+}"""
+
+# The level each kind of title has by the model of the headers.
+HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4}
+
+
+def heading_levels(page, where, group_boxes=(".repair-box",)):
+    """The headings the page shows now (HEADINGS) as (what it saw, what is
+    wrong with each), the one walk of the headers' levels (AP UiCleanup,
+    Block 8): the product's name is an h1, a page's title an h2, a card's
+    an h3, a group's an h4 and a caption an h4, or an h5 inside a group
+    (a box of group_boxes, where a GroupTitle heads it); a heading that is
+    none of these, a dialog's, a panel's and the scheme editor's aside,
+    has no level of the model; and, in each outline (the page's, a
+    dialog's), a level falls by any steps and rises by one at most, so
+    that none is skipped, the page's outline starting at its h1. where
+    names the page's state in each line of the second list; the first has
+    a dict for each heading seen: its kind, tag, level, text and look
+    (font size, weight and the width of the line above), for a test that
+    compares the looks of a kind."""
+    seen, wrong = [], []
+    last = {}
+    for h in page.evaluate(HEADINGS, list(group_boxes)):
+        said = f'{h["tag"]} "{h["text"]}"'
+        seen.append({"kind": h["kind"], "tag": h["tag"], "level": h["level"], "text": h["text"], "look": tuple(h["look"])})
+        want = HEADING_LEVEL.get(h["kind"])
+        if h["kind"] == "caption":
+            want = 5 if h["grouped"] else 4
+            if h["level"] != want:
+                wrong.append(f'{where}: a caption is an h{want} {"inside" if h["grouped"] else "outside"} a group, not an {h["tag"]}: {said}')
+        elif h["kind"] == "none":
+            wrong.append(f"{where}: a heading of no level of the model: {said} ({h['outline']})")
+        elif want is not None and h["level"] != want:
+            wrong.append(f'{where}: a {h["kind"]} title is an h{want}, not an {h["tag"]}: {said}')
+        before = last.get(h["outline"])
+        if before is None and h["outline"] == "page" and h["level"] != 1:
+            wrong.append(f"{where}: the page's first heading is an h1, not {said}")
+        elif before is not None and h["level"] > before + 1:
+            wrong.append(f"{where}: a level skipped in {h['outline']}: {said} after an h{before}")
+        last[h["outline"]] = h["level"]
+    return seen, wrong
+
+
 def tooltip(page):
     """The page's tooltip while it shows (TOOLTIP), None while it does
     not."""
