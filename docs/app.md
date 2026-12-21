@@ -83,8 +83,9 @@ What the page shows:
   its title saying why (AP MobileApp, F33), "Notify me on this phone" (`push`,
   where the app has push), Cancel and Save (which closes these settings when
   it is done, and not those of another server opened meanwhile, whose Open at
-  start it brings up to date unless the switch was turned meanwhile), and under
-  them, after a rule,
+  start it brings up to date unless the switch was turned meanwhile; a Save
+  that fails says so on the panel's line, and in the toast, naming the server,
+  where the panel has closed meanwhile), and under them, after a rule,
   **Remove server** on a line of its own (F34), with a line saying what it does:
   the server leaves the list,
   and where it answers the phone is signed out there first,

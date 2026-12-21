@@ -579,6 +579,14 @@ async function saveSettings(id, form, f) {
       }
     });
   } catch (e) {
+    // on the panel's line while the panel is the open one; else, where it
+    // closed meanwhile (Cancel, or other settings opened), in the toast, which
+    // names the server, as the page says a failure (AP AppPages v2.2, Block
+    // 32, D46-A)
+    if (conn.panel !== form) {
+      const of = s.name || hostOf(s.lan || s.remote);
+      return say(t("connect.saveFailedOf", { name: of, error: e.message }), { bad: true });
+    }
     return showResult(f.msg, t("connect.saveFailed", { error: e.message }), false);
   }
   // Only the settings this save was made for close: those of another server

@@ -2085,6 +2085,7 @@
   "connect.noAddress": "Serwer potrzebuje co najmniej jednego adresu.",
   "connect.saved": "Zapisano {name}.",
   "connect.saveFailed": "Nie zapisano: {error}",
+  "connect.saveFailedOf": "Nie zapisano {name}: {error}",
   "connect.remove": "Usuń",
   "connect.removeServer": "Usuń serwer",
   "connect.removeHint": "Serwer znika z tej listy; jeśli odpowiada, ten telefon zostaje tam najpierw wylogowany.",

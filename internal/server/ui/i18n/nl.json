@@ -2019,6 +2019,7 @@
   "connect.noAddress": "Een server heeft minstens één adres nodig.",
   "connect.saved": "{name} opgeslagen.",
   "connect.saveFailed": "Niet opgeslagen: {error}",
+  "connect.saveFailedOf": "{name} niet opgeslagen: {error}",
   "connect.remove": "Verwijderen",
   "connect.removeServer": "Server verwijderen",
   "connect.removeHint": "De server verdwijnt uit deze lijst; als hij antwoordt, wordt deze telefoon daar eerst afgemeld.",

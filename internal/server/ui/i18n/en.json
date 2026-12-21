@@ -2018,6 +2018,7 @@
   "connect.noAddress": "A server needs at least one address.",
   "connect.saved": "{name} saved.",
   "connect.saveFailed": "Not saved: {error}",
+  "connect.saveFailedOf": "{name} not saved: {error}",
   "connect.remove": "Remove",
   "connect.removeServer": "Remove server",
   "connect.removeHint": "The server leaves this list; where it answers, this phone is signed out there first.",

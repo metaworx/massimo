@@ -2020,6 +2020,7 @@
   "connect.noAddress": "Un server ha bisogno di almeno un indirizzo.",
   "connect.saved": "{name} salvato.",
   "connect.saveFailed": "Non salvato: {error}",
+  "connect.saveFailedOf": "{name} non salvato: {error}",
   "connect.remove": "Rimuovi",
   "connect.removeServer": "Rimuovi il server",
   "connect.removeHint": "Il server lascia questo elenco; se risponde, questo telefono vi viene prima disconnesso.",

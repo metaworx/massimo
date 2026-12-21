@@ -2018,6 +2018,7 @@
   "connect.noAddress": "Ein Server braucht mindestens eine Adresse.",
   "connect.saved": "{name} gespeichert.",
   "connect.saveFailed": "Nicht gespeichert: {error}",
+  "connect.saveFailedOf": "{name} nicht gespeichert: {error}",
   "connect.remove": "Entfernen",
   "connect.removeServer": "Server entfernen",
   "connect.removeHint": "Der Server wird aus dieser Liste entfernt; antwortet er, wird dieses Telefon dort zuerst abgemeldet.",

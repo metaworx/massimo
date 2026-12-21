@@ -658,6 +658,47 @@ def test_connect_slow_remove_keeps_another_panel(new_context, case, watch, guard
     assert page.evaluate("conn.open") is None and page.evaluate("conn.panel") is None, "its own settings close"
 
 
+def test_connect_failed_save_is_said_where_its_panel_closed(new_context, case, watch, guard):
+    """A Save that fails says so on its panel's line while the panel is the
+    open one, and in the toast where another server's settings were opened
+    meanwhile (AP AppPages v2.2, Block 32, D46-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True, "saveError": "no room"}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    line = home.locator(".server-panel .server-msg")
+    line.wait_for(state="visible")
+    assert "no room" in line.inner_text(), f"on the panel's line: {line.inner_text()!r}"
+    assert toast_gone(page), "and not in the toast"
+    # its panel closed meanwhile: the toast says it
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 2", 3)
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "no room", bad=True)
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    # and where its panel was closed by Cancel, nothing else opened
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for(state="detached")
+    home.locator(".server-cog").click()
+    home.locator(".server-panel button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 3", 3)
+    close_toast(page)
+    home.locator(".server-cog").click()
+    home.locator(".server-panel").wait_for(state="detached")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home", bad=True)
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

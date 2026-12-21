@@ -44,6 +44,8 @@
 //   holdRemove true: remove() applies at once but answers only once the test
 //            calls window.__fakeBridge.answerRemove() (the last held call)
 //            (AP AppPages v2.2, Block 32)
+//   saveError a message: save() rejects with it where it answers (held
+//            with holdSave) and applies nothing (AP AppPages v2.2, Block 32)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -255,9 +257,10 @@
   let seq = 0;
   // saved answers a save, at once or, with holdSave, when the test says
   const saved = (s) => {
-    if (!cfg.holdSave) return later(s);
-    return new Promise((resolve) => {
-      rec.answerSave = () => resolve(copy(s));
+    const answer = () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s)));
+    if (!cfg.holdSave) return later(null).then(answer);
+    return new Promise((resolve, reject) => {
+      rec.answerSave = () => answer().then(resolve, reject);
     });
   };
   // signingOut answers a sign-out and applies it when it answers: 30 ms after the call or, with holdSignOut, when the test
@@ -279,6 +282,7 @@
     save(input) {
       call("save", input);
       const s = copy(input);
+      if (cfg.saveError) return saved(null);
       const old = server(s.id);
       s.start = s.start === true || (!old && rec.servers.length === 0);
       if (s.start) for (const x of rec.servers) x.start = false;
