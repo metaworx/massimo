@@ -27,6 +27,8 @@ page error, and on a console error on the connect page, which sends
 nothing to the server."""
 import json
 import re
+import struct
+import zlib
 
 import pytest
 
@@ -1554,6 +1556,289 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "the certificate, and with it the CA, pinned for the server added"
     assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1
     assert page.locator("#add-address").input_value() == ""
+
+
+SELFSIGNED = "https://192.168.1.14:8443/"
+SELFSIGNED2 = "https://192.168.1.15:8443/"
+
+
+def sheet_queue_config():
+    """A page with a self-signed address (its trust sheet) and a link's box."""
+    return {"servers": [], "answers": {LINK_LAN: a_box(), SELFSIGNED: {"node": NODE3, "fingerprint": FP2, "self_signed": True}},
+            "links": {LINK: a_link(name="First")}}
+
+
+def waiting_frames(page, dialog="fp"):
+    """How many frames show behind the open sheet of that dialog."""
+    return page.evaluate(f"document.querySelectorAll('#{dialog}-wait .toast-strip.on').length")
+
+
+def pixel_at(page, x, y):
+    """The colour (r, g, b) the page paints at the point (x, y) of the window: a screenshot of that pixel."""
+    png = page.screenshot(clip={"x": round(x), "y": round(y), "width": 1, "height": 1})
+    pos, idat, ctype = 8, b"", 2
+    while pos < len(png):
+        (n,) = struct.unpack(">I", png[pos:pos + 4])
+        kind, data = png[pos + 4:pos + 8], png[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            ctype = data[9]
+        elif kind == b"IDAT":
+            idat += data
+        pos += 12 + n
+    assert ctype in (2, 6), f"an RGB or RGBA screenshot, not colour type {ctype}"
+    raw = zlib.decompress(idat)
+    return tuple(raw[1:4])  # the first pixel of a row is as it is whatever the row's filter
+
+
+def assert_frames_peek_out(page, dialog="fp"):
+    """The sheet's card, in the flow of the dialog, lies opaque over the
+    frames, which show only above it and to its right, in the dialog's
+    padding, and nothing of them is painted over the sheet's content: the
+    pixel at each block's height, where the frames' left marks would run, is
+    the card's colour."""
+    geo = page.evaluate(f"""() => {{
+        const r = (e) => {{ const b = e.getBoundingClientRect(); return {{l: b.left, t: b.top, r: b.right, b: b.bottom}}; }};
+        const card = document.querySelector('#{dialog}-dialog .sheet-card');
+        const dlg = document.getElementById('{dialog}-dialog');
+        const shown = (e) => e.offsetParent && e.getBoundingClientRect().height > 0;
+        return {{card: r(card), bg: getComputedStyle(card).backgroundColor, dlg: r(dlg), vh: innerHeight,
+                 strips: [...document.querySelectorAll('#{dialog}-wait .toast-strip.on')].map(r),
+                 blocks: [...card.querySelectorAll('h3, p, ul, .fp-row, .actions, .sheet-wait-line')].filter(shown).map(r)}};
+    }}""")
+    card = geo["card"]
+    assert re.fullmatch(r"rgb\(\d+, \d+, \d+\)", geo["bg"]), f"the card is opaque: {geo['bg']}"
+    colour = tuple(int(v) for v in re.findall(r"\d+", geo["bg"]))
+    assert geo["strips"], "a frame shows"
+    for st in geo["strips"]:
+        assert st["t"] < card["t"] and st["r"] > card["r"], f"the frame peeks out above and to the right: {st} {card}"
+        assert st["l"] >= card["l"] and st["b"] <= card["b"], f"nothing of it beside or under the card: {st} {card}"
+        assert st["t"] >= card["t"] - 13 and st["r"] <= card["r"] + 13, "no further out than the dialog's 12 px of room, which clips what lies outside it"
+    assert geo["blocks"], "the sheet has content"
+    for blk in geo["blocks"]:
+        assert blk["l"] >= card["l"] and blk["r"] <= card["r"] and blk["t"] >= card["t"] and blk["b"] <= card["b"], f"the content lies on the card: {blk} {card}"
+        mid = (blk["t"] + blk["b"]) / 2
+        if geo["dlg"]["t"] + 2 < mid < geo["dlg"]["b"] - 2 and 0 <= mid < geo["vh"]:  # what the dialog shows of a sheet that scrolls
+            for dx in (9, 15):  # the near and the far frame's left mark, were they painted over the card
+                assert pixel_at(page, card["l"] + dx, mid) == colour, f"the card's colour, no frame over the content, at {dx}, {mid}"
+
+
+def sheet_extent(page):
+    """The trust sheet's measures: the dialog's height, its content's (the card's blocks but the line's host), the line's block (margin and height) and a text line's height."""
+    return page.evaluate("""() => {
+        const card = document.querySelector('#fp-dialog .sheet-card');
+        const host = document.getElementById('fp-wait');
+        const line = host.querySelector('.sheet-wait-line');
+        const blocks = [...card.children].filter((e) => e !== host);
+        return {dialog: document.getElementById('fp-dialog').getBoundingClientRect().height,
+                content: blocks.reduce((h, e) => h + e.getBoundingClientRect().height, 0),
+                line: host.getBoundingClientRect().height + parseFloat(getComputedStyle(line).marginTop),
+                lineHeight: parseFloat(getComputedStyle(document.getElementById('fp-text')).lineHeight) || 24};
+    }""")
+
+
+def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch, guard):
+    """One sheet is open at a time (AP AppPages v2.2, Block 33): a link that
+    comes in while the trust sheet is open waits behind it, which shows a
+    frame, its steps outside the sheet's face, and a line that says so, a
+    polite status; the trust sheet's Cancel opens the link's sheet at once,
+    the line gone, and both flows settle: the trust one with its refusal,
+    the link's with Add."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    fp, link = page.locator("#fp-dialog"), page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    line = page.locator("#fp-wait .sheet-wait-line")
+    assert waiting_frames(page) == 0 and line.inner_text() == "", "nothing waits yet"
+    assert line.get_attribute("role") == "status", "the status is in the tree while it is empty"
+    before = sheet_extent(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5), "a frame behind the sheet"
+    assert line.inner_text() == page_text(page, "connect.sheetWaits.one"), line.inner_text()
+    assert page.locator("#fp-wait .toast-shadow").get_attribute("aria-hidden") == "true", "the frames are not read"
+    assert not link.is_visible() and not page.evaluate("document.getElementById('link-dialog').open"), "one sheet at a time"
+    assert page.evaluate("document.querySelectorAll('dialog[open]').length") == 1
+    assert_frames_peek_out(page)
+    after = sheet_extent(page)
+    assert after["dialog"] - before["dialog"] == pytest.approx(12 + after["line"] + after["content"] - before["content"], abs=2), \
+        f"the sheet grows by the frames' 12 px above, the line's block under the buttons and the change of its own text: {before} {after}"
+    assert 0 <= after["content"] - before["content"] <= 2 * after["lineHeight"] + 1, \
+        "the text takes at most two lines more: where the dialog cannot widen (a phone), its column is 12 px narrower"
+    assert_axe(page, "the sheet with another waiting")
+    page.locator("#fp-cancel").click()
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "Second"
+    assert not fp.is_visible()
+    assert waiting_frames(page) == 0 and line.inner_text() == "", "the line goes with what waited"
+    assert waiting_frames(page, "link") == 0, "nothing waits behind the link's sheet"
+    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)  # the trust flow settled: refused
+    page.locator("#link-add").click()  # the link's flow settles too
+    wait_toast(page, "Second")
+    assert bridge_calls(page, "save")[-1][1]["name"] == "Second"
+
+
+def test_connect_two_links_in_a_row_wait_in_order(new_context, case, watch, guard):
+    """A link typed and one an intent carries, the second coming while the
+    first's sheet is open: the second waits and shows its own name once the
+    first is answered, in the order asked; neither flow stays stuck, and the
+    page is shown the first page only at the second's turn."""
+    config = dict(sheet_queue_config(), servers=[server("s1", "Home", NODE1, lan=HOME_LAN)])
+    config["answers"][HOME_LAN] = {"node": NODE1}
+    page = open_connect(new_context, guard, watch, config)
+    link = page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, LINK)
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "First"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 1", 5), "a frame behind the first"
+    assert page.locator("#link-name").inner_text() == "First", "the open sheet keeps its name while one waits"
+    assert page.locator("#add").is_visible(), "the page stays as it is until the link's turn"
+    page.locator("#link-cancel").click()
+    assert wait_until(page, "document.getElementById('link-name').textContent === 'Second' && document.getElementById('link-dialog').open", 5), "the second opens"
+    assert waiting_frames(page, "link") == 0
+    assert page.locator("#add").is_hidden(), "the first page at the link's turn"
+    assert not probed_address(page, LINK_LAN), "the first, cancelled, sent nothing"
+    page.locator("#link-add").click()
+    wait_toast(page, "Second")
+    assert [c[1]["name"] for c in bridge_calls(page, "save")] == ["Second"]
+
+
+def test_connect_a_link_of_the_box_just_added_asks_nothing_more(new_context, case, watch, guard):
+    """A link of a box whose trust sheet was just answered waits behind it;
+    that sheet's Trust adds the box, and the link's sheet, which opened as
+    the trust sheet closed, answers Add with the message that the server is
+    in the list already: no probe of its addresses, no second trust sheet."""
+    config = sheet_queue_config()
+    config["links"] = {}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(node=NODE3, name='Same box'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    page.locator("#fp-trust").click()
+    wait_toast(page, page_text(page, "connect.added", name="").strip())
+    link = page.locator("#link-dialog")
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "Same box"
+    link.locator("#link-add").click()
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert not probed_address(page, LINK_LAN) and not probed_address(page, LINK_REMOTE), "the link's addresses are not asked"
+    assert not page.locator("#fp-dialog").is_visible(), "no second trust sheet"
+    assert len(bridge_calls(page, "save")) == 1
+
+
+def test_connect_a_sheet_that_fails_to_show_reaches_its_caller_and_the_queue_goes_on(new_context, case, watch, guard):
+    """A link whose sheet cannot be drawn (here: no addresses) fails as it
+    did before the queue, in the line the page says a failed save in; the
+    sheets asked after it are not stuck behind it."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.evaluate(f"window.__fakeBridge.link({json.dumps({'node': NODE3, 'ca': CA1, 'name': 'Broken'})})")
+    wait_toast(page, page_text(page, "connect.saveFailed", error="").strip(), bad=True)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='After'))})")
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "After"
+
+
+def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case, watch, guard):
+    """Back closes the sheet that is open as its Cancel does, the next that
+    waits opening, the app told that something is open until none is, and
+    never that nothing is between the two."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    fp, link = page.locator("#fp-dialog"), page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    assert page.evaluate("document.querySelectorAll('dialog[open]').length") == 1, "one sheet open"
+    back_open(page)
+    pressed_back(page)
+    link.wait_for(state="visible")
+    assert not fp.is_visible() and page.locator("#link-name").inner_text() == "Second"
+    back_open(page)
+    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+    pressed_back(page)
+    link.wait_for(state="hidden")
+    back_open(page, False)
+    told = [c[1] for c in bridge_calls(page, "backOpen")]
+    assert told[told.index(True):] == [True, False], f"never nothing open between the two sheets: {told}"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "both closed as Cancel, nothing added"
+
+
+def test_connect_two_sheets_wait_behind_a_link(new_context, case, watch, guard):
+    """Two trust sheets whose probes answer while a link's sheet is open wait
+    behind it: two frames and the line with 2; one is left once the link's is
+    closed and the first trust sheet opens, and no pulse then (nothing
+    joined)."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = {"node": NODE4, "fingerprint": FP1, "self_signed": True}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link = page.locator("#link-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait: two frames"
+    assert page.locator("#link-wait .sheet-wait-line").inner_text() == page.evaluate("tn('connect.sheetWaits', 2)"), "the line says two"
+    assert_frames_peek_out(page, "link")
+    page.evaluate("window.__starts = []; document.addEventListener('animationstart', (e) => window.__starts.push(e.animationName), true)")
+    page.locator("#link-cancel").click()
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert waiting_frames(page) == 1, "one is left"
+    assert page.locator("#fp-wait .sheet-wait-line").inner_text() == page_text(page, "connect.sheetWaits.one")
+    assert "sheet-pulse" not in page.evaluate("window.__starts"), "no pulse as the next sheet opens: nothing joined"
+
+
+def test_connect_a_waiting_sheet_in_a_short_window_scrolls_with_its_card(new_context, case, watch, guard):
+    """In a short window (360 px high, a phone on its side) the open sheet scrolls, and its
+    card, in the flow, holds all of it: scrolled to the bottom, the buttons and
+    the line are on the card, not on the bare backdrop."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.set_viewport_size({"width": case.width, "height": 360})
+    page.emulate_media(reduced_motion="reduce")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    assert page.evaluate("document.getElementById('fp-dialog').scrollHeight > document.getElementById('fp-dialog').clientHeight"), "the sheet scrolls in this window"
+    page.evaluate("document.getElementById('fp-dialog').scrollTop = document.getElementById('fp-dialog').scrollHeight")
+    assert_frames_peek_out(page)
+    geo = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+        return {card: r('#fp-dialog .sheet-card'), actions: r('#fp-dialog .actions'), line: r('#fp-wait .sheet-wait-line')}; }""")
+    assert geo["card"]["bottom"] >= geo["line"]["bottom"] >= geo["actions"]["bottom"] > 0 and geo["card"]["bottom"] <= 360, f"the card holds the buttons and the line: {geo}"
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_connect_an_ask_that_joins_pulses_the_frames_once(new_context, case, watch, guard, motion):
+    """The frames pulse once as an ask joins the queue, and not at all where
+    less motion is asked for; no steady blink either way."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.emulate_media(reduced_motion=motion)
+    page.evaluate("window.__pulses = []; document.addEventListener('animationstart', (e) => window.__pulses.push(e.animationName), true);"
+                  "document.addEventListener('animationiteration', (e) => window.__pulses.push('again ' + e.animationName), true)")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    strip = page.locator("#fp-wait .toast-strip.on")
+    if motion == "reduce":
+        assert wait_until(page, "!!document.querySelector('#fp-wait .sheet-wait.pulse')", 3), "the pulse is asked for"
+        assert strip.evaluate("(e) => getComputedStyle(e).animationName") == "none", "no animation where less motion is asked for"
+        assert "sheet-pulse" not in page.evaluate("window.__pulses")
+    else:
+        assert wait_until(page, "window.__pulses.includes('sheet-pulse')", 3), "the frame pulses as one joins"
+        assert strip.evaluate("(e) => getComputedStyle(e).animationIterationCount") == "1", "once"
+        assert wait_until(page, "!document.querySelector('#fp-wait .sheet-wait.pulse')", 3), "it ends: no steady blink"
+        assert "again sheet-pulse" not in page.evaluate("window.__pulses"), "no second round"
 
 
 @pytest.mark.parametrize("answer", [a_box(ca=CA2), a_box(node=NODE3)], ids=["another-ca", "another-node"])

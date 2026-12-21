@@ -3125,6 +3125,8 @@
   "connect.moveTextNone": "Trovato su questa rete: {found}. Nessun indirizzo nella LAN è salvato. Usalo solo su una rete di cui ti fidi.",
   "connect.moveYes": "Usalo",
   "connect.moveNo": "Non ora",
+  "connect.sheetWaits.one": "C'è un'altra domanda in attesa.",
+  "connect.sheetWaits.other": "Ci sono altre {n} domande in attesa.",
   "connect.name": "Nome",
   "connect.lan": "Nella LAN",
   "connect.lanHint": "L'indirizzo a casa, ritrovato nella rete quando cambia; vuoto per nessuno.",

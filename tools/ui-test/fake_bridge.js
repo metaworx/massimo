@@ -49,6 +49,8 @@
 //            saveSettingsError where that is set
 //   holdSettings true: settings() answers only once the test calls
 //            window.__fakeBridge.answerSettings()
+//   holdProbe true: probe() answers only once the test calls
+//            window.__fakeBridge.releaseProbes(), all it holds together
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
@@ -550,6 +552,17 @@
     probe(urls, fp, id) {
       call("probe", urls, fp);
       rec.probeIds.push(id || "");
+      if (cfg.holdProbe) {
+        return new Promise((resolve) => {
+          rec.heldProbes = rec.heldProbes || [];
+          rec.heldProbes.push(() => resolve(urls.map((u) => answer(u, fp, id))));
+          rec.releaseProbes = () => {
+            const held = rec.heldProbes;
+            rec.heldProbes = [];
+            for (const f of held) f();
+          };
+        });
+      }
       return later(urls.map((u) => answer(u, fp, id)), cfg.probeMs || 30);
     },
     trust(id, fp, added) {

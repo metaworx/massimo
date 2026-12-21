@@ -3123,6 +3123,8 @@
   "connect.moveTextNone": "Found on this network: {found}. No address on the LAN is saved. Use it only on a network you trust.",
   "connect.moveYes": "Use it",
   "connect.moveNo": "Not now",
+  "connect.sheetWaits.one": "One more question is waiting.",
+  "connect.sheetWaits.other": "{n} more questions are waiting.",
   "connect.name": "Name",
   "connect.lan": "On the LAN",
   "connect.lanHint": "The address at home, found again on the network when it changes; empty for none.",

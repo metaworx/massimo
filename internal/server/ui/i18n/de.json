@@ -3123,6 +3123,8 @@
   "connect.moveTextNone": "In diesem Netz gefunden: {found}. Keine Adresse im LAN ist gespeichert. Nimm sie nur in einem Netz, dem du vertraust.",
   "connect.moveYes": "Übernehmen",
   "connect.moveNo": "Jetzt nicht",
+  "connect.sheetWaits.one": "Noch eine Frage wartet.",
+  "connect.sheetWaits.other": "{n} weitere Fragen warten.",
   "connect.name": "Name",
   "connect.lan": "Im LAN",
   "connect.lanHint": "Die Adresse zu Hause, im Netz wiedergefunden, wenn sie sich ändert; leer für keine.",
