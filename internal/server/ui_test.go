@@ -377,6 +377,10 @@ func TestUIPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(sources) == 0 {
+		t.Fatal("ui/src/connect/*.ts* matches no file: the page's modules are not read")
+	}
+	fromSources := 0
 	for _, f := range append(sources, "ui/src/connect.tsx") {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -384,6 +388,7 @@ func TestUIPage(t *testing.T) {
 		}
 		for _, m := range lookup.FindAllStringSubmatch(string(b), -1) {
 			n++
+			fromSources++
 			if !idsOf[uiPageScripts["ui/connect.html"]][m[1]] {
 				t.Errorf("%s looks up %q, which is not an id of ui/connect.html", f, m[1])
 			}
@@ -391,6 +396,9 @@ func TestUIPage(t *testing.T) {
 	}
 	if n < 50 {
 		t.Fatalf("only %d lookups found in the scripts", n)
+	}
+	if fromSources < 60 {
+		t.Fatalf("only %d lookups found in the page's modules, which are most of what it looks up", fromSources)
 	}
 	// A plain script reaches what a part draws only through MassimoParts:
 	// it looks up by selector in the whole page only what every element of
@@ -844,6 +852,38 @@ func TestUIScriptGlobals(t *testing.T) {
 			if files := where[id]; len(slices.Compact(slices.Clone(files))) > 1 {
 				t.Errorf("%s: %s is declared in %s", page, id, strings.Join(files, ", "))
 			}
+		}
+		if page != "ui/connect.html" {
+			continue
+		}
+		// The connect page's modules are bundled (AP AppPages v2.1, Block 23), so that their own names clash with nothing, but
+		// the names they put on window, which the tests read by name, are globals of the page: a plain script's top-level name
+		// the same would be replaced by the window's, or hide it.
+		sources, err := filepath.Glob("ui/src/connect/*.ts*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		onWindow := regexp.MustCompile(`Object\.assign\(window, \{([^}]*)\}\)`)
+		names := 0
+		for _, f := range sources {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range onWindow.FindAllSubmatch(b, -1) {
+				for _, id := range strings.Split(string(m[1]), ",") {
+					if id = strings.TrimSpace(id); id == "" {
+						continue
+					}
+					names++
+					if files := where[id]; len(files) > 0 {
+						t.Errorf("%s: %s, put on window by %s, is declared in %s", page, id, f, strings.Join(files, ", "))
+					}
+				}
+			}
+		}
+		if names < 40 {
+			t.Errorf("only %d names put on window by the connect page's modules in %d files", names, len(sources))
 		}
 	}
 }
