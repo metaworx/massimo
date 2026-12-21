@@ -153,4 +153,25 @@ class PublicOfferTest {
         assertNull("a file written with a full address", PublicOffer.choose(found(declined = setOf("https://BOX.example.invalid:443/x/")), listOf(box)))
         assertEquals("another port is another origin", "https://box.example.invalid:8443/", PublicOffer.choose(found(declined = setOf(box)), listOf("https://box.example.invalid:8443/"))?.address)
     }
+
+    @Test
+    fun anOwnAddressWithTheRootDotMatchesTheCandidate() {
+        val dotted = Server("s1", "Home", "node-a", "https://nas.example.invalid.:8099/", "", "", Server.ASK_START, false, home = listOf("https://nas.example.invalid./"))
+        assertNull("the home address", PublicOffer.choose(dotted, listOf("https://nas.example.invalid/")))
+        assertNull("the link's lan", PublicOffer.choose(found(), listOf("https://nas.example.invalid/"), lan = listOf("https://nas.example.invalid./")))
+        assertNull("the LAN address", PublicOffer.choose(dotted, listOf("https://nas.example.invalid:8099/")))
+        assertNull("declined", PublicOffer.choose(found(declined = setOf("https://box.example.invalid./")), listOf(box)))
+        assertEquals("another host stays one", "https://other.example.invalid/", PublicOffer.choose(dotted, listOf("https://nas.example.invalid/", "https://other.example.invalid./"))?.address)
+    }
+
+    // the app's list of names of the home network holds every suffix of the server's own list (internal/server/private-suffixes.txt)
+    @Test
+    fun theHomeSuffixesHoldTheServersPrivateSuffixes() {
+        // the module's directory is the test's working directory: the repository's root is three above it
+        val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "internal/server/private-suffixes.txt") }.firstOrNull { it.isFile }
+        org.junit.Assert.assertNotNull("internal/server/private-suffixes.txt is found above ${java.io.File("").absolutePath}", file)
+        val suffixes = file!!.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.removePrefix(".") }
+        org.junit.Assert.assertTrue("the file lists suffixes", suffixes.size >= 5)
+        for (suffix in suffixes) org.junit.Assert.assertTrue(".$suffix is a home suffix of the app", suffix in PublicOffer.homeSuffixes)
+    }
 }

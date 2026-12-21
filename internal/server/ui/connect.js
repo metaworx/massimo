@@ -625,7 +625,11 @@ async function askRemote(id, url) {
   }
   if (!offer || !offer.address || !offer.host) return;
   const now = serverById(id);
-  if (!now || now.remote || now.node !== s.node) return;
+  if (!now || now.remote) return;
+  if (now.node !== s.node) {
+    conn.remoteTried.delete(id); // another node took the place: the new one is asked at a later check
+    return;
+  }
   if (sheetsBusy()) {
     conn.remoteTried.delete(id); // asked at a later check, once the question or the sheet shown is answered
     return;
@@ -638,6 +642,7 @@ async function askRemote(id, url) {
     answer = await inSheets("move-dialog", () => {
       // at the sheet's turn the server must still be as it was offered for
       const cur = serverById(id);
+      if (cur && !cur.remote && cur.node !== s.node) conn.remoteTried.delete(id); // asked at a later check, as the node it is now
       if (!cur || cur.remote || cur.node !== s.node) return Promise.resolve("");
       return askSheet({ title: t("connect.remoteTitle", { name: cur.name }), text, yes: t("connect.remoteYes"), no: t("connect.remoteNo") });
     });
@@ -653,8 +658,9 @@ async function askRemote(id, url) {
   }
 }
 
-// sheetsBusy reports whether a question of a public address may not be put now: another server's shows or is read for, a
-// sheet is asked or waits (the sheets' queue), or a dialog is open, as askMove asks it.
+// sheetsBusy reports whether a question of a public address may not be put now: another server's is asked, from the moment its
+// link was read until it is answered (the links of two servers may be read at once, and the first to be read asks), a sheet is
+// asked or waits (the sheets' queue), or a dialog is open, as askMove asks it.
 function sheetsBusy() {
   return conn.remoteAsking || sheets.active || sheets.waiting.length > 0 || !!document.querySelector("dialog[open]");
 }
