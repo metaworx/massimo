@@ -2115,6 +2115,7 @@ def test_connect_declined_public_address_is_not_asked_again(new_context, case, w
     sheet.wait_for(state="visible")
     page.locator("#move-no").click()
     sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "No is answered"
     assert bridge_calls(page, "remoteAnswer") == [["remoteAnswer", "s1", PUBLIC_BOX, False, LINK_LAN]]
     assert bridge_calls(page, "save") == [] and page.evaluate("window.__fakeBridge.servers[0].remote") == "", "No saves nothing"
     page.locator("#probe-btn").click()
