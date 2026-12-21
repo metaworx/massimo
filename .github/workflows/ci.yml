@@ -137,9 +137,11 @@ jobs:
   # index.html, partials/, src/, parts.js and vendor/, as BundleUi in
   # app/android/app/build.gradle.kts leaves them out), what the app's own
   # bundle, connect-parts.js, is made from (its entry point
-  # src/connect.tsx, the shared parts in src/shared/, the bundler in
-  # tools/uibundle/ and Preact in third_party/preact/; AP Dropdowns,
-  # Block 6), the app's scripts
+  # src/connect.tsx and what that imports: src/connect* (connection.tsx,
+  # a connect/ directory), listmenu.tsx, serverhead.tsx and the shared
+  # parts in src/shared/, which packaging's test holds to the entry's
+  # imports; the bundler in tools/uibundle/ and Preact in
+  # third_party/preact/; AP Dropdowns, Block 6), the app's scripts
   # under packaging/, the emulator suite's (tools/app-emulator/) and the
   # suites' work-directory helper (tools/workdir/), the action that builds
   # the bundle in the emulator job (.github/actions/ui-bundle/), or this
@@ -423,7 +425,7 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
             [ -n "${appfiles}${bundled}" ] || app=false
             # The backup targets against real servers: the targets, their
