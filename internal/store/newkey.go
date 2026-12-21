@@ -365,6 +365,9 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 			return failed(err)
 		}
 	}
+	if err := endAllHandovers(ctx, tx); err != nil {
+		return failed(err)
+	}
 	if err := s.newKeyRecord(ctx, tx, old, after); err != nil {
 		return failed(err)
 	}

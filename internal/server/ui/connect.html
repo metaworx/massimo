@@ -172,23 +172,33 @@
 <div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 
 <!-- The fingerprint sheet: a self-signed certificate seen for the first
-     time, or one that is not the one trusted before. -->
+     time, or one that is not the one trusted before. Of the three sheets
+     one is open at a time; the others that are asked wait in a queue
+     (connect.js, sheets), and the open one shows a frame for each and a
+     line that says how many, in its .sheet-waiting
+     (MassimoParts.sheetWaiting; AP AppPages v2.2, Block 33). -->
 <dialog id="fp-dialog" aria-labelledby="fp-title">
-  <h3 id="fp-title"></h3>
-  <p id="fp-text"></p>
-  <div id="fp-old-row" class="fp-row"><span class="muted small" data-i18n="connect.fpOld">Trusted until now</span><span class="copy-pair"><span id="fp-old" class="mono tls-fp"></span></span></div>
-  <div class="fp-row"><span id="fp-new-label" class="muted small"><span id="fp-new-cert" data-i18n="connect.fpNew">The server's certificate</span><span id="fp-new-ca" class="hidden" data-i18n="connect.fpCA">The server's CA key</span></span><span class="copy-pair"><span id="fp-new" class="mono tls-fp"></span></span></div>
-  <p id="fp-compare" class="muted small">Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.</p>
-  <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
+  <div class="sheet-card">
+    <h3 id="fp-title"></h3>
+    <p id="fp-text"></p>
+    <div id="fp-old-row" class="fp-row"><span class="muted small" data-i18n="connect.fpOld">Trusted until now</span><span class="copy-pair"><span id="fp-old" class="mono tls-fp"></span></span></div>
+    <div class="fp-row"><span id="fp-new-label" class="muted small"><span id="fp-new-cert" data-i18n="connect.fpNew">The server's certificate</span><span id="fp-new-ca" class="hidden" data-i18n="connect.fpCA">The server's CA key</span></span><span class="copy-pair"><span id="fp-new" class="mono tls-fp"></span></span></div>
+    <p id="fp-compare" class="muted small">Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.</p>
+    <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
+    <div id="fp-wait" class="sheet-waiting"></div>
+  </div>
 </dialog>
 
 <!-- The move sheet (connect.js askMove, H7-move: A): a saved server found
      at another LAN address, which its pinned certificate does not prove
      its own, takes it only at Use it. -->
 <dialog id="move-dialog" aria-labelledby="move-title">
-  <h3 id="move-title"></h3>
-  <p id="move-text"></p>
-  <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
+  <div class="sheet-card">
+    <h3 id="move-title"></h3>
+    <p id="move-text"></p>
+    <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
+    <div id="move-wait" class="sheet-waiting"></div>
+  </div>
 </dialog>
 
 <!-- The question before a server is added by a link (connect.js askLink, AP
@@ -196,12 +206,15 @@
      the app always asks, with the name and the addresses as the link gives
      them. -->
 <dialog id="link-dialog" aria-labelledby="link-title" aria-describedby="link-text">
-  <h3 id="link-title" data-i18n="connect.link.title">Add this server?</h3>
-  <p id="link-name" class="link-name"></p>
-  <p class="muted small" data-i18n="connect.link.addresses">Its addresses, as the link gives them:</p>
-  <ul id="link-addresses" class="mono small link-addresses"></ul>
-  <p id="link-text" data-i18n="connect.link.text">Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.</p>
-  <div class="actions"><button type="button" id="link-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="link-add" class="primary" data-i18n="connect.link.add">Add</button></div>
+  <div class="sheet-card">
+    <h3 id="link-title" data-i18n="connect.link.title">Add this server?</h3>
+    <p id="link-name" class="link-name"></p>
+    <p class="muted small" data-i18n="connect.link.addresses">Its addresses, as the link gives them:</p>
+    <ul id="link-addresses" class="mono small link-addresses"></ul>
+    <p id="link-text" data-i18n="connect.link.text">Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.</p>
+    <div class="actions"><button type="button" id="link-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="link-add" class="primary" data-i18n="connect.link.add">Add</button></div>
+    <div id="link-wait" class="sheet-waiting"></div>
+  </div>
 </dialog>
 
 <!-- The password asked again (AP MobileApp, D162-A; AP AppPages v1.1, Block 5):

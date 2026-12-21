@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -75,7 +76,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * list pulled down checks every server again (the event `refresh`), and its
  * ☰'s Exit ends the task (AP MobileApp, Block 19), and a server's page that
  * fails to load gives way to the list, which says the server does not
- * answer (D108-A).
+ * answer (D108-A). The page of a server with a public address and an
+ * address known at home, the box's or its reverse proxy's, is at the public
+ * address at home and away, the app's proxy taking it there (AP
+ * ServerTrust, Block 13; Routes), and moving it with the network, the page
+ * staying.
  */
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -105,6 +110,10 @@ class MainActivity : AppCompatActivity() {
     private var warned = false
     private var tellingKey = false
     @Volatile private var networkSince = 0L
+    private var checkingWay = false // a way is being chosen for the page shown (recheck)
+    private var wayAgain = false // the network changed meanwhile: chosen once more
+    private var wayChecked = 0L // when the last one was chosen
+    private var refusal: Refusal? = null // a certificate refused on a way at home, its way being chosen anew
     private var files: ValueCallback<Array<Uri>>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -181,8 +190,8 @@ class MainActivity : AppCompatActivity() {
                 main.post { tellNewKeys() }
             }
         }
-        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt)
-        prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt)
+        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt, dialer = process.dialer)
+        prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt, dialer = process.dialer)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
         // put again at the next sign-in (KeysLeft). On a destroyed activity nothing is touched, io being shut down
@@ -223,7 +232,20 @@ class MainActivity : AppCompatActivity() {
         sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get, post = codes::post)
         bridge = Bridge(
             host = object : Bridge.Host {
-                override fun open(url: String) = openServer(url)
+                override fun open(url: String) = process.route.leave { openUnlessEnded(url) }
+
+                override fun base(o: Bridge.Opened): String = process.route.base(o.id) ?: o.url
+
+                override fun take(publicUrl: String, way: Route?) = process.dialer.take(publicUrl, way?.via)
+
+                override fun routes(s: Server): Boolean = this@MainActivity.routes(s)
+
+                override fun load(s: Server, publicUrl: String, route: Route, url: String) = loadBy(s, publicUrl, route, url)
+
+                override fun unroute(id: String, publicUrl: String) {
+                    process.route.forget(id)
+                    process.dialer.forget(publicUrl)
+                }
 
                 override fun connectPage(fragment: String) = web.loadUrl(Origins.CONNECT_URL + fragment)
 
@@ -236,6 +258,7 @@ class MainActivity : AppCompatActivity() {
                 // Exit (D91-A): the process's sessions dropped as its end
                 // drops them, off the main thread, then the task ended.
                 override fun exit() {
+                    process.route.leave()
                     io.execute {
                         runCatching { process.exit() }
                         main.post { finishAndRemoveTask() }
@@ -274,6 +297,8 @@ class MainActivity : AppCompatActivity() {
             main = main,
             proven = process.proven,
         )
+        // a way that reaches nothing any more: another is looked for, not more often than every RECHECK_MS
+        process.route.failed = { main.post { if (SystemClock.elapsedRealtime() - wayChecked >= RECHECK_MS) recheck() } }
         web = WebView(this)
         web.id = R.id.web
         setUp(web, agent)
@@ -300,7 +325,10 @@ class MainActivity : AppCompatActivity() {
         val saved = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
         // a page is brought back only where its server is still kept and, for one with a CA, this run has proven its
         // address (Addresses.restores): else the list, whose probe asks anew
-        val brought = saved?.let { o -> Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, o.origin) != null } } ?: true
+        // a page loaded by a way was proven at the way's address, which the app's requests go to
+        val brought = saved?.let { o ->
+            Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, Origins.of(process.route.base(o.id) ?: o.url) ?: o.origin) != null }
+        } ?: true
         bridge.opened = saved.takeIf { brought }
         serverScriptFor(bridge.opened?.origin)
         // The WebView's state is restored first: a cover is kept only over the
@@ -363,10 +391,15 @@ class MainActivity : AppCompatActivity() {
     // opens at its card.
     private fun openAtStart(first: Server) {
         io.execute {
-            val url = Addresses.pick(first, { u -> prober.probe(listOf(u), first.pin).first() })
+            val probe = { u: String -> prober.probe(listOf(u), first.pin).first() }
+            // by its ways where it has them (Routes): the page at its public address, the app's requests at the way's
+            val way = if (routes(first)) Routes.choose(first, { u, via -> prober.probe(listOf(u), first.pin, via).first() }) else null
+            val url = if (way != null) Routes.publicUrl(first) else Addresses.pick(first, probe)
+            val api = way?.api ?: url
+            if (way != null && url != null) (application as MassimoApp).dialer.take(url, way.via)
             // as the probe left it: a CA pinned, an address a redirect led to
             val s = bridge.server(first.id) ?: first
-            val owed = url != null && runCatching { bridge.owes(s, url) }.getOrDefault(false)
+            val owed = api != null && runCatching { bridge.owes(s, api) }.getOrDefault(false)
             main.post {
                 if (isFinishing || isDestroyed) return@post
                 val origin = url?.let(Origins::of)
@@ -377,11 +410,11 @@ class MainActivity : AppCompatActivity() {
                 val open = { withheld: Boolean ->
                     if (!isFinishing && !isDestroyed) {
                         bridge.opened = Bridge.Opened(s.id, origin, url, withheld)
-                        openServer(url)
-                        bridge.postCodes(s.id, url)
+                        if (way != null) loadBy(s, url, way, url) else (application as MassimoApp).route.leave { openUnlessEnded(url) }
+                        bridge.postCodes(s.id, api ?: url)
                     }
                 }
-                if (owed) bridge.retrade(s, url, open) else open(false)
+                if (owed) bridge.retrade(s, api ?: url, open) else open(false)
             }
         }
     }
@@ -403,6 +436,8 @@ class MainActivity : AppCompatActivity() {
         // evicts it and goes on drawing it, and the touches reach nothing.
         returnAsk.returned(covered && !biometric.asking)
         tellNewKeys()
+        // the network may have changed while nothing listened
+        if ((application as MassimoApp).route.changedNetwork()) recheck()
     }
 
     // Below API 29 the resume is the activity at the front; from API 29 it
@@ -471,6 +506,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        (application as MassimoApp).route.failed = {}
+        main.removeCallbacks(fireNetwork)
         if (::biometric.isInitialized) biometric.close()
         if (::bridge.isInitialized) bridge.close()
         if (::web.isInitialized) web.destroy()
@@ -610,6 +647,97 @@ class MainActivity : AppCompatActivity() {
         scriptFor = serverOrigin
     }
 
+    // routes says whether [s] is opened by one of its ways (Routes): a public address, an address at home known, and a
+    // WebView that can be told to use a proxy.
+    private fun routes(s: Server): Boolean = Routes.has(s) && (application as MassimoApp).route.supported
+
+    // loadBy loads [url], the page of [s] at its public address, by [route], once the WebView is told of it.
+    private fun loadBy(s: Server, publicUrl: String, route: Route, url: String) {
+        fresh(route)
+        (application as MassimoApp).route.enter(s.id, publicUrl, route, routes(s)) {
+            if (!isFinishing && !isDestroyed && bridge.opened?.id == s.id) openServer(url)
+        }
+    }
+
+    // recheck chooses the way to the server whose page is shown anew, after the network changed or the way taken failed,
+    // and moves the page to it where another holds now: silently, the page kept (D44-A). Where none holds, the way stays
+    // and the page says that the server cannot be reached.
+    // It reports whether a check is under way or asked for.
+    private fun recheck(): Boolean {
+        if (!::bridge.isInitialized || isDestroyed) return false
+        val o = bridge.opened ?: return false
+        val s = bridge.server(o.id) ?: return false
+        val publicUrl = Routes.publicUrl(s) ?: return false
+        if (shown != o.origin || Origins.of(publicUrl) != o.origin || !routes(s)) return false
+        if (checkingWay) {
+            wayAgain = true
+            return true
+        }
+        checkingWay = true
+        try {
+            io.execute {
+                val way = runCatching { Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() }) }.getOrNull()
+                main.post {
+                    checkingWay = false
+                    wayChecked = SystemClock.elapsedRealtime()
+                    if (isFinishing || isDestroyed) return@post
+                    if (wayAgain) {
+                        wayAgain = false
+                        if (!recheck()) tellRefusal()
+                        return@post
+                    }
+                    val here = bridge.opened?.id == o.id && shown == o.origin
+                    val refused = refusal?.takeIf { here && it.id == o.id }
+                    // told where no other way holds
+                    if (refused != null && tellRefusal(refused.way, refused.late, way)) return@post tellRefusal()
+                    refusal = null
+                    if (way != null && here) {
+                        (application as MassimoApp).route.move(s.id, publicUrl, way) {
+                            moved(way, it)
+                            // the page itself, not loaded for the certificate, is loaded by the way that holds now
+                            if (refused?.page == true && it != RouteSwitch.Move.RELOAD && !isDestroyed) web.reload()
+                        }
+                    }
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            checkingWay = false // the activity has ended
+            return false
+        }
+        return true
+    }
+
+    // Refusal is the certificate refused to the page of the server [id] on the way [way], at home: what the user is told
+    // of it where no other way holds; [page] where the page itself was not loaded for it.
+    // [late] where the word came from a way left a moment ago.
+    private data class Refusal(val id: String, val way: Route?, val page: Boolean, val late: Boolean, val title: String?, val message: String)
+
+    private fun tellRefusal() {
+        val r = refusal ?: return
+        refusal = null
+        if (bridge.opened?.id == r.id) certificateRefused(r.title, r.message)
+    }
+
+    // fresh makes the WebView ready for the way [route]: nothing cached of another way serves one at home, which
+    // WebView 145 fails on the box's, and on a way whose certificate is the public one, the public address's or the
+    // reverse proxy's at home, nothing the WebView took of the box's certificate is kept.
+    private fun fresh(route: Route) {
+        if (route.home) web.clearCache(true)
+        if (!route.box) web.clearSslPreferences()
+    }
+
+    // moved makes the WebView take the way [route] the page was moved to.
+    private fun moved(route: Route, move: RouteSwitch.Move) {
+        if (isFinishing || isDestroyed || move == RouteSwitch.Move.NONE) return
+        fresh(route)
+        if (move == RouteSwitch.Move.RELOAD) web.reload()
+    }
+
+    // openUnlessEnded is openServer after a way left, which the activity may not outlive.
+    private fun openUnlessEnded(url: String) {
+        if (!isFinishing && !isDestroyed) openServer(url)
+    }
+
     private fun openServer(url: String) {
         serverScriptFor(Origins.of(url))
         // what the WebView was told to take of a certificate before is asked again: the server's pin may have changed
@@ -736,7 +864,11 @@ class MainActivity : AppCompatActivity() {
             listLoading = shown == Origins.APP
             listOpen = false // the page says what it has open again once it has loaded
             followBack()
-            if (shown == Origins.APP) bridge.leaving()
+            if (shown == Origins.APP) {
+                refusal = null
+                bridge.leaving()
+                (application as MassimoApp).route.leave()
+            }
             swipe.isEnabled = shown == Origins.APP // the list's pull down alone
             privacy()
         }
@@ -773,6 +905,13 @@ class MainActivity : AppCompatActivity() {
             main.post { if (!isFinishing && !isDestroyed) web.loadUrl(Origins.CONNECT_URL + Origins.unreachableOf(id)) }
         }
 
+        // The app's proxy asks its password of the WebView, for the loopback and its realm alone (RouteSwitch.answers);
+        // any other request for one is refused.
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            val answer = (application as MassimoApp).route.answers(host, realm)
+            if (answer == null) handler.cancel() else handler.proceed(answer.first, answer.second)
+        }
+
         // A certificate the system does not trust is the server's of the one
         // opened where its pinned CA signed it, or a signed answer proved it
         // for this address, and for a server without a CA where it is the one
@@ -781,23 +920,41 @@ class MainActivity : AppCompatActivity() {
         @SuppressLint("WebViewClientOnReceivedSslError") // proceeds for the server's own certificate alone
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val now = bridge.opened
+            val app = application as MassimoApp
+            val way = now?.let { app.route.route(it.id) }
             val server = now?.let { bridge.server(it.id) }
             val ours = now != null && Origins.of(error.url) == now.origin
             val der = der(error.certificate)
-            val proven = (application as MassimoApp).proven
-            if (ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, proven.pass(server.pin, now.origin), Date())) {
+            // on a way at home, a signed answer's certificate is the one proven at the box's address
+            val at = now?.let { app.route.base(it.id) }?.let(Origins::of) ?: now?.origin
+            // at the reverse proxy's address at home only the public certificate counts: nothing the app pinned opens it
+            val pinned = way?.via == null
+            if (pinned && ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, app.proven.pass(server.pin, at!!), Date())) {
                 handler.proceed()
                 return
             }
             handler.cancel()
             if (!ours) return
             val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
-            if (outdated == null) {
-                certificateRefused(getString(R.string.cert_changed_title), getString(R.string.cert_changed_text, server?.name ?: error.url))
+            val title = if (outdated == null) getString(R.string.cert_changed_title) else null
+            val message = if (outdated == null) {
+                getString(R.string.cert_changed_text, server?.name ?: error.url)
             } else {
                 val (from, until, clock) = Prober.dates(outdated, Date())
-                certificateRefused(null, getString(R.string.err_cert_dates, from, until, clock))
+                getString(R.string.err_cert_dates, from, until, clock)
             }
+            // At home, or just come from there, the address may be another host's now, as where the network changed: the
+            // way is chosen anew first, and the certificate told where none holds.
+            if (app.route.atHome(now!!.id)) {
+                val page = error.url.substringBefore('#') == view.url?.substringBefore('#')
+                val first = refusal == null
+                val late = way?.home != true
+                refusal = refusal?.let { it.copy(page = it.page || page, late = it.late && late) } ?: Refusal(now.id, way, page, late, title, message)
+                if (first && !recheck()) tellRefusal()
+                return
+            }
+            if (way != null) app.route.failed()
+            certificateRefused(title, message)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -888,7 +1045,10 @@ class MainActivity : AppCompatActivity() {
         override fun onLost(n: Network) = changed()
     }
 
-    private val fireNetwork = Runnable { bridge.event(JSONObject().put("type", "network")) }
+    private val fireNetwork = Runnable {
+        bridge.event(JSONObject().put("type", "network"))
+        recheck()
+    }
 
     // changed tells the connect page that the network changed, once it
     // settled, and not for the callback's first word at registration.
@@ -938,6 +1098,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_COVERED = "massimo.opened.covered"
         const val KEY_ASKING = "massimo.opened.asking"
         const val SETTLE_MS = 2000L
+        const val RECHECK_MS = 10_000L
 
         // agent names the app and the phone first. It is the label of a
         // session of the app: the login by fingerprint sends it, and the

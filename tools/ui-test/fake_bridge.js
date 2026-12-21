@@ -32,7 +32,10 @@
 //            redirect led to, which answers as the rest says. A saved
 //            server with a ca_fingerprint (probe's id) takes its CA's
 //            certificate whatever the fingerprint, and trust pins the ca of
-//            the answer with the fingerprint trusted. The ids probe was
+//            the answer with the fingerprint trusted. A saved server
+//            with home, the addresses of its box the app learned of
+//            (AP ServerTrust, D45-A), has them probed too where neither
+//            of its own answers. The ids probe was
 //            given are kept in probeIds
 //   sessions by server id, what session(id, url) finds of the session
 //            the app holds (contract version 3): a user's name, null for
@@ -49,6 +52,8 @@
 //            saveSettingsError where that is set
 //   holdSettings true: settings() answers only once the test calls
 //            window.__fakeBridge.answerSettings()
+//   holdProbe true: probe() answers only once the test calls
+//            window.__fakeBridge.releaseProbes(), all it holds together
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
@@ -134,6 +139,16 @@
 //            the server with the session held: {link, qr}, {unsupported: true}
 //            for a server before the link, "error:<message>", or nothing for
 //            none
+//   remoteOffers by server id, what remoteOffer(id, url) reads of the server's
+//            link (contract version 12; AP ServerTrust v1.4, Block 13, D57-B):
+//            the offer {address, host, unicode} the app's PublicOffer would
+//            make of it, "error:<message>", or nothing for none; as the app,
+//            the fake offers nothing to a server with a remote address, one
+//            without a session or an address the user declined, which it keeps
+//            in the tab's session storage, so that a reload of the page keeps
+//            it, as the app's file does. remoteAnswer(id, address, yes, url)
+//            saves the address as the server's remote for Yes and notes it
+//            declined for No
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
@@ -484,6 +499,15 @@
     if (!base || (base !== s.lan && base !== s.remote)) return false;
     return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
+  // declined are the public addresses the user declined for the server id, kept in the tab's session storage; [add] notes one more
+  const declined = (id, add) => {
+    const all = JSON.parse(sessionStorage.getItem("__fakeDeclined") || "{}");
+    if (add) {
+      all[id] = [...(all[id] || []), add];
+      sessionStorage.setItem("__fakeDeclined", JSON.stringify(all));
+    }
+    return all[id] || [];
+  };
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
@@ -550,7 +574,30 @@
     probe(urls, fp, id) {
       call("probe", urls, fp);
       rec.probeIds.push(id || "");
-      return later(urls.map((u) => answer(u, fp, id)), cfg.probeMs || 30);
+      const answers = () => {
+        const results = urls.map((u) => answer(u, fp, id));
+        const saved = id ? server(id) : null;
+        // as the app's Bridge.withLearned: the box's learned addresses where the public one is asked and none answers
+        if (saved && urls.includes(saved.remote) && !results.some((r) => r.ok && r.node === saved.node)) {
+          for (const u of saved.home || []) {
+            const r = answer(u, fp, id);
+            if (r.ok && r.node === saved.node) results.push(r);
+          }
+        }
+        return results;
+      };
+      if (cfg.holdProbe) {
+        return new Promise((resolve) => {
+          rec.heldProbes = rec.heldProbes || [];
+          rec.heldProbes.push(() => resolve(answers()));
+          rec.releaseProbes = () => {
+            const held = rec.heldProbes;
+            rec.heldProbes = [];
+            for (const f of held) f();
+          };
+        });
+      }
+      return later(answers(), cfg.probeMs || 30);
     },
     trust(id, fp, added) {
       if (added) call("trust", id, fp, true);
@@ -669,6 +716,26 @@
       appLink(id, url) {
         call("appLink", id, url);
         return answerOf((cfg.appLinks || {})[id] || null, 20);
+      },
+      remoteOffer(id, url) {
+        call("remoteOffer", id, url);
+        const s = server(id);
+        const offer = (cfg.remoteOffers || {})[id] || null;
+        if (typeof offer === "string") return answerOf(offer, 20);
+        if (!s || s.remote || !s.session || !offer || declined(id).includes(offer.address)) return later(null, 20);
+        return later(offer, 20);
+      },
+      remoteAnswer(id, address, yes, url) {
+        call("remoteAnswer", id, address, yes, url);
+        const s = server(id);
+        if (!s) return answerOf("error:There is no such server in the app.", 20);
+        if (!yes) {
+          declined(id, address);
+          return later(null, 20);
+        }
+        if (s.remote) return later(shown(s), 20);
+        s.remote = address;
+        return later(shown(s), 20);
       },
     });
   }

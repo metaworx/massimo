@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/env"
@@ -141,6 +142,10 @@ type Config struct {
 	// AllowedHosts are the names an open server answers to besides its
 	// own (MASSIMO_ALLOWED_HOSTS, server.ParseAllowedHosts).
 	AllowedHosts string
+	// LAN and ProxyLAN are the addresses of the home network
+	// MASSIMO_LAN_ADDRESSES and MASSIMO_PROXY_LAN_ADDRESS name
+	// (applink.ParseHosts), the box's and the reverse proxy's.
+	LAN, ProxyLAN []applink.Host
 	// Update, Restart and Reboot are what the API's update, restart and
 	// reboot do; a program embedding the server leaves them empty, and
 	// the API then offers none of them.
@@ -391,7 +396,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName,
 		find = findIntegrations
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
-		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg),
+		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg), LAN: cfg.LAN, ProxyLAN: cfg.ProxyLAN,
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, AppContractMin: cfg.AppContractMin, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },

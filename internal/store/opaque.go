@@ -204,7 +204,7 @@ func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte,
 	if kept {
 		changed = nil // COALESCE leaves the column as it is
 	}
-	return s.setCredential(ctx, name, true, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+	return s.setCredential(ctx, name, true, !kept, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 

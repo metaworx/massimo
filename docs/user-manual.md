@@ -161,6 +161,23 @@ home-network address, where you compare the fingerprint of the box CA key
 as when you add a server, and add the public address under Connection in
 its settings.
 
+**At home and away.**
+For a server with a public address whose certificate authority the app has
+pinned, you need no second page at home:
+the app shows the same page at the public address everywhere,
+and at home it connects to the box directly, under the same name.
+You stay signed in, and the page stays as you move between your Wi-Fi and
+mobile data.
+The app needs to know where the box is at home:
+enter its home-network address as the server's LAN address,
+or let the server tell the app, which it does once you are signed in.
+Where the server is behind a reverse proxy in your home network and its
+administrator has named the proxy's address there, the app connects to the
+proxy at home, under the public address and with the same certificate check
+as from outside.
+That works for every server with a public address,
+one whose key the app has only taken on trust among them.
+
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
 and you are sure the server is the right one,
@@ -437,3 +454,38 @@ touch it, or its copy icon, to copy it.
 A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
+
+## At home, in a browser
+
+A browser that shows the server at its public address may lose it,
+for one where the internet is down and you are at home.
+The sign in the header's pile then turns red,
+and its list offers **Open at home address**,
+where the server knows its address in your home network.
+It opens the server there in a new tab.
+
+That tab asks **Continue as <your name>?**
+**Continue** takes your sign-in along:
+you are signed in at the home address,
+and signed out in the page you came from.
+**Cancel** takes nothing, ends the key the tab came with,
+and you sign in as usual.
+The home address keeps your sign-in like any other,
+until you sign out there.
+
+Your browser may warn that it does not know the certificate
+of the home address.
+Do not just click past that warning:
+have the box's certificate installed in your browser or your system first
+(the administrator gives it to you, [ca.md](ca.md)),
+and only then continue.
+Whoever answers at that address after a click past the warning
+could use your sign-in.
+The new tab's address carries a one-time key for the sign-in
+for a moment, which your browser may keep in its history;
+it works once, and for four hours at most.
+
+If the tab says that the handover no longer works,
+the key was used, replaced or too old, or your password changed:
+sign in as usual.
+The app does all this by itself and needs none of it.

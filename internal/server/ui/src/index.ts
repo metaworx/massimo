@@ -64,6 +64,7 @@ import { takenCodes } from "./shared/taken";
 import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import type { Passed, Step } from "./shared/second";
+import { askHandover } from "./signin/Handover";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
@@ -157,6 +158,8 @@ export interface MassimoParts {
   askCode: typeof askCode;
   /** The dialog that unlocks the session or sets a second factor up: true once done (signin/Unlock.tsx). */
   askUnlock: typeof askUnlock;
+  /** "Continue as <name>?" for a page opened with a session handed over: take runs on Continue (signin/Handover.tsx; login.js takeHandover). */
+  askHandover: typeof askHandover;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** An instant (ms) as day, month and time, in the page's language (shared/time.ts fmtShortTime): app.js' linkText. */
@@ -268,6 +271,7 @@ register("resultOut", resultOut);
 register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);
+register("askHandover", askHandover);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);

@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
@@ -100,6 +101,12 @@ var startChecks = []startCheck{
 	{[]string{env.TrustedProxies}, func(get func(string) string, _ []string) error {
 		_, err := server.ParseTrustedProxies(get(env.TrustedProxies)) // names the entry refused itself
 		return err
+	}},
+	{[]string{env.LANAddresses}, func(get func(string) string, _ []string) error {
+		return hostsCheck(env.LANAddresses, get)
+	}},
+	{[]string{env.ProxyLANAddress}, func(get func(string) string, _ []string) error {
+		return hostsCheck(env.ProxyLANAddress, get)
 	}},
 	{[]string{env.PlainHTTP}, func(get func(string) string, _ []string) error {
 		_, err := server.ParsePlainHTTP(get(env.PlainHTTP)) // names the entry refused itself
@@ -223,6 +230,17 @@ func cubesRefusal(err error) error {
 		return err
 	}
 	return &server.StartCheckError{Check: server.StartCubeHidden, Variable: list.Variable, Value: list.Entry, Err: err}
+}
+
+// hostsCheck is the start's check of the addresses of the home network the
+// variable v names, its refusal naming v and the entry refused.
+func hostsCheck(v string, get func(string) string) error {
+	_, err := applink.ParseHosts(get(v))
+	var bad *applink.HostError
+	if !errors.As(err, &bad) {
+		return err
+	}
+	return &server.StartCheckError{Check: server.StartLANAddress, Variable: v, Value: bad.Entry, Err: fmt.Errorf("%s: %w", v, err)}
 }
 
 // formatsCheck is the start's check of the log's formats, its error.

@@ -24,7 +24,9 @@
  * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4), and the
  * lines of the page's own elements, which showResult of components.js hands
  * to MassimoParts.result and lets go of with MassimoParts.resultOut
- * (shared/result.tsx, Block 5). The page
+ * (shared/result.tsx, Block 5), and the frames and the line of a sheet
+ * that others wait behind as MassimoParts.sheetWaiting (shared/sheetwait.tsx,
+ * AP AppPages v2.2, Block 33). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -47,6 +49,7 @@ import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
 import { resultIn, resultOut } from "./shared/result";
+import { SheetWait } from "./shared/sheetwait";
 import { toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
 import { mountTooltip } from "./shared/tooltip";
@@ -259,7 +262,17 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
   render(<KvList facts={list} />, host);
 }
 
+/**
+ * sheetWaiting draws what a sheet shows of the others that wait behind it into host: a frame for each, two at most,
+ * and the line that says how many (text), none for 0; joined counts the asks that have waited, which the frames
+ * pulse for (AP AppPages v2.2, Block 33).
+ */
+function sheetWaiting(host: HTMLElement, n: number, text: string, joined: number): void {
+  render(<SheetWait n={n} text={text} joined={joined} />, host);
+}
+
 register("confirm", confirm);
+register("sheetWaiting", sheetWaiting);
 register("takeOn", takeOn);
 register("facts", facts);
 register("askPassword", askPassword);

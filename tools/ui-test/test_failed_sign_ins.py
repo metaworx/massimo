@@ -16,8 +16,8 @@ import urllib.request
 import pytest
 
 from conftest import URL, api_call, api_open
-from helpers import (answered, api_reads, frames, named_buttons, own_id, safe_route, scroll_width, settled, sign_out, wait_started, wait_until,
-                     sign_in, remove_user, own_page, request_taken)
+from helpers import (answered, api_reads, frames, message_line, named_buttons, own_id, Refusal, scroll_width, settled, sign_out, wait_started,
+                     wait_until, sign_in, remove_user, own_page, request_taken)
 
 PASSWORD = "quiet-harbour-attempt"
 
@@ -104,11 +104,6 @@ def focused_line(page):
     return page.evaluate("Number(document.activeElement?.closest('#failed-sign-ins li')?.dataset.id || 0)")
 
 
-def message(page):
-    """The page's message line, "" while it is hidden."""
-    return page.evaluate("(() => { const m = document.getElementById('message'); return m.classList.contains('hidden') ? '' : m.textContent; })()")
-
-
 def loaded_anew(page):
     """The page reloaded and its start over: its tiles drawn and every read
     answered."""
@@ -179,11 +174,11 @@ def test_that_was_me_settles_one(new_context, case, watch, guard, after_pages):
         assert wait_until(page, f"Number(document.activeElement?.closest('#failed-sign-ins li')?.dataset.id || 0) === {ids[1]}", 5), \
             f"the focus on the attempt in its place, not on {focused_line(page)}"
         assert open_ids(token) == ids[1:], "settled at the server, for everyone"
-        assert message(page) == "", "nothing refused"
+        assert message_line(page) == "", "nothing refused"
         api_call("POST", f"api/v1/log/alerts/{ids[1]}/settle")  # settled by an admin meanwhile, which the page has not read
         said = page.evaluate("t('log.settleFailed', { error: '' })")
         mine(page, ids[1]).click()
-        ok, got = settled(page, lambda: message(page), lambda got: got.startswith(said) and len(got) > len(said))
+        ok, got = settled(page, lambda: message_line(page), lambda got: got.startswith(said) and len(got) > len(said))
         assert ok, f"the refusal said, with the server's reason: {got!r}"
         lists(page, ids[2:7], "settled elsewhere")
         assert older(page) == "", "none older left"
@@ -243,16 +238,10 @@ def test_a_hide_not_kept_is_said(new_context, case, watch, guard, after_pages):
         page = own_page(new_context, guard, watch, token=token, ready="started")
         lists(page, open_ids(token), "one open")
 
-        def disk_full(route):
-            if route.request.method != "PUT":
-                route.fallback()
-                return
-            route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "disk full"}))
-
-        safe_route(page, "**/api/v1/me/preferences/signins.hidden", disk_full)
+        Refusal(page, "**/api/v1/me/preferences/signins.hidden", "PUT", status=500, error="disk full", watch=watch)
         page.locator(HIDE).click()
         said = page.evaluate("t('signins.hideFailed', { error: 'disk full' })")
-        ok, got = settled(page, lambda: message(page), lambda got: got == said)
+        ok, got = settled(page, lambda: message_line(page), lambda got: got == said)
         assert ok, f"the failed save said: {got!r}, not {said!r}"
         assert page.evaluate(HIDDEN), "hidden on this page all the same"
     finally:

@@ -312,7 +312,7 @@ export function Software() {
       {u && data.auto && data.window && can("settings") && <Auto u={u} auto={data.auto} win={data.window} />}
       <div ref={asking.row as Ref<HTMLDivElement>} class="update" aria-live="polite">
         <StateLine id="update-text" text={failed ? failed() : u ? versionLine(u) : "–"} kept />
-        <p id="update-backup" class={"muted small" + hid(!backup)}>{backup}</p>
+        <StateLine id="update-backup" text={backup} cls="muted small" />
         {askedVersion && (
           // the automatic update's question, as the banner under the header asks it (Ask.tsx)
           <div id="update-card-ask" class="update-card-ask">

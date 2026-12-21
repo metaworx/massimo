@@ -77,6 +77,16 @@ var (
 	codeOidcUserGone        = errorCode("oidc_user_gone", "the user is gone; sign in again")
 )
 
+// A session taken to the home address (handover_api.go; AP ServerTrust,
+// Block 14): a token asked for by anything but a session of a sign-in; a
+// token that is exchanged no longer, whatever ended it; an exchange that
+// does not come from home.
+var (
+	codeHandoverRefused = errorCode("handover_refused", "only the session of a sign-in is taken to the home address")
+	codeHandoverGone    = errorCode("handover_gone", "the handover no longer works; sign in")
+	codeHandoverNotHome = errorCode("handover_not_home", "a session is taken over at the box's home address alone, directly, not through a proxy")
+)
+
 // The second factor after a password (second_api.go; AP SecondFactor,
 // Block 3): the pending step that is gone; a wrong code of it, with how
 // many it still takes; one's own password change without the code, or

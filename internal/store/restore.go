@@ -505,6 +505,11 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if err := r.restore(ctx); err != nil {
 		return r.rep, err
 	}
+	// A restore may take the backup's passwords, or give the store another
+	// key: no handover token of before outlives it.
+	if err := endAllHandovers(ctx, tx); err != nil {
+		return r.rep, fmt.Errorf("store: restore: %w", err)
+	}
 	if way {
 		if err := s.keepWayIn(ctx, tx, had); err != nil {
 			return r.rep, fmt.Errorf("store: restore: %w", err)

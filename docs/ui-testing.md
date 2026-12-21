@@ -76,6 +76,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   before a test reads the style a change leads to;
   those of what `but` names are not waited for.
   ("A style read after a change")
+- `hold_transitions`, `transitions_at`:
+  hold the transitions that start under an element where they start, and put
+  them at a fraction of their time, so that what follows a moving thing is read
+  in the middle of its move, with no real time counting.
+  ("A style read after a change")
 - `toasts_placed`:
   waits until every message at the page's foot is drawn and placed
   and the column's transitions and animations have ended
@@ -196,6 +201,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `safe_route`:
   `page.route` with a handler that lets a request go on its failure.
   ("One safe route")
+- `Refusal`:
+  a route that answers the next `armed` requests of a method to a pattern with
+  an error status (401 by default), the others going to the server: a write
+  the server does not take, and the one after it that it does.
+  ("A save the server does not take")
 - `stub_for_life`:
   a pattern answered for the page's whole life, its route never removed.
   ("A stub for the page's whole life")
@@ -380,6 +390,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+- `message_line`:
+  the text of the page's message line, empty while it is hidden.
+  ("A save the server does not take")
 
 **helpers.py, the sign-in**
 
@@ -1057,6 +1070,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   (`resolved`) and whether it flashes (`flash`).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
+- `toast_aside`:
+  waits until the column has stepped aside for a question box
+  (or come back, with `aside` false) and checks that a message that has a time
+  is still in the store, which a question drops nothing of;
+  the message is raised by `show_toast` and held by `held_timers(page, "toast")`.
+  ("A timed state held")
 - `motion`:
   emulates the system's setting for motion and waits until the store follows it
   (see "A setting the page follows by an event").
@@ -1190,6 +1209,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.
+- `HOLD_TRANSITIONS`, `TRANSITIONS_AT`: the page scripts of `hold_transitions`
+  and `transitions_at`.
 - `TOOLTIP`, `TOOLTIP_AT`, `ICON_ONLY`: the page scripts of `tooltip`,
   `tooltip_at` and `lacking_tooltip`.
 - `HEADINGS`, `HEADING_LEVEL`: the page script of `heading_levels`, and the level
@@ -1233,6 +1254,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `Stream.mark`, `Stream.since`, `Stream.wait`: the number of events so far,
   the events since a mark, and the wait for an event of a kind.
   ("The stream watched")
+- `Refusal.handle`: the route's handler, which counts a request and refuses it
+  while it is armed.
+  ("A save the server does not take")
 - `RepairStub.handle`, `RepairStub.close`: the repairs' route handler,
   and the routes answered by the server again.
   ("The repairs' routes")
@@ -1892,6 +1916,20 @@ Block 7):
   A test reads a computed style that a change leads to after it,
   never straight after the click;
   a style that no transition leads to is read at once.
+  What follows a thing that moves by a transition, as the help's box follows
+  the bar frame by frame (`requestAnimationFrame`), is read in the middle of
+  the move: `hold_transitions(page, sel)` pauses each transition that starts
+  under `sel` as its `transitionrun` is dispatched, before a frame of it is
+  drawn, so that it moves by no real time,
+  and `transitions_at(page, fraction)` puts every one held at that fraction of
+  its time and returns how many there are (the browser applies the easing);
+  the frames are the paused clock's, run one at a time by `page.clock.run_for`,
+  so that no wait counts on the host's speed
+  (`test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves` of
+  `test_toast_help.py`, which the loop of `requestAnimationFrame` taken out of
+  `toasthelp.tsx`, with only `transitionend` left, fails).
+  The page's clock fakes `requestAnimationFrame`, so that no frame runs
+  between the calls: a frame is one `run_for(16)`.
 - **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
   of `helpers.py`, AP SteadyTests v1.4, Block 23):
   a field the page saves or pushes at its `change`, as a person leaves it,
@@ -2051,6 +2089,25 @@ the server's and the test's, in order,
   is not removed at all ("A stub for the page's whole life");
   the three `test_integrations.py` stubs of `GET integrations/{GUARD_IG}`
   still remove theirs, and wait with `taken`.
+- **A save the server does not take** (`Refusal`, `message_line` of
+  `helpers.py`):
+  `Refusal(page, pattern, method, armed=1, answer=None, match=None,
+  status=401, error="unauthorized", watch=None)` is a `safe_route` that
+  counts the requests of the method in `sent` and answers the next `armed`
+  of them with the status and `{"error": …}`, the others going to the server
+  or to the test's `answer`; the test sets `armed` again for the next ones it
+  wants refused, and `match` narrows which requests count.
+  A refusal that is not a 401 is written to the console by the browser, which
+  the guard fails unless the test lists it: `watch` does.
+  The page says the error as the server worded it,
+  and `message_line(page)` reads what it says on the message line, `""` while
+  that line is hidden, which `settled` waits on.
+  A failed save's line and what takes it back (AP UiCleanup, D127-A) are read
+  so in `test_preferences.py` and `test_log_alerts.py`,
+  where the next push or mark is the one that works:
+  a take-back is read once the page has taken the answer (the store's own
+  state, or `frames(page)` after the response), never after a fixed time.
+  The refusals of a 401 (`test_sign_in_resend.py`) are the same class.
 - **A stub for the page's whole life** (`stub_for_life`,
   `stub_integration_users` of `helpers.py`):
   a stub of what the server does not have,

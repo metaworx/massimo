@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,6 +58,9 @@ var actions = map[string]string{
 	"POST /api/v1/login/oidc/{key}":                              "login.start",
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
+	"POST /api/v1/login/handover":                                "session.handover",
+	"POST /api/v1/login/handover/discard":                        "",
+	"POST /api/v1/me/handover":                                   "",
 	"POST /api/v1/logout":                                        "logout",
 	"DELETE /api/v1/me/token":                                    "token.revoke",
 	"DELETE /api/v1/me/password-mark":                            "password.forget",
@@ -198,7 +202,7 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "session.handover": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
@@ -236,7 +240,7 @@ var changeLines = map[string]string{
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "session.handover": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
@@ -288,6 +292,18 @@ type auditInfo struct {
 	// affected counts the users the change made need a second factor
 	// (auditAffected).
 	affected int
+	// detail is what a handler adds to the row's detail (auditHandover).
+	detail map[string]any
+}
+
+// auditHandover tells the row of an exchange of a handover token whose it
+// is and the two sessions, the one that ended and the one made.
+func auditHandover(r *http.Request, got store.HandedOver) {
+	if a := auditOf(r); a != nil {
+		a.target = "user:" + got.User.Name
+		a.p = &principal{mode: modeUsers, user: got.User, token: got.From}
+		a.detail = map[string]any{"from_token": got.From.ID, "to_token": got.To.ID}
+	}
 }
 
 // auditAffected tells the request's change line how many users the change
@@ -540,6 +556,7 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	}
 	result := resultOf(status)
 	detail := map[string]any{"method": a.method, "path": a.path, "status": status, "ms": time.Since(a.started).Milliseconds()}
+	maps.Copy(detail, a.detail)
 	if a.bodyLen > 0 {
 		detail["bytes"] = a.bodyLen
 		if body := redacted(a.body, routeSecrets[a.pattern]...); body != nil {
