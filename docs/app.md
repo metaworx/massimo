@@ -455,7 +455,7 @@ each a warning, from the element that asked:
 Sign out of one server asks nothing.
 The question of a Forget login lives beside its button, or beside the row's ⋯
 where it was asked from there: a redraw of the Login section that removes the
-button takes the box with it.
+button (the part draws it from the page's model) takes the box with it.
 
 The handle holds three entries more, which Back reads (AP AppPages v1.1,
 Block 3; "Back" above): `MassimoParts.open()`, the number of boxes open that
@@ -557,7 +557,14 @@ with its head, Login and Info:
   changed follows them), `differs()`, `values()` (the fields, the texts
   trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
 
-The page's modules (`settings.ts`) keep the sections of Login and Info.
+The Login section is a part too (AP AppPages v2.1, Block 26;
+`ui/src/connect/loginsection.tsx`): the panel mounts it into the section's
+`.server-facts` by element, and it is drawn from the page's model (`servers`,
+`probes`, `can`), so that it follows the server as it changes, with the same
+classes and texts: `.server-session` and Sign out, `.server-login-kept` and
+Forget login, Store login, the clock note, `.server-key-left` with
+`.server-key-show`, `.server-session-left`.
+The page's modules (`settings.ts`) keep the panel's head and the section of Info.
 
 ### A server's row
 

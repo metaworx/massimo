@@ -5175,7 +5175,9 @@ the script `connect.js` there; every function kept its name, body and calls):
 web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
 `addresses.ts`, `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts`
 (a server's settings panel, its tabs and the take-on), `login.ts` (its Login
-section), `password.ts` (the password asked again and its proof), `signout.ts`
+section's logic: the keys and sessions left, Show in My profile, Store login;
+the section's drawing is the part `loginsection.tsx`), `password.ts`
+(the password asked again and its proof), `signout.ts`
 (sign out and forget), `info.ts` (its Info section), `remove.ts`, `pages.ts`
 (the page links), `app.ts` (the app's appearance, ☰ and version), `back.ts`,
 `trust.ts` (the question whether to trust a certificate), `add.ts` (adding a
@@ -5195,6 +5197,20 @@ resolves the promise from its buttons (true at Trust, Add, Use it) or from the
 dialog's own `close` event (Escape, Back: false), which also tells the app what is open
 (`syncBack`); `back.ts` reads `sheetOpen` and closes the sheet with `closeSheet`.
 The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
+A server's Login section is a part since AP AppPages v2.1, Block 26
+(`loginsection.tsx`), drawn from `conn`'s signals (`servers`, `probes`, `can`):
+the panel, still built by hand (`settingsPanel`, until Block 27), mounts it by
+element into its section's `.server-facts` (`mountLogin`) and takes it off with
+the panel (`unmountLogin`, in `dropPanelLine`), so that the section follows the
+data in place, the focus and the elements staying, and no module draws it again
+(`fillFacts` no longer does).
+Its ids, classes, texts and order are those `fillLogin` drew: `.server-session`
+with Sign out, `.server-login-kept` with Forget login and the bound, unbound
+or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
+`.server-key-show`, `.server-session-left` and `.server-login-none`.
+Its buttons call the logic as before (`signOut`, `turnOff`, `storeLogin`,
+`showInProfile`) with the element, which the logic turns while it works; the part
+sets only whether it is off and its title.
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
 Android tests read by name are on `window`, each at the end of its module and

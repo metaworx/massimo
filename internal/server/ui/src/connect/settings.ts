@@ -16,7 +16,7 @@ import { askCan } from "./app";
 import { panelShown, syncBack } from "./back";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { fillAppLink, fillCert, fillServer, seenProbe } from "./info";
-import { fillLogin } from "./login";
+import { mountLogin, unmountLogin } from "./loginsection";
 import { keepServer, loadServers, probeServer } from "./probe";
 import { can, conn, say, serverById } from "./state";
 import type { Kept } from "./connection";
@@ -43,10 +43,13 @@ export function toggleSettings(id: string | null, tab?: string) {
 
 // dropPanelLine lets go of the line of the settings panel that goes (the
 // login section's), so that its element, detached with the panel, holds no
-// part and runs no time (dropResult, components.js).
+// part and runs no time (dropResult, components.js), and takes the Login
+// part off the panel, which follows conn's signals no more.
 function dropPanelLine(panel: HTMLElement | null) {
   const line = panel && panel.querySelector<HTMLElement>(".server-login .server-msg");
   if (line) dropResult(line);
+  const facts = panel && panel.querySelector<HTMLElement>(".server-login .server-facts");
+  if (facts) unmountLogin(facts);
 }
 
 // settingsClosed notes that the open settings are gone, closed, or their
@@ -143,12 +146,13 @@ let sectionSeq = 0;
 // it holds what is kept; Login, its session with Sign out, the login by
 // fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
-// (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
+// (the Login part, loginsection.tsx, mounted into its section's
+// .server-facts, which follows conn's signals); Info (AP MobileApp v1.7, D163-A), the server's version and
 // id under Server (fillServer), the certificate in place under
 // Certificate (fillCert) and, signed in, the link that adds the server to
 // another phone (fillAppLink). The tabs and Connection are drawn by the shared
-// parts (MassimoParts.connection, AP AppPages v1.1, Block 8); Login and
-// Info are plain. While another server answers at its addresses (D164-C),
+// parts (MassimoParts.connection, AP AppPages v1.1, Block 8); Login is a
+// part too (AP AppPages v2.1, Block 26); Info is plain. While another server answers at its addresses (D164-C),
 // Connection holds the take-on above its form (fillTakeOn). The panel
 // itself takes the focus (toggleSettings).
 function settingsPanel(s: Server, tab?: string) {
@@ -171,7 +175,8 @@ function settingsPanel(s: Server, tab?: string) {
     save: () => saveSettings(s.id),
   });
   // Login and Info are no forms: Enter in a field saves Connection alone
-  const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
+  const facts = elem("div", "server-facts");
+  const login = elem("div", "server-section server-login", facts, lineOf());
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
   const info = elem("div", "server-section server-info",
     textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
@@ -190,6 +195,8 @@ function settingsPanel(s: Server, tab?: string) {
   }
   panel.append(head, host, login, info);
   conn.panel = panel; // pick reads it, and fillFacts asks which panel is open
+  const form = conn.form!;
+  mountLogin(facts, { id: s.id, msg: () => login.querySelector<HTMLElement>(".server-msg"), left: (on) => form.left(on) });
   showSection(panel, first);
   fillFacts(panel, s);
   return panel;
@@ -226,13 +233,13 @@ async function saveSettings(id: string) {
 
 // fillFacts writes what a server's open settings say of it as it stands:
 // the take-on of another server answering
-// at its addresses (fillTakeOn), the Login section (fillLogin), the Info
+// at its addresses (fillTakeOn), the Info
 // section's server (fillServer) and certificate (fillCert), the name in
 // the head, and what Connection's untouched fields take of what is kept now
-// (kept of the part, whose drafts follow it).
+// (kept of the part, whose drafts follow it). The Login section is not drawn
+// here: its part follows conn's signals.
 export function fillFacts(panel: HTMLElement, s: Server) {
   fillTakeOn(panel, s);
-  fillLogin(panel, s);
   fillServer(panel, s);
   fillCert(panel, s);
   fillAppLink(panel, s);
