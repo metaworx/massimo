@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/build"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1046,8 +1047,9 @@ var ciUILines = []string{"uifiles=", `[ -n "$uifiles" ] || ui=false`}
 
 // ciAppLines open the lines of ci.yml's What to test that answer app on
 // a pull request: the paths of the app and its emulator suite, the web
-// UI's files the app bundles, and the answer.
-var ciAppLines = []string{"appfiles=", "bundled=", `[ -n "${appfiles}${bundled}" ] || app=false`}
+// UI's files the app bundles, the Go code the core is built from, and
+// the answer.
+var ciAppLines = []string{"appfiles=", "bundled=", "corefiles=", `[ -n "${appfiles}${bundled}${corefiles}" ] || app=false`}
 
 // ciUIGate runs ci.yml's UI gate over a pull request's paths, as What to
 // test does, and returns its answer ui.
@@ -1106,10 +1108,12 @@ func TestCIUIGateLeavesOutServerTests(t *testing.T) {
 // work-directory helper the suite's run.sh sources (AP EmulatorRuns,
 // D3-B), a file of the web UI the app bundles, what the connect page's
 // bundle is made from (its entry point and what that imports, the shared
-// parts, the bundler and Preact; AP Dropdowns, Block 6), the action that builds that bundle or a
-// workflow that builds the app runs the Android jobs; the page's files the
-// app leaves out, the web page's regions among them, the UI suite alone and
-// the server alone do not.
+// parts, the bundler and Preact; AP Dropdowns, Block 6), the action that builds that bundle,
+// the Makefile that binds the core or a workflow that builds the app runs
+// the Android jobs, and so does a change to the Go code the core is built
+// from (internal/server among it, AP MobileApp, Block 1); the page's files
+// the app leaves out, the web page's regions among them, the UI suite alone,
+// the server's tests and the command's code do not.
 func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 	for _, tc := range []struct {
 		paths []string
@@ -1134,10 +1138,96 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		{[]string{"internal/server/ui/index.html", "internal/server/ui/src/rooms/tile.tsx"}, "false"},
 		{[]string{"internal/server/ui/src/index.ts", "internal/server/ui/src/model/room.ts"}, "false"},
 		{[]string{"tools/ui-test/test_parts_guard.py"}, "false"},
-		{[]string{"internal/server/rooms.go", "docs/ui.md"}, "false"},
+		{[]string{"Makefile"}, "true"},
+		{[]string{"app/core/core.go"}, "true"},
+		{[]string{"go.mod"}, "true"},
+		{[]string{"go.sum"}, "true"},
+		{[]string{"internal/server/rooms.go"}, "true"},
+		{[]string{"internal/store/migrations/0200_x.sql"}, "true"},
+		{[]string{"internal/serve/serve.go", "docs/ui.md"}, "true"},
+		{[]string{"internal/protocol/cube/message.go"}, "true"},
+		{[]string{"packaging/embed.go"}, "true"},
+		{[]string{"third_party/bytemare-ksf/ksf.go"}, "true"},
+		{[]string{"internal/server/rooms_test.go", "docs/ui.md"}, "false"},
+		{[]string{"internal/server/testdata/greeting.txt"}, "false"},
+		{[]string{"internal/server/ui/src/rooms/tile.tsx", "internal/server/rooms_test.go"}, "false"},
+		{[]string{"internal/cubelan/fakecube/fakecube.go"}, "false"},
+		{[]string{"internal/testkit/request.go"}, "false"},
+		{[]string{"cmd/massimo/serve.go"}, "false"},
+		{[]string{"docs/app.md"}, "false"},
 	} {
 		if got := ciGate(t, "app", ciAppLines, tc.paths); got != tc.want {
 			t.Errorf("%v: app=%s, want %s", tc.paths, got, tc.want)
+		}
+	}
+}
+
+// TestCIAppGateHoldsTheCoreSources: every file of every package of this
+// repository that the core (app/core) is built from, on each system it is
+// bound for, the Go files and what they embed, is one the app gate counts,
+// so that a package the server comes to import cannot drift out of the
+// gate (AP MobileApp, Block 1). The server's page, which the server embeds
+// and the gate counts by what the app bundles, is left out of the check.
+func TestCIAppGateHoldsTheCoreSources(t *testing.T) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := map[string]bool{}
+	for _, target := range [][2]string{{"android", "arm64"}, {"ios", "arm64"}, {"linux", "amd64"}} {
+		cmd := exec.Command(goTool, "list", "-deps", "-json", "go.metaworx.ch/massimo/app/core")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=1", "GOFLAGS=")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list -deps for %s/%s: %v", target[0], target[1], err)
+		}
+		dec := json.NewDecoder(strings.NewReader(string(out)))
+		for dec.More() {
+			var p struct {
+				Dir                                   string
+				Standard                              bool
+				GoFiles, CgoFiles, SFiles, EmbedFiles []string
+			}
+			if err := dec.Decode(&p); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := filepath.Rel(root, p.Dir)
+			if p.Standard || err != nil || strings.HasPrefix(dir, "..") {
+				continue // the standard library, or a module of the cache
+			}
+			for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.SFiles, p.EmbedFiles) {
+				path := filepath.ToSlash(filepath.Join(dir, f))
+				if !strings.HasPrefix(path, "internal/server/ui/") {
+					built[path] = true
+				}
+			}
+		}
+	}
+	files := slices.Sorted(maps.Keys(built))
+	migrations := slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "internal/store/migrations/") })
+	if len(files) < 150 || !slices.Contains(files, "internal/serve/serve.go") || !migrations {
+		t.Fatalf("go list found %d files of the repository that the core is built from: the walk found too little", len(files))
+	}
+	bash := scriptShell(t)
+	script := "set -euo pipefail\nchanged=\"$(cat)\"\napp=true\n" + ciWhatLines(t, ciAppLines) + "printf '%s\\n' \"$appfiles\" \"$bundled\" \"$corefiles\"\n"
+	cmd := exec.Command(bash, "-c", script)
+	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	counted, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the app gate: %v\n%s", err, counted)
+	}
+	held := map[string]bool{}
+	for _, f := range strings.Split(string(counted), "\n") {
+		held[f] = true
+	}
+	for _, f := range files {
+		if !held[f] {
+			t.Errorf("%s is built into the core, and the app gate does not count it", f)
 		}
 	}
 }

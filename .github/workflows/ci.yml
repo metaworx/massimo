@@ -425,9 +425,18 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            appfiles="$(grep -E '^(app/|Makefile$|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
-            [ -n "${appfiles}${bundled}" ] || app=false
+            # What the core (app/core) is built from beside app/: the Go
+            # module, the packages it imports, internal/serve and what that
+            # imports, their embedded files (the store's migrations, the
+            # packaging's service files), and the module directories go.mod
+            # replaces, but not the tests, which the .aar does not hold, and
+            # not the server's page, which the line above counts by what the
+            # app bundles (AP MobileApp, Block 1;
+            # TestCIAppGateHoldsTheCoreSources checks the list).
+            corefiles="$(grep -E '^(go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
+            [ -n "${appfiles}${bundled}${corefiles}" ] || app=false
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.
             grep -qE '^(internal/serverbackup/|tools/target-test/|go\.(mod|sum)$|\.github/workflows/ci\.yml$)' <<<"$changed" || target=false
@@ -1082,14 +1091,18 @@ jobs:
   # The app carries the connect page's bundle, which git does not keep:
   # Gradle makes it itself (the task makeUi, which runs the bundler as
   # make ui does; AP Dropdowns, Block 6), so the job sets up Go and
-  # no step builds the bundle before it, in the checkout or in the tree at
-  # the other path; Go's cache is off, as this job builds the bundler
-  # alone and, ending early, would save setup-go's for every job.
+  # no step of the APK's builds the bundle before it, in the checkout or in
+  # the tree at the other path (the core's step below runs make ui in the
+  # checkout, and makeUi runs at every build all the same); Go's cache is
+  # off, as this job builds the bundler alone and, ending early, would
+  # save setup-go's for every job.
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
   # that found it not needed for the same code (app=unneeded). MobileApp's
-  # Block 1 adds make app-core-android before Gradle, here and in
-  # build.yml (GUIDELINES/project/CI.md, section 2).
+  # Block 1 adds the core, app/core, bound by gomobile into an .aar with the
+  # image's NDK (make app-core-android), built before Gradle at two paths
+  # and compared; the release APK does not carry it before Block 7, whose
+  # change adds the step to build.yml (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
     needs: changes
@@ -1137,6 +1150,35 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
           cache: false
+
+      # The core's .aar (AP MobileApp, Block 1): gomobile binds app/core
+      # with the NDK of the image (ANDROID_NDK_HOME) and the JDK above, in
+      # the checkout and in a copy of the whole tree at another path, which
+      # holds no bundle either (make ui makes it there). The two are to be
+      # the same bytes: the Go build information, which gomobile fills with
+      # the tree's absolute path, is left out for that (the Makefile).
+      # Nothing in the app uses the .aar yet, so the steps below are as
+      # they were.
+      - name: The core's .aar is the same, built at two paths
+        run: |
+          make app-core-android
+          other="${RUNNER_TEMP}/elsewhere-core/massimo"
+          mkdir -p "$other"
+          git archive HEAD | tar -x -C "$other"
+          make -C "$other" app-core-android
+          aar=app/android/core/core.aar
+          sha256sum "$aar" "${other}/${aar}"
+          if ! cmp -s "$aar" "${other}/${aar}"; then
+            mkdir -p app-repro
+            cp "$aar" app-repro/core-here.aar
+            cp "${other}/${aar}" app-repro/core-elsewhere.aar
+            echo "::error::the core's .aar differs between two paths, so a build of a tag elsewhere would not match ours (artifact app-repro)"
+            exit 1
+          fi
+          # unzip fails where the .aar lacks the one it is asked for.
+          for f in classes.jar jni/armeabi-v7a/libgojni.so jni/arm64-v8a/libgojni.so jni/x86/libgojni.so jni/x86_64/libgojni.so; do
+            unzip -l "$aar" "$f"
+          done
 
       - name: Debug build, unit tests and lint
         working-directory: app/android

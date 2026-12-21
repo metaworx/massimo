@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.113.0)
+# Massimo — CI Conventions (v1.114.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1194,6 +1194,7 @@ build-tools 36.0.0), Gradle through the committed wrapper,
 its downloads from the job's cache (section 3).
 It checks `app/version.json` against its tag (`packaging/app-version.sh check`),
 sets up Go for Gradle (below),
+builds the core's `.aar` (AP MobileApp, Block 1; below),
 runs `:app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug`
 and `:app:lintNightlyDebug`,
 then builds the release APK in the checkout and in a copy at another path
@@ -1211,8 +1212,11 @@ Gradle's task `makeUi` runs the bundler, `make ui`'s command,
 before `BundleUi` copies the files, at every build,
 so that no build carries a bundle older than its sources (AP Dropdowns,
 Block 6).
-No step of the job builds it before Gradle,
-and `makeUi` stops the build with a message that names Go
+No step builds it for the APK before Gradle:
+the tree at the other path has none,
+and the core's step below runs `make ui` in the checkout,
+which `makeUi` does at every build all the same;
+`makeUi` stops the build with a message that names Go
 and the version in `tools/uibundle/go.mod` where Go is missing or older.
 The action `.github/actions/ui-bundle` stays in the emulator job,
 which builds the servers too.
@@ -1234,10 +1238,39 @@ the suites' work-directory helper `tools/workdir/`, which its `run.sh` sources,
 `ci.yml`, `build.yml` or `release.yml`; a push to `main` always,
 but for the merge of a pull request that found it not needed (`app=unneeded`),
 as LAN (owner, 2026-11-17, D17-A).
-AP MobileApp's Block 1 adds `make app-core-android` (the NDK, gomobile)
-before Gradle, here and in build.yml's job, and `app/core/`,
-`internal/serve/` with what it imports, `go.mod` and `go.sum` to the filter;
-the comparison then covers the `.aar` too.
+The core (AP MobileApp, Block 1) is `app/core/`, the server as a library,
+which `make app-core-android` binds with gomobile into `app/android/core/core.aar`
+(`-androidapi 26`, the four ABIs, the image's NDK and JDK 17).
+Only the job "Android app" builds it, before Gradle:
+in the checkout and in a `git archive` of the whole tree at another path
+(whose `make ui` makes the bundle there),
+and it compares the two `.aar` files byte for byte,
+and lists the class archive and the four `libgojni.so` in it;
+on a difference both are the artifact `app-repro`.
+The target builds with `-trimpath`, `-buildid=` and `-buildvcs=false`
+and with the Go build information left out (`-X=runtime.modinfo=`),
+which gomobile fills with the absolute paths of the tree
+that its generated module replaces the module and `third_party/` by,
+so that without it the `.so` files differ between two paths.
+Nothing in the app uses the `.aar` before Block 7,
+which adds the same step to `build.yml`'s job,
+`release.yml` and `site.yml` stay as they are,
+and the Gradle build and the release APK below are unchanged by it.
+The `app` filter counts, beside the paths above,
+the Makefile, `go.mod` and `go.sum`,
+and what the core is built from that is not `app/`:
+the non-test files of the packages `go list -deps ./app/core` names
+under `internal/` and `third_party/` (`internal/serve/` and what it imports,
+`internal/server/` among them, but not its page:
+`internal/server/ui/` is counted by what the app bundles, above),
+their embedded files (the store's migrations, `packaging/`'s service files),
+and `third_party/bytemare-ksf/` and `third_party/rsc-qr/`,
+which `go.mod` replaces.
+`TestCIAppGateHoldsTheCoreSources` runs `go list` for android, ios and linux
+and holds every such file in the gate,
+so a package the server comes to import cannot drift out of it;
+a pull request that changes only the tests of those packages,
+or a command in `cmd/`, does not run the job.
 
 The Android emulator job (AP MobileApp, Block 18, D71-A) runs
 `make app-emulator-test` (`tools/app-emulator/README.md`) in three parallel legs,
