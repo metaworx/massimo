@@ -104,6 +104,43 @@ func TestDataDirsAreMadeByDataDir(t *testing.T) {
 	}
 }
 
+// TestTheServerStopsBeforeItsDataDirectoryGoes: a test that ends with its
+// server running has the server's run end while the directory is still
+// there, the order dataDir gives (the run is where a server writes). A file
+// of the test's own tells: the server makes directories again where it finds
+// them removed, and never this file.
+func TestTheServerStopsBeforeItsDataDirectoryGoes(t *testing.T) {
+	t.Parallel()
+	var there atomic.Bool
+	ended := make(chan struct{})
+	t.Run("a test that ends with the server running", func(t *testing.T) {
+		h := testHost(t)
+		dir := dataDir(t, h)
+		marker := filepath.Join(dir, "marker")
+		if err := os.WriteFile(marker, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.serveRun = func(ctx context.Context, inst *serve.Instance) error {
+			err := inst.Run(ctx)
+			_, statErr := os.Stat(marker)
+			there.Store(statErr == nil)
+			close(ended)
+			return err
+		}
+		if err := h.start(dir, "127.0.0.1:0", quiet); err != nil {
+			t.Fatal(err)
+		}
+	})
+	select {
+	case <-ended:
+	case <-time.After(testkit.Scale(slow)):
+		t.Fatal("the server's run had not ended when the test did")
+	}
+	if !there.Load() {
+		t.Fatal("the data directory was removed before the server's run ended")
+	}
+}
+
 // statusOf reads a Status's JSON.
 func statusOf(t *testing.T, js string) status {
 	t.Helper()
