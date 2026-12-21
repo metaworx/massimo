@@ -30,8 +30,14 @@ No wait is needed for the answers: every function here returns at once (the
 async moveableLan only on the rows that end before its probe). The page is
 ready once its start has read the list (conn.listed), which the one wait
 below, wait_until, polls for; the bridge, fake_bridge.js, holds no server."""
+import pytest
+
 from conftest import URL
 from helpers import own_page, wait_until
+
+# No row depends on the width: the two cases the kit runs a file in whose pages do not differ by it (test_parts_guard.py,
+# docs/ui-testing.md), one a width and a language each; in the other two the file is deselected at collection.
+pytestmark = pytest.mark.cases("1100-en", "390-de")
 
 LAN = "http://192.168.1.10:8099/"
 LAN2 = "http://192.168.1.11:8099/"
@@ -104,6 +110,8 @@ def run_tables(page, tables):
 def ready_page(new_context, guard, watch):
     """The connect page on a bridge with no server, its start done."""
     page = own_page(new_context, guard, watch, bridge={"servers": []})
+    # a console error is a problem the guard fails the test with, as test_connect.py's pages do (the kit's own page has none)
+    page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.goto(URL + "ui/connect.html")
     page.locator("#servers").wait_for(state="attached")
     assert wait_until(page, "conn.listed === true", 10), "the page has read the list"
