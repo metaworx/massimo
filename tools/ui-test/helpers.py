@@ -359,6 +359,50 @@ ANIMATIONS_DONE = """async ([sel, ms, but]) => {
 }"""
 
 
+# HOLD_TRANSITIONS makes every CSS transition that starts under an element
+# wait at its start, paused as its `transitionrun` event is dispatched, in
+# the same task and before a frame of it is drawn: no transition moves
+# until a test sets where it stands (TRANSITIONS_AT).
+HOLD_TRANSITIONS = """(sel) => {
+  const el = document.querySelector(sel);
+  window.__held = [];
+  el.addEventListener('transitionrun', (e) => {
+    for (const a of e.target.getAnimations()) {
+      if (a.transitionProperty === e.propertyName && !window.__held.includes(a)) {
+        a.pause();
+        window.__held.push(a);
+      }
+    }
+  }, true);
+}"""
+
+# TRANSITIONS_AT sets every transition held to a fraction of its time (its
+# delay included in neither: the time of its effect, its easing applied by
+# the browser), and returns how many there are.
+TRANSITIONS_AT = """(fraction) => {
+  for (const a of window.__held) a.currentTime = fraction * a.effect.getComputedTiming().endTime;
+  return window.__held.length;
+}"""
+
+
+def hold_transitions(page, sel):
+    """Every CSS transition that starts under the element sel from now on is
+    held where it starts, paused as it is created (the page's own task,
+    `transitionrun`), so that it moves by no real time: a test sets how far it
+    has come with transitions_at, and reads a box that follows what moves.
+    For the frames the page draws by `requestAnimationFrame`, which the
+    paused clock (pause_clock) runs by page.clock.run_for."""
+    page.evaluate(HOLD_TRANSITIONS, sel)
+
+
+def transitions_at(page, fraction):
+    """The transitions held by hold_transitions put at a fraction (0 to 1) of
+    their time, and how many are held; the page's style and layout read after
+    it are the ones of that moment of the transition, whatever the host's
+    speed."""
+    return page.evaluate(TRANSITIONS_AT, fraction)
+
+
 def animations_done(page, sel, seconds=3, but=None):
     """Waits until the finite CSS transitions and animations of the element
     sel, of what is under it and of their pseudo-elements have ended, for
@@ -1402,6 +1446,48 @@ def safe_route(page, pattern, handler):
 
     page.route(pattern, routed)
     return routed
+
+
+class Refusal:
+    """A route on pattern that counts every request of method in `sent` and
+    answers the next `armed` ones with status and {"error": error} (a 401
+    unauthorized unless asked otherwise); the others go to the server, or are
+    answered by answer, a route's handler. match narrows the requests of the
+    method that count to those it accepts. The test sets `armed` again whenever
+    the next ones are to be refused: a save the server does not take, and the
+    one after it that it does. With watch the status is listed there as
+    expected (the browser writes a refused request to the console, which the
+    guard fails else)."""
+
+    def __init__(self, page, pattern, method, armed=1, answer=None, match=None, status=401, error="unauthorized", watch=None):
+        self.method = method
+        self.match = match
+        self.sent = []
+        self.armed = armed
+        self.answer = answer
+        self.status = status
+        self.error = error
+        if watch is not None:
+            watch.expected.append((pattern.lstrip("*"), status))
+        safe_route(page, pattern, self.handle)
+
+    def handle(self, route):
+        if route.request.method != self.method or (self.match and not self.match(route.request)):
+            route.continue_()
+            return
+        self.sent.append(route.request.url)
+        if self.armed > 0:
+            self.armed -= 1
+            route.fulfill(status=self.status, content_type="application/json", body=json.dumps({"error": self.error}))
+        elif self.answer:
+            self.answer(route)
+        else:
+            route.continue_()
+
+
+def message_line(page):
+    """The page's message line, "" while it is hidden."""
+    return page.evaluate("(() => { const m = document.getElementById('message'); return !m || m.classList.contains('hidden') ? '' : m.textContent; })()")
 
 
 def stub_for_life(page, pattern, answer="[]", status=200, handler=None):
@@ -2922,11 +3008,9 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     try:
         page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
-        line = page.evaluate("(() => { const m = document.getElementById('message'); "
-                             "return m && !m.classList.contains('hidden') ? m.textContent : ''; })()")
         raise AssertionError(f"the page's start: no {selector} {state} within {scaled(seconds):g} s; "
                              f"the API reads still open: {', '.join(api.pending()) or 'none'}; "
-                             f"the message line: {line or 'empty'}") from None
+                             f"the message line: {message_line(page) or 'empty'}") from None
 
 
 def wait_rooms(page, selector=".room", state="visible"):

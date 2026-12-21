@@ -928,9 +928,11 @@ function forgetDetails(rf) {
 // showMessage says how something went on the page's message line: a
 // result (a success goes by itself, an error stays, each with a ×), or a
 // state, as a read that failed is (state, which refresh takes back once a
-// read works).
+// read works). It returns what takes the text back where the line still says
+// it (showResult), as a caller's failed save is taken back by a later one that
+// works.
 function showMessage(text, ok, state) {
-  showResult($("message"), text, ok, state);
+  return showResult($("message"), text, ok, state);
 }
 
 // fmtTemp is a temperature with one decimal and a unit ("°C" unless

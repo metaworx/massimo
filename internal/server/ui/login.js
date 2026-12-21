@@ -952,8 +952,10 @@ function canSync() {
 // settings and schemes that hold: as the server took them last or gave
 // them (pushPreferences, loadPreferences), else as the browser kept them
 // before the first change since (noteHeld); null where the page knows
-// none. A change whose push met a 401 goes back to them (takeBack).
-const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null } };
+// none. A change whose push met a 401 goes back to them (takeBack). failed
+// is, by preference, what takes back the message line's failure of its last
+// push (showMessage's return), which a later push of it that works does (D127-A).
+const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null }, failed: { ui: null, schemes: null } };
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
 // the server, so that a poll interval typed digit by digit is one write.
@@ -1037,18 +1039,24 @@ function preferenceBody(key) {
 
 // pushPreferences sends the preferences scheduled. The settings and the
 // schemes sent are then the ones that hold; a 401 takes their change back
-// (takeBack).
+// (takeBack). A push that fails says so on the message line, and a later push
+// of the same preference that works takes that line back, and no other
+// message the line has been given since.
 async function pushPreferences() {
   for (const key of takeScheduled()) {
     const n = MassimoParts.session();
     const body = preferenceBody(key);
     try {
       await api("PUT", "api/v1/me/preferences/" + key, body);
-      if (MassimoParts.stillSession(n)) prefsSync.held[key] = body;
+      if (MassimoParts.stillSession(n)) {
+        prefsSync.held[key] = body;
+        if (prefsSync.failed[key]) prefsSync.failed[key]();
+        prefsSync.failed[key] = null;
+      }
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
       if (e.status === 401) await takeBack(key, body); // said not sent (app.js notSent), and not sent later
-      showMessage(t("prefs.saveFailed", { error: e.message }), false);
+      prefsSync.failed[key] = showMessage(t("prefs.saveFailed", { error: e.message }), false);
     }
   }
 }
