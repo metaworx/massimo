@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -119,6 +120,13 @@ class MainActivity : AppCompatActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         files?.onReceiveValue(uri?.let { arrayOf(it) })
         files = null
+    }
+
+    // The notification permission the mode Always asks for (Android 13 and later); whatever the answer, the battery list
+    // comes next, and the status says what was granted.
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        (application as MassimoApp).core?.phoneChanged()
+        askBattery()
     }
 
     // A path handler is handed the path after the prefix it is registered
@@ -251,6 +259,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun privacy() = this@MainActivity.privacy()
 
+                override fun corePermissions() = askCorePermissions()
+
                 // Another night mode makes AppCompat create the activity
                 // anew, the WebView's state and the page's address kept.
                 override fun appearance(appearance: String) = AppCompatDelegate.setDefaultNightMode(AppSettings.nightMode(appearance))
@@ -296,6 +306,7 @@ class MainActivity : AppCompatActivity() {
             io = io,
             main = main,
             proven = process.proven,
+            core = process.core,
         )
         // a way that reaches nothing any more: another is looked for, not more often than every RECHECK_MS
         process.route.failed = { main.post { if (SystemClock.elapsedRealtime() - wayChecked >= RECHECK_MS) recheck() } }
@@ -357,6 +368,33 @@ class MainActivity : AppCompatActivity() {
                 openAtStart(first)
                 bridge.postGone() // the app's start, the list not shown
             }
+        }
+    }
+
+    // askCorePermissions asks the phone for what the mode Always needs and lacks, the notification permission first and
+    // the battery exemption after it (AP MobileApp v2.0, Block 7). It answers nobody: the status says what is granted.
+    private fun askCorePermissions() {
+        val core = (application as MassimoApp).core ?: return
+        if (isFinishing || isDestroyed) return
+        // before Android 13 the notifications need no asking, and the status says they are granted
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !core.status().notifications) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            askBattery()
+        }
+    }
+
+    // askBattery shows the phone's list of apps that it leaves out of its battery optimisation, a screen that needs no
+    // permission of the app's (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, which Google Play lets an app ask only where its core
+    // function needs it, is not in the manifest), with a word on what to choose there.
+    private fun askBattery() {
+        val core = (application as MassimoApp).core ?: return
+        if (isFinishing || isDestroyed || core.status().battery) return
+        Toast.makeText(this, R.string.core_battery_hint, Toast.LENGTH_LONG).show()
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (e: ActivityNotFoundException) {
+            // a phone without that screen: the status's `battery` stays false, which the page says
         }
     }
 
@@ -436,6 +474,8 @@ class MainActivity : AppCompatActivity() {
         // evicts it and goes on drawing it, and the touches reach nothing.
         returnAsk.returned(covered && !biometric.asking)
         tellNewKeys()
+        // what the user answered in the system's dialogs and lists while the app was away shows in the core's status
+        (application as MassimoApp).core?.phoneChanged()
         // the network may have changed while nothing listened
         if ((application as MassimoApp).route.changedNetwork()) recheck()
     }
@@ -815,8 +855,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // the connect page gets the server on the phone where the app has the core built in (contract version 13)
     private fun script(kind: String): String =
-        resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() } + "(" + JSONObject.quote(kind) + ");"
+        BridgeScript.build(resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() }, kind, kind == "connect" && (application as MassimoApp).core != null)
 
     private inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {

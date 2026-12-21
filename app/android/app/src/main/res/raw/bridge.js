@@ -2,9 +2,11 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 12). The Android shell injects this script at the document's
+// version 13). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
-// and calls it with the page's kind, "connect" or "server". The calls go as messages over the
+// and calls it with the page's kind, "connect" or "server", and whether the app
+// has the server on the phone built in (the connect page's core, which is not
+// defined where it has not). The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
 // the shell checks every message's origin, so this script only gives the
 // calls their shape: each returns a Promise, an error rejects with an
@@ -12,7 +14,7 @@
 // server's refusal where the shell passes one on (within version 7, AP
 // MobileApp D162-A), and an event the shell sends is a "massimo"
 // CustomEvent on window.
-(function (kind) {
+(function (kind, hasCore) {
   "use strict";
   if (window.massimo) return;
   let channel = null;
@@ -74,7 +76,7 @@
     });
   }
 
-  const api = { version: 12 };
+  const api = { version: 13 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -119,6 +121,17 @@
     // the public address of a server added from the LAN, offered once signed in, and the user's answer (within version 12, D57-B)
     api.remoteOffer = (id, url) => call("remoteOffer", id, url);
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
+    // the server on the phone, where the app has it built in (AP MobileApp v2.0, Block 7): the mode, the two switches and the
+    // status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that is
+    // no boolean is refused as it is
+    if (hasCore === true) {
+      api.core = Object.freeze({
+        status: () => call("core.status"),
+        setMode: (mode) => call("core.setMode", mode),
+        setLan: (on) => call("core.setLan", on),
+        setBoot: (on) => call("core.setBoot", on),
+      });
+    }
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

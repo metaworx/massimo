@@ -63,6 +63,7 @@ class Bridge(
     private val proven: Proven = Proven(),
     private val links: (String) -> Link.Read = { Link.follow(it) },
     private val takenCodes: TakenCodes = TakenCodes(),
+    private val core: CoreController? = null,
 ) {
     // the public address last offered for each server, which the user's answer binds to (D57-B)
     private val offers = RemoteOffers(servers)
@@ -117,6 +118,13 @@ class Bridge(
 
         /** unroute ends the ways taken to the server [id], which was at [publicUrl]: removed, or its addresses changed. */
         fun unroute(id: String, publicUrl: String) {}
+
+        /**
+         * corePermissions asks the phone for what the mode Always needs and lacks, on the main thread: the notification
+         * permission (Android 13 and later), then the battery exemption through the system's list of apps. It answers
+         * nothing: what the user answers shows in the core's status and its event (`core.setMode`).
+         */
+        fun corePermissions() {}
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -160,6 +168,11 @@ class Bridge(
 
     // The connect page's channel, for the events.
     private var connect: Reply? = null
+
+    // the connect page's `core.*` calls, where the app has the server built in (contract version 13; AP MobileApp v2.0, Block 7),
+    // and its event: the status as it changes, which this bridge hands the page for as long as it lives
+    private val coreCalls = core?.let { CoreCalls(it) }
+    private val unlistenCore = core?.listen { status -> event(JSONObject().put("type", "core").put("status", status.toJson())) }
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
@@ -234,6 +247,7 @@ class Bridge(
     fun close() {
         appKey.dropAll()
         takenCodes.clear()
+        unlistenCore?.invoke()
     }
 
     /** postCodes posts the revoke codes waiting for the server [id] at [url], the address it was opened at, in the background (D112-A): Open at start's. */
@@ -317,6 +331,32 @@ class Bridge(
     private fun dispatch(call: String, args: JSONArray, answer: Answer, now: Opened?) {
         when (call) {
             "hello" -> answer.ok(null)
+            // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7): the mode, the switches and the status,
+            // from the connect page alone, and where the app has the core built in; setMode's Always asks the phone for what
+            // it lacks and answers once it has asked
+            "core.status" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                background(answer) { c.status().toJson() }
+            }
+            "core.setMode" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val mode = args.opt(0)
+                background(answer) {
+                    val status = c.setMode(mode)
+                    if (status.mode == CoreMode.PERMANENT) main.post { host.corePermissions() }
+                    status.toJson()
+                }
+            }
+            "core.setLan" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val on = args.opt(0)
+                background(answer) { c.setLan(on).toJson() }
+            }
+            "core.setBoot" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val on = args.opt(0)
+                background(answer) { c.setBoot(on).toJson() }
+            }
             // the link that adds a server (contract version 12; AP ServerTrust, "The link and its code"): a text read by its
             // form, an address without the data followed, and the link of an intent; null for none
             "readLink" -> answer.ok(linkJson(Link.read(string(args, 0))))
