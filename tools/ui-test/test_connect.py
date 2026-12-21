@@ -406,7 +406,18 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     dlg.wait_for(state="visible")
     assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaText", address="home.example.net")
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA")
-    page.evaluate("applyI18n(document)")  # a change of language translates the page again, the sheet with it
+    # The page's language is set at its start; the sheet's texts are read as it is drawn (sheets.tsx), so a sheet asked
+    # again after a change of language is in the new one (an open sheet does not follow it, as the page has no way to change it).
+    for setting in ("de", "auto"):
+        page.locator("#fp-cancel").click()
+        dlg.wait_for(state="hidden")
+        page.evaluate("async (s) => { await setLanguage(s); applyI18n(document); }", setting)
+        page.locator("#add-form button[type=submit]").click()
+        dlg.wait_for(state="visible")
+        assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), f"the CA key's label in {setting}"
+        assert page.locator("#fp-trust").inner_text() == page_text(page, "connect.trust"), f"the button in {setting}"
+        if setting == "de":
+            assert page.locator("#fp-new-label").inner_text() != "The server's CA key", "German, not English"
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), "still the CA key's label"
     assert page.locator("#fp-new").inner_text() == CA1, "the CA key's fingerprint, not the certificate's"
     assert "box CA key" in page.locator("#fp-compare").inner_text(), "the line of massimo tls show to compare it with"
