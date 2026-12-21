@@ -341,6 +341,52 @@ def test_the_focus_leaving_the_box_by_the_keyboard_closes_it_and_is_not_taken_ba
     assert not toast_look(page)["help"], "the times are released"
 
 
+# A listener of the document's in the bubble phase, after the page's own (popup.ts is in the capture phase): it notes for each Tab whether the page
+# held its move back (defaultPrevented), and holds the move back itself while window.__holdTab is set, as where Tab goes on to the browser's own
+# controls and no focus event reaches the page.
+HOLD_TAB = """() => {
+  window.__tabs = [];
+  window.__holdTab = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.shiftKey) return;
+    window.__tabs.push(e.defaultPrevented);
+    if (window.__holdTab) e.preventDefault();
+  });
+}"""
+
+
+def test_tab_from_the_last_control_of_the_box_closes_it_where_it_leaves_the_page(column):
+    """Where Tab goes on from the box's last control to the browser's own controls, no focus event reaches the page, so that the focus leaving
+    could not close the box: the Tab itself does, and the page leaves its move alone (AP UiCleanup, D129-A). The box holds one control, its
+    scrolling body; the test holds the Tab's move back, so that the focus does not go anywhere and only the key is there to close the box."""
+    page = column
+    with_bar(page)
+    page.locator(HELP).focus()
+    page.keyboard.press("Enter")
+    assert wait_until(page, "MassimoParts.toast.inspect().help === true", 5) and has_focus(page, BODY, 3), "opened by the keyboard"
+    page.evaluate(HOLD_TAB)
+    page.keyboard.press("Tab")
+    is_closed(page, "Tab on the box's last control")
+    assert page.evaluate("window.__tabs") == [False], "the page left the Tab's own move alone"
+
+
+def test_tab_goes_on_inside_the_box_to_its_own_question_mark_and_from_there_closes_it(column):
+    """A box that takes the whole window has a "?" of its own in its foot, after its body: Tab from the body goes on to it and the box stays open;
+    Tab from it, the last control, closes the box (AP UiCleanup, D129-A)."""
+    page = column
+    with_bar(page)
+    opened(page)
+    short_window(page)
+    assert has_focus(page, BODY, 3), f"the focus in the box's body: {page.evaluate(ACTIVE)}"
+    page.keyboard.press("Tab")
+    assert has_focus(page, OWN, 3), f"Tab went on to the box's own ?: {page.evaluate(ACTIVE)}"
+    assert toast_look(page)["help"], "the box is open still"
+    page.evaluate(HOLD_TAB)
+    page.keyboard.press("Tab")
+    is_closed(page, "Tab on the box's own ?")
+    assert page.evaluate("window.__tabs") == [False], "the page left the Tab's own move alone"
+
+
 def test_a_focus_in_the_box_goes_back_where_it_came_from_as_the_bar_goes(column):
     """The last messages gone while the keyboard's focus is in the box: the box closes with the bar, and the focus goes to the element outside the
     column that had it before it came in (as it does for a control of the column that goes), not to the page."""
@@ -716,3 +762,4 @@ def test_a_front_card_the_app_takes_back_while_the_help_is_open_leaves_the_box_b
     ok, got = settled(page, lambda: look(page), lambda g: g["shown"] and abs(g["box"]["x"] - g["button"]["x"]) <= 0.5 and 2 <= g["button"]["y"] - g["box"]["bottom"] <= 8)
     assert ok, f"the box above its button, in line with it: {got}"
     assert toast_look(page)["help"] and page.locator(HELP).get_attribute("aria-expanded") == "true", "open still, every time held"
+
