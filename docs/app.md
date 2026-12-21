@@ -2252,13 +2252,23 @@ SetEvents(Events)
 - `Start` opens the store in `dataDir`
   and serves the API and the web UI on `listen`,
   empty for `127.0.0.1:8099`: plain HTTP on the loopback,
-  which only the phone itself reaches,
   no Cube proxy and no announcement on the LAN unless the options ask for them.
+  The loopback is the phone's, not the app's:
+  every app on the same phone can reach the port,
+  so a store that has no owner yet can be claimed by any of them,
+  and Block 7's `CoreService` has to treat the port so.
   There is one server at a time: a second `Start` is an error.
   `Stop` returns once the server has stopped and the store is closed,
-  and does nothing where none runs.
+  or with an error after 30 seconds,
+  and then the server still counts as running
+  (`Status` says so and `Start` is refused) until it has ended;
+  where none runs, `Stop` does nothing.
   Every call is safe beside the others, from any thread,
   and returns a panic as an error instead of ending the app's process.
+  A `Start` that fails returns the server's own error,
+  whose text names the command line's flags and variables
+  (`-listen or MASSIMO_LISTEN: …`), which mean nothing in an app:
+  the app shows its own words and may log this text.
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
@@ -2266,12 +2276,27 @@ SetEvents(Events)
   `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
   and `OnNotification(json)`, the server's local deliverer (`internal/push`):
   a notification as Web Push carries it, with the user's id as `user_id`.
-  A callback must not call `Start` or `Stop`.
+  One goroutine of the core's makes the calls, one after the other,
+  in the order of the states and never while the core holds a lock:
+  a callback may call `Status`, `Start`, `Stop` and `SetEvents`,
+  and `Start` and `Stop` never wait for one.
+  A status is the state at its time, which `Status` may have left when it is told.
+  A callback that does not return holds the later ones back in a queue
+  that is not bounded and drops and merges nothing;
+  the goroutine exists only while the queue holds something,
+  and with the Events taken away what is queued is dropped.
 - The options are one JSON object, every key optional, an unknown one refused:
   `version`, `proxy`, `announce`, `name`, `plain_http`,
   `poll_interval`, `refresh_interval` and `discover_interval`,
-  as `massimo serve`'s flags of those names take them;
-  the package comment of `app/core/core.go` lists each with its default.
+  as `massimo serve`'s flags of those names take them.
+  A key left out takes the server's default,
+  and for the three intervals the store's setting,
+  but not for `proxy` and `announce`:
+  with none given there is no proxy and no announcement, whatever the store holds.
+  The proxy is always given to the server (`off` where the options give none),
+  so the server takes it as fixed by the command line:
+  a proxy address changed in the web UI is stored and takes effect at no start of the core.
+  The package comment of `app/core/core.go` lists each key with its default.
 
 `make app-core-android` binds the package with gomobile
 (`golang.org/x/mobile`, a `tool` of `go.mod`)
@@ -2280,15 +2305,46 @@ the Java classes `core.Core` and `core.Events` and the library for the four ABIs
 for `minSdk` 26.
 It needs an Android NDK and an SDK platform under `ANDROID_HOME`
 (or `ANDROID_NDK_HOME` for the NDK) and a JDK 17,
-and says which of them it misses.
+and says which of them it misses;
+without `ANDROID_HOME` it looks where gomobile does,
+`~/Library/Android/sdk` on macOS and `~/Android/Sdk` elsewhere.
 `make app-core-ios` makes `app/ios/Frameworks/Core.xcframework`
 for devices and the simulator; it needs macOS with Xcode.
-Both build the web UI first, which the server embeds,
-and are made to build the same bytes from any path
-(`-trimpath`, no build ID, no build information):
+Both build the web UI first, which the server embeds.
+The outputs are not committed, and `make distclean` removes them.
+
+The `.aar` is made to be the same bytes from any path:
+`-trimpath`, no build ID, and `-X=runtime.modinfo=`,
+which blanks Go's build information,
+because the module gomobile generates names the tree by its absolute path
+and the build information would carry that path into the library.
 CI builds the `.aar` twice at two paths and compares them
 (`GUIDELINES/project/CI.md`, section 2).
-The outputs are not committed.
+The iOS XCFramework is not yet reproducible.
+Measured on a Mac, no path is in it,
+but gomobile writes the framework's `CFBundleVersion` as `0.0.<build time>`
+and the modification time of an `ar` member inside the Mach-O
+differs by two bytes between builds;
+Block 9 has to give both a fixed time.
+
+Two costs of the build, for Block 7, which ships the `.aar` in the APK, to settle:
+
+- **The credits.**
+  `-X=runtime.modinfo=` blanks the build information,
+  so inside the core `debug.ReadBuildInfo()` reports none
+  and the server's credits page (`internal/credits/credits.go` reads it)
+  shows no module versions.
+  And `internal/credits/credits.json` does not list `golang.org/x/mobile`
+  (BSD-3-Clause), whose packages are linked into the `.aar`:
+  `tools/credits` walks only `./cmd/massimo`'s dependencies
+  on the platforms the Makefile's cross builds,
+  and Android and iOS are not among them.
+  A way back to the versions without paths
+  is a `-X` of a credits variable, set from `go list -m`.
+- **The NDK.**
+  CI builds with the NDK of the runner image, which changes with the image,
+  where `app/README.md` names NDK 27.2 for a build at hand:
+  to reproduce a tag's `.aar` elsewhere needs the same NDK.
 
 ## Testing
 
