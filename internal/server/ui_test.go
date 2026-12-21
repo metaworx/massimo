@@ -405,13 +405,13 @@ func TestUIPage(t *testing.T) {
 			}
 		}
 	}
-	if mounts < 1 {
-		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets) are one", mounts)
+	if mounts < 2 {
+		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets) and the list's (#server-list) are two", mounts)
 	}
 	if n < 50 {
 		t.Fatalf("only %d lookups found in the scripts", n)
 	}
-	// 39 lookups and 1 mount at the last count.
+	// 39 lookups and 2 mounts at the last count (#sheets, #server-list).
 	if fromSources < 36 {
 		t.Fatalf("only %d lookups and mounts found in the page's modules, which are most of what it looks up", fromSources)
 	}

@@ -20,6 +20,7 @@ import { renderServers } from "./list";
 import { initPages } from "./pages";
 import { loadServers, probeAll } from "./probe";
 import { $, conn, theBridge } from "./state";
+import { mountList } from "./serverlist";
 import { mountSheets } from "./sheets";
 
 // onBridgeEvent takes the app's events; an unknown type is ignored. The
@@ -61,6 +62,7 @@ export async function init() {
   initMenu();
   initBack();
   if (!mountSheets()) throw new Error("connect.html has no #sheets: the sheets are not drawn");
+  if (!mountList()) throw new Error("connect.html has no #server-list: the list is not drawn");
   initVersion();
   await loadServers();
   renderServers();

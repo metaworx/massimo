@@ -108,6 +108,7 @@
       <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" data-tip="Check every server again" aria-description="Check every server again" data-i18n-attr="aria-label:connect.probeAgain data-tip:connect.probeAgainTitle aria-description:connect.probeAgainTitle">↻</button>
     </header>
     <div id="servers-body" class="section-body">
+      <!-- empty: the list of servers is a part drawn into it (src/connect/serverlist.tsx, AP AppPages v2.1, Block 28); a server's row: a tap on its button opens the server, the app asking for the fingerprint first where a login is kept, a long press or the row's ⋯ (MassimoParts.serverHead, src/connect/serverhead.tsx) opens its menu, its badges say what the probe found and who the app is signed in as there -->
       <ul id="server-list" class="server-list"></ul>
       <p id="servers-empty" class="muted hidden" data-i18n="connect.none">No server yet: add one under Add server.</p>
     </div>
@@ -193,19 +194,6 @@
      Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
-
-<!-- A saved server in the list: a tap opens it, the app asking for the
-     fingerprint first where a login is kept, a long press or the row's ⋯
-     (.server-head, drawn by MassimoParts.serverHead, src/connect/serverhead.tsx)
-     opens its menu: the server opened or signed in at its card, Sign out,
-     Forget login, its settings at a tab, Remove (src/connect/list.ts serverRow);
-     its badges say what the probe found and who the app is signed in as
-     there. -->
-<template id="tpl-server">
-  <li class="server-row">
-    <div class="server-head"></div>
-  </li>
-</template>
 
 <!-- A server discovery found that is not in the list (src/connect/found.ts foundRow). -->
 <template id="tpl-found">

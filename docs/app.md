@@ -609,6 +609,10 @@ decorative (`aria-hidden="true"`, no role, `title` or `aria-label`;
 AP Dropdowns v1.5, Block 19, D60-A):
 the button's name begins with the server's name, not with a word for the
 icon, and axe finds no image without a name.
+The list is a part (`ui/src/connect/serverlist.tsx`, AP AppPages v2.1, Block 28)
+drawn into the empty `#server-list` of `connect.html`: `renderServers` hands it the
+servers in the order of their names and what each row's head holds, and it keeps
+a row by its server's id; the page has no `<template>` for the row.
 The row stays `li.server-row` with `div.server-head` for the head and the
 settings panel after it, and the Android tests read the classes they read
 before: `.server-row`, `button.server-open`, `.server-menu-btn` and

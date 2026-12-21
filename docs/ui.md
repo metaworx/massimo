@@ -5173,7 +5173,8 @@ the script `connect.js` there; every function kept its name, body and calls):
 `conn`'s data fields are signals underneath since Block 24, made by `shared/adopt.ts`'
 `adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
 web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
-`addresses.ts`, `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts`
+`addresses.ts`, `probe.ts`, `move.ts`, `list.ts` (the list's logic; its drawing is
+the part `serverlist.tsx`) and `open.ts`, `settings.ts`
 (a server's settings: opening, closing, saving, the take-on; its panel is the part
 `settingspanel.tsx`), `login.ts` (its Login
 section's logic: the keys and sessions left, Show in My profile, Store login;
@@ -5223,6 +5224,29 @@ and where it kept one it keeps it.
 Info's fact lists are the shared `KvList`
 (`factList` of `infosection.tsx` makes its facts,
 which `MassimoParts.facts` uses too, for the link's body).
+The list of servers is a part since Block 28 (`serverlist.tsx`): its rows,
+`li.server-row[data-id]` each with its head's slot `.server-head`,
+which `serverHead` draws, mounted into the emptied `#server-list` of `connect.html`
+(`mountList`, at the page's start, by `mounter`; a list that is not empty is an error,
+as is a page without the element)
+and drawn by `drawList`, which `renderServers` of `list.ts` calls
+with what it worked out of `servers` and `probes` at that moment
+(`rowState`, in the order of `byName`).
+The part reads no signal of the data (the panel's rule: it is drawn at the moments
+the hand-drawn list was, and D41 decides whether it follows the data),
+so a probe's answer, a server added, removed or renamed shows as `renderServers`
+is called, in the same task.
+A row is kept by its server's id and made anew where there is none,
+its head (`serverHead`) made with it and destroyed with it while the row still stands,
+so that the focus goes on as the row goes.
+The rows are drawn in the order they were made in and placed in the order of the names
+by the steps the hand-drawn list took (each after the one before it, a row in its place
+not touched, a new row last until it is placed),
+so that the focus is lost where a row is moved, and only there, as it was.
+The open settings panel is no child of the part:
+`settle` (`list.ts`) puts its element at its row's end and takes it from any other row
+as the row is drawn, and calls `fillFacts` there, as it did.
+`<template id="tpl-server">` is gone from `connect.html`.
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
 Android tests read by name are on `window`, each at the end of its module and

@@ -29,6 +29,9 @@
  * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, drawn from
  * conn's signals into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
  *
+ * The list of servers is a part too (src/connect/serverlist.tsx, Block 28): its rows, drawn into #server-list by drawList, which renderServers
+ * calls, the head of each row being MassimoParts.serverHead's.
+ *
  * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
  * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
  *
@@ -86,6 +89,7 @@ import "./connect/probe";
 import "./connect/remove";
 import "./connect/sheets";
 import "./connect/serverhead";
+import "./connect/serverlist";
 import "./connect/settingspanel";
 import "./connect/settings";
 import "./connect/signout";

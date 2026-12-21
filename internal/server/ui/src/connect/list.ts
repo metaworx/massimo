@@ -5,8 +5,9 @@
  * @file internal/server/ui/src/connect/list.ts
  *
  * The servers' list on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's section "the
- * servers"): the badges of a row, the order of the names, a row and what its ⋯ holds (rowMenuState, which AP ServerTrust's
- * rule of the key over plain HTTP is part of), the row filled from the probe, the ☰'s state and the list brought up to date.
+ * servers"): the badges of a row, the order of the names, what a row does and what its ⋯ holds (rowMenuState, which AP
+ * ServerTrust's rule of the key over plain HTTP is part of), what a row's head holds from the probe, the ☰'s state and the list
+ * brought up to date, which the part of serverlist.tsx (Block 28) draws, the rows having been drawn by hand before.
  */
 
 import type { RowBadge } from "../shared/listrow";
@@ -17,7 +18,8 @@ import { versionNote } from "./probe";
 import { askRemove } from "./remove";
 import { fillFacts, toggleSettings } from "./settings";
 import { menuButton, signOut, turnOff } from "./signout";
-import type { ServerHeadHandle, ServerHeadState } from "./serverhead";
+import type { ServerHeadActions, ServerHeadHandle, ServerHeadState } from "./serverhead";
+import { drawList, type ListActs } from "./serverlist";
 import { $, can, conn } from "./state";
 import type { Probe, ProbeStateName, Server } from "./types";
 
@@ -66,39 +68,26 @@ export function byName(servers: Server[]): Server[] {
 // rowMenus are the heads of the rows (MassimoParts.serverHead), by row.
 export const rowMenus = new WeakMap<Element, ServerHeadHandle>();
 
-// serverRow is a server's row, wired by its id: a tap opens the server,
-// the app asking for the fingerprint first where a login is kept, as its
-// rule says (open, contract version 5); a long press (the context menu)
-// opens the row's ⋯ (AP AppPages v1.2, Block 12; the row's head is the
-// shared list row's, Block 14), whose items open the
-// server as the tap does or at its sign-in card ({signIn: true}), sign
-// out, forget the login, open the settings at a tab or remove the server.
-function serverRow(id: string) {
-  const li = fromTemplate("tpl-server");
-  li.dataset.id = id;
-  const host = li.querySelector<HTMLElement>(".server-head")!;
-  const menu = window.MassimoParts.serverHead(host, {
+// rowActions are what a server's row does, wired by its id: a tap opens the server, the app asking for the fingerprint first
+// where a login is kept, as its rule says (open, contract version 5); a long press (the context menu, the part's) opens the
+// row's ⋯ (AP AppPages v1.2, Block 12; the row's head is the shared list row's, Block 14), whose items open the server as the
+// tap does or at its sign-in card ({signIn: true}), sign out, forget the login, open the settings at a tab or remove the
+// server. menu gives the row's head, which the actions that show work run through.
+function rowActions(id: string, menu: () => ServerHeadHandle): ServerHeadActions {
+  return {
     tap: () => openServer(id),
-    open: () => menu.run(() => openServer(id)),
-    signIn: () => menu.run(() => openServer(id, { signIn: true })),
-    page: (hash) => menu.run(() => openServer(id, undefined, hash)),
-    signOut: () => menu.run(() => signOut(id, null, null)),
-    forget: () => turnOff(id, null, null, menu),
+    open: () => menu().run(() => openServer(id)),
+    signIn: () => menu().run(() => openServer(id, { signIn: true })),
+    page: (hash) => menu().run(() => openServer(id, undefined, hash)),
+    signOut: () => menu().run(() => signOut(id, null, null)),
+    forget: () => turnOff(id, null, null, menu()),
     tab: (tab) => toggleSettings(id, tab),
-    remove: () => askRemove(id, menu),
+    remove: () => askRemove(id, menu()),
     leaveTo: () => {
       const link = document.querySelector(`#page-links .page-link[data-view="${pageNow()}"]`) as HTMLElement | null;
       return conn.servers.length ? [menuButton(), link] : [link, menuButton()]; // the Add card's link where the list is empty now
     },
-  });
-  rowMenus.set(li, menu);
-  // a long press on the row's button (not on the ⋯, nor on the settings under the head)
-  host.addEventListener("contextmenu", (ev: any) => {
-    if (!ev.target.closest(".server-open")) return;
-    ev.preventDefault();
-    menu.open();
-  });
-  return li;
+  };
 }
 
 // rowMenuState says what a server's ⋯ holds (serverhead.tsx, D21-A): where a
@@ -143,10 +132,9 @@ export function shownDown(p: Probe): boolean {
   return st !== undefined && st !== "lan" && st !== "remote";
 }
 
-// fillRow hands a server's name, address, state and session to its row's
-// head (serverhead.tsx), and its settings under it while they are open; the session's badge
+// rowState is what a server's row head holds for it (serverhead.tsx): its name, address, state and session; the session's badge
 // is grey while the server is shown down (shownDown).
-function fillRow(li: HTMLElement, s: Server) {
+function rowState(s: Server): ServerHeadState {
   const p: Probe = conn.probes[s.id] || { state: "probing" };
   const name = shownName(s);
   const where = hostOf(p.url || s.lan || s.remote);
@@ -158,7 +146,12 @@ function fillRow(li: HTMLElement, s: Server) {
   if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));
   if (note.lacks.length) badges.push(rowBadge(t("connect.state.serverTooOld"), "warn"));
   if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
-  rowMenus.get(li)!.show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
+  return { ...rowMenuState(s), name, where: where === name ? "" : where, badges };
+}
+
+// settle puts a server's settings under its row while they are open, and takes them from any other row, as the row is drawn
+// (the part, serverlist.tsx, calls it after it handed the row's head what it holds).
+function settle(li: HTMLElement, s: Server) {
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
   if (conn.open === s.id && conn.panel) fillFacts(conn.panel, s);
   if (conn.open !== s.id) {
@@ -166,6 +159,9 @@ function fillRow(li: HTMLElement, s: Server) {
     if (panel) panel.remove();
   }
 }
+
+// ACTS are what the part is given, the same at each drawing so that a row's head is made with the row and kept.
+const ACTS: ListActs = { actions: rowActions, settle };
 
 // renderMenu tells the ☰ (MassimoParts.menu) what it holds: the app's
 // version where the bridge gave it, Sign out of all where there is a
@@ -182,30 +178,11 @@ export function renderMenu() {
   });
 }
 
-// renderServers brings the list up to date row by row, in the order of
-// the names shown (byName), so that a probe that answers keeps the focus
-// and what is typed in the settings; then the ☰ and the page shown, and what
-// the app is told is open (syncBack).
+// renderServers brings the list up to date, the rows in the order of the names shown (byName), drawn now by the part
+// (serverlist.tsx), which keeps a row by its server's id, so that a probe that answers keeps the focus and what is typed in the
+// settings; then the ☰ and the page shown, and what the app is told is open (syncBack).
 export function renderServers() {
-  const list = $("server-list");
-  const rows = new Map<string, HTMLElement>([...list.children].map((li: any) => [li.dataset.id, li]));
-  // the rows that went are taken first, while the rows stand as they were, so that the focus goes on to the row beside
-  const kept = new Set(conn.servers.map((s) => s.id));
-  for (const [id, li] of rows) {
-    if (kept.has(id)) continue;
-    rows.delete(id);
-    rowMenus.get(li)?.destroy(); // while the row is still in the page, so that the focus goes on from it
-    li.remove();
-  }
-  let prev: HTMLElement | null = null;
-  for (const s of byName(conn.servers)) {
-    let li = rows.get(s.id);
-    if (!li) li = serverRow(s.id);
-    fillRow(li, s);
-    const at: Element | null = prev ? prev.nextElementSibling : list.firstElementChild;
-    if (at !== li) list.insertBefore(li, at);
-    prev = li;
-  }
+  drawList(byName(conn.servers).map((s) => ({ s, state: rowState(s) })), ACTS);
   $("servers-empty").classList.toggle("hidden", conn.servers.length > 0);
   renderMenu();
   renderPages();
