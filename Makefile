@@ -61,7 +61,7 @@ export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || date 
 # The container the package test runs in (make deb-test).
 DEB_IMAGE ?= debian:trixie-slim
 
-.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
+.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test app-core-android app-core-ios actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
 
 # Development happens on main; a release is a tag on main, or on the
 # maintenance branch maint/<x.y> of its line once that line is frozen
@@ -490,6 +490,59 @@ target-test:
 # place (GUIDELINES/project/CI.md, section 2).
 app-emulator-test: ui
 	tools/app-emulator/run.sh
+
+# The server as a library for the apps, app/core, bound by gomobile
+# (golang.org/x/mobile, a tool of go.mod; AP MobileApp v2.0, Block 1;
+# docs/app.md, "The core"): app-core-android makes the .aar for Android
+# (the four ABIs, API 26), app-core-ios the XCFramework for iOS (device and
+# simulator). Both depend on ui, since the server embeds the web UI's
+# bundle, and both stop first, naming what is missing, where the machine
+# lacks the toolchain: the NDK, an SDK platform and a JDK for Android; macOS
+# and Xcode for iOS. gomobile and gobind are built from the module's own
+# version into $(APP_CORE_TOOLS), which gomobile finds on the PATH.
+# -trimpath, -buildvcs=false and an empty build id keep an output the same
+# bytes at any path (the job Android app compares two); -s -w leave out the
+# symbols as the release binaries do. gomobile builds the library in a
+# module of its own, which replaces the main module and the two directories
+# of go.mod's replace by their absolute paths, and the build information
+# would carry them into the library: -X=runtime.modinfo= leaves the build
+# information out (debug.ReadBuildInfo then reports none, and the server's
+# credits show no module versions), which makes the bytes the same at any
+# path. The recipes use no feature of GNU Make 4 and no GNU-only tool,
+# since the iOS one runs on macOS's make 3.81 and sh. Nothing in the apps
+# uses an output yet (Block 7 does).
+APP_CORE_PKG   = ./app/core
+APP_CORE_TOOLS = $(OUT)/app-core-tools
+APP_CORE_AAR   = app/android/core/core.aar
+APP_CORE_XCF   = app/ios/Frameworks/Core.xcframework
+APP_CORE_BIND  = -trimpath -ldflags="-s -w -buildid= -X=runtime.modinfo="
+APP_CORE_BUILD_TOOLS = GOOS= GOARCH= GOARM= go build -o $(APP_CORE_TOOLS)/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+
+app-core-android: ui
+	@ndk="$$ANDROID_NDK_HOME"; \
+	sdk="$${ANDROID_HOME:-$$HOME/Android/Sdk}"; \
+	if [ -z "$$ndk" ]; then ndk=$$(ls -d "$$sdk"/ndk/*/ 2>/dev/null | tail -n 1); fi; \
+	if [ -z "$$ndk" ] || [ ! -d "$$ndk" ]; then \
+		echo "app-core-android: no Android NDK: set ANDROID_NDK_HOME, or install one under ANDROID_HOME/ndk/ (ANDROID_HOME is '$$sdk')" >&2; exit 1; fi; \
+	if [ -z "$$(ls -d "$$sdk"/platforms/android-*/android.jar 2>/dev/null)" ]; then \
+		echo "app-core-android: no Android SDK platform (platforms/android-<n>/android.jar) under ANDROID_HOME '$$sdk', which gomobile compiles the Java against" >&2; exit 1; fi; \
+	PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$$PATH"; \
+	if ! command -v javac >/dev/null 2>&1 || ! command -v jar >/dev/null 2>&1; then \
+		echo "app-core-android: no javac and jar, in JAVA_HOME/bin or on the PATH: a JDK (17) is needed for the Java classes of the .aar" >&2; exit 1; fi
+	mkdir -p $(dir $(APP_CORE_AAR))
+	$(APP_CORE_BUILD_TOOLS)
+	PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
+		$(APP_CORE_TOOLS)/gomobile bind -target android -androidapi 26 $(APP_CORE_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
+
+app-core-ios: ui
+	@if [ "$$(uname -s)" != Darwin ]; then \
+		echo "app-core-ios: needs macOS with Xcode, to build an XCFramework; this is $$(uname -s)" >&2; exit 1; fi; \
+	if ! command -v xcodebuild >/dev/null 2>&1 || ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then \
+		echo "app-core-ios: no Xcode with the iPhone SDK: install Xcode and select it (xcode-select -s <Xcode.app>/Contents/Developer); xcrun --sdk iphoneos --show-sdk-path must answer" >&2; exit 1; fi
+	mkdir -p $(dir $(APP_CORE_XCF))
+	$(APP_CORE_BUILD_TOOLS)
+	PATH="$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
+		$(APP_CORE_TOOLS)/gomobile bind -target ios,iossimulator $(APP_CORE_BIND) -o $(APP_CORE_XCF) $(APP_CORE_PKG)
 
 # The workflows under .github/workflows/ by actionlint, their run:
 # scripts by shellcheck where it is on the PATH. The tool is pinned in a
