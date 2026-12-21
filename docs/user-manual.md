@@ -233,6 +233,59 @@ as the phone, light or dark.
 It sets the list, and every server's page whose own appearance
 (My settings) is "as the system".
 
+### The server on the phone
+
+In an app that has it built in, the phone can be a Massimo server itself:
+it talks to the Cube directly, with no box in between.
+It is optional, and off at first: the app is then a client of the servers
+in its list, as it always was.
+The card **Run the server on this phone**, under the list, chooses how it runs:
+
+- **Off, the app is a client only** (the default):
+  nothing runs, no notification shows, and the app asks for nothing.
+- **While the app is open**:
+  the server runs while the app is in front.
+  It stops when you leave the app or the screen goes off,
+  so that the Cube is free again.
+  Nothing stays on the phone: no notification, no service.
+- **Always, in the background**:
+  the server runs all the time, the screen off too,
+  with a notification that stays.
+  The card asks you first, and Android may then ask you to allow notifications
+  and to leave the app out of battery saving.
+  If you say no, the card says what is missing: without them Android may stop
+  the server in the background, or not show its notification.
+  **Start when the phone starts** starts it with the phone.
+
+The card says whether the server runs, starting or stopped, and why where it stopped.
+**Open this phone's server** opens it:
+the first time it adds it to the list as **This phone**, then opens it like any server.
+Turn the mode to **Off** and the Cube is free; the app is a client again.
+
+**Other devices may connect** (in both modes that run) opens the server to the LAN.
+It then asks for a first owner as a server on the LAN does,
+and speaks TLS with this phone's own certificate authority:
+another phone adds it by its link,
+which is under **Info** in the settings of this phone's entry in the list
+(**Add to the Android app**).
+
+What to know:
+
+- **A Cube takes one connection at a time.**
+  While the phone's server holds it,
+  nothing else reaches that Cube directly: not another app, not a box.
+- **Until the server has an owner, any app on the phone can reach it**
+  at `127.0.0.1` and use it.
+  It is the phone's own address, not the app's.
+- **A lost phone loses the server.**
+  Its data stays on the phone, and Android's backup leaves it out:
+  the server, its users and its key are gone with the phone,
+  unless you took a backup of the server.
+  Make one in the server's own pages, under **Maintenance**,
+  and keep it somewhere else.
+- A phone may stop a server that runs in the background to save battery:
+  the app asks to be left out of it for **Always**, and the card says where it was not.
+
 ## The login by fingerprint in the app
 
 The Massimo app for Android can sign you in to a server with your fingerprint,
