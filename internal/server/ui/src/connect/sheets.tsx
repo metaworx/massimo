@@ -99,6 +99,14 @@ export const showLink = (v: LinkView) => link.ask(v);
 /** showMove asks the move sheet; it resolves true at Use it. */
 export const showMove = (v: MoveView) => move.ask(v);
 
+/**
+ * sheetAsked reports whether a sheet is asked: its signal is set, which is before the part has drawn and opened its dialog
+ * (sheetOpen is false then). Read untracked, as it is read by code that is not drawing.
+ */
+export function sheetAsked(): boolean {
+  return trust.shown.peek() || move.shown.peek() || link.shown.peek();
+}
+
 /** sheetOpen reports whether a sheet is open, which Back closes (anyOpen); false while the part is not drawn. */
 export function sheetOpen(): boolean {
   return trust.open() || move.open() || link.open();

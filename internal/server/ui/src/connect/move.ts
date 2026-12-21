@@ -12,7 +12,7 @@
 
 import { hasCA, hostOf, isPrivateHost, plainHTTP } from "./addresses";
 import { keepServer, probeServer } from "./probe";
-import { showMove } from "./sheets";
+import { sheetAsked, showMove } from "./sheets";
 import { conn, serverById } from "./state";
 import type { ProbeResult, Server } from "./types";
 
@@ -90,7 +90,7 @@ function saveMove(s: Server, url: string) {
 // still as they were.
 async function askMove(s: Server, url: string) {
   const key = s.id + " " + url;
-  if (conn.moveAsking || conn.moveNo.has(key) || document.querySelector("dialog[open]")) return;
+  if (conn.moveAsking || conn.moveNo.has(key) || sheetAsked() || document.querySelector("dialog[open]")) return;
   conn.moveAsking = true;
   let yes: boolean;
   try {
