@@ -181,5 +181,5 @@ export function probeAll() {
   return Promise.all(conn.servers.map(probeServer));
 }
 
-// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py and test_connect_logic.py, keepServer ListTest too.
 Object.assign(window, { loadServers, keepServer, APP_NEEDS, certOf, versionNote, probeState, probeServer });

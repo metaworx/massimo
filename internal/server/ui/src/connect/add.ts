@@ -188,5 +188,5 @@ export function warnPlain() {
   $("add-warn").classList.toggle("hidden", !(urls.length === 1 && plainOutside(urls[0])));
 }
 
-// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
 Object.assign(window, { takes });

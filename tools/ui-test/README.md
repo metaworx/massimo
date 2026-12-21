@@ -1392,7 +1392,7 @@ hence `failed_checks_forgotten`.
   a server's settings name the kept login's key by its id;
   behind the password dialog the page's content, the toast in it, is inert
   (AP Dropdowns, Block 20);
-  the lines of the page's own script are result lines (AP UiCleanup, Block 5):
+  the lines of the page's own code are result lines (AP UiCleanup, Block 5):
   a refused save of App settings has a × and stays until it is closed,
   a save that works and leaving App settings take it back,
   the line under the address that is not one has neither × nor end,

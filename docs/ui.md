@@ -5160,7 +5160,8 @@ it carries no property of a part made for a test.
 
 `make ui` makes a second bundle for the apps' connect page,
 `ui/connect-parts.js`, from `ui/src/connect.tsx` (AP Dropdowns v1.2, Block 6):
-shared parts alone, no region and none of the page's data,
+the page's own code, below, and the shared parts it draws with,
+no region of the web page and none of its data,
 the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,

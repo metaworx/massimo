@@ -230,5 +230,5 @@ export function fillCert(panel: HTMLElement, s: Server) {
   box.appendChild(facts);
 }
 
-// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
 Object.assign(window, { fmtWhen, seenProbe });

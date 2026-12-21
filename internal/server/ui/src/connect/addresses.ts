@@ -106,5 +106,5 @@ export function serviceURL(svc: { host?: string; tls?: boolean; port?: number | 
   return parseURL((svc.tls ? "https" : "http") + "://" + (host.includes(":") ? "[" + host + "]" : host) + ":" + Number(svc.port) + "/");
 }
 
-// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
 Object.assign(window, { parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP, hasCA, serviceURL });

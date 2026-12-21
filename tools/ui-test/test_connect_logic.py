@@ -17,12 +17,13 @@ row says what the page should do.
 
 Only the functions that touch neither the page (document, `$(`, the
 elements, the templates, MassimoParts) nor the bridge (`conn.bridge`, `back`,
-`theBridge`) are here; AP ServerTrust's rules lead them (AppPages' plan,
+`theBridge`) are here, but for versionNote, whose rows set `conn.bridge` to
+the app's version it reads; AP ServerTrust's rules lead them (AppPages' plan,
 "AP ServerTrust's rules, moved unedited"). A function is called by its bare
-name, and `conn` is written by whole fields: today the functions are a
-classic script's globals and `conn` its top-level `const`, which a bare name
-reaches in the page; after the port they are window properties, which a
-bare name reaches too. A row that sets a field of `conn` has it back after
+name, and `conn` is written by whole fields: the functions are window
+properties, which the modules put there for the tests (the entry's header
+names them), and `conn` is one, as they were a classic script's globals
+before Block 23. A row that sets a field of `conn` has it back after
 the row (the page's own start has settled by then, see ready).
 
 No wait is needed for the answers: every function here returns at once (the
