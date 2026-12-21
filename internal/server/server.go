@@ -1660,7 +1660,9 @@ func (s *Server) routes() {
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
 		}
-		if st, ok := s.shownTLS(r); ok {
+		// not through a reverse proxy: the certificate shown there is the hop's
+		// from the proxy to the box, and its names are the box's (D36-B)
+		if st, ok := s.shownTLS(r); ok && !s.behindProxy(r) {
 			h["tls"] = st
 		}
 		writeJSON(w, http.StatusOK, h)
@@ -1925,10 +1927,13 @@ func (s *Server) shownTLS(r *http.Request) (certs.Status, bool) {
 // keyStatements handles GET /api/v1/key-statements, without a sign-in:
 // the signed statements by which an app that pins an earlier certificate
 // or CA comes to pin the server's CA (certs.Statement), none where the
-// server's certificate source keeps none.
-func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+// server's certificate source keeps none, and none to a request through a
+// reverse proxy: a statement may carry an old self-signed certificate,
+// which names the box, and an app follows statements only on a connection
+// that shows the box's own certificate (D36-B, as GET /ca.crt).
+func (s *Server) keyStatements(w http.ResponseWriter, r *http.Request) error {
 	out := []certs.Statement{}
-	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok && !s.behindProxy(r) {
 		out = append(out, src.Statements()...)
 	}
 	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})
