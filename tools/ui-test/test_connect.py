@@ -26,6 +26,8 @@ nothing to the server."""
 import json
 import os
 
+import pytest
+
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
@@ -697,6 +699,104 @@ def test_connect_failed_save_is_said_where_its_panel_closed(new_context, case, w
     home.locator(".server-panel").wait_for(state="detached")
     page.evaluate("window.__fakeBridge.answerSave()")
     wait_toast(page, "Home", bad=True)
+
+
+def failure_page(new_context, guard, watch, case, **more):
+    """The page with Home (a login, a session) and Cabin, a call of Home's
+    settings held on its way and answered with an error when the test says
+    (AP AppPages v2.2, Block 32, D47-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna"}}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    return page
+
+
+ANSWERS = {"remove": "Remove", "signOut": "SignOut", "forget": "Forget"}
+
+
+def failed_call(page, bridge, start, where):
+    """Starts a held call of Home's settings (start) and answers it with the
+    error set before: the settings stay open ('line'), the cog closes them
+    ('close'), other settings are opened meanwhile ('other'), or they are
+    closed and opened again ('reopen'). The panel's line the call was made
+    from is kept as window.__keptLine."""
+    home = row(page, "Home")
+    if home.locator(".server-panel").count() == 0:
+        home.locator(".server-cog").click()
+        home.locator(".server-panel").wait_for()
+    n = len(calls(page, bridge))
+    page.evaluate("() => { window.__keptLine = document.querySelector('.server-panel .server-msg'); }")
+    start(home.locator(".server-panel"))
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === {bridge!r}).length === {n + 1}", 3), "the call is under way"
+    if where in ("close", "reopen"):
+        home.locator(".server-cog").click()
+        home.locator(".server-panel").wait_for(state="detached")
+    if where == "reopen":
+        home.locator(".server-cog").click()
+        home.locator(".server-panel").wait_for()
+    elif where == "other":
+        row(page, "Cabin").locator(".server-cog").click()
+        row(page, "Cabin").locator(".server-panel").wait_for()
+    page.evaluate(f"window.__fakeBridge.answer{ANSWERS[bridge]}()")
+
+
+def start_remove(panel):
+    """Remove and Yes to its question, which stays after a removal that failed."""
+    if panel.locator(".server-remove").count():
+        panel.locator(".server-remove").click()
+    panel.page.locator(".confirm-box .confirm-yes").click()
+
+
+FAILURES = [
+    ("remove", "removeError", start_remove),
+    ("signOut", "signOutError", lambda p: p.locator(".server-sign-out").click()),
+    ("forget", "forgetError", lambda p: p.locator(".server-login-off").click()),
+]
+
+
+@pytest.mark.parametrize("bridge,option,start", FAILURES, ids=["remove", "sign_out", "turn_off"])
+def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case, watch, guard, bridge, option, start):
+    """A Remove, Sign out or Turn off that fails says so on its panel's line
+    while the panel is the open one, and in a toast that names the server
+    where the panel was cancelled or other settings were opened meanwhile;
+    no line is written then (AP AppPages v2.2, Block 32, D47-A)."""
+    hold = {"remove": "holdRemove", "signOut": "holdSignOut", "forget": "holdForget"}[bridge]
+    page = failure_page(new_context, guard, watch, case, **{hold: True, option: "boom open"})
+    home = row(page, "Home")
+    # the panel stays open: the panel's line, no toast
+    failed_call(page, bridge, start, "line")
+    line = home.locator(".server-panel .server-msg")
+    line.wait_for(state="visible")
+    assert "boom open" in line.inner_text(), f"on the panel's line: {line.inner_text()!r}"
+    assert toast_gone(page), "and not in the toast"
+    page.evaluate("() => { document.querySelector('.server-panel .server-msg').textContent = ''; }")
+    # cancelled meanwhile: the toast names the server, the line the call was made from is not written
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.{option} = 'boom cancel'; }}")
+    failed_call(page, bridge, start, "close")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom cancel", bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "no line written in the closed panel"
+    close_toast(page)
+    # other settings opened meanwhile: the toast, and the other panel's line stays empty
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.{option} = 'boom other'; }}")
+    failed_call(page, bridge, start, "other")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom other", bad=True)
+    cabin = row(page, "Cabin")
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    assert cabin.locator(".server-panel .server-msg").inner_text() == "", "and its line stays empty"
+    assert page.evaluate("window.__keptLine.textContent") == "", "as the closed one's"
+    close_toast(page)
+    # closed by the cog and opened again meanwhile: the panel it started from is gone, the toast says it, the new panel's line stays empty
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.{option} = 'boom reopen'; }}")
+    failed_call(page, bridge, start, "reopen")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom reopen", bad=True)
+    assert home.locator(".server-panel .server-msg").inner_text() == "", "the reopened panel's line stays empty"
+    assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
 
 
 def test_connect_core_card(new_context, case, watch, guard):

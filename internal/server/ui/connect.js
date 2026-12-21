@@ -544,6 +544,19 @@ function fillRemove(form, s) {
   if (hint && hint.textContent !== text) hint.textContent = text;
 }
 
+// failed says the failure of an action started from a server's settings
+// (AP AppPages v2.2, Block 32, D46-A, D47-A): on the panel's line msg while
+// that panel is the open one, else (Cancel, or other settings opened
+// meanwhile) in a toast that names the server, whose text has the key
+// `ofKey`. The line is the panel's own for as long as it is open: no
+// redraw replaces it.
+function failed(msg, s, key, ofKey, error) {
+  if (msg && conn.panel && conn.panel.contains(msg)) return showResult(msg, t(key, { error }), false);
+  const now = (s && serverById(s.id)) || s; // as the list holds it now: a rename saved meanwhile shows
+  const name = now ? now.name || hostOf(now.lan || now.remote) : "";
+  say(t(ofKey, { name, error }), { bad: true });
+}
+
 async function saveSettings(id, form, f) {
   const s = serverById(id);
   const lanText = f.lan.value.trim();
@@ -579,15 +592,7 @@ async function saveSettings(id, form, f) {
       }
     });
   } catch (e) {
-    // on the panel's line while the panel is the open one; else, where it
-    // closed meanwhile (Cancel, or other settings opened), in the toast, which
-    // names the server, as the page says a failure (AP AppPages v2.2, Block
-    // 32, D46-A)
-    if (conn.panel !== form) {
-      const of = s.name || hostOf(s.lan || s.remote);
-      return say(t("connect.saveFailedOf", { name: of, error: e.message }), { bad: true });
-    }
-    return showResult(f.msg, t("connect.saveFailed", { error: e.message }), false);
+    return failed(f.msg, s, "connect.saveFailed", "connect.saveFailedOf", e.message);
   }
   // Only the settings this save was made for close: those of another server
   // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
@@ -714,7 +719,7 @@ async function signOutRun(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.signOut(id, url));
   } catch (e) {
-    showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
+    failed(msg, s, "connect.signOutFailed", "connect.signOutFailedOf", e.message);
     return;
   }
   const name = s ? s.name : "";
@@ -811,7 +816,7 @@ async function turnOff(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.forget(id, url));
   } catch (e) {
-    showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
+    failed(msg, s, "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
     return;
   }
   await loadServers();
@@ -913,8 +918,9 @@ function forgetAll() {
 // and says so in the toast: the login's key revoked, the ids of the phone's
 // keys and sessions still valid there and a key listed at the server
 // alone, to revoke under My profile. An
-// error is said in its settings, which stay open, the list read again for
-// what the app did before it. The focus goes to the Add card where the
+// error is said on the panel's line while that panel is the open one, else
+// in a toast naming the server (failed), the list read again for what the
+// app did before it. The focus goes to the Add card where the
 // list is empty now, else to the ☰.
 async function removeServer(id, msg) {
   const s = serverById(id);
@@ -924,7 +930,7 @@ async function removeServer(id, msg) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    showResult(msg, t("connect.removeFailed", { error: e.message }), false);
+    failed(msg, s, "connect.removeFailed", "connect.removeFailedOf", e.message);
     await loadServers();
     renderServers();
     return;

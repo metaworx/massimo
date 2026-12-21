@@ -44,6 +44,16 @@
 //   holdRemove true: remove() applies at once but answers only once the test
 //            calls window.__fakeBridge.answerRemove() (the last held call)
 //            (AP AppPages v2.2, Block 32)
+//   removeError a message: remove() rejects with it where it answers
+//            (held with holdRemove) and removes nothing; whether it fails is
+//            decided at the call, so set it before the call (AP AppPages
+//            v2.2, Block 32)
+//   holdForget true: forget() (Turn off) applies at once but answers only
+//            once the test calls window.__fakeBridge.answerForget() (the
+//            last held call) (AP AppPages v2.2, Block 32)
+//   forgetError a message: forget() rejects with it where it answers
+//            (held with holdForget) and changes nothing; decided at the call,
+//            so set it before the call (AP AppPages v2.2, Block 32)
 //   saveError a message: save() rejects with it where it answers (held
 //            with holdSave) and applies nothing (AP AppPages v2.2, Block 32)
 //   found    the services a search finds, sent as found events
@@ -256,13 +266,6 @@
   };
   let seq = 0;
   // saved answers a save, at once or, with holdSave, when the test says
-  const saved = (s) => {
-    const answer = () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s)));
-    if (!cfg.holdSave) return later(null).then(answer);
-    return new Promise((resolve, reject) => {
-      rec.answerSave = () => answer().then(resolve, reject);
-    });
-  };
   // signingOut answers a sign-out and applies it when it answers: 30 ms after the call or, with holdSignOut, when the test
   // says; with signOutError it rejects and the session stays
   const signingOut = (hold, apply) => {
@@ -273,6 +276,16 @@
     if (!cfg.holdSignOut) return later(null, 30).then(answer);
     return new Promise((resolve, reject) => hold(() => answer().then(resolve, reject)));
   };
+  // answering answers a call after 30 ms or, held, when the test calls rec[name]; answer says what it resolves or rejects with
+  const answering = (hold, name, answer, ms = 30) => {
+    if (!hold) return later(null, ms).then(answer);
+    return new Promise((resolve, reject) => {
+      rec[name] = () => answer().then(resolve, reject);
+    });
+  };
+  // saved answers a save at once or, with holdSave, when the test says; with saveError it rejects
+  const saved = (s) =>
+    answering(cfg.holdSave, "answerSave", () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s))), 0);
   window.massimo = {
     version: 5,
     servers() {
@@ -310,6 +323,7 @@
     },
     remove(id, url) {
       call("remove", id, url);
+      if (cfg.removeError) return answering(cfg.holdRemove, "answerRemove", () => Promise.reject(new Error(cfg.removeError)));
       const s = server(id);
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
@@ -318,10 +332,7 @@
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
       const answer = { revoked: went === "revoked", keys, sessions, local: went === "local" };
-      if (!cfg.holdRemove) return later(answer, 30);
-      return new Promise((resolve) => {
-        rec.answerRemove = () => resolve(copy(answer));
-      });
+      return answering(cfg.holdRemove, "answerRemove", () => Promise.resolve(copy(answer)));
     },
     discover(ms) {
       call("discover", ms);
@@ -356,9 +367,10 @@
     },
     forget(id, url) {
       call("forget", id, url);
+      if (cfg.forgetError) return answering(cfg.holdForget, "answerForget", () => Promise.reject(new Error(cfg.forgetError)));
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
-      return later({ revoked: went === "revoked", left: went === "left" }, 30);
+      return answering(cfg.holdForget, "answerForget", () => Promise.resolve({ revoked: went === "revoked", left: went === "left" }));
     },
     forgetAll() {
       call("forgetAll");

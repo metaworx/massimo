@@ -94,6 +94,9 @@ What the page shows:
   its toast naming the keys still valid there;
   a removal closes these settings when it is done, and not those of another
   server opened meanwhile;
+  a failed Remove, Sign out or Turn off is said as a failed Save is: on the
+  settings' line while the panel it was started from stays open, else in a
+  toast naming the server;
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
