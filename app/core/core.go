@@ -48,10 +48,18 @@
 //	                             notification as Web Push carries it, with
 //	                             the user's id added as user_id
 //
-// A callback runs on the thread that made the change: Start's or Stop's
-// own, or one of the server's where it ended by itself. It may call
-// Status, but never Start or Stop, which wait for the thread the callback
-// is on. A callback that panics is logged and does not stop the server.
+// The callbacks are made by one goroutine of the core's, one after the
+// other, in the order of the events, and never while the core holds a
+// lock: a callback may call Status, Start, Stop and SetEvents, and Start
+// and Stop never wait for one. The order is the order of the states: a
+// status is queued by the change it tells, so a run's end is told before
+// the next Start's beginning. A status is the state at its time, which
+// Status may have moved on from by the time the app is told. A callback
+// that does not return holds the later ones back in a queue that is not
+// bounded and does not drop or merge anything; the goroutine exists only
+// while the queue holds something. With the Events taken away, what is
+// queued is dropped, and nothing is queued while none is registered. A
+// callback that panics is logged and does not stop the server.
 //
 // # The options
 //
@@ -184,18 +192,33 @@ func (h *host) panicError(entry string, r any) error {
 type host struct {
 	// lifecycle makes Start and Stop one at a time.
 	lifecycle sync.Mutex
-	// mu guards the fields below, and is never held across a call out.
+	// mu guards the fields below. It is never held across a call out, and
+	// a call out is never made by a goroutine that holds lifecycle.
 	mu      sync.Mutex
 	run     *running
 	events  Events
 	version string // of the last Start, or the default
 	lastErr string // how the last run ended, where it ended by itself
+	// queue holds what the app is still to be told, in the order of the
+	// states; dispatching says that a goroutine (dispatch) is making the
+	// calls, which it does while the queue holds something and no longer.
+	queue       []delivery
+	dispatching bool
 
-	// open and serveRun are serve.Open and the instance's Run, which a
-	// test replaces; logger is the log, nil the process's.
+	// open, serveRun and cubes are serve.Open, the instance's Run and the
+	// read of its store's Cubes, which a test replaces; logger is the
+	// log, nil the process's.
 	open     func(context.Context, serve.Config) (*serve.Instance, error)
 	serveRun func(context.Context, *serve.Instance) error
+	cubes    func(context.Context, *serve.Instance) ([]cubeStatus, error)
 	logger   *slog.Logger
+}
+
+// delivery is a call to the app, queued with what it tells: a status
+// (OnStatus) or a notification (OnNotification), as JSON.
+type delivery struct {
+	status bool
+	json   string
 }
 
 // running is a server that was started, until its goroutine ends.
@@ -213,6 +236,7 @@ func newHost() *host {
 		version:  defaultVersion,
 		open:     serve.Open,
 		serveRun: func(ctx context.Context, inst *serve.Instance) error { return inst.Run(ctx) },
+		cubes:    cubesOf,
 	}
 }
 
@@ -259,15 +283,19 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 		cancel:  cancel,
 		done:    make(chan struct{}),
 		cubes: func(ctx context.Context) ([]cubeStatus, error) {
-			return cubesOf(ctx, inst)
+			return h.cubes(ctx, inst)
 		},
 	}
+	// The Cubes are read here, before the state changes, so that the status
+	// is queued in the critical section that makes the state: a read of
+	// the store under mu would hold every other call for it.
+	cubes, cubesErr := h.readCubes(r)
 	h.mu.Lock()
 	h.run = r
 	h.version = o.version()
 	h.lastErr = ""
+	h.tellStatusLocked(cubes, cubesErr)
 	h.mu.Unlock()
-	h.emitStatus() // before the goroutine, so that a run's end is told after it
 	go h.serve(ctx, r, inst)
 	return nil
 }
@@ -293,10 +321,15 @@ func (h *host) serve(ctx context.Context, r *running, inst *serve.Instance) {
 	if err != nil && !stopped {
 		// Not a stop's end: the server went down by itself.
 		h.lastErr = err.Error()
+	}
+	// Queued with the state it tells, so that the next Start's status
+	// cannot come before it; the deferred close of r.done is after it,
+	// which Stop waits for.
+	h.tellStatusLocked(nil, nil)
+	h.mu.Unlock()
+	if err != nil && !stopped {
 		h.log().Error("core: the server ended", "error", err)
 	}
-	h.mu.Unlock()
-	h.emitStatus()
 }
 
 // stop is Stop.
@@ -325,30 +358,22 @@ func (h *host) setEvents(e Events) {
 	h.mu.Unlock()
 }
 
-// eventsNow is the registered Events, nil for none.
-func (h *host) eventsNow() Events {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.events
-}
-
-// emitStatus tells the app the state, where it has registered.
-func (h *host) emitStatus() {
-	ev := h.eventsNow()
-	if ev == nil {
+// tellStatusLocked queues the status of the state as it is now, with the
+// Cubes as they were read (or why they were not), where the app has
+// registered; h.mu is held, so that the queue is in the order of the
+// states.
+func (h *host) tellStatusLocked(cubes []cubeStatus, cubesErr error) {
+	if h.events == nil {
 		return
 	}
-	js := h.statusJSON()
-	h.callOut("OnStatus", func() { ev.OnStatus(js) })
+	st, _ := h.snapshotLocked()
+	h.queueLocked(delivery{status: true, json: compose(st, cubes, cubesErr)})
 }
 
 // deliver is the server's local deliverer: the notification, as Web Push
-// carries it plus the user's id, to the app.
+// carries it plus the user's id, queued for the app. It never waits for
+// the app.
 func (h *host) deliver(userID int64, n notify.Notification) {
-	ev := h.eventsNow()
-	if ev == nil {
-		return
-	}
 	b, err := json.Marshal(struct {
 		UserID int64 `json:"user_id"`
 		notify.Notification
@@ -357,7 +382,50 @@ func (h *host) deliver(userID int64, n notify.Notification) {
 		h.log().Warn("core: a notification was not encoded", "user", userID, "kind", n.Kind, "error", err)
 		return
 	}
-	h.callOut("OnNotification", func() { ev.OnNotification(string(b)) })
+	h.mu.Lock()
+	h.queueLocked(delivery{json: string(b)})
+	h.mu.Unlock()
+}
+
+// queueLocked adds d to the queue, where the app has registered, and has
+// a goroutine make the calls unless one does; h.mu is held.
+func (h *host) queueLocked(d delivery) {
+	if h.events == nil {
+		return
+	}
+	h.queue = append(h.queue, d)
+	if !h.dispatching {
+		h.dispatching = true
+		go h.dispatch()
+	}
+}
+
+// dispatch makes the queued calls to the app, one after the other, with
+// the Events registered at the time of each, and ends where the queue is
+// empty. It holds no lock across a call.
+func (h *host) dispatch() {
+	for {
+		h.mu.Lock()
+		if len(h.queue) == 0 {
+			h.queue = nil
+			h.dispatching = false
+			h.mu.Unlock()
+			return
+		}
+		d := h.queue[0]
+		h.queue[0] = delivery{}
+		h.queue = h.queue[1:]
+		ev := h.events
+		h.mu.Unlock()
+		switch {
+		case ev == nil:
+			// Taken away since it was queued.
+		case d.status:
+			h.callOut("OnStatus", func() { ev.OnStatus(d.json) })
+		default:
+			h.callOut("OnNotification", func() { ev.OnNotification(d.json) })
+		}
+	}
 }
 
 // callOut calls the app, and keeps what it panics with from the server.
@@ -392,6 +460,11 @@ type cubeStatus struct {
 func (h *host) snapshot() (st status, r *running) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.snapshotLocked()
+}
+
+// snapshotLocked is snapshot with h.mu held.
+func (h *host) snapshotLocked() (st status, r *running) {
 	st = status{Version: h.version, Cubes: []cubeStatus{}, Error: h.lastErr}
 	if h.run != nil {
 		st.Running, st.Address, st.URL = true, h.run.address, h.run.url
@@ -412,15 +485,34 @@ func (h *host) statusJSON() (js string) {
 		}
 	}()
 	st, r := h.snapshot()
+	var cubes []cubeStatus
+	var cubesErr error
 	if r != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), statusWait)
-		defer cancel()
-		cubes, err := r.cubes(ctx)
-		if err != nil {
-			st.Error = fmt.Sprintf("core: the Cubes were not read: %v", err)
-		} else if cubes != nil {
-			st.Cubes = cubes
+		cubes, cubesErr = h.readCubes(r)
+	}
+	return compose(st, cubes, cubesErr)
+}
+
+// readCubes lists the Cubes of the server r, within statusWait; a panic
+// of the read is its error.
+func (h *host) readCubes(r *running) (cubes []cubeStatus, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = h.panicError("Status", p)
 		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), statusWait)
+	defer cancel()
+	return r.cubes(ctx)
+}
+
+// compose is the JSON of the status st of a running server with its
+// Cubes, or with why they were not read in the error.
+func compose(st status, cubes []cubeStatus, cubesErr error) string {
+	if cubesErr != nil {
+		st.Error = fmt.Sprintf("core: the Cubes were not read: %v", cubesErr)
+	} else if cubes != nil {
+		st.Cubes = cubes
 	}
 	return encode(st)
 }

@@ -19,8 +19,9 @@ import (
 // parallel ones start servers on hosts of their own (testHost), with no
 // Cube; the exported functions work on the process's one host, std.
 var serialTests = map[string]string{
-	"TestStartServesTheFakeCube":   "serves the process's one server (std) and sets a Cube's address in the environment",
-	"TestEntryPointsRecoverAPanic": "swaps std, the process's one host",
+	"TestStartServesTheFakeCube":       "serves the process's one server (std) and sets a Cube's address in the environment",
+	"TestEntryPointsRecoverAPanic":     "swaps std, the process's one host",
+	"TestNoGoroutineOutlivesTheEvents": "counts the goroutines of the whole process, which a test beside it would change",
 }
 
 // Every test of the package calls t.Parallel() as its first statement,

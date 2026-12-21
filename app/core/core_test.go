@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -80,6 +81,36 @@ type panicker struct{}
 
 func (panicker) OnStatus(string)       { panic("status boom") }
 func (panicker) OnNotification(string) { panic("notification boom") }
+
+// slow is how long a call of the core is given, before the scale: a Start
+// opens a store and makes a certificate, which a loaded host under the race
+// detector takes seconds for.
+const slow = 30 * time.Second
+
+// anything matches every item of a watch.
+func anything(string) bool { return true }
+
+// isRunning is whether a status's JSON says that the server runs.
+func isRunning(js string) bool {
+	var st status
+	return json.Unmarshal([]byte(js), &st) == nil && st.Running
+}
+
+// finishes reports whether f returns within the scaled wait; f runs in a
+// goroutine of its own, which a failure leaves where it is.
+func finishes(f func()) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(testkit.Scale(slow)):
+		return false
+	}
+}
 
 // get reads a path of the server at addr; the second result is the
 // error of a server that does not answer.
@@ -170,9 +201,12 @@ func TestStartServesTheFakeCube(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, store.FileName)); err != nil {
 		t.Fatal(err)
 	}
-	told := rec.statuses.Since(0, nil)
-	if len(told) != 2 || !statusOf(t, told[0]).Running || statusOf(t, told[0]).Address != st.Address || statusOf(t, told[1]).Running {
+	told, _ := rec.statuses.AwaitN(t, 0, "the two statuses, of the start and of the stop", 2, anything)
+	if !statusOf(t, told[0]).Running || statusOf(t, told[0]).Address != st.Address || statusOf(t, told[1]).Running {
 		t.Fatalf("OnStatus was told %q", told)
+	}
+	if got := rec.statuses.Since(0, nil); len(got) != 2 {
+		t.Fatalf("OnStatus was told %q", got)
 	}
 }
 
@@ -480,17 +514,14 @@ func TestEventsAreToldStatusAndNotifications(t *testing.T) {
 		t.Fatalf("the server was opened with %d deliverers", len(cfg.Deliverers))
 	}
 	addr := statusOf(t, h.statusJSON()).Address
-	told := rec.statuses.Since(0, nil)
-	if len(told) != 1 || !statusOf(t, told[0]).Running || statusOf(t, told[0]).Address != addr {
+	told, _ := rec.statuses.AwaitN(t, 0, "the status of the start", 1, anything)
+	if !statusOf(t, told[0]).Running || statusOf(t, told[0]).Address != addr {
 		t.Fatalf("OnStatus after Start was told %q", told)
 	}
 
 	at := time.Date(2026, 12, 21, 7, 30, 0, 0, time.UTC)
 	cfg.Deliverers[0].Deliver(context.Background(), 7, notify.Notification{Kind: "cube_found", Cube: "KEQ0000100", URL: "/cubes", Time: at})
-	notes := rec.notes.Since(0, nil)
-	if len(notes) != 1 {
-		t.Fatalf("OnNotification was told %q", notes)
-	}
+	notes, _ := rec.notes.AwaitN(t, 0, "the notification", 1, anything)
 	var n struct {
 		UserID int64     `json:"user_id"`
 		Kind   string    `json:"kind"`
@@ -504,18 +535,25 @@ func TestEventsAreToldStatusAndNotifications(t *testing.T) {
 	if n.UserID != 7 || n.Kind != "cube_found" || n.Cube != "KEQ0000100" || n.URL != "/cubes" || !n.Time.Equal(at) {
 		t.Fatalf("notification %q", notes[0])
 	}
+	// What the server makes while no Events are registered is not kept
+	// for the next ones: the one told next is the one made after them.
 	h.setEvents(nil)
-	cfg.Deliverers[0].Deliver(context.Background(), 7, notify.Notification{Kind: "cube_found"})
-	if got := rec.notes.Since(0, nil); len(got) != 1 {
-		t.Fatalf("OnNotification was told after the Events were taken away: %q", got)
-	}
+	cfg.Deliverers[0].Deliver(context.Background(), 7, notify.Notification{Kind: "while_away"})
 	h.setEvents(rec)
+	cfg.Deliverers[0].Deliver(context.Background(), 7, notify.Notification{Kind: "after_away"})
+	notes, _ = rec.notes.AwaitN(t, 0, "the notification made with the Events registered again", 2, anything)
+	if !strings.Contains(notes[1], `"kind":"after_away"`) {
+		t.Fatalf("OnNotification was told %q after the Events were taken away and given again", notes)
+	}
+	if got := rec.notes.Since(0, nil); len(got) != 2 {
+		t.Fatalf("OnNotification was told %q", got)
+	}
 
 	if err := h.stop(); err != nil {
 		t.Fatal(err)
 	}
-	told = rec.statuses.Since(0, nil)
-	if len(told) != 2 || statusOf(t, told[1]).Running {
+	told, _ = rec.statuses.AwaitN(t, 0, "the status of the stop", 2, anything)
+	if statusOf(t, told[1]).Running {
 		t.Fatalf("OnStatus after Stop was told %q", told)
 	}
 }
@@ -589,6 +627,342 @@ func TestServerEndingByItselfIsToldWithItsReason(t *testing.T) {
 			healthy(t, statusOf(t, h.statusJSON()).Address)
 		})
 	}
+}
+
+// restarter is an Events that starts the server again whenever it is told
+// that none runs, as an app's service that keeps the core up would.
+type restarter struct {
+	h    *host
+	data string
+	errs chan error // the result of each Start the callback made
+}
+
+func (r *restarter) OnStatus(js string) {
+	if !isRunning(js) {
+		r.errs <- r.h.start(r.data, "127.0.0.1:0", quiet)
+	}
+}
+func (r *restarter) OnNotification(string) {}
+
+// A callback may start the server again where it is told that none runs,
+// at Stop's end: Stop returns without the stall of a Start that waits for
+// Stop while Stop waits for the callback, and the server runs after.
+func TestACallbackMayStartTheServerAgain(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	if err := h.start(t.TempDir(), "127.0.0.1:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	r := &restarter{h: h, data: t.TempDir(), errs: make(chan error, 4)}
+	h.setEvents(r)
+	var stopErr error
+	if !finishes(func() { stopErr = h.stop() }) {
+		t.Fatal("Stop did not return while a callback started the server again")
+	}
+	if stopErr != nil {
+		t.Fatalf("Stop: %v", stopErr)
+	}
+	select {
+	case err := <-r.errs:
+		if err != nil {
+			t.Fatalf("the callback's Start: %v", err)
+		}
+	case <-time.After(testkit.Scale(slow)):
+		t.Fatal("the callback's Start did not return")
+	}
+	var st status
+	testkit.Eventually(t, "the server the callback started", func() bool {
+		st = statusOf(t, h.statusJSON())
+		return st.Running
+	})
+	healthy(t, st.Address)
+	h.setEvents(nil)
+	if err := h.stop(); err != nil {
+		t.Fatalf("Stop of the server the callback started: %v", err)
+	}
+	if st := statusOf(t, h.statusJSON()); st.Running {
+		t.Fatalf("Status after Stop %+v", st)
+	}
+}
+
+// reentrant is an Events whose callback, told that the server runs, asks
+// Status, stops the server and registers other Events, once.
+type reentrant struct {
+	h       *host
+	next    Events
+	once    sync.Once
+	done    chan struct{}
+	during  string // Status, in the callback
+	stopErr error  // Stop, in the callback
+}
+
+func (r *reentrant) OnStatus(js string) {
+	if !isRunning(js) {
+		return
+	}
+	r.once.Do(func() {
+		defer close(r.done)
+		r.during = r.h.statusJSON()
+		r.stopErr = r.h.stop()
+		r.h.setEvents(r.next)
+	})
+}
+func (r *reentrant) OnNotification(string) {}
+
+// A callback may call Status, Stop and SetEvents, and Start returns
+// without waiting for it; what is told after it goes to the Events it
+// registered.
+func TestACallbackMayCallStatusStopAndSetEvents(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	rec := newRecorder()
+	r := &reentrant{h: h, next: rec, done: make(chan struct{})}
+	h.setEvents(r)
+	if !finishes(func() {
+		if err := h.start(t.TempDir(), "127.0.0.1:0", quiet); err != nil {
+			t.Error(err)
+		}
+	}) {
+		t.Fatal("Start did not return while a callback called Stop")
+	}
+	select {
+	case <-r.done:
+	case <-time.After(testkit.Scale(slow)):
+		t.Fatal("the callback did not return")
+	}
+	if st := statusOf(t, r.during); !st.Running || st.Address == "" {
+		t.Fatalf("Status in the callback: %s", r.during)
+	}
+	if r.stopErr != nil {
+		t.Fatalf("Stop in the callback: %v", r.stopErr)
+	}
+	told, _ := rec.statuses.AwaitN(t, 0, "the status of the stop, told to the Events the callback registered", 1, anything)
+	if statusOf(t, told[0]).Running {
+		t.Fatalf("OnStatus was told %q", told)
+	}
+	if st := statusOf(t, h.statusJSON()); st.Running {
+		t.Fatalf("Status after the callback's Stop %+v", st)
+	}
+}
+
+// lagging is an Events whose first callback does not return until hold
+// is closed, so that what comes after it waits in the core's queue.
+type lagging struct {
+	*recorder
+	hold  chan struct{}
+	first sync.Once
+}
+
+func (l *lagging) OnStatus(js string) {
+	l.first.Do(func() { <-l.hold })
+	l.recorder.OnStatus(js)
+}
+
+// What the app is told is in the order of the states: each start and each
+// stop, in the order they were made, also of those that waited in the
+// queue behind a callback that did not return.
+func TestEventsAreToldInTheOrderOfTheStates(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	l := &lagging{recorder: newRecorder(), hold: make(chan struct{})}
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(l.hold) }) })
+	h.setEvents(l)
+	data := t.TempDir()
+	const cycles = 3
+	var addrs []string
+	for i := 0; i < cycles; i++ {
+		if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
+			t.Fatal(err)
+		}
+		addrs = append(addrs, statusOf(t, h.statusJSON()).Address)
+		if err := h.stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	once.Do(func() { close(l.hold) })
+	told, _ := l.statuses.AwaitN(t, 0, "every status", 2*cycles, anything)
+	for i, js := range told {
+		st := statusOf(t, js)
+		if st.Running != (i%2 == 0) {
+			t.Fatalf("status %d of the cycles of Start and Stop: running is %v in %q", i, st.Running, told)
+		}
+		if st.Running && st.Address != addrs[i/2] {
+			t.Fatalf("status %d is of %s, the run was at %s", i, st.Address, addrs[i/2])
+		}
+	}
+}
+
+// A run that ends by itself is told before the Start that follows it,
+// though a Start can be made as soon as the run is gone.
+func TestARunEndedByItselfIsToldBeforeTheNextStart(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	rec := newRecorder()
+	h.setEvents(rec)
+	release := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	var failed atomic.Bool
+	h.serveRun = func(ctx context.Context, inst *serve.Instance) error {
+		if !failed.Swap(true) {
+			<-release
+			inst.Close() // what Run does before it returns
+			return errors.New("the store failed")
+		}
+		return inst.Run(ctx)
+	}
+	data := t.TempDir()
+	if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	once.Do(func() { close(release) })
+	testkit.Eventually(t, "a Start where the run has ended", func() bool {
+		return h.start(data, "127.0.0.1:0", quiet) == nil
+	})
+	told, _ := rec.statuses.AwaitN(t, 0, "the three statuses", 3, anything)
+	if first, ended, second := statusOf(t, told[0]), statusOf(t, told[1]), statusOf(t, told[2]); !first.Running ||
+		ended.Running || !strings.Contains(ended.Error, "the store failed") || !second.Running || second.Error != "" {
+		t.Fatalf("OnStatus was told %q, want the first run, its end with the reason, the second run", told)
+	}
+	if err := h.stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A failed read of the Cubes is in Status's error key, and in the status
+// the app is told at the start, with the server running and no Cubes.
+func TestAFailedReadOfTheCubesShowsInStatusError(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	rec := newRecorder()
+	h.setEvents(rec)
+	h.cubes = func(context.Context, *serve.Instance) ([]cubeStatus, error) {
+		return nil, errors.New("the store is gone")
+	}
+	if err := h.start(t.TempDir(), "127.0.0.1:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	js := h.statusJSON()
+	st := statusOf(t, js)
+	if !st.Running || !strings.Contains(st.Error, "the Cubes were not read") || !strings.Contains(st.Error, "the store is gone") || !strings.Contains(js, `"cubes":[]`) {
+		t.Fatalf("Status where the Cubes cannot be read: %s", js)
+	}
+	told, _ := rec.statuses.AwaitN(t, 0, "the status of the start", 1, anything)
+	if started := statusOf(t, told[0]); !started.Running || !strings.Contains(started.Error, "the store is gone") {
+		t.Fatalf("OnStatus at the start was told %q", told)
+	}
+	h.cubes = cubesOf
+	if st := statusOf(t, h.statusJSON()); !st.Running || st.Error != "" {
+		t.Fatalf("Status where the Cubes can be read again %+v", st)
+	}
+	if err := h.stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// blocker is an Events whose OnStatus does not return until released.
+type blocker struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blocker) OnStatus(string) {
+	b.entered <- struct{}{}
+	<-b.release
+}
+func (b *blocker) OnNotification(string) {}
+
+// dispatchers is the number of goroutines of the core that make the
+// app's calls, of every host of the process.
+func dispatchers() int {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return strings.Count(string(buf[:n]), "(*host).dispatch(")
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+// settled is the number of goroutines once it has held for a while.
+func settled(t *testing.T) int {
+	t.Helper()
+	last, same := -1, 0
+	testkit.Eventually(t, "the number of goroutines to settle", func() bool {
+		if n := runtime.NumGoroutine(); n == last {
+			same++
+		} else {
+			last, same = n, 0
+		}
+		return same >= 10
+	})
+	return last
+}
+
+// The goroutine that makes the app's calls exists while there is
+// something to tell and no longer: one for a callback that does not
+// return, however much waits behind it, none once the queue is empty,
+// and no goroutine is left over many starts and stops with the events.
+func TestNoGoroutineOutlivesTheEvents(t *testing.T) {
+	h := testHost(t)
+	b := &blocker{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(b.release) }) })
+	h.setEvents(b)
+	if got := dispatchers(); got != 0 {
+		t.Fatalf("%d goroutines that make the app's calls, before any event", got)
+	}
+	data := t.TempDir()
+	if !finishes(func() {
+		if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
+			t.Error(err)
+		}
+	}) {
+		t.Fatal("Start did not return while the callback is held")
+	}
+	select {
+	case <-b.entered:
+	case <-time.After(testkit.Scale(slow)):
+		t.Fatal("OnStatus was not called")
+	}
+	// Stop does not wait for the held callback, and its status waits.
+	if !finishes(func() {
+		if err := h.stop(); err != nil {
+			t.Error(err)
+		}
+	}) {
+		t.Fatal("Stop did not return while the callback is held")
+	}
+	for i := 0; i < 5; i++ {
+		h.deliver(1, notify.Notification{Kind: "cube_found"})
+	}
+	if got := dispatchers(); got != 1 {
+		t.Fatalf("%d goroutines that make the app's calls while one callback is held, want 1", got)
+	}
+	once.Do(func() { close(b.release) })
+	testkit.Eventually(t, "the goroutine that makes the app's calls to end", func() bool { return dispatchers() == 0 })
+
+	rec := newRecorder()
+	h.setEvents(rec)
+	cycle := func() {
+		if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
+			t.Fatal(err)
+		}
+		h.deliver(1, notify.Notification{Kind: "cube_found"})
+		if err := h.stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cycle()
+	testkit.Eventually(t, "no goroutine that makes the app's calls", func() bool { return dispatchers() == 0 })
+	base := settled(t)
+	for i := 0; i < 5; i++ {
+		cycle()
+	}
+	testkit.Eventually(t, "no goroutine that makes the app's calls after the cycles", func() bool { return dispatchers() == 0 })
+	testkit.Eventually(t, "the goroutines of the first cycle, no more", func() bool { return runtime.NumGoroutine() <= base })
 }
 
 // Every call is safe beside the others: of many Starts at once exactly
