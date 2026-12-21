@@ -2091,6 +2091,7 @@ def test_connect_public_address_questions_come_one_at_a_time(new_context, case, 
     assert other in page.locator("#move-title").inner_text(), "the other server is asked once the first is answered"
     page.locator("#move-no").click()
     sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 2", 5), "the other is answered"
     answers = {c[1]: c[3] for c in bridge_calls(page, "remoteAnswer")}
     assert answers == {"s1" if first == "Shed" else "s2": True, "s2" if first == "Shed" else "s1": False}, f"each answered once: {answers}"
     page.locator("#probe-btn").click()
