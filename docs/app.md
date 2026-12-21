@@ -402,11 +402,49 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the app's own origin serving `GET` alone (`Origins.appServes`),
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
-- **"Run the server on this phone"**, a card with Start, Stop and the status,
-  where the app has the server built in (`core`); the status, like the
-  search's state under "On this network", is a line of a state in the colours
-  of its own classes, neither green nor red, with no × and no end
-  (`plain`, docs/ui.md, "Signs, texts and buttons").
+- **"Run the server on this phone"** (version 13; AP MobileApp v2.0, Block 7),
+  a card where the app has the server built in (`core`) and none without it:
+  - **the mode**, three radios, `off` ("Off, the app is a client only", the
+    default), `foreground` ("While the app is open") and `permanent`
+    ("Always, in the background"), whose choice calls `core.setMode`;
+    `permanent` first asks in the shared floating box
+    (a notification stays, Android may ask for notifications and for the
+    app's exemption from battery saving, the Cube accepts one client while
+    the phone holds it) and calls `setMode("permanent")` only at its Yes:
+    Cancel, Escape and a click outside change nothing;
+  - **Start when the phone starts** (`boot`), under `permanent` alone, and,
+    under it, a plain hint for each of `notifications` and `battery` that the
+    status gives as `false` (none where the field is absent): the card has no
+    button for them, the adapter having asked already;
+  - **Other devices may connect** (`lan`), under `foreground` and
+    `permanent`, whose text says that the server then asks for a first owner
+    as a server on the LAN does, speaks TLS with this phone's own certificate
+    authority and is added on another phone by its link, which the server's
+    own page gives (`appLink`: its entry in the list, its settings, Info), so
+    the card reads neither `ca_fingerprint` nor `link`;
+  - the notice that the Cube takes one connection at a time, which the phone
+    holds while the server runs, and, under `foreground` and `permanent`, that
+    until the server has an owner any app on the phone can reach it at
+    `127.0.0.1` and use it (the loopback is the phone's, "The core"), and what
+    a lost phone loses and how a backup is taken (the server's own pages,
+    Maintenance), in words, with no link: the app has no user manual in it;
+  - **the state**, under the notice, a line in the colours of its own classes,
+    neither green nor red, with no × and no end (`plain`, docs/ui.md, "Signs,
+    texts and buttons"), like the search's state under "On this network":
+    "Starting…" while `starting`, "Running at …" with the host of `url` while
+    `running`, "Stopped: …" with `error`, else "Not running."; where
+    `status()` fails it says that the state cannot be read and the card's
+    controls stay off until a `core` event gives a status;
+  - **Open this phone's server**, beside the state while the core runs:
+    opens the saved server whose address is `url`,
+    or first adds it through the Add card's own path
+    (`probe`, then `save`), named "This phone" in the app's language, and
+    opens it as a tap in the list does; no call of its own.
+
+  A change the card sends shows the value chosen until the answer; another
+  change meanwhile is drawn back and sends nothing, and a call that fails says
+  so in the toast, in the adapter's words, the card showing the state as it
+  was.
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
@@ -648,7 +686,7 @@ the page sees only what follows.
   where an address did not answer its check (within version 11).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `12`.
+- **`massimo.version`** is the contract's version, the number `13`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -748,6 +786,11 @@ the page sees only what follows.
   number (AP AppPages v1.4, Block 18).
   The probe result's `app_min` and `features` came within version 12 with no
   new number (AP AppPages v1.4, Block 22).
+  Version 13 (AP MobileApp v2.0, Block 7) adds on the connect page the server on
+  the phone: `core.status()`, `core.setMode(mode)`, `core.setLan(on)` and
+  `core.setBoot(on)`, which replace the `core.start()` and `core.stop()` this
+  table named and no adapter had, the status's fields and the event `core`
+  ("The server on the phone's status").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -813,7 +856,10 @@ the page sees only what follows.
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended`, `held`, the server's CA, pinned or learned, and the redirect targets trusted, as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: the new node is trusted anew, and a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
-| `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
+| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below; the `core` object is absent where the core is not built in, and the page then shows no card |
+| `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`. `permanent` also asks the phone for what it needs (the notification permission, the exemption from battery saving) and resolves once the adapter has asked, not once the user has answered; the answers show in `notifications` and `battery` of the status and in the event `core` |
+| `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs |
+| `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
 **A server** is an object:
@@ -871,10 +917,26 @@ the page sees only what follows.
 |---|---|
 | `appearance` | `system`, as the phone (the default), `light` or `dark`; the app takes it for itself (Android: AppCompat's night mode, which the theme's `android:isLightTheme` for day and for night hands on to the WebView's `prefers-color-scheme`), so the connect page and every server's page whose own appearance is "as the system" follow it; the connect page also sets it on itself (`data-theme`), and opens App settings again where the app loaded it anew for the change |
 
-**The core's status**
-(Block 7) is an object with `running`, a boolean, `address`,
-the URL the page opens it at, `version`, and `error` where it stopped by itself;
-Block 7 adds what else Block 1's `Status()` carries.
+**The server on the phone's status**
+(version 13; AP MobileApp v2.0, Block 7) is an object, each call's answer
+and the event `core`'s `status`:
+
+| Field | |
+|---|---|
+| `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; the adapter's, never the core's |
+| `running` | the core is up |
+| `starting` | `true` while a start is under way, or has been asked and has not answered |
+| `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
+| `error` | where the core stopped by itself or a start failed, in the app's own words, never the core's flag-naming text; absent or `""` otherwise |
+| `notifications` | the notification permission is granted (always `true` below Android 13) |
+| `battery` | the app is exempt from battery optimisation |
+| `ca_fingerprint`, `link` | optional, where `lan` is on and the core is up: what another phone needs to add this server; the page reads neither, the link coming from the server's own page (`appLink`), so an adapter may leave them out |
+
+The page treats a field it does not find as unknown, not as `false`:
+`notifications` and `battery` give a hint where they are `false` alone.
+The words of the card are the page's own (`connect.core*` in
+`ui/i18n/<lang>.json`); the `error` is the adapter's, shown as it is, and so are
+its notification's and its system dialogs'.
 
 Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 
@@ -984,7 +1046,7 @@ on the page the event is for, `detail.type` naming it:
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
 | `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
 | `link` | | an intent brought a link (version 12); the page takes it with `takeLink` |
-| `core` | `status`, as `core.status()` | the server on the phone started or stopped (Block 7) |
+| `core` | `status`, as `core.status()` | version 13: any field of the server on the phone's status changed: the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it |
 | `notification` | | Block 11 |
 
 An unknown `type` is ignored by the page.
