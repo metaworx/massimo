@@ -44,7 +44,7 @@
  * The names on window (D37-A): the modules call each other by import, and put on window only the names that the UI tests
  * (tools/ui-test/test_connect.py, test_connect_logic.py) and the Android tests (androidTest, conn.*) read by name, each
  * at the end of its module:
- *   state.ts: conn, serverById; addresses.ts: parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP,
+ *   state.ts: conn, serverById, back; addresses.ts: parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP,
  *   hasCA, serviceURL; probe.ts: loadServers, keepServer, APP_NEEDS, certOf, versionNote, probeState, probeServer;
  *   move.ts: moveableLan; list.ts: rowBadge, stateBadge, shownName, byName, rowMenuState, shownDown, renderMenu,
  *   renderServers; open.ts: caNotGoneOn; settings.ts: toggleSettings, showSection, keptValues, connectionDiffers;

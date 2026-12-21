@@ -119,5 +119,7 @@ export function takeBack(id: string) {
   delete conn.toast[id];
 }
 
-// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): Android tests' conn.*.
-Object.assign(window, { conn, serverById });
+// The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): conn.* for the Android tests,
+// back.told for ListTest's wait for the page's word of whether anything is open (a bare name there), and serverById
+// for test_connect.py and test_connect_logic.py.
+Object.assign(window, { conn, serverById, back });
