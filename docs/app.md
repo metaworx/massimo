@@ -302,13 +302,41 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
+  the fingerprint sheet, the move sheet and the question of a link,
+  are asked in one queue (`connect.js`, `sheets`).
+  A sheet asked while another is asked or open waits, in the order asked,
+  and opens when the open one has closed, whichever way
+  (its buttons, Escape, Back); its ask settles as it always did,
+  and every ask's promise settles, so that a link's flow never stays stuck.
+  The move sheet keeps its rule and never queues:
+  it is not asked while another sheet is asked, open or waiting,
+  and asked again at a later discovery.
+  The open sheet shows what waits:
+  a frame behind it for each, two at most, as the message pile's front card
+  has them (`PileFrames`): the sheet is an opaque card (`.sheet-card`, in the
+  dialog's flow, so that it scrolls with the text) over the frames, and only
+  their steps show, 6 and 12 px, above it and to its right.
+  A modal dialog clips what lies outside it, so the room is 12 px of the
+  dialog's own padding, which the dialog takes as a sheet joins:
+  the open sheet grows by those 12 px above, and is 12 px wider, and the
+  line, "One more question is waiting." or "N more questions are waiting.",
+  appears under its buttons, a polite status
+  that is in the page's tree while it is empty,
+  so that a screen reader hears one that joins
+  (`MassimoParts.sheetWaiting`, `SheetWait` of `src/shared/sheetwait.tsx`;
+  the keys `connect.sheetWaits.*`).
+  Nothing waiting, a sheet is as it always was.
+  The frames pulse once as an ask joins the queue, and not at all where
+  `prefers-reduced-motion` asks for less (the page has no setting of its own);
+  nothing blinks steadily, and the sheets are not switched between;
 - **Back**
   (Android; AP AppPages v1.1, Block 3, in place of the history entry of
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: a floating box (a question, the ☰, the password's
-  dialog, a box of the shared parts), a dialog (the fingerprint sheet and the
-  move sheet), a panel (a server's
+  dialog, a box of the shared parts), a dialog (the fingerprint sheet, the
+  move sheet and the link's question, a sheet that waits included), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
@@ -319,7 +347,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
-  the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
+  the sheet that is open, as its Cancel does (the fingerprint sheet's, the
+  move sheet's Not now, the link's), the next that waits then opening
+  ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
   staying (D3-A), and a box held, its Yes being sent or a one-time code shown
@@ -1104,7 +1134,8 @@ An unknown `type` is ignored by the page.
   **Not now**, Escape and Back change nothing,
   and the same address is not asked again for that server
   until the page loads again (kept in the page, not stored).
-  One sheet shows at a time, and none while another sheet shows;
+  One sheet shows at a time, and the move sheet none while another sheet is
+  asked, open or waiting ("One sheet at a time");
   a move that comes meanwhile is dropped,
   and asked at the server's next probe (a `network` event, ↻, a search).
   The move is saved onto the server as the list holds it after that probe,

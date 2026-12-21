@@ -9,7 +9,9 @@
  * or selection through, and in it a frame for each element that lies hidden,
  * at most two, a card's look stepped up and to the right behind the front,
  * with a kind's colour as its left mark (style.css, .toast-shadow and
- * .toast-strip). The message pile's front card draws them (PileFront).
+ * .toast-strip). The message pile's front card draws them (PileFront), and
+ * so does the connect page's sheet while others wait behind it
+ * (sheetwait.tsx).
  *
  * It knows nothing of what lies behind: the caller says how many frames
  * show and in which kind, and sets the steps (--s1, --s2) and the layer's

@@ -3124,6 +3124,8 @@
   "connect.moveTextNone": "Gevonden op dit netwerk: {found}. Er is geen adres in het LAN opgeslagen. Gebruik het alleen op een netwerk dat je vertrouwt.",
   "connect.moveYes": "Gebruiken",
   "connect.moveNo": "Niet nu",
+  "connect.sheetWaits.one": "Er wacht nog één vraag.",
+  "connect.sheetWaits.other": "Er wachten nog {n} vragen.",
   "connect.name": "Naam",
   "connect.lan": "Op het LAN",
   "connect.lanHint": "Het adres thuis, op het netwerk teruggevonden als het verandert; leeg voor geen.",
