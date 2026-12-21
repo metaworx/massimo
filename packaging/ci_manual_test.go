@@ -239,7 +239,7 @@ func ciWordsOutput(t *testing.T, only, skip string) (out, stderr string, ok bool
 // TestCIWords: ci-words.sh names the words a manual run leaves out, in the
 // order of its words, and fails on an unknown word and on both inputs set.
 func TestCIWords(t *testing.T) {
-	const all = "go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"
+	const all = "go race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site"
 	for _, tc := range []struct {
 		name, only, skip string
 		want             string // the words left out
@@ -247,9 +247,9 @@ func TestCIWords(t *testing.T) {
 	}{
 		{name: "neither", want: ""},
 		{name: "blanks alone", only: " \t\n", skip: "  ", want: ""},
-		{name: "only one word", only: "go", want: "race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"},
-		{name: "only, repeated spaces and a newline", only: "  go   ui\n\tsite ", want: "race armv6 lan targets android macos windows vuln deb actionlint uitypes"},
-		{name: "only, a word twice", only: "go go", want: "race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"},
+		{name: "only one word", only: "go", want: "race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site"},
+		{name: "only, repeated spaces and a newline", only: "  go   ui\n\tsite ", want: "race armv6 lan targets android core macos windows vuln deb actionlint uitypes"},
+		{name: "only, a word twice", only: "go go", want: "race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site"},
 		{name: "only every word", only: all, want: ""},
 		{name: "skip one word", skip: "race", want: "race"},
 		{name: "skip, in another order, repeated spaces", skip: "  site   go  ", want: "go site"},
@@ -351,30 +351,33 @@ func runWhatToTest(t *testing.T, dir string, env []string) whatToTestRun {
 	return run
 }
 
-// TestCIManualRunWords: What to test on a manual run turns the six
+// TestCIManualRunWords: What to test on a manual run turns the seven
 // answers it has false for the words left out, carries the others in left,
 // comma-padded, and says so in the summary; with no word it leaves
 // nothing out.
 func TestCIManualRunWords(t *testing.T) {
-	answers := func(ui, lan, app, macos, windows, target string) map[string]string {
-		return map[string]string{"ui": ui, "lan": lan, "app": app, "macos": macos, "windows": windows, "target": target}
+	answers := func(ui, lan, app, core, macos, windows, target string) map[string]string {
+		return map[string]string{"ui": ui, "lan": lan, "app": app, "core": core, "macos": macos, "windows": windows, "target": target}
 	}
 	for _, tc := range []struct {
 		name, only, skip, left string
 		want                   map[string]string
 		summary                []string
 	}{
-		{"no words", "", "", "", answers("true", "true", "true", "true", "true", "true"),
+		{"no words", "", "", "", answers("true", "true", "true", "true", "true", "true", "true"),
 			[]string{"a manual run has no base: it tests everything, less the words only and skip leave out.", "| ui | `true` | UI test runs |"}},
-		{"only go", "go", "", ",race,armv6,ui,lan,targets,android,macos,windows,vuln,deb,actionlint,uitypes,site,",
-			answers("false", "false", "false", "false", "false", "false"),
+		{"only go", "go", "", ",race,armv6,ui,lan,targets,android,core,macos,windows,vuln,deb,actionlint,uitypes,site,",
+			answers("false", "false", "false", "false", "false", "false", "false"),
 			[]string{"the manual run leaves out: race armv6 ui", "| ui | `false` | UI test is left out by the manual run: skipped |",
 				"| app | `false` | Android app and Android emulator is left out by the manual run: skipped |",
+				"| core | `false` | App core is left out by the manual run: skipped |",
 				"| target | `false` | Backup targets is left out by the manual run: skipped |"}},
 		{"skip the platforms and a plain one", "", "macos windows android deb", ",android,macos,windows,deb,",
-			answers("true", "true", "false", "false", "false", "true"),
+			answers("true", "true", "false", "true", "false", "false", "true"),
 			[]string{"| macos | `false` | macOS LaunchDaemon is left out by the manual run: skipped |", "| ui | `true` | UI test runs |"}},
-		{"skip targets", "", "targets", ",targets,", answers("true", "true", "true", "true", "true", "false"), nil},
+		{"skip targets", "", "targets", ",targets,", answers("true", "true", "true", "true", "true", "true", "false"), nil},
+		{"skip core", "", "core", ",core,", answers("true", "true", "true", "false", "true", "true", "true"),
+			[]string{"| core | `false` | App core is left out by the manual run: skipped |", "| app | `true` | Android app and Android emulator runs |"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := runWhatToTestManually(t, tc.only, tc.skip)
@@ -410,7 +413,7 @@ func TestCIManualRunWrongWords(t *testing.T) {
 			}
 			wants(t, "log", run.log, "::error::"+tc.why)
 			wants(t, "summary", run.summary, "no job runs: "+tc.why)
-			for _, k := range []string{"suite", "code", "site", "tested", "ui", "lan", "app", "macos", "windows", "target"} {
+			for _, k := range []string{"suite", "code", "site", "tested", "ui", "lan", "app", "core", "macos", "windows", "target"} {
 				if run.outputs[k] != "false" {
 					t.Errorf("output %s = %q, want false", k, run.outputs[k])
 				}
@@ -420,7 +423,7 @@ func TestCIManualRunWrongWords(t *testing.T) {
 }
 
 // TestCIManualRunWordsGateTheirJobs: each word's jobs read its answer: the
-// six answers by their own conditions, the eight others through left, which
+// seven answers by their own conditions, the eight others through left, which
 // every one of their conditions names by the word, and no job reads a word
 // that ci-words.sh does not know.
 func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
@@ -440,7 +443,7 @@ func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
 			t.Errorf("ci.yml's %s does not leave out the word %s:\n%s", id, word, cond)
 		}
 	}
-	for id, answer := range map[string]string{"screenshots": "ui", "lan": "lan", "android": "app", "emulator": "app", "targets": "target"} {
+	for id, answer := range map[string]string{"screenshots": "ui", "lan": "lan", "android": "app", "emulator": "app", "appcore": "core", "targets": "target"} {
 		if cond := ciJobIf(t, id); !strings.Contains(cond, "needs.changes.outputs."+answer+" != 'false'") {
 			t.Errorf("ci.yml's %s does not read the answer %s:\n%s", id, answer, cond)
 		}
@@ -453,7 +456,7 @@ func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
 			t.Errorf("ci.yml's %s reads a word: Guidelines always runs, and All tests passed follows the suite", id)
 		}
 	}
-	// The words of ci.yml, the six answers' and the left ones, are the
+	// The words of ci.yml, the seven answers' and the left ones, are the
 	// script's WORDS, no more and no fewer.
 	script, err := os.ReadFile("ci-words.sh")
 	if err != nil {
@@ -464,7 +467,7 @@ func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
 		t.Fatal("ci-words.sh has no WORDS=(...) line")
 	}
 	want := strings.Fields(string(m[1]))
-	got := append(regexpWords(ci), "ui", "lan", "targets", "android", "macos", "windows")
+	got := append(regexpWords(ci), "ui", "lan", "targets", "android", "core", "macos", "windows")
 	slices.Sort(want)
 	slices.Sort(got)
 	if !slices.Equal(want, got) {

@@ -502,7 +502,7 @@ app-emulator-test: ui
 # version into $(APP_CORE_TOOLS), which gomobile finds on the PATH.
 # -trimpath, -buildvcs=false and an empty build id, with the build
 # information left out below, make the .aar the same bytes at any path
-# (the job Android app compares two); -s -w leave out the symbols as the
+# (the job App core compares two); -s -w leave out the symbols as the
 # release binaries do. gomobile builds the library in a module of its own,
 # which replaces the main module and the two directories of go.mod's
 # replace by their absolute paths, and the build information would carry
