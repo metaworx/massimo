@@ -6,7 +6,12 @@ package ch.metaworx.massimo
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * MassimoApp is the app's process (AP MobileApp, D102-A): it holds what
@@ -46,6 +51,28 @@ class MassimoApp : Application() {
     lateinit var gone: GoneStore
         private set
 
+    /**
+     * core is the server on the phone (AP MobileApp v2.0, Block 7), the process's: its service and the page's calls
+     * reach the one controller, which an activity made anew does not lose. Null where this build has no core
+     * ([CoreLib]); made at the first ask, which loads no library: the core's own is loaded at its first start alone.
+     */
+    val core: CoreController? by lazy {
+        CoreLib.factory?.let { factory ->
+            CoreController(
+                factory = factory,
+                store = CoreSettingsStore(CoreFiles.settings(this)),
+                dataDir = CoreFiles.data(this),
+                phone = CorePhoneAndroid(this),
+                service = CoreServiceAndroid(this),
+                keepOpen = KeepOpen()::write,
+                texts = Texts { id, args -> getString(id, *args) },
+                log = Logger { Log.w(LOG_TAG, it) },
+                // one thread, which Start and Stop (up to 30 s) never overlap on, and which holds up no other
+                worker = Executors.newSingleThreadExecutor { r -> Thread(r, "massimo-core").apply { isDaemon = true } },
+            )
+        }
+    }
+
     private lateinit var logins: LoginStore
 
     /** bindKeys are the phone's signing keys of the bound logins, in StrongBox where the phone has it (AP MobileApp v1.7, D147-E). */
@@ -68,6 +95,19 @@ class MassimoApp : Application() {
         bindKeys = BindKey(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
         keyProof = KeyProof(bindKeys, servers::secureOf)
         runCatching { keeper.leaveForgotten(servers, logins) }
+        // the app in front, by the process's lifecycle (STARTED, which it keeps for ~700 ms after the last activity stops,
+        // the screen going off included): the core of the mode "While the app is open" follows it
+        if (CoreLib.factory != null) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(
+                LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> core?.appForeground(true)
+                        Lifecycle.Event.ON_STOP -> core?.appForeground(false)
+                        else -> {}
+                    }
+                },
+            )
+        }
     }
 
     /**
@@ -79,5 +119,9 @@ class MassimoApp : Application() {
         keeper.dropMemory()
         checks.clear()
         runCatching { keeper.leaveForgotten(servers, logins) }
+    }
+
+    private companion object {
+        const val LOG_TAG = "Massimo"
     }
 }

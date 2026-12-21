@@ -79,6 +79,78 @@ class ManifestTest {
         }
     }
 
+    // The server on the phone's service (AP MobileApp v2.0, Block 7): a foreground service of the type that has no time limit
+    // and may start from the phone's start, which only the app starts.
+    @Test
+    fun theServiceOfTheServerOnThePhone() {
+        val service = merged().children("service").single { it.name() == "ch.metaworx.massimo.CoreService" }
+        assertEquals("connectedDevice", service.getAttributeNS(android, "foregroundServiceType"))
+        assertEquals("false", service.getAttributeNS(android, "exported"))
+        assertEquals("no intent filter: only the app starts it", emptyList<String>(), service.children("intent-filter").map { it.name() })
+        // the only service the app has: a library's would be one more to look at
+        assertEquals(listOf("ch.metaworx.massimo.CoreService"), merged().children("service").map { it.name() })
+    }
+
+    // The phone's start: the system's action alone, a receiver that is not exported (only the system sends BOOT_COMPLETED).
+    @Test
+    fun theBootReceiverTakesTheSystemsActionAlone() {
+        val receiver = merged().children("receiver").single { it.name() == "ch.metaworx.massimo.BootReceiver" }
+        assertEquals("false", receiver.getAttributeNS(android, "exported"))
+        val actions = receiver.children("intent-filter").flatMap { f -> f.children("action").map { it.name() } }
+        assertEquals(listOf("android.intent.action.BOOT_COMPLETED"), actions)
+        // the one receiver of a library that is exported, the profile installer's, and no other
+        val exported = merged().children("receiver").filter { it.getAttributeNS(android, "exported") != "false" }.map { it.name() }
+        assertEquals(listOf("androidx.profileinstaller.ProfileInstallReceiver"), exported)
+    }
+
+    // The permissions the server on the phone asks for, and no other beyond the libraries' (the biometric prompt's two and
+    // the one androidx.core adds for the app's own dynamic receivers): the battery exemption's is not among them, and it
+    // stays so, since Google Play lets an app ask for it only where its core function needs it.
+    @Test
+    fun noPermissionBeyondTheList() {
+        val names = merged().children("uses-permission").map { it.name() }.toSet()
+        assertEquals(
+            setOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+                "android.permission.WAKE_LOCK",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.USE_BIOMETRIC",
+                "android.permission.USE_FINGERPRINT",
+                "ch.metaworx.massimo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            ),
+            names,
+        )
+        assertFalse("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in names)
+    }
+
+    // The core's data directory holds the store, identity.key and the box's CA: nothing of it goes to a backup or to a
+    // new phone. It is in noBackupFilesDir, which Android never backs up, and the rules exclude every domain besides, as
+    // allowBackup="false" does for the whole app.
+    @Test
+    fun nothingOfTheCoresDataIsBackedUp() {
+        val app = merged().children("application").single()
+        assertEquals("false", app.getAttributeNS(android, "allowBackup"))
+        assertEquals("@xml/data_extraction_rules", app.getAttributeNS(android, "dataExtractionRules"))
+        assertEquals("@xml/backup_rules", app.getAttributeNS(android, "fullBackupContent"))
+        val domains = setOf("root", "file", "database", "sharedpref", "external")
+        fun excluded(part: Element) = part.children("exclude").map { it.getAttribute("domain") to it.getAttribute("path") }.toSet()
+        val factory = DocumentBuilderFactory.newInstance()
+        val rules = factory.newDocumentBuilder().parse(File("src/main/res/xml/data_extraction_rules.xml")).documentElement
+        for (part in listOf("cloud-backup", "device-transfer")) {
+            assertEquals(part, domains.map { it to "." }.toSet(), excluded(rules.children(part).single()))
+            assertEquals("$part takes no include", emptyList<String>(), rules.children(part).single().children("include").map { it.name() })
+        }
+        val full = factory.newDocumentBuilder().parse(File("src/main/res/xml/backup_rules.xml")).documentElement
+        assertEquals("full-backup-content", domains.map { it to "." }.toSet(), excluded(full))
+        assertEquals(emptyList<String>(), full.children("include").map { it.name() })
+        assertEquals(File("/data/no_backup/core"), CoreFiles.dataIn(File("/data/no_backup")))
+    }
+
     // No font asked of a provider at the start either: no preloaded fonts,
     // which the system would fetch for the app as it starts.
     @Test
