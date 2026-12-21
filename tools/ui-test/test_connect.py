@@ -4030,7 +4030,7 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     # the eye follows the probe's answer of the address the password goes to alone: never another address's, never one still being asked
     def asked_eye(probe, url, what):
         """Whether the dialog askPassword opens at url has its eye, with the probe of s1 set to probe (JSON); the dialog is cancelled."""
-        page.evaluate("() => { conn.probes['s1'] = " + probe + "; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
+        page.evaluate("() => { conn.probes = {...conn.probes, s1: " + probe + "}; askPassword('s1', " + json.dumps(url) + ", {user: 'operator', way: 'password'}); }")
         assert wait_until(page, ASK_OPEN, 5), f"{what}: the dialog shows"
         page.locator("#password-ask-input").wait_for()
         has = eye_of(page, "password-ask-input").count()

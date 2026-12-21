@@ -1028,7 +1028,8 @@ func alsoText(also []string) string {
 // the parts only as an assignment of the field, so none of them is
 // written in place.
 var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.rooms", "state.unlisted", "state.roomsOf", "state.device", "state.me",
-	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels"}
+	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels",
+	"conn.servers", "conn.probes", "conn.probeSeq", "conn.seen", "conn.heard", "conn.found", "conn.app", "conn.panels"}
 
 // roomDevicesInPlace is a write in place to a room's devices, by any
 // name of the room: a room's fields are signals, its devices written whole.
@@ -1126,6 +1127,12 @@ func TestWrittenInPlace(t *testing.T) {
 		{"r.devices.length = 0;", true},
 		{"state.me.role = r;", true},
 		{"r.devices = r.devices.map((x, k) => (k === i ? d : x));", false},
+		{"conn.probes[s.id] = p;", true},
+		{"conn.found.push(f);", true},
+		{"delete conn.probes[id];", true},
+		{"conn.app.appearance = \"system\";", true},
+		{"conn.probes = { ...conn.probes, [s.id]: p };", false},
+		{"conn.panels = [...conn.panels, name];", false},
 	} {
 		if got := writtenInPlace(c.line); got != c.want {
 			t.Errorf("writtenInPlace(%q) = %v, want %v", c.line, got, c.want)

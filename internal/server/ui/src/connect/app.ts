@@ -60,7 +60,7 @@ export async function initApp() {
   } catch (e) {
     conn.app = { appearance: "system" };
   }
-  if (!APPEARANCES.includes(conn.app.appearance)) conn.app.appearance = "system";
+  if (!APPEARANCES.includes(conn.app.appearance)) conn.app = { ...conn.app, appearance: "system" };
   $<HTMLSelectElement>("app-appearance").value = conn.app.appearance;
   $<HTMLSelectElement>("app-appearance").disabled = false;
   applyAppearance(conn.app.appearance);

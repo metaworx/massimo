@@ -13,6 +13,7 @@
  * tests read (the end of this file).
  */
 
+import { adopt } from "../shared/adopt";
 import type { ToastKind } from "../shared/toastkinds";
 import type { MessageText } from "../shared/toaststore";
 import type { Bridge, Conn, Server } from "./types";
@@ -75,6 +76,12 @@ export const conn: Conn = {
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
 };
+
+// conn's data fields are signals underneath (AP AppPages v2.1, Block 24; shared/adopt.ts, as the server page's state
+// in shared/data.ts): a plain write is an assignment, as before, and a field is written whole, never in place
+// (TestStateWrittenWhole). The handles stay plain: bridge, links, panel, form, menu, toast (the messages' handles),
+// moveNo (a set only moveNo's own functions read) and the two flags of the links' taking (linking, linkWaits).
+adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed"]);
 
 // back is what the page last told the app (backOpen, contract version 10;
 // AP AppPages v1.1, Block 3): whether anything is open that Back closes

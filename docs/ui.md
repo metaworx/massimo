@@ -5169,7 +5169,10 @@ so that building the app needs Go (docs/app.md).
 The connect page's own code is that bundle too: typed modules under
 `ui/src/connect/`, a section a module (AP AppPages v2.1, Block 23, which moved
 the script `connect.js` there; every function kept its name, body and calls):
-`state.ts` (the model `conn`, the bridge, Back's state and the messages),
+`state.ts` (the model `conn`, the bridge, Back's state and the messages;
+`conn`'s data fields are signals underneath since Block 24, made by `shared/adopt.ts`'
+`adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
+web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
 `addresses.ts`, `probe.ts`, `move.ts`, `list.ts` and `open.ts`, `settings.ts`
 (a server's settings panel, its tabs and the take-on), `login.ts` (its Login
 section), `password.ts` (the password asked again and its proof), `signout.ts`

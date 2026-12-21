@@ -17,7 +17,7 @@ import { $, back, can, conn } from "./state";
 // or closed, and tells the app what is open (syncBack).
 export function panelShown(name: string, on: boolean) {
   conn.panels = conn.panels.filter((x) => x !== name);
-  if (on) conn.panels.push(name);
+  if (on) conn.panels = [...conn.panels, name];
   syncBack();
 }
 

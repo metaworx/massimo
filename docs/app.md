@@ -20,6 +20,9 @@ made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
 (typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
+The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
+in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place;
+its handles to elements and objects stay plain.
 A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 

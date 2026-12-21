@@ -64,8 +64,8 @@ export function onFound(svc: FoundService) {
   const name = String(svc.name || "");
   const saved = node ? conn.servers.find((s) => s.node === node) : null;
   if (node) {
-    conn.seen[node] = url;
-    conn.heard[node] = name;
+    conn.seen = { ...conn.seen, [node]: url };
+    conn.heard = { ...conn.heard, [node]: name };
   }
   if (saved) {
     takeHeardName(saved, name).then(maybeMoveLan);
@@ -73,8 +73,7 @@ export function onFound(svc: FoundService) {
   }
   const f = { name: name || hostOf(url), url, node };
   const i = conn.found.findIndex((x) => (node && x.node === node) || x.url === url);
-  if (i >= 0) conn.found[i] = f;
-  else conn.found.push(f);
+  conn.found = i >= 0 ? conn.found.map((x, k) => (k === i ? f : x)) : [...conn.found, f];
   renderFound();
 }
 

@@ -16,16 +16,9 @@
  */
 
 import { signal } from "@preact/signals";
+import { adopt } from "./adopt";
 import { live } from "./live";
 import { me } from "./me";
-
-/** adopt makes the fields of obj named signals underneath, each starting from its plain value. */
-function adopt<T extends object>(obj: T, keys: (keyof T)[]): void {
-  for (const k of keys) {
-    const s = signal(obj[k]);
-    Object.defineProperty(obj, k, { enumerable: true, configurable: true, get: () => s.value, set: (v) => { s.value = v; } });
-  }
-}
 
 // The settings in effect, a signal per setting: app.js writes them by key
 // (loadSettings, setSetting); the field holds that one live object, and

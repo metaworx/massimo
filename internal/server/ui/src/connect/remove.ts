@@ -62,7 +62,8 @@ async function removeServer(id: string) {
     return;
   }
   conn.servers = conn.servers.filter((x) => x.id !== id);
-  delete conn.probes[id];
+  const { [id]: _gone, ...rest } = conn.probes;
+  conn.probes = rest;
   takeBack(id); // what said it does not answer goes with it
   if (conn.open === id) settingsClosed(); // another server's settings may be open: the ⋯ removes any
   renderServers();

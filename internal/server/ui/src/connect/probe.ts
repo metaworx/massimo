@@ -29,8 +29,7 @@ export async function loadServers() {
 // keepServer puts a server as the app saved it in the list.
 export function keepServer(saved: Server): Server {
   const i = conn.servers.findIndex((s) => s.id === saved.id);
-  if (i >= 0) conn.servers[i] = saved;
-  else conn.servers.push(saved);
+  conn.servers = i >= 0 ? conn.servers.map((x, k) => (k === i ? saved : x)) : [...conn.servers, saved];
   return saved;
 }
 
@@ -110,11 +109,11 @@ export function probeState(s: Server, probed: ProbeResult[]): Probe {
 export async function probeServer(s: Server | null | undefined) {
   if (!s) return;
   const seq = (conn.probeSeq[s.id] || 0) + 1;
-  conn.probeSeq[s.id] = seq;
+  conn.probeSeq = { ...conn.probeSeq, [s.id]: seq };
   // what the last probe found, kept while this one runs: its state (shownDown) and all of it (seenProbe)
   const prev = conn.probes[s.id];
   const last = prev && prev.state === "probing" ? prev.last : prev;
-  conn.probes[s.id] = { state: "probing", was: last ? last.state : undefined, last };
+  conn.probes = { ...conn.probes, [s.id]: { state: "probing", was: last ? last.state : undefined, last } };
   renderServers();
   const urls = [s.lan, s.remote].filter(Boolean);
   let results: ProbeResult[] = [];
@@ -131,7 +130,7 @@ export async function probeServer(s: Server | null | undefined) {
   }
   // the record as it is now: the probe may have pinned the CA
   const p = probeState(serverById(s.id) || s, results);
-  conn.probes[s.id] = p;
+  conn.probes = { ...conn.probes, [s.id]: p };
   const answers = p.state === "lan" || p.state === "remote";
   if (answers) takeBack(s.id);
   renderServers();
