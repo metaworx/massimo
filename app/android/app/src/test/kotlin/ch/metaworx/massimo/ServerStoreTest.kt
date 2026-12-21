@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -182,7 +183,8 @@ class ServerStoreTest {
     @Test
     fun thePageSeesTheSessionTheFileDoesNot() {
         val st = ServerStore(file())
-        val a = st.save(input("name" to "Home", "lan" to "http://192.168.1.20:8099/"))
+        // a page that sent the field with a save: it is not kept (`capabilities` is read only)
+        val a = st.save(input("name" to "Home", "lan" to "http://192.168.1.20:8099/", "capabilities" to JSONArray(listOf("read"))))
         val page = a.toJson("anna", "bob", 46)
         assertEquals("anna", page.getString("login"))
         assertEquals("the kept login's key (contract version 5)", 46L, page.getLong("login_key"))
@@ -195,8 +197,14 @@ class ServerStoreTest {
         // how a tap opens it (`opening`, within bridge version 10): given by the bridge, never kept in the file
         assertFalse("none unless given", a.toJson().has("opening"))
         assertEquals("ask", a.toJson("anna", "bob", 46, true, "ask").getString("opening"))
+        // what the checked session may do (`capabilities`, AP AppPages v1.4, Block 20): read only, absent for none checked, never kept
+        assertFalse("absent for a session not checked", a.toJson("anna", "bob").has("capabilities"))
+        assertEquals(listOf("read", "log"), a.toJson("anna", "bob", 0, false, "", listOf("read", "log")).getJSONArray("capabilities").let { j -> (0 until j.length()).map { j.getString(it) } })
+        assertEquals("an empty list is still checked", 0, a.toJson("anna", "bob", 0, false, "", emptyList()).getJSONArray("capabilities").length())
         val kept = file().readText()
         assertFalse(kept.contains("opening"))
+        assertFalse(kept.contains("capabilities"))
+        assertFalse("nor after a re-read", ServerStore(file()).get(a.id)!!.toJson().has("capabilities"))
         assertFalse(kept.contains("session"))
         assertFalse(kept.contains("login"))
         assertTrue(kept.contains("\"start\":true"))
@@ -291,11 +299,20 @@ class ServerStoreTest {
         val s = Server("a", "Home", "node-a", "http://192.168.1.20:8099/", "https://home.example.net/", "", Server.ASK_START, false)
         assertEquals("http://192.168.1.20:8099/", s.opening("http://192.168.1.20:8099/"))
         assertEquals("https://home.example.net/", s.opening("https://home.example.net/#profile?key=42"))
+        // the six pages of the server's ☰ (AP AppPages v1.4, Block 20)
+        for (page in listOf("log", "cube", "system", "maintenance", "info", "me")) {
+            assertEquals(page, "https://home.example.net/", s.opening("https://home.example.net/#$page"))
+        }
         for (bad in listOf(
+            "https://home.example.net/#logs",
+            "https://home.example.net/#me?x=1",
+            "https://home.example.net/#profile",
+            "https://home.example.net/#",
+            "https://home.example.net/x#log",
+            "https://other.example.net/#log",
             "https://home.example.net/#profile?key=0",
             "https://home.example.net/#profile?key=abc",
             "https://home.example.net/#profile?key=42&x=1",
-            "https://home.example.net/#system",
             "https://home.example.net/x#profile?key=42",
             "https://other.example.net/#profile?key=42",
             "",
@@ -450,5 +467,91 @@ class ServerStoreTest {
         // nor one that a server saved later has
         st.save(input("name" to "C", "node" to "node-c", "lan" to "https://192.0.2.10:62910/"))
         assertEquals(emptyList<String>(), st.get(a.id)!!.home)
+    }
+
+    @Test
+    fun declinedAddressesAreKeptWithTheNodeAndAreNoPageField() {
+        // AP ServerTrust v1.4, Block 13, D57-B: No to the offer of a public address is kept in the file, per server and node
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.168.1.20:8099/"))
+        val other = st.save(input("name" to "Cabin", "node" to "node-b", "lan" to "https://192.168.1.21:8099/"))
+        st.decline(a.id, "https://box.example.invalid/")
+        st.decline(a.id, "https://box.example.invalid/")
+        st.decline(a.id, "http://plain.example.invalid/") // not an https:// address: not noted
+        st.decline(a.id, "not an address")
+        st.decline("gone", "https://box.example.invalid/") // no such server: nothing
+        assertEquals(setOf("https://box.example.invalid/"), st.get(a.id)?.declined)
+        assertEquals(emptySet<String>(), st.get(other.id)?.declined)
+        assertFalse("the page is told nothing of it", st.get(a.id)!!.toJson().has("declined_remote"))
+        assertEquals(1, st.get(a.id)!!.fileJson().getJSONArray("declined_remote").length())
+        // another path of the same origin is the same No: it stays one, and is the newest
+        st.decline(a.id, "https://BOX.example.invalid/other/")
+        assertEquals(setOf("https://BOX.example.invalid/other/"), st.get(a.id)?.declined)
+        st.decline(a.id, "https://box.example.invalid/")
+        // read again from the file, and kept through a save of the same node, where an address from elsewhere is typed
+        val again = ServerStore(file())
+        assertEquals(setOf("https://box.example.invalid/"), again.get(a.id)?.declined)
+        again.save(input("id" to a.id, "name" to "Home", "node" to "node-a", "lan" to "https://192.168.1.20:8099/", "remote" to "https://typed.example.invalid/"))
+        assertEquals(setOf("https://box.example.invalid/"), again.get(a.id)?.declined)
+        assertEquals("https://typed.example.invalid/", again.get(a.id)?.remote)
+        // another node is another server: nothing declined
+        again.save(input("id" to a.id, "name" to "Home", "node" to "node-c", "lan" to "https://192.168.1.20:8099/"))
+        assertEquals(emptySet<String>(), again.get(a.id)?.declined)
+    }
+
+    @Test
+    fun onlyTheNewestDeclinedAddressesAreKept() {
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.168.1.20:8099/"))
+        for (i in 1..9) st.decline(a.id, "https://h$i.example.invalid/")
+        assertEquals((4..9).map { "https://h$it.example.invalid/" }.toSet(), st.get(a.id)?.declined)
+    }
+
+    @Test
+    fun anOriginDeclinedAgainIsTheNewest() {
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.168.1.20:8099/"))
+        for (i in 1..6) st.decline(a.id, "https://h$i.example.invalid/")
+        st.decline(a.id, "https://h1.example.invalid/again/") // h1 moves to the end
+        st.decline(a.id, "https://h7.example.invalid/") // the oldest, h2, goes
+        assertEquals(
+            listOf("https://h3.example.invalid/", "https://h4.example.invalid/", "https://h5.example.invalid/", "https://h6.example.invalid/", "https://h1.example.invalid/again/", "https://h7.example.invalid/"),
+            st.get(a.id)?.declined?.toList(),
+        )
+    }
+
+    @Test
+    fun aFileWithFullDeclinedAddressesStillReads() {
+        val f = file()
+        f.writeText(
+            JSONArray().put(
+                JSONObject().put("id", "s1").put("name", "Home").put("node", "node-a").put("lan", "https://192.168.1.20:8099/").put("remote", "")
+                    .put("declined_remote", JSONArray().put("https://box.example.invalid/m/")),
+            ).toString(),
+        )
+        val st = ServerStore(f)
+        assertEquals(setOf("https://box.example.invalid/m/"), st.get("s1")?.declined)
+        assertNull("the origin is declined at any path", PublicOffer.choose(st.get("s1")!!, listOf("https://box.example.invalid/")))
+        st.decline("s1", "https://box.example.invalid/")
+        assertEquals(setOf("https://box.example.invalid/"), st.get("s1")?.declined)
+    }
+
+    @Test
+    fun setRemoteWritesOnlyWhereTheEntryIsAsOffered() {
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.168.1.20:8099/"))
+        val box = "https://box.example.invalid/"
+        assertFalse("another node", st.setRemote(a.id, "node-b", box))
+        assertFalse("no such server", st.setRemote("gone", "node-a", box))
+        assertEquals("", st.get(a.id)?.remote)
+        refused(R.string.err_bad_address) { st.setRemote(a.id, "node-a", "https://user@box.example.invalid/") }
+        assertEquals("", st.get(a.id)?.remote)
+        assertTrue(st.setRemote(a.id, "node-a", box))
+        assertEquals(box, st.get(a.id)?.remote)
+        assertEquals("kept in the file", box, ServerStore(file()).get(a.id)?.remote)
+        assertFalse("an address from elsewhere stays", st.setRemote(a.id, "node-a", "https://other.example.invalid/"))
+        assertEquals(box, st.get(a.id)?.remote)
+        // the entry as it was but for the address
+        assertEquals(a.copy(remote = box), st.get(a.id))
     }
 }

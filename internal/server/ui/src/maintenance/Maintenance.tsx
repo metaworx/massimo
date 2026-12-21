@@ -25,8 +25,7 @@
 import { Fragment, type Ref } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Refusal, Setting } from "../api";
-import { Notice, ResultLine } from "../shared/badge";
-import { hid } from "../shared/cls";
+import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { durationLabel, parseGoDuration } from "../shared/duration";
 import { NumberField, Select } from "../shared/field";
 import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
@@ -163,7 +162,7 @@ function Restart() {
       <div ref={asking.row as Ref<HTMLDivElement>} class="action-row restart needs-restart">
         <div>
           <p class="action-title">{t("maint.restart")}</p>
-          <p id="restart-text" class={"muted small" + hid(!text)}>{text ? text() : ""}</p>
+          <StateLine id="restart-text" text={text ? text() : ""} cls="muted small" />
         </div>
         <div class="actions">
           <button ref={asking.ref} type="button" id="restart-btn" class={restart.shown ? undefined : "hidden"} disabled={restart.off} onClick={asking.ask}>
@@ -214,7 +213,7 @@ function Reboot() {
     <div ref={asking.row as Ref<HTMLDivElement>} class="action-row reboot needs-reboot">
       <div>
         <p class="action-title">{t("maint.reboot")}</p>
-        <p id="reboot-text" class={"muted small" + hid(!text)}>{text ? text() : ""}</p>
+        <StateLine id="reboot-text" text={text ? text() : ""} cls="muted small" />
         {reboot.shown && (
           <NumberField label={t("maint.rebootDelay")} id="reboot-delay" cls="reboot-delay" min={0} max={REBOOT_DELAY_MAX} step={1} unit={t("unit.seconds")}
             inputMode="numeric" value={reboot.delay} set={(v) => {
@@ -264,7 +263,7 @@ export function Maintenance() {
       <div class="action-row needs-restart">
         <div>
           <p class="action-title">{t("maint.file")}</p>
-          <p id="settings-file-text" class="muted small">{file ? file() : ""}</p>
+          <StateLine id="settings-file-text" text={file ? file() : ""} cls="muted small" kept />
           <ResultLine id="settings-reload-msg" cls="small cubes-msg" role="status" res={restart.reloaded} />
         </div>
         <div class="actions"><BusyButton id="settings-reload" label={t("maint.reload")} run={reloadSettings} /></div>

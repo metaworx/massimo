@@ -4,10 +4,15 @@
 package appemulator
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"errors"
 	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -462,8 +469,10 @@ func TestSDKFetch(t *testing.T) {
 	}
 	fetch := func(root string) (string, int) {
 		cmd := exec.Command(sh, "sdk.sh", "fetch")
-		// no network: a fetch that would download fails at once
-		cmd.Env = append(os.Environ(), "APP_EMU_SDK="+root, "ANDROID_HOME="+home, "https_proxy=http://127.0.0.1:9", "HTTPS_PROXY=http://127.0.0.1:9")
+		// no network: a fetch that would download fails at once, and is
+		// tried again at once
+		cmd.Env = append(os.Environ(), "APP_EMU_SDK="+root, "ANDROID_HOME="+home, "APP_EMU_FETCH_DELAY=0",
+			"https_proxy=http://127.0.0.1:9", "HTTPS_PROXY=http://127.0.0.1:9")
 		b, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -490,15 +499,326 @@ func TestSDKFetch(t *testing.T) {
 			t.Errorf("%s not linked to the SDK's: %q, %v", d, target, err)
 		}
 	}
-	// a download that fails leaves nothing of its own in the SDK
+	// a download that fails leaves nothing of its own in the SDK, and was
+	// tried five times, the default
 	root = sdk(t, "", p["APP_EMU_IMAGE_PROPS_REVISION"])
 	out, code = fetch(root)
 	if code != 1 || !strings.Contains(out, "was not fetched") {
 		t.Errorf("a failed download: exit %d:\n%s", code, out)
 	}
+	if n := strings.Count(out, "again in 0 s"); n != 4 {
+		t.Errorf("a failed download was tried again %d times, want 4 (5 tries):\n%s", n, out)
+	}
 	left, err := filepath.Glob(filepath.Join(root, ".app-emulator.*"))
 	if err != nil || len(left) != 0 {
 		t.Errorf("a failed download left %q (%v)", left, err)
+	}
+}
+
+// archive is the emulator's package as Google's repository packs it: one
+// directory, emulator/, with the package's source.properties at the
+// pinned revision, an executable and a file of bytes no compression
+// shortens, so that a server can end its answer in the middle of the
+// archive. It returns the archive and that file's content.
+func archive(t *testing.T, size int) (zipped, padding []byte) {
+	t.Helper()
+	padding = make([]byte, size)
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := range padding {
+		padding[i] = byte(rng.IntN(256))
+	}
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range []struct {
+		name string
+		mode os.FileMode
+		body []byte
+	}{
+		{"emulator/source.properties", 0o644, []byte("Pkg.Desc=x\nPkg.Revision=" + pins(t)["APP_EMU_EMULATOR_REVISION"] + "\n")},
+		{"emulator/emulator", 0o755, []byte("#!/bin/sh\n")},
+		{"emulator/padding.bin", 0o644, padding},
+	} {
+		h := &zip.FileHeader{Name: f.name, Method: zip.Store}
+		h.SetMode(f.mode)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(f.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes(), padding
+}
+
+// archiveServer is a server of the archive at /emulator.zip that answers
+// each request as its script says, n the request's number from 1, and
+// keeps each request's Range header, "" where it had none.
+type archiveServer struct {
+	*httptest.Server
+	mu     sync.Mutex
+	ranges []string
+}
+
+func newArchiveServer(t *testing.T, script func(n int, w http.ResponseWriter, r *http.Request)) *archiveServer {
+	t.Helper()
+	s := &archiveServer{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.ranges = append(s.ranges, r.Header.Get("Range"))
+		n := len(s.ranges)
+		s.mu.Unlock()
+		script(n, w, r)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// requests is the Range header of each request so far, "" for none.
+func (s *archiveServer) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.ranges)
+}
+
+// cutAnswer answers as a server that keeps ranges does, 206 with its
+// Content-Range from the offset the request's Range header gives, or 200
+// from 0, but sends send(owed) bytes of the body it owes and closes the
+// connection: the length the head promised falls short, as in a stream the
+// server cut.
+func cutAnswer(t *testing.T, w http.ResponseWriter, r *http.Request, body []byte, send func(owed int) int) {
+	t.Helper()
+	start, status := 0, "200 OK"
+	if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &start); err == nil && start > 0 {
+		status = "206 Partial Content"
+	} else {
+		start = 0
+	}
+	owed := body[start:]
+	var a bytes.Buffer
+	fmt.Fprintf(&a, "HTTP/1.1 %s\r\nContent-Type: application/zip\r\nContent-Length: %d\r\nConnection: close\r\n", status, len(owed))
+	if start > 0 {
+		fmt.Fprintf(&a, "Content-Range: bytes %d-%d/%d\r\n", start, len(body)-1, len(body))
+	}
+	a.WriteString("\r\n")
+	a.Write(owed[:min(send(len(owed)), len(owed))])
+	conn, rw, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		t.Errorf("the server cannot cut its answer: %v", err)
+		return
+	}
+	defer conn.Close()
+	_, _ = rw.Write(a.Bytes())
+	_ = rw.Flush()
+}
+
+// wholeAnswer answers 200 with the whole body, whatever the request's
+// Range header asks: a server that keeps no ranges.
+func wholeAnswer(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
+}
+
+// fetchFrom runs sdk.sh fetch, a copy of the script beside a pins.sh that
+// is the real one with the emulator's archive moved to srv (the image's
+// too, to where srv has none), on an SDK that
+// holds the pinned image and its licence and no emulator, with the extra
+// environment env; the retry delay is 0. It returns the output, the exit
+// code and the SDK's directory. A run that does not end within 60 s, scaled,
+// fails.
+func fetchFrom(t *testing.T, srv *archiveServer, zipped []byte, env ...string) (out string, code int, root string) {
+	t.Helper()
+	sh := bash(t)
+	for _, tool := range []string{"curl", "unzip", "sha1sum"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
+		}
+	}
+	script, err := os.ReadFile("sdk.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := os.ReadFile("pins.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sdk.sh"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// the image's archive is moved to the server too, where it is not there: a
+	// fetch of it, which the SDK holding the pinned image never asks for, fails
+	// at once and never leaves the machine
+	moved := fmt.Sprintf("\nAPP_EMU_EMULATOR_URL=%s/emulator.zip\nAPP_EMU_EMULATOR_SIZE=%d\nAPP_EMU_EMULATOR_SHA1=%x\nAPP_EMU_IMAGE_URL=%s/image.zip\n",
+		srv.URL, len(zipped), sha1.Sum(zipped), srv.URL)
+	if err := os.WriteFile(filepath.Join(dir, "pins.sh"), append(real, moved...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// the image as sdk.sh compares it, by its source.properties, not by the
+	// repository's revision
+	root = sdk(t, "", pins(t)["APP_EMU_IMAGE_PROPS_REVISION"])
+	if err := os.MkdirAll(filepath.Join(root, "licenses"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "licenses", "android-sdk-license"), []byte("\n0000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	limit := testkit.Scale(60 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sh, filepath.Join(dir, "sdk.sh"), "fetch")
+	// the server is on the loopback: no proxy of the host's stands in the way
+	cmd.Env = append(os.Environ(), append([]string{
+		"APP_EMU_SDK=" + root, "ANDROID_HOME=", "APP_EMU_FETCH_DELAY=0",
+		"http_proxy=", "HTTP_PROXY=", "https_proxy=", "HTTPS_PROXY=", "all_proxy=", "ALL_PROXY=",
+		"no_proxy=127.0.0.1", "NO_PROXY=127.0.0.1",
+	}, env...)...)
+	b, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("sdk.sh fetch did not end within %v:\n%s", limit, b)
+	}
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit):
+		code = exit.ExitCode()
+	case err != nil:
+		t.Fatalf("sdk.sh fetch: %v", err)
+	}
+	return string(b), code, root
+}
+
+// fetched checks that the emulator's package came into the SDK whole,
+// its padding as it was, and that nothing of the download is left.
+func fetched(t *testing.T, root string, padding []byte) {
+	t.Helper()
+	got, err := os.ReadFile(filepath.Join(root, "emulator", "padding.bin"))
+	if err != nil || !bytes.Equal(got, padding) {
+		t.Errorf("the unpacked padding is not the archive's (%d bytes, want %d): %v", len(got), len(padding), err)
+	}
+	if fi, err := os.Stat(filepath.Join(root, "emulator", "emulator")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the emulator's executable: %v, %v", fi, err)
+	}
+	left, err := filepath.Glob(filepath.Join(root, ".app-emulator.*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("a download left %q (%v)", left, err)
+	}
+}
+
+// TestSDKFetchResumesACutDownload: where the server cuts its answer in
+// the middle, sdk.sh fetch asks again for the rest, a Range header from
+// where the file ends, and the archive arrives whole, held to its size and
+// SHA-1: two requests, the first with no range and the second with the
+// bytes the first delivered, and a line that says the cut. curl's own
+// --retry would run a cut stream again from byte 0 or not at all.
+func TestSDKFetchResumesACutDownload(t *testing.T) {
+	zipped, padding := archive(t, 256<<10)
+	half := len(zipped) / 2
+	srv := newArchiveServer(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if n == 1 {
+			cutAnswer(t, w, r, zipped, func(int) int { return half })
+			return
+		}
+		http.ServeContent(w, r, "emulator.zip", time.Time{}, bytes.NewReader(zipped))
+	})
+	out, code, root := fetchFrom(t, srv, zipped)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if want := []string{"", fmt.Sprintf("bytes=%d-", half)}; !slices.Equal(srv.requests(), want) {
+		t.Errorf("the requests' ranges %q, want %q:\n%s", srv.requests(), want, out)
+	}
+	for _, s := range []string{
+		fmt.Sprintf("curl says 18 after %d bytes, try 1 of 5; again in 0 s\n", half),
+		"app-emulator: the emulator " + pins(t)["APP_EMU_EMULATOR_REVISION"],
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("the output does not say %q:\n%s", s, out)
+		}
+	}
+	fetched(t, root, padding)
+}
+
+// TestSDKFetchGivesUpAfterItsTries: a server that cuts every answer, each
+// time after half of what it owes, ends the fetch after APP_EMU_FETCH_TRIES
+// requests, each asking for what the file held after the one before; the
+// script says the archive was not fetched, exits 1 and leaves no partial
+// file, nor an emulator.
+func TestSDKFetchGivesUpAfterItsTries(t *testing.T) {
+	zipped, _ := archive(t, 256<<10)
+	srv := newArchiveServer(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		cutAnswer(t, w, r, zipped, func(owed int) int { return owed / 2 })
+	})
+	out, code, root := fetchFrom(t, srv, zipped, "APP_EMU_FETCH_TRIES=3")
+	if want := "app-emulator: " + srv.URL + "/emulator.zip was not fetched\n"; code != 1 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want 1 and %q:\n%s", code, want, out)
+	}
+	first := len(zipped) / 2
+	second := first + (len(zipped)-first)/2
+	if want := []string{"", fmt.Sprintf("bytes=%d-", first), fmt.Sprintf("bytes=%d-", second)}; !slices.Equal(srv.requests(), want) {
+		t.Errorf("the requests' ranges %q, want %q:\n%s", srv.requests(), want, out)
+	}
+	for s, want := range map[string]bool{"try 1 of 3": true, "try 2 of 3": true, "try 3 of 3": false} {
+		if strings.Contains(out, s) != want {
+			t.Errorf("the output has %q: %v, want %v:\n%s", s, !want, want, out)
+		}
+	}
+	left, err := filepath.Glob(filepath.Join(root, ".app-emulator.*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("a download that gave up left %q (%v)", left, err)
+	}
+	if exists(filepath.Join(root, "emulator")) {
+		t.Error("an emulator was installed from an archive that was not fetched")
+	}
+}
+
+// TestSDKFetchStartsAgainWhereTheServerKeepsNoRanges: a server that
+// answers a range with the whole archive, 200, ends the try that asked for
+// it (curl 33, "cannot resume"); the partial file goes and the next try
+// asks for the whole archive, which arrives.
+func TestSDKFetchStartsAgainWhereTheServerKeepsNoRanges(t *testing.T) {
+	zipped, padding := archive(t, 256<<10)
+	half := len(zipped) / 2
+	srv := newArchiveServer(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if n == 1 {
+			cutAnswer(t, w, r, zipped, func(int) int { return half })
+			return
+		}
+		wholeAnswer(w, zipped)
+	})
+	out, code, root := fetchFrom(t, srv, zipped)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if want := []string{"", fmt.Sprintf("bytes=%d-", half), ""}; !slices.Equal(srv.requests(), want) {
+		t.Errorf("the requests' ranges %q, want %q:\n%s", srv.requests(), want, out)
+	}
+	if want := fmt.Sprintf("curl says 33 after %d bytes, try 2 of 5; again in 0 s\n", half); !strings.Contains(out, want) {
+		t.Errorf("the output does not say %q:\n%s", want, out)
+	}
+	fetched(t, root, padding)
+}
+
+// TestSDKFetchTakesItsTriesAndDelayAsNumbers: APP_EMU_FETCH_TRIES is a
+// number from 1 and APP_EMU_FETCH_DELAY one of seconds; any other is
+// refused, saying so, before anything is fetched.
+func TestSDKFetchTakesItsTriesAndDelayAsNumbers(t *testing.T) {
+	sh := bash(t)
+	for _, tc := range []struct{ env, says string }{
+		{"APP_EMU_FETCH_TRIES=0", "APP_EMU_FETCH_TRIES is a number from 1, not '0'"},
+		{"APP_EMU_FETCH_TRIES=3; reboot", "APP_EMU_FETCH_TRIES is a number from 1, not '3; reboot'"},
+		{"APP_EMU_FETCH_DELAY=-1", "APP_EMU_FETCH_DELAY is a number of seconds, not '-1'"},
+		{"APP_EMU_FETCH_DELAY=1.5", "APP_EMU_FETCH_DELAY is a number of seconds, not '1.5'"},
+	} {
+		cmd := exec.Command(sh, "sdk.sh", "fetch")
+		cmd.Env = append(os.Environ(), "APP_EMU_SDK="+t.TempDir(), "ANDROID_HOME=", tc.env)
+		b, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(b), tc.says) || strings.Contains(string(b), "fetching") {
+			t.Errorf("%s: %v, want exit 2 saying %q:\n%s", tc.env, err, tc.says, b)
+		}
 	}
 }
 
@@ -993,13 +1313,24 @@ func lineFields(out, prefix string) []string {
 // slotWaits ends a slot script that holds both locks: it writes the
 // shell's PID and the slot's lock file to $FAKE_ADB/ready, with 1 where
 // the shell's INT trap is set (0 where INT was ignored as the shell
-// started, which no trap can change), then waits up to 20 s in read, a
-// builtin, so that no child of the shell's is left after it.
+// started, which no trap can change), then waits up to 20 s in reads of
+// 1 s each; read is a builtin, so that no child of the shell's is left
+// after it.
+//
+// The wait is 20 reads of 1 s, not one read of 20 s: bash's handler of a
+// trapped signal only sets a flag, which read looks at before it blocks
+// and not at the same moment, so a signal that reaches bash just before
+// the read blocks is seen only when that read ends. A test that signals
+// the shell as soon as it sees ready would then find its trap run only
+// after the whole wait; in slices, a trapped signal waits one at most.
+// The traps' own reads wait for data the test writes, which stays in the
+// fifo until they read it, so they lose nothing and stay one read.
 const slotWaits = `mkfifo "$FAKE_ADB/fifo"
 exec 7<>"$FAKE_ADB/fifo"
 echo "$$ $slot_lock $(trap -p INT | grep -c 'exit 130' || true)" >"$FAKE_ADB/ready.tmp"
 mv "$FAKE_ADB/ready.tmp" "$FAKE_ADB/ready"
-read -r -t 20 -u 7 || true
+i=0
+while [ $((i += 1)) -le 20 ]; do read -r -t 1 -u 7 && break; done
 echo "not stopped"
 `
 
@@ -1041,7 +1372,9 @@ func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready 
 // process group, INT as Ctrl-C sends it or TERM as a timeout does, does
 // not end the holder before the shell: the locks stay held while the
 // shell's trap still cleans up, and are let go within a few seconds of
-// its end.
+// its end. The trap says it runs, in a marker file, and waits for the
+// test in the fifo slotWaits made, so that the check of the locks is
+// made while it runs, however long the test took to get there.
 func TestSlotHoldOutlivesASignalToTheGroup(t *testing.T) {
 	setsid, err := exec.LookPath("setsid")
 	if err != nil {
@@ -1060,8 +1393,8 @@ func TestSlotHoldOutlivesASignalToTheGroup(t *testing.T) {
 		cmd, ready, out, dirs := slotStart(t, `slot_checkout "$CHECKOUT"
 slot_take >/dev/null
 slot_hold
-trap 'sleep 3; exit 130' INT
-trap 'sleep 3; exit 143' TERM
+trap 'echo >"$FAKE_ADB/trapped"; read -r -t 20 -u 7 || true; exit 130' INT
+trap 'echo >"$FAKE_ADB/trapped"; read -r -t 20 -u 7 || true; exit 143' TERM
 `+slotWaits, setsid, "-w")
 		group, lock := "-"+ready[0], ready[1]
 		if tc.sig == "INT" && ready[2] != "1" {
@@ -1073,10 +1406,25 @@ trap 'sleep 3; exit 143' TERM
 		if err := exec.Command(kill, "-s", tc.sig, "--", group).Run(); err != nil {
 			t.Fatalf("%s to the group: %v", tc.sig, err)
 		}
-		// inside the trap's 3 s
-		time.Sleep(time.Second)
+		// the trap runs, and waits in the fifo for the test
+		testkit.Eventually(t, "the shell's trap to run after "+tc.sig, func() bool {
+			_, err := os.Stat(filepath.Join(dirs.fakes, "trapped"))
+			return err == nil
+		})
 		if !lockHeld(t, lock) || !lockHeld(t, dirs.checkout) {
 			t.Errorf("%s: a lock was let go while the shell's trap still ran", tc.sig)
+		}
+		// O_NONBLOCK: a write-only open of a FIFO that nothing has open for
+		// reading would block until the test's timeout, and fails with ENXIO
+		// here, as where the shell died in its trap.
+		fifo, err := os.OpenFile(filepath.Join(dirs.fakes, "fifo"), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatalf("%s: the trap's fifo has no reader, the shell is gone: %v", tc.sig, err)
+		}
+		_, err = fifo.WriteString("\n")
+		fifo.Close()
+		if err != nil {
+			t.Fatalf("%s: letting the trap go on: %v", tc.sig, err)
 		}
 		var exit *exec.ExitError
 		if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != tc.code {

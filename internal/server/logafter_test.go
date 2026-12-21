@@ -147,9 +147,9 @@ func TestLogAfterReadsABurstOnce(t *testing.T) {
 						mu.Unlock()
 						w.write(burstLine(w.name, i))
 						if i%20 == 19 {
-							// A pace, not a wait: the lines keep coming while
-							// a page is read, rather than all at once between
-							// two pages.
+							// Built by hand, not through Scale: a pace, not a
+							// wait; the lines keep coming while a page is read,
+							// rather than all at once between two pages.
 							time.Sleep(time.Millisecond)
 						}
 					}

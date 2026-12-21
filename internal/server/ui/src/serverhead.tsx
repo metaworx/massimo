@@ -26,7 +26,11 @@
  * goes, and Sign in another way…; with neither, Sign in…; Sign out where a
  * session is held; Forget login… where a login is kept; the settings at
  * their tab (Stored logins, Server info, Settings); Remove server…. Each
- * item has the class server-menu-<name>; the plain script's actions do the
+ * item has the class server-menu-<name>; under them and a rule, a server whose
+ * session is held and checked (its capabilities, which the app's check of
+ * the session kept: D32-A) offers the server's own pages the session may
+ * open, as its ☰ lists them (shared/menupages.ts, AP AppPages v1.4, Block
+ * 20, F7), each opening the server at that page (server-menu-page-<view>); the plain script's actions do the
  * rest, a question asked from button(). The classes the Android tests read
  * stay: server-row, server-open (the button), server-menu-btn and
  * server-menu-<item>; server-name and server-where stay for the UI tests and
@@ -42,6 +46,7 @@ import { Icon } from "./shared/icon";
 import { useLang } from "./shared/lang";
 import { type RowBadge, RowHead } from "./shared/listrow";
 import { MenuItem } from "./shared/menu";
+import { menuPagesOf } from "./shared/menupages";
 import { register } from "./shared/region";
 
 /** How Open goes, the icon of "Open as": the fingerprint asked first, the kept login's key at once, a held session's person; "" for an app that does not say (a blank place). */
@@ -62,6 +67,8 @@ export interface ServerHeadState {
   how: OpenHow;
   signOut: boolean;
   forget: boolean;
+  /** What the checked session may do, as the app kept it; null for none held or not checked yet, which draws no server page (D32-A). */
+  capabilities: string[] | null;
 }
 
 /** What its items do; each is told the handle's run where it shows work, through the plain script. */
@@ -75,6 +82,8 @@ export interface ServerHeadActions {
   signOut: () => void;
   /** Forget login…: Block 4's question, from the ⋯. */
   forget: () => void;
+  /** A page of the server's ☰ (its address, "#log"): the server opened at it as a tap opens it. */
+  page: (hash: string) => void;
   /** The settings at a tab: connection, login or info. */
   tab: (tab: string) => void;
   /** Remove server…: the question, from the ⋯. */
@@ -114,6 +123,7 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
   useHandover(row, { dots: ":scope > .server-head > .list-row-head > details.dots > summary", fallback: act.leaveTo });
   const s = state.value;
   const icon = (symbol: string) => <Icon symbol={symbol} cls="ni" />;
+  const pages = menuPagesOf(s.capabilities);
   const items = (
     <>
       {s.as ? (
@@ -130,6 +140,10 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
       <MenuItem cls="server-menu-info" icon={icon("icon-info")} label={t("connect.rowInfo")} onClick={() => act.tab("info")} />
       <MenuItem cls="server-menu-settings" icon={icon("icon-cog")} label={t("connect.settings")} onClick={() => act.tab("connection")} />
       <MenuItem cls="server-menu-remove" icon={icon("icon-trash")} label={t("connect.removeServerMenu")} onClick={act.remove} />
+      {pages.length > 0 && <hr class="menu-sep" />}
+      {pages.map((p) => (
+        <MenuItem key={p.view} cls={"server-menu-page server-menu-page-" + p.view} icon={icon(p.icon)} label={t(p.key)} onClick={() => act.page(p.hash)} />
+      ))}
     </>
   );
   return (
@@ -154,7 +168,7 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
 
 /** serverHead draws a row's head into host, which stays where it is in the row, and returns the handle that says what it holds. */
 function serverHead(host: HTMLElement, act: ServerHeadActions): ServerHeadHandle {
-  const state = signal<ServerHeadState>({ name: "", where: "", badges: [], as: false, user: "", how: "", signOut: false, forget: false });
+  const state = signal<ServerHeadState>({ name: "", where: "", badges: [], as: false, user: "", how: "", signOut: false, forget: false, capabilities: null });
   const work = signal(0);
   render(<ServerHead host={host} state={state} work={work} act={act} />, host);
   const button = () => host.querySelector<HTMLElement>(":scope > .list-row-head > details > summary");

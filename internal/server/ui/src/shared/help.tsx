@@ -15,10 +15,13 @@
  * take it. Where no host is registered the parts keep a set of their own.
  * A part draws again by a counter of its own, so that a key is drawn by
  * one side only, as every key is today. useHelp gives the pair, which a
- * field's row, a switch and a group of My profile draw alike.
+ * field's row, a switch and a group of My profile draw alike. A button can
+ * open a box of the caller's in place of an explanation (the "?" of the
+ * messages' bar, toasthelp.tsx): HelpFloat says where the box's state is.
  */
 
 import { signal } from "@preact/signals";
+import type { Ref } from "preact";
 import { useId } from "preact/hooks";
 import { IconButton } from "./icon";
 
@@ -39,12 +42,38 @@ function shown(help: string): boolean {
   return open.has(help);
 }
 
-/** HelpButton is the button that shows and hides the explanation of key, of the id given, named after label, the setting's name. */
-export function HelpButton({ help, id, label }: { help: string; id: string; label: string }) {
-  const on = shown(help);
+/**
+ * HelpFloat is a box a HelpButton opens in place of an explanation: whether it
+ * is open and what a press does (the caller's state), the button's ref, which
+ * the box floats from, and what the tooltip says (title) where "What does
+ * this do?" says too little; cls is added to the button's classes; inert
+ * takes the button out of the Tab order and out of the page's tree while
+ * the box lies over it and draws a button of its own in its place. toggle is
+ * given the click, to tell a keyboard's from a pointer's.
+ */
+export interface HelpFloat {
+  open: boolean;
+  toggle: (ev: MouseEvent) => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+  title?: string;
+  cls?: string;
+  inert?: boolean;
+}
+
+/**
+ * HelpButton is the button that shows and hides the explanation of key, of the id given, named after label, the setting's name;
+ * with box it opens that box instead, which id is the id of, and key is not read.
+ */
+export function HelpButton({ help = "", id, label, box }: { help?: string; id: string; label: string; box?: HelpFloat }) {
+  const on = box ? box.open : shown(help);
   return (
-    <IconButton symbol="icon-help" iconCls="hi" cls={on ? "help-btn active" : "help-btn"} label={t("help.button", { label })} title={t("help.title")}
-      aria-controls={id} aria-expanded={on ? "true" : "false"} onClick={() => {
+    <IconButton symbol="icon-help" iconCls="hi" cls={(on ? "help-btn active" : "help-btn") + (box?.cls ? " " + box.cls : "")} label={t("help.button", { label })}
+      title={box?.title ?? t("help.title")} buttonRef={box?.buttonRef} aria-controls={id} aria-expanded={on ? "true" : "false"}
+      aria-haspopup={box ? "dialog" : undefined} inert={box?.inert ? true : undefined} onClick={(ev) => {
+        if (box) {
+          box.toggle(ev);
+          return;
+        }
         if (on) open.delete(help);
         else open.add(help);
         changes.value++;

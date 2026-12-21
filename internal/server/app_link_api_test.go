@@ -15,6 +15,7 @@ import (
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/qrcode"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // boxAndPublic is a source with a public certificate beside the box's: the
@@ -59,8 +60,9 @@ func TestAppLink(t *testing.T) {
 	}
 }
 
-// The address a proxied request names is no part of the link: any signed-in
-// user, a viewer too, can set it through a proxy that passes its headers on.
+// The address a proxied request names is no part of the link, whoever sends
+// it: a viewer's request through a proxy that passes its headers on sets no
+// proxied address either (TestProxiedURLOfSettingsHoldersOnly).
 func TestAppLinkNotOfAProxiedRequest(t *testing.T) {
 	t.Parallel()
 	trusted, err := ParseTrustedProxies("127.0.0.1,::1")
@@ -74,24 +76,13 @@ func TestAppLinkNotOfAProxiedRequest(t *testing.T) {
 	if code := getJSON(t, r.ts, viewer, "/api/v1/app-link", &before); code != 200 || len(before.Addresses) != 1 {
 		t.Fatalf("%d %+v", code, before)
 	}
-	req, err := http.NewRequest(http.MethodGet, r.ts.URL+"/api/v1/app-link", nil)
-	if err != nil {
+	forwarded := map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "foreign.example.invalid", "X-Forwarded-Port": "443"}
+	_, text := testkit.Request(t, r.ts.URL, http.MethodGet, "/api/v1/app-link", viewer, "", testkit.WithoutContentType(), testkit.WithHeaders(forwarded))
+	if err := json.NewDecoder(strings.NewReader(text)).Decode(&after); err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]string{"Authorization": "Bearer " + viewer, "X-Forwarded-Proto": "https",
-		"X-Forwarded-Host": "foreign.example.invalid", "X-Forwarded-Port": "443"} {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if err := json.NewDecoder(resp.Body).Decode(&after); err != nil {
-		t.Fatal(err)
-	}
-	// the request was taken for the proxied address, and the link holds none of it
-	if got := r.s.ProxiedURL(); got != "https://foreign.example.invalid" {
+	// the request was not taken for the proxied address, and the link holds none of it
+	if got := r.s.ProxiedURL(); got != "" {
 		t.Fatalf("the proxied address %q", got)
 	}
 	if after.Link != before.Link || strings.Contains(after.Link, "foreign") {

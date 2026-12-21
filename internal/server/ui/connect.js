@@ -63,11 +63,13 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 const conn = {
   bridge: null, // window.massimo
   servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, reveal, appMin, features, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
   moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
+  remoteTried: new Set(), // the ids of the servers whose link was read for a public address this page load (askRemote)
+  remoteAsking: false, // the question of a public address shows or waits (askRemote)
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -264,6 +266,20 @@ function certOf(r) {
   };
 }
 
+// APP_NEEDS are the features of a server's /healthz that this app needs of it, by name, which a server must list for the app to say
+// nothing of it (AP AppPages v1.4, Block 22, D30-A). The app names a feature when it starts to need one; none today.
+const APP_NEEDS = [];
+
+// versionNote is what a server's last answer says cannot work with this app: old, where the app's contract number (massimo.version)
+// is below the answer's app_contract.min, and lacks, the features of APP_NEEDS the answer's list does not hold. It only shows a
+// message (the unsigned /healthz is no proof) and blocks nothing; an answer that did not come says nothing.
+function versionNote(p) {
+  const answered = p && (p.state === "lan" || p.state === "remote");
+  const number = conn.bridge && typeof conn.bridge.version === "number" ? conn.bridge.version : null;
+  const lacks = answered ? APP_NEEDS.filter((name) => !p.features || !Object.prototype.hasOwnProperty.call(p.features, name)) : [];
+  return { old: !!answered && number !== null && p.appMin > number, lacks };
+}
+
 // probeState reads a server's probe: the first address that answered
 // with the server's node, the LAN one first, with its certificate and the
 // server's version (AP MobileApp v1.7, D163-A); else a certificate that is
@@ -274,9 +290,11 @@ function certOf(r) {
 // A server with a CA, pinned or learned, is never reached over plain
 // HTTP (AP ServerTrust, D3-A): a plain address's answer counts for nothing.
 // url is what a tap opens, and send, where the calls go that take what
-// the app holds there, the same address. asked are the addresses the page
-// had probed: a result at another is one of the box's in the home network
-// that the app learned of (AP ServerTrust, D45-A).
+// the app holds there, the same address; reveal is the password_reveal of
+// that address's own answer (AP AppPages v1.4, Block 18), which the password
+// dialog's eye follows (askPassword): never stored, only this probe's. asked
+// are the addresses the page had probed: a result at another is one of the
+// box's in the home network that the app learned of (AP ServerTrust, D45-A).
 function probeState(s, probed, asked) {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
@@ -285,7 +303,9 @@ function probeState(s, probed, asked) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan || !asked.includes(r.url) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    return { state: r.url === s.lan || !asked.includes(r.url) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
+      // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
+      appMin: Number.isInteger(r.app_min) && r.app_min > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -350,12 +370,22 @@ async function checkSession(id, url, seq) {
   }
   const s = serverById(id);
   if (!s || conn.probeSeq[id] !== seq) return;
-  // a session the app holds revokes the keys left there for its user, and
   // a code the server took ends its entry: the list read again, so that
-  // their lines go
-  if ((user && keysLeft(s).some((k) => k.user === user)) || hasPending(s)) {
+  // its line goes (a session found reads it again below, which the keys it
+  // revokes need too)
+  if (hasPending(s)) {
     await loadServers();
     renderServers();
+    return;
+  }
+  // a user found: the list read again, as the app now holds the session and what it may do (`capabilities`, AP AppPages v1.4,
+  // Block 20, D32-A), which a fresh process has none of until its first check; a role changed since the last check shows too.
+  // Reading the list starts no probe, so no check follows this one.
+  if (user) {
+    await loadServers();
+    if (conn.probeSeq[id] !== seq) return;
+    renderServers();
+    askRemote(id, url);
     return;
   }
   if ((s.session || null) === user) return;
@@ -430,22 +460,85 @@ function saveMove(s, url) {
     .catch(() => {});
 }
 
+// --- the sheets' queue (AP AppPages v2.2, Block 33) ---------------------------
+
+// The three sheets (fp-dialog, move-dialog, link-dialog) are asked one at a
+// time: a sheet asked while one is asked or open waits in this queue, in the
+// order asked, and opens when the open one has closed, whichever way, its
+// ask settling as it always did. Every ask's promise settles. The open sheet
+// shows what waits (paintSheets). The move sheet never queues: askMove does
+// not ask while a sheet is asked, open or waiting.
+const sheets = {
+  active: false, // a sheet is asked: from its turn until its promise settled
+  id: "", // the open sheet's dialog id
+  waiting: [], // {id, show, resolve, reject}, in the order asked
+  joined: 0, // the asks that had to wait, which the frames pulse for
+};
+
+// inSheets asks the sheet id, show being the function that draws it and
+// shows it, returning its promise; it is called at the sheet's turn, at once
+// where no sheet is asked. An error of show reaches the caller of inSheets.
+function inSheets(id, show) {
+  return new Promise((resolve, reject) => {
+    sheets.waiting.push({ id, show, resolve, reject });
+    nextSheet();
+    if (sheets.waiting.length) sheets.joined++; // it waits: the frames pulse
+    paintSheets();
+  });
+}
+
+// nextSheet opens the next sheet that waits, where none is asked.
+function nextSheet() {
+  if (sheets.active || !sheets.waiting.length) return;
+  const next = sheets.waiting.shift();
+  sheets.active = true;
+  sheets.id = next.id;
+  const done = (settle, v) => {
+    sheets.active = false;
+    sheets.id = "";
+    settle(v);
+    nextSheet();
+    paintSheets();
+    syncBack(); // what anyOpen held open while the sheets changed over is told as it is now
+  };
+  try {
+    next.show().then((v) => done(next.resolve, v), (e) => done(next.reject, e));
+  } catch (e) {
+    done(next.reject, e);
+  }
+}
+
+// paintSheets shows the open sheet how many wait behind it: the frames and
+// the line (MassimoParts.sheetWaiting), none on the others; the frames pulse
+// for each ask that joined the queue (sheets.joined), not for a sheet that
+// opens while others wait.
+function paintSheets() {
+  const parts = window.MassimoParts;
+  if (!parts || typeof parts.sheetWaiting !== "function") return;
+  const n = sheets.waiting.length;
+  for (const id of ["fp-dialog", "move-dialog", "link-dialog"]) {
+    const mine = id === sheets.id ? n : 0;
+    parts.sheetWaiting($(id.replace("-dialog", "-wait")), mine, mine ? tn("connect.sheetWaits", mine) : "", sheets.joined);
+  }
+}
+
 // askMove asks whether a server takes the LAN address discovery found it
 // at, which no pinned certificate proves its own, only the node it
 // answered with (the move sheet). One sheet at a time, and none
-// while another sheet shows: such a move is dropped, and asked at the
-// server's next probe (probeServer), as a network event, ↻ or a search
+// while another sheet is asked or shows, or waits (the sheets' queue): such
+// a move is dropped, and never queues (AP AppPages v2.2, Block 33), asked at
+// the server's next probe (probeServer), as a network event, ↻ or a search
 // brings it. Not now, Escape and Back change nothing, and the same
 // address is not asked again for the server until the page loads again;
 // Use it saves it, where the server, its LAN address, pin and node are
 // still as they were.
 async function askMove(s, url) {
   const key = s.id + " " + url;
-  if (conn.moveAsking || conn.moveNo.has(key) || document.querySelector("dialog[open]")) return;
+  if (conn.moveAsking || conn.moveNo.has(key) || sheets.active || sheets.waiting.length || document.querySelector("dialog[open]")) return;
   conn.moveAsking = true;
   let yes;
   try {
-    yes = await moveSheet(s, url);
+    yes = await inSheets("move-dialog", () => moveSheet(s, url));
   } finally {
     conn.moveAsking = false;
   }
@@ -461,30 +554,109 @@ async function askMove(s, url) {
 // moveSheet shows the move sheet for s and the address found, and
 // resolves true at Use it. While it shows, Back closes it as Not now
 // does (syncBack, closeTop).
-function moveSheet(s, url) {
-  const dlg = $("move-dialog");
-  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
-  $("move-text").textContent = s.lan
+async function moveSheet(s, url) {
+  const text = s.lan
     ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
     : t("connect.moveTextNone", { found: hostOf(url) });
+  return (await askSheet({ title: t("connect.moveTitle", { name: s.name }), text, yes: t("connect.moveYes"), no: t("connect.moveNo") })) === "yes";
+}
+
+// askSheet shows the move sheet, a title, a text and two buttons, [what]'s
+// {title, text, yes, no}, and resolves "yes" or "no" for the button pressed,
+// "" for Escape or Back, which close it as the No button does without an
+// answer; the buttons' words are the move sheet's again once it closed.
+function askSheet(what) {
+  const dlg = $("move-dialog");
+  $("move-title").textContent = what.title;
+  $("move-text").textContent = what.text;
+  $("move-yes").textContent = what.yes;
+  $("move-no").textContent = what.no;
   return new Promise((resolve) => {
-    let yes = false;
+    let answer = "";
     $("move-yes").onclick = () => {
-      yes = true;
+      answer = "yes";
       dlg.close();
     };
-    $("move-no").onclick = () => dlg.close();
+    $("move-no").onclick = () => {
+      answer = "no";
+      dlg.close();
+    };
     dlg.onclose = () => {
       $("move-yes").onclick = null;
       $("move-no").onclick = null;
       dlg.onclose = null;
-      resolve(yes);
+      $("move-yes").textContent = t("connect.moveYes");
+      $("move-no").textContent = t("connect.moveNo");
+      resolve(answer);
       syncBack();
     };
     dlg.showModal();
     $("move-no").focus();
-    syncBack(); // Back closes the sheet as its Not now does (closeTop)
+    syncBack(); // Back closes the sheet as its No does (closeTop)
   });
+}
+
+// askRemote asks the user once whether a server added from the LAN, which has no
+// public address, also takes the one its link lists, when away from home (AP
+// ServerTrust v1.4, Block 13, D57-B). The app reads the link over the session it
+// holds (remoteOffer) and offers the one public https address it lists, none
+// where the server has one, the link lists none or several, or the user said No
+// to it; the question names the host as the app dials it, and in its own
+// letters beside it where it has others. The address is used after Yes alone:
+// the app saves it as the server's remote address and learns its home
+// addresses (remoteAnswer), which it does for the address it offered alone; No
+// keeps that it was declined, so that it is not asked again; Escape and Back
+// answer nothing, and it is asked again when the page loads again. One link is
+// read for a server each page load. As the move sheet, the question never
+// queues: where a sheet is asked, open or waiting, or another dialog is open, or
+// another server's question shows, nothing is asked, and the server's turn
+// comes at a later check (remoteTried forgets it).
+async function askRemote(id, url) {
+  if (!can("remoteOffer") || !can("remoteAnswer") || conn.remoteTried.has(id) || sheetsBusy()) return;
+  const s = serverById(id);
+  if (!s || s.remote || !String(url).startsWith("https://")) return;
+  conn.remoteTried.add(id);
+  let offer;
+  try {
+    offer = await conn.bridge.remoteOffer(id, url);
+  } catch (e) {
+    conn.remoteTried.delete(id); // the next check reads the link again
+    return;
+  }
+  if (!offer || !offer.address || !offer.host) return;
+  const now = serverById(id);
+  if (!now || now.remote || now.node !== s.node) return;
+  if (sheetsBusy()) {
+    conn.remoteTried.delete(id); // asked at a later check, once the question or the sheet shown is answered
+    return;
+  }
+  let text = t("connect.remoteText", { host: offer.host });
+  if (offer.unicode) text += " " + t("connect.remoteIdn", { host: offer.host, unicode: offer.unicode });
+  conn.remoteAsking = true;
+  let answer;
+  try {
+    answer = await inSheets("move-dialog", () => {
+      // at the sheet's turn the server must still be as it was offered for
+      const cur = serverById(id);
+      if (!cur || cur.remote || cur.node !== s.node) return Promise.resolve("");
+      return askSheet({ title: t("connect.remoteTitle", { name: cur.name }), text, yes: t("connect.remoteYes"), no: t("connect.remoteNo") });
+    });
+  } finally {
+    conn.remoteAsking = false;
+  }
+  if (answer !== "yes" && answer !== "no") return;
+  try {
+    const saved = await conn.bridge.remoteAnswer(id, offer.address, answer === "yes", url);
+    if (saved) await probeServer(keepServer(saved));
+  } catch (e) {
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+  }
+}
+
+// sheetsBusy reports whether a question of a public address may not be put now: another server's shows or is read for, a
+// sheet is asked or waits (the sheets' queue), or a dialog is open, as askMove asks it.
+function sheetsBusy() {
+  return conn.remoteAsking || sheets.active || sheets.waiting.length > 0 || !!document.querySelector("dialog[open]");
 }
 
 // rowBadge is a badge as the row's head takes it, data (MassimoParts.serverHead).
@@ -547,6 +719,7 @@ function serverRow(id) {
     tap: () => openServer(id),
     open: () => menu.run(() => openServer(id)),
     signIn: () => menu.run(() => openServer(id, { signIn: true })),
+    page: (hash) => menu.run(() => openServer(id, undefined, hash)),
     signOut: () => menu.run(() => signOut(id, null, null)),
     forget: () => turnOff(id, null, null, menu),
     tab: (tab) => toggleSettings(id, tab),
@@ -586,7 +759,9 @@ function rowMenuState(s) {
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
-  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
+  // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
+  // for a server with no session held, and for one whose session has not been checked since the app started
+  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -616,6 +791,10 @@ function fillRow(li, s) {
   const badges = [stateBadge(p.state)];
   // a server without a CA works as before and is marked over plain HTTP, at home too; one with a CA is never there
   if (p.url && plainHTTP(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)
+  const note = versionNote(p);
+  if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));
+  if (note.lacks.length) badges.push(rowBadge(t("connect.state.serverTooOld"), "warn"));
   if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
   rowMenus.get(li).show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
@@ -674,7 +853,9 @@ function renderServers() {
 // the app asking for the fingerprint first where its rule says so, and
 // with opts {signIn: true} at its sign-in card without a prompt
 // (docs/app.md, contract version 5), and at hash, My profile's
-// `#profile?key=<id>`, with a key marked (contract version 4); one opening
+// `#profile?key=<id>`, with a key marked (contract version 4), or one of the
+// six pages of the server's ☰ (`#log`, `#cube`, `#system`, `#maintenance`,
+// `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe
@@ -773,6 +954,7 @@ function toggleSettings(id, tab) {
   else if (!id || conn.open === id) settingsClosed();
   else {
     if (conn.form) conn.form.destroy(); // another server's settings were open
+    dropPanelLine(conn.panel);
     conn.open = id;
     conn.panel = settingsPanel(serverById(id), tab);
     panelShown("settings", true);
@@ -782,10 +964,19 @@ function toggleSettings(id, tab) {
   if (conn.panel) conn.panel.focus();
 }
 
+// dropPanelLine lets go of the line of the settings panel that goes (the
+// login section's), so that its element, detached with the panel, holds no
+// part and runs no time (dropResult, components.js).
+function dropPanelLine(panel) {
+  const line = panel && panel.querySelector(".server-login .server-msg");
+  if (line) dropResult(line);
+}
+
 // settingsClosed notes that the open settings are gone, closed, or their
 // server saved or removed: none open, and what the app is told is open
 // brought up to date (panelShown), so that Back does not reach them.
 function settingsClosed() {
+  dropPanelLine(conn.panel);
   conn.open = null;
   conn.panel = null;
   if (conn.form) conn.form.destroy();
@@ -906,8 +1097,8 @@ function settingsPanel(s, tab) {
   const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
   const info = elem("div", "server-section server-info",
-    textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
-    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"),
+    textEl("h4", t("connect.info.server"), "caption server-info-head"), elem("div", "server-node-facts"),
+    textEl("h4", t("connect.info.certificate"), "caption server-info-head"), elem("div", "server-certificate"),
     elem("div", "server-app-link"));
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
@@ -1225,6 +1416,9 @@ function storeAsked(e, s) {
 function askPassword(id, url, params) {
   const parts = window.MassimoParts;
   if (!parts || typeof parts.askPassword !== "function") return Promise.resolve(null);
+  // the eye, at each opening: where the probe's current answer of the address the password goes to says so, else none (AP AppPages v1.4, Block 18)
+  const p = conn.probes[id] || {};
+  if (typeof parts.reveal === "function") parts.reveal((p.state === "lan" || p.state === "remote") && p.send === url && p.reveal === true);
   return parts.askPassword(params, askHost(id, url));
 }
 
@@ -1382,7 +1576,6 @@ async function signOut(id, btn, msg) {
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 function signOutAll() {
-  hideToast();
   window.MassimoParts.confirm(menuButton(), {
     kind: "warning",
     text: t("connect.signOutAllQuestion"),
@@ -1440,7 +1633,8 @@ function fillServer(panel, s) {
   const answers = p.state === "lan" || p.state === "remote";
   const other = p.state === "other";
   const plain = answers && plainHTTP(p.url);
-  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain]);
+  const note = answers ? versionNote(p) : { old: false, lacks: [] };
+  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   clear(box);
@@ -1460,6 +1654,8 @@ function fillServer(panel, s) {
     { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
   ]));
   if (plain) box.appendChild(textEl("p", t("connect.info.notPrivate"), "server-fact warn-text server-not-private"));
+  if (note.old) box.appendChild(textEl("p", t("connect.info.updateApp"), "server-fact warn-text server-app-old"));
+  if (note.lacks.length) box.appendChild(textEl("p", t("connect.info.serverTooOld", { features: note.lacks.join(", ") }), "server-fact warn-text server-too-old"));
 }
 
 // infoFacts returns the shared list of facts (ui/src/connect.tsx, facts) that
@@ -1688,7 +1884,6 @@ function fillCert(panel, s) {
 // toast.
 function turnOff(id, btn, msg, menu) {
   const s = serverById(id);
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu ? menu.button() : btn, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
@@ -1750,7 +1945,6 @@ function menuButton() {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
@@ -1798,7 +1992,6 @@ function askRemove(id, menu) {
   if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
   if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
   if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu.button(), { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
 }
 
@@ -2055,11 +2248,15 @@ function boxes() {
 }
 
 // anyOpen reports whether anything is open that Back closes: a box (the ☰
-// is one), a dialog (the fingerprint sheet, the move sheet; the password's is
-// a box of the shared parts), a panel, the settings' question among them, a
-// page other than the first.
+// is one), a dialog (the fingerprint sheet, the move sheet, the link's; the
+// password's is a box of the shared parts), a sheet asked or waiting (the
+// queue, AP AppPages v2.2, Block 33: one that closed leaves it open until the
+// next has opened, so that Back is never told nothing is open between two
+// sheets), a panel, the settings' question among them, a page other than
+// the first.
 function anyOpen() {
-  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || sheets.active || sheets.waiting.length > 0 || pageNow() !== firstPage() ||
+    conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -2085,9 +2282,12 @@ function onBack() {
   syncBack();
 }
 
-// closeTop closes what Back closes, the topmost first: the fingerprint
-// sheet, as its Cancel does (askTrust resolves false) and the move sheet as
-// its Not now does; then a floating box, among them the password's dialog
+// closeTop closes what Back closes, the topmost first: the sheet that is
+// open (one at a time, AP AppPages v2.2, Block 33), the fingerprint sheet as
+// its Cancel does (askTrust resolves false), the move sheet as its Not now
+// does, the link's as its Cancel does, the next that waits then opening;
+// while one closes and the next is not open yet, Back does nothing more; then
+// a floating box, among them the password's dialog
 // and the ☰, as Escape closes it (MassimoParts.closeTop; askPassword
 // resolves null), the focus going back to the button where it was in the box
 // or on the button, a held one staying, before the panel under it (D3-A,
@@ -2102,6 +2302,7 @@ function closeTop() {
       return;
     }
   }
+  if (sheets.active) return; // the hand-over: a sheet closed, the next not open yet
   if (boxes() > 0) {
     window.MassimoParts.closeTop();
     return;
@@ -2196,8 +2397,14 @@ function nameFingerprintSheet() {
 // the app then pins; from is the address a redirect led here from, which
 // the sheet names beside url; with trusted, a redirect's target whose
 // certificate the phone trusts, where the question is the address. While
-// it shows, Back closes it as Cancel does (syncBack, closeTop).
-function askTrust({ url, old, fresh, ca, from, trusted }) {
+// it shows, Back closes it as Cancel does (syncBack, closeTop). A sheet that
+// is asked while another is asked or open waits its turn (inSheets).
+function askTrust(ask) {
+  return inSheets("fp-dialog", () => trustSheet(ask));
+}
+
+// trustSheet draws and shows askTrust's sheet, at its turn in the queue.
+function trustSheet({ url, old, fresh, ca, from, trusted }) {
   const dlg = $("fp-dialog");
   const params = { address: hostOf(url) };
   $("fp-title").textContent = old ? t("connect.fpChangedTitle") : trusted ? t("connect.movedTitle") : t("connect.fpTitle");
@@ -2316,8 +2523,19 @@ function takes(x) {
 
 // askLink shows the server a link names, its name and addresses as the
 // link gives them, and resolves true when the user adds it; Back closes it
-// as Cancel does (syncBack, closeTop).
-function askLink(link) {
+// as Cancel does (syncBack, closeTop). A link that comes while another sheet
+// is asked or open waits its turn (inSheets). With skip, a function that
+// finds the link's server saved at its turn, the sheet is not shown, and the
+// answer is null; turn is called at the turn, before the sheet is drawn.
+function askLink(link, { skip, turn } = {}) {
+  return inSheets("link-dialog", () => {
+    if (turn) turn();
+    return skip && skip() ? Promise.resolve(null) : linkSheet(link);
+  });
+}
+
+// linkSheet draws and shows askLink's sheet, at its turn in the queue.
+function linkSheet(link) {
   const dlg = $("link-dialog");
   $("link-name").textContent = link.name || hostOf(link.addresses[0]);
   clear($("link-addresses"));
@@ -2349,18 +2567,34 @@ function askLink(link) {
 // with the link's node and a CA of the link's fingerprint, or with the
 // link's node over a certificate the phone trusts; else the server is added
 // as at an address typed, its trust question asked. It resolves whether the
-// server was added.
-async function addLink(link) {
+// server was added. turn, where given, is called as the link's turn comes:
+// at its sheet's turn in the queue, or at once where no sheet is asked
+// (takeLinks shows the first page then, AP AppPages v2.2, Block 33). A link
+// that waited behind another asks again whether its node is in the list now.
+async function addLink(link, turn) {
   if (link.error) {
+    if (turn) turn();
     say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { kind: "error" });
     return false;
   }
   const known = () => conn.servers.find((s) => s.node === link.node);
+  const knownSaid = () => say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
   if (known()) {
-    say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
+    if (turn) turn();
+    knownSaid();
     return false;
   }
-  if (!(await askLink(link))) return false;
+  const asked = await askLink(link, { skip: known, turn });
+  if (asked === null) {
+    knownSaid();
+    return false;
+  }
+  if (!asked) return false;
+  // the sheet that was open before this one may have added the same server, its save still on its way as this one opened
+  if (known()) {
+    knownSaid();
+    return false;
+  }
   let results;
   try {
     results = (await conn.bridge.probe(link.addresses, "")) || [];
@@ -2405,8 +2639,7 @@ async function takeLinks() {
       conn.linkWaits = false;
       const link = await conn.bridge.takeLink();
       if (!link) continue;
-      showPage(null);
-      await addLink(link);
+      await addLink(link, () => showPage(null));
       conn.linkWaits = true; // the app keeps one link: another may have come
     }
   } catch (e) {
@@ -2488,7 +2721,7 @@ async function addAddress() {
   else {
     const urls = addressURLs(text);
     if (!urls.length) {
-      showResult(msg, t("connect.badAddress"), false);
+      showResult(msg, t("connect.badAddress"), false, true);
       input.focus();
       return;
     }
@@ -2579,6 +2812,15 @@ function foundRow(f) {
   return li;
 }
 
+// plainState says a neutral state in its element (the search's, the server
+// on the phone's): a result line of a state, with neither colour nor ×, nor
+// end, in the colours of the element's own classes (showResult), taken back
+// where there is no text; said only where the text changed, so that a
+// screen reader is not told the same state at every render.
+function plainState(el, text) {
+  if (el.textContent !== text) showResult(el, text, true, true, null, true);
+}
+
 // renderFound brings the found servers up to date row by row, and says
 // how the search goes.
 function renderFound() {
@@ -2599,7 +2841,7 @@ function renderFound() {
   if (conn.searching) state = t("connect.searching");
   else if (conn.searchError) state = t("connect.searchFailed", { error: conn.searchError });
   else if (!conn.found.length) state = t("connect.foundNone");
-  $("found-state").textContent = state;
+  plainState($("found-state"), state);
   setBusy($("search-btn"), conn.searching);
 }
 
@@ -2610,7 +2852,7 @@ function renderCore(st) {
   let text = t("connect.coreStopped");
   if (s.running) text = t("connect.coreRunning", { address: hostOf(s.address || "") });
   else if (s.error) text = t("connect.coreError", { error: s.error });
-  $("core-status").textContent = text;
+  plainState($("core-status"), text);
   setOff($("core-start"), !!s.running);
   setOff($("core-stop"), !s.running);
 }

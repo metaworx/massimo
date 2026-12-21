@@ -4,7 +4,7 @@
 """The site's documentation pages, for packaging/site/build.sh.
 
   site.py docs  --tree DIR --out DIR --channel NAME --commit SHA --version V
-                --pin SHA --repo OWNER/NAME --md-html PATH [--suites LIST] [--strict]
+                --pin SHA --repo OWNER/NAME --md-html PATH [--suites LIST] [--strict] [--fdroid]
   site.py index --out DIR
   site.py check --out DIR
 
@@ -14,7 +14,9 @@ and put in doc.html.in at the same path under OUT/docs/<channel>/, .md
 become .html. That channel's index.html is its landing page: the home of
 the same commit's packaging/site/index.html, the suites (LIST) in place of
 its placeholder, the channel's own suite in its apt sources (the rolling
-key's file in Signed-By for devel and nightly), then the list of
+key's file in Signed-By for devel and nightly), its block between
+BEGIN FDROID and END FDROID, the link to the page /fdroid/, kept with
+--fdroid, where the site has that page, and else left out, then the list of
 documents; and
 docs/images/ and docs/screenshots/ are copied as they are. A link to any
 other file of the repository goes to GitHub at that commit; one to a file
@@ -121,18 +123,24 @@ KEYRING = '/usr/share/keyrings/massimo-archive-keyring.gpg'
 ROLLING_KEYRING = '/usr/share/keyrings/massimo-rolling-archive-keyring.gpg'
 
 
-def home_of(tree, suites, channel=''):
+FDROID_BLOCK = re.compile(r'<!-- BEGIN FDROID.*?<!-- END FDROID[^>]*-->\n?', re.S)
+
+
+def home_of(tree, suites, channel='', fdroid=False):
     """The home of a build's packaging/site/index.html: the inside of its
     header, main and footer, the suites filled in, the channel's own suite
     in the apt sources (D39-A), the site's own anchors on the page itself,
     and its own list of documents dropped (the page lists them after it);
     None where the build has no home. A channel without a suite of its
-    own (main) keeps the sources as they are."""
+    own (main) keeps the sources as they are. The block of the link to the
+    page /fdroid/ stays where the site has that page (fdroid), else it goes."""
     try:
         with open(os.path.join(tree, 'packaging/site/index.html'), encoding='utf-8') as f:
             text = f.read()
     except FileNotFoundError:
         return None
+    if not fdroid:
+        text = FDROID_BLOCK.sub('', text)
     parts = {name: body for name, body in SECTION.findall(text)}
     if 'main' not in parts:
         return None
@@ -195,7 +203,7 @@ def docs(a):
     with open(os.path.join(HERE, 'doc.html.in'), encoding='utf-8') as f:
         template = f.read()
     base = os.path.join(a.out, 'docs', a.channel)
-    home = home_of(a.tree, a.suites, a.channel)
+    home = home_of(a.tree, a.suites, a.channel, a.fdroid)
     # The header's link to the documents: the list, on the landing page.
     anchor = '' if home is None else '#documentation'
     ahead = ''
@@ -363,6 +371,7 @@ def main():
         d.add_argument('--' + opt.replace('_', '-'), required=opt != 'date', default='')
     d.add_argument('--suites', default='none')
     d.add_argument('--strict', action='store_true')
+    d.add_argument('--fdroid', action='store_true')
     for name in ('index', 'check'):
         sub.add_parser(name).add_argument('--out', required=True)
     a = p.parse_args()

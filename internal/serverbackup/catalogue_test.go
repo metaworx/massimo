@@ -474,6 +474,9 @@ func TestLockJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: the second lock is refused at the end
+	// of this context, which the product waits out (docs/testing.md, "The
+	// scale").
 	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	if _, err := LockJobs(short, dir); !errors.Is(err, ErrJobRunning) {

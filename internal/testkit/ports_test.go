@@ -21,7 +21,7 @@ func acceptsOn(t *testing.T, ln net.Listener, addr string) {
 		}
 		got <- err
 	}()
-	c, err := net.DialTimeout("tcp", addr, time.Second)
+	c, err := net.DialTimeout("tcp", addr, Scale(time.Second))
 	if err != nil {
 		t.Fatalf("dial %s: %v", addr, err)
 	}
@@ -93,7 +93,10 @@ func TestPortsKeep(t *testing.T) {
 		acceptsOn(t, ln, addr)
 		woken := make(chan error, 1)
 		go func() { _, err := ln.Accept(); woken <- err }()
-		time.Sleep(10 * time.Millisecond) // the accept waits, as a product's does
+		// Built by hand, not through Eventually: nothing shows that the accept
+		// goroutine is blocked, and an Accept counter in the kit's keptListener
+		// would show it.
+		time.Sleep(10 * time.Millisecond)
 		if err := ln.Close(); err != nil {
 			t.Fatalf("close %d: %v", i, err)
 		}

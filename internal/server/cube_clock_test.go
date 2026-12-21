@@ -210,9 +210,13 @@ func TestCubeClockSettles(t *testing.T) {
 func TestCubeClockSeededFromTheLog(t *testing.T) {
 	t.Parallel()
 	since := clockGreeting.Add(-24 * time.Hour)
+	// The seed is dated more than log.keep_days before the real day, and
+	// the store keeps it: it is the log's newest row where the writer
+	// starts and prunes, and the prune leaves that row (storeOn, which
+	// the slots' seed takes, is not needed).
 	seed := seedStore(func(st *store.Store, cubeID int64) {
-		st.AddEvent(storedEvent(cubeID, event{Kind: "cube_clock", Source: "cube", Level: "warn", Time: since,
-			Summary: map[string]any{"state": clockStateOff, "offset_s": 390, "cube_time": "2026-11-02 19:51", "server_time": "2026-11-02 19:45:00", "since": since.Format(time.RFC3339)}}))
+		seedEvent(t, st, cubeID, event{Kind: "cube_clock", Source: "cube", Level: "warn", Time: since,
+			Summary: map[string]any{"state": clockStateOff, "offset_s": 390, "cube_time": "2026-11-02 19:51", "server_time": "2026-11-02 19:45:00", "since": since.Format(time.RFC3339)}})
 	})
 	r, _ := startClockCube(t, clockGreeting.Add(-10*time.Minute), seed)
 	if off, _ := clockOffOf(t, r); off == nil || !off.Since.Equal(since) {
@@ -223,7 +227,13 @@ func TestCubeClockSeededFromTheLog(t *testing.T) {
 	}
 
 	r, _ = startClockCube(t, clockGreeting.Add(30*time.Second), seed)
-	evs := clockEvents(t, r, "cube_clock")
+	// The settling event waits in the store's queue for the writer, which
+	// may not be up yet and does not answer a read until it is: the test
+	// waits for it, as for any event the server emits after the start.
+	var evs []event
+	if !testkit.Within(testkit.Wait, func() bool { evs = clockEvents(t, r, "cube_clock"); return len(evs) >= 2 }) {
+		t.Fatalf("events %+v, the stored warning not settled", evs)
+	}
 	if len(evs) != 2 || evs[1].Level != "info" || evs[1].Summary["since"] != since.Format(time.RFC3339) {
 		t.Fatalf("events %+v, the stored warning settled", evs)
 	}

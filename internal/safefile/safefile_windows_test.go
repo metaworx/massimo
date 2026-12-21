@@ -66,6 +66,8 @@ func TestRenameRetriesAHeldFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
+		// Built by hand, not through Scale: the hold lasts 300 ms while Write's
+		// rename retries every 50 ms inside a 5 s wait, a headroom of 16 times.
 		time.Sleep(300 * time.Millisecond)
 		held.Close()
 	}()
@@ -83,6 +85,8 @@ func TestReadFileWaitsForARename(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 300 ms after the start while ReadFile retries.
 	time.AfterFunc(300*time.Millisecond, testkit.HoldAsRename(t, p))
 	if b, err := ReadFile(p, 0); err != nil || string(b) != "old" {
 		t.Fatalf("ReadFile of a held file: %q, %v", b, err)
@@ -112,6 +116,8 @@ func TestRenameAndRemoveWaitForAHeldFile(t *testing.T) {
 	if err := os.Rename(from, to); err == nil {
 		t.Fatal("os.Rename renamed a held file: the test holds nothing")
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 300 ms after the start while Rename retries.
 	time.AfterFunc(300*time.Millisecond, letGo)
 	if err := Rename(from, to, 0); err != nil {
 		t.Fatalf("Rename of a held file: %v", err)
@@ -119,6 +125,8 @@ func TestRenameAndRemoveWaitForAHeldFile(t *testing.T) {
 	if got := readString(t, to); got != "new" {
 		t.Fatalf("content %q", got)
 	}
+	// Built by hand, not through Scale: a feeder of the test's own, the hold
+	// lets go 300 ms after the start while Remove retries.
 	time.AfterFunc(300*time.Millisecond, hold(to))
 	if err := Remove(to, 0); err != nil {
 		t.Fatalf("Remove of a held file: %v", err)

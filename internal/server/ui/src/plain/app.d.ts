@@ -86,7 +86,7 @@ declare global {
   /** Keeps a value in this browser, null to forget it; where the storage is blocked it lives for this page only. */
   function store(key: string, value: string | null): void;
   /** The Massimo app's bridge on the page it opened (docs/app.md), null in a browser; connect, from version 2, shows the app's servers. */
-  function appBridge(): { connect?: () => Promise<null> } | null;
+  function appBridge(): { connect?: () => Promise<null>; codeTaken?: (code: string) => Promise<null>; codeWasTaken?: (code: string) => Promise<boolean> } | null;
   /** A request to the API, without the page's token where auth is false (/healthz, always open); the answer's JSON, or an error whose message says the refusal in the page's language (refusalText), its status, data, code and params on it. */
   function apiRequest<T = unknown>(method: string, path: string, body?: unknown, opts?: { auth?: boolean; token?: string }): Promise<T>;
   /** Opens the chosen Cube's event stream again. */
@@ -155,8 +155,8 @@ declare global {
   function refusalText(obj: { error?: string; code?: string; params?: Record<string, unknown> } | null | undefined, serial?: string, fallback?: string): string;
   /** The default end of a temporary setting, tomorrow at six, as a datetime-local value. */
   function tomorrowMorning(): string;
-  /** The page's message line: a text, ok or a failure. */
-  function showMessage(text: string, ok: boolean): void;
+  /** The page's message line, a result line (showResult of components.js): a text, ok or a failure, or a state (a read that failed), which a read that works takes back. */
+  function showMessage(text: string, ok: boolean, state?: boolean): void;
   /** A Cube's rooms, their virtual wall thermostats apart, and its devices without a room or unlisted. */
   function fetchRooms(serial: string): Promise<{ rooms: PageRoom[]; unlisted: Device[] }>;
 }

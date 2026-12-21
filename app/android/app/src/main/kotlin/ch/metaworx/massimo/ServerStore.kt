@@ -135,7 +135,9 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * alone, the addresses a redirect of the server's led to (D25-C), [home]
  * the addresses of the box in the home network that the server told the app
  * of (AP ServerTrust, D45-A), and [homeProxy] the reverse proxy's there that
- * it told of (D53-A), both kept in the file alone.
+ * it told of (D53-A), both kept in the file alone, and [declined] the
+ * public addresses the user answered No to when asked to use one when away
+ * from home (D57-B, [PublicOffer]), kept in the file alone as well.
  */
 data class Server(
     val id: String,
@@ -160,6 +162,7 @@ data class Server(
     val learnedCa: String = "",
     val home: List<String> = emptyList(),
     val homeProxy: List<String> = emptyList(),
+    val declined: Set<String> = emptySet(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -182,9 +185,11 @@ data class Server(
      * the server took, no code and no `held`, an entry whose code waits
      * `pending: true` (version 6); [opening] is how a tap on the server
      * would open it (`Opening.of`, the `opening` field within version 10),
-     * "" for the file's, which has none.
+     * "" for the file's, which has none; [capabilities] is what the checked
+     * session may do, an array read only and never kept (`capabilities`, within
+     * version 12), absent for a session not checked yet.
      */
-    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = ""): JSONObject = JSONObject()
+    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = "", capabilities: List<String>? = null): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
         .put("node", node)
@@ -203,6 +208,7 @@ data class Server(
         .put("unended", JSONArray().apply { unended.filter { !it.taken }.forEach { put(it.toJson()) } })
         .apply {
             if (opening.isNotEmpty()) put("opening", opening)
+            if (capabilities != null) put("capabilities", JSONArray(capabilities))
             if (ca.isNotEmpty()) put("ca_fingerprint", CaTrust.fingerprintOf(ca))
             // a CA key nobody confirmed: the page sends nothing held over http://, and names none
             if (learnedCa.isNotEmpty()) put("ca_learned", true)
@@ -226,6 +232,7 @@ data class Server(
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
         if (home.isNotEmpty()) put("home", JSONArray(home))
         if (homeProxy.isNotEmpty()) put("home_proxy", JSONArray(homeProxy))
+        if (declined.isNotEmpty()) put("declined_remote", JSONArray(declined.toList()))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
@@ -246,13 +253,14 @@ data class Server(
      * opening is the server's address that [url] is at, where `open` may
      * load [url]: one of its addresses ([has]), alone or with My profile's
      * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
-     * profile"); null for any other URL.
+     * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
+     * AppPages v1.4, Block 20); null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
         val base = if (at < 0) url else url.substring(0, at)
         if (!has(base)) return null
-        return if (at < 0 || PROFILE_KEY.matches(url.substring(at + 1))) base else null
+        return if (at < 0 || PROFILE_KEY.matches(url.substring(at + 1)) || url.substring(at + 1) in PAGES) base else null
     }
 
     companion object {
@@ -261,6 +269,14 @@ data class Server(
         const val ASK_START = "start"
         const val ASK_LOGOUT = "logout"
         val ASKS = setOf(ASK_RETURN, ASK_START, ASK_LOGOUT)
+
+        /**
+         * The fragments of the server's ☰ pages, the connect page's ⋯ opens
+         * the server at: log, Cube settings, System settings, Maintenance,
+         * System info, Personal settings (`MENU_ENTRIES` of
+         * ui/src/shared/menupages.ts; a Go test holds the lists equal).
+         */
+        val PAGES = listOf("log", "cube", "system", "maintenance", "info", "me")
 
         // My profile's fragment that marks a key (ui/src/profile/index.tsx).
         private val PROFILE_KEY = Regex("""profile\?key=[1-9][0-9]{0,14}""")
@@ -372,6 +388,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             // what the server told of the box's addresses is its node's
             home = if (old != null && old.node == node) old.home else emptyList(),
             homeProxy = if (old != null && old.node == node) old.homeProxy else emptyList(),
+            // an address declined is the node's too
+            declined = if (old != null && old.node == node) old.declined else emptySet(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -476,6 +494,34 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             .distinct().take(MAX_HOME)
         val dialled = valid(proxy).filter { runCatching { URI(it).rawPath.orEmpty() in setOf("", "/") }.getOrDefault(false) }
         change(id) { if (it.node == node) it.copy(home = valid(box), homeProxy = dialled) else it }
+    }
+
+    /**
+     * decline notes that the user answered No to the public [address] offered for the server [id] ([PublicOffer], D57-B),
+     * of whose origin none is offered again: another path of the same host is the same answer. A No to an origin noted
+     * already makes it the newest; at most [MAX_HOME] are kept, the newest, and none of a server not kept.
+     */
+    @Synchronized
+    fun decline(id: String, address: String) {
+        val a = runCatching { address(address) }.getOrNull()?.takeIf { it.startsWith("https://") } ?: return
+        val origin = Origins.of(a) ?: return
+        change(id) { s -> s.copy(declined = (s.declined.filter { Origins.of(it) != origin } + a).takeLast(MAX_HOME).toSet()) }
+    }
+
+    /**
+     * setRemote saves [address] as the public address of the server [id] where it is still kept, has no `remote` address
+     * and is of the [node] given, and reports whether it wrote; otherwise it changes nothing. The address passes [address]'s
+     * check, which refuses with a [BridgeException]; a way taken to the server's old addresses is the caller's to drop.
+     */
+    @Synchronized
+    fun setRemote(id: String, node: String, address: String): Boolean {
+        val s = servers.firstOrNull { it.id == id } ?: return false
+        if (s.remote.isNotEmpty() || s.node != node) return false
+        val remote = address(address)
+        if (remote.isEmpty()) return false
+        moves.remove(id)
+        change(id) { it.copy(remote = remote) }
+        return true
     }
 
     @Synchronized
@@ -797,6 +843,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     certAt = strings(o.optJSONArray("cert_at")),
                     home = strings(o.optJSONArray("home")).toList(),
                     homeProxy = strings(o.optJSONArray("home_proxy")).toList(),
+                    declined = strings(o.optJSONArray("declined_remote")),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )

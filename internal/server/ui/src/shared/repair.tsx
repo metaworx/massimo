@@ -21,10 +21,12 @@
 import { signal } from "@preact/signals";
 import { useId, useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
-import type { Outcome } from "./action";
+import { type Outcome, outcomeOf } from "./action";
 import { ResultLine } from "./badge";
+import { Caption } from "./caption";
 import { TextField } from "./field";
 import { Fold } from "./fold";
+import { GroupTitle } from "./grouptitle";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
@@ -333,12 +335,11 @@ export function RepairBox({ scope }: { scope: string }) {
   if (!box) return null;
   return (
     <div class="panel repair-box needs-repair" role="group">
-      <div class="repair-head">
-        <h3 class="repair-title">{t("repair.title")}</h3>
+      <GroupTitle title={t("repair.title")} end={(
         <button type="button" class="repair-close" aria-label={t("repair.close")} onClick={() => toggleRepair(scope, box.kind, box.path)}>
           {t("action.close")}
         </button>
-      </div>
+      )} />
       {repairsOf(box).map((r) => <RepairItem key={r.key} box={box} r={r} item={box.items[r.key] || newItem()} />)}
     </div>
   );
@@ -358,9 +359,9 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   const naming = listing(r, p);
   return (
     <div class="repair-item" data-repair={r.key}>
-      <h4 class="repair-name">{t("repair." + r.key)}</h4>
+      <Caption title={t("repair." + r.key)} group cls="repair-name" />
       <p class="muted small repair-help">{t("repair." + r.key + "Help")}</p>
-      {item.result && <p class={"repair-result " + (item.result.ok ? "ok" : "bad")}>{item.result.text}</p>}
+      <ResultLine res={item.result} cls="repair-result" />
       {r.direct && (
         <div class="actions repair-actions">
           <button type="button" {...busyProps("repair-direct", item.state === "running")} onClick={() => runDirect(box, r, item)}>
@@ -422,7 +423,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
           <pre class="mono small">{lines.join("\n")}</pre>
         </Fold>
       )}
-      {p.refused ? <p class="repair-refused bad">{t("repair.refusedNow", { reason: whyText(box, p.refused, p) })}</p> : (
+      {p.refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: whyText(box, p.refused, p) }), ok: false })} /> : (
         <div class="actions repair-actions">
           <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} onClick={ask.ask}>{t("repair.run")}</button>
           {ask.asking && (

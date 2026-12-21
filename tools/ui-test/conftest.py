@@ -139,7 +139,7 @@ pytest.register_assert_rewrite("helpers")
 
 from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
-                     FakeProvider, remove_user, settled, own_page)
+                     FakeProvider, remove_user, settled, own_page, pause_clock)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -959,6 +959,14 @@ def owner_password():
         pytest.exit(f"the token's user {name} signs in by another password than OWNER_PASSWORD (HTTP {e.code}), "
                     "or by one of version 2, which POST /api/v1/login does not take: start the server on a new store, "
                     "as run.sh does", returncode=1)
+
+
+@pytest.fixture
+def column(page):
+    """A page with its clock paused and the pointer off the column of messages."""
+    page.mouse.move(0, 0)
+    pause_clock(page)
+    return page
 
 
 @pytest.fixture

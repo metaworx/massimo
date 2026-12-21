@@ -4,14 +4,15 @@
 /**
  * @file internal/server/ui/src/shared/badge.tsx
  *
- * A badge, a notice, a value's age and an action's result line as parts;
- * the plain code still has its own result line, showResult of
- * components.js, which app.js and connect.js call. An age shows how old
+ * A badge, a notice, a value's age, an action's result line and a state's
+ * line as parts; the plain code still has its own result line, showResult
+ * of components.js, which app.js and connect.js call. An age shows how old
  * its value is by the page's minute (minuteNow of shared/clock.ts), which
  * it reads as a signal.
  */
 
 import type { ComponentChildren } from "preact";
+import { useCallback, useState } from "preact/hooks";
 import type { Outcome } from "./action";
 import { minuteNow } from "./clock";
 import { Mark, Sign } from "./icon";
@@ -108,6 +109,49 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
 export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
   const result = !!res && !res.state;
   return <Result res={res} x={result} timeout={result && res?.ok ? -1 : 0} cls={cls} role={role} id={id} kept={kept} />;
+}
+
+/**
+ * StateLine is a line that says a state or a field's hint, no result
+ * (AP UiCleanup, Block 7: "Restarting…", a read that failed, the limit before
+ * a field): a Result (result.tsx) with neither × nor time, that stands until
+ * its text changes, and none while there is none. ok gives it a colour, true
+ * green and false red; left out, it is neither, as a fact or a hint is (no ok
+ * and no bad in its class). cls, role, id and kept are ResultLine's;
+ * children stand beside the text (a button that tries again); as is the
+ * line's element where that is not a paragraph (a list's item, a line of
+ * text's span).
+ */
+export function StateLine({ text, ok, cls, role, id, kept, as, children }: {
+  text: string | null | undefined;
+  ok?: boolean;
+  cls?: string;
+  role?: "status" | "alert";
+  id?: string;
+  kept?: boolean;
+  as?: "p" | "li" | "span";
+  children?: ComponentChildren;
+}) {
+  const res: Outcome | null = text ? { text, ok: ok ?? true, state: true } : null;
+  return <Result res={res} plain={ok === undefined} cls={cls} role={role} id={id} kept={kept} as={as}>{children}</Result>;
+}
+
+/**
+ * useError is the error line of a form or a dialog, the state a ResultLine
+ * draws: the error as the Outcome of an error, a new one at each error set,
+ * so that the same words said again are a new line, which a × closed before
+ * does not hold shut (result.tsx); set("") takes it away, as a new try does.
+ * Draw it with kept where the line stands empty in the place until it is
+ * needed. set(text, from) names the control the × gives the focus back to
+ * (an element, or a function that finds it when the × is pressed, for a field
+ * that is not drawn yet): the field a wrong code was typed in, which is
+ * emptied (or a password's, which the user may empty), so that the submit
+ * button, the control last used, is off and cannot take it; with none the
+ * control last used does.
+ */
+export function useError(): [Outcome | null, (text: string, from?: Outcome["from"]) => void] {
+  const [error, set] = useState<Outcome | null>(null);
+  return [error, useCallback((text: string, from?: Outcome["from"]) => set(text ? { text, ok: false, from } : null), [])];
 }
 
 /**

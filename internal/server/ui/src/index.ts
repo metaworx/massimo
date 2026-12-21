@@ -52,13 +52,15 @@ import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
 import { pagesPart } from "./shared/pages";
 import { iconsChanged } from "./shared/look";
-import { closePopups } from "./shared/popup";
+import { closePopups, closeTopPopup } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
+import { resultIn, resultOut } from "./shared/result";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
 import { loadIdentities, userPath } from "./shared/account";
 import { setWebHost } from "./shared/host";
+import { takenCodes } from "./shared/taken";
 import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import type { Passed, Step } from "./shared/second";
@@ -76,6 +78,10 @@ import { mountTooltip } from "./shared/tooltip";
 export interface MassimoParts {
   /** The messages at the page's foot (shared/toast.ts), which showToast of components.js calls. */
   toast: ToastPart;
+  /** A line of the plain page, in its element (shared/result.tsx resultIn; showResult of components.js calls it): the text, a × where the outcome has one, a time where it has one. */
+  result: typeof resultIn;
+  /** Lets go of a line's element that leaves the page (shared/result.tsx resultOut; dropResult of components.js calls it). */
+  resultOut: typeof resultOut;
   /** The page's language changed (app.js applyLanguage): every part draws its texts again. */
   language(): void;
   /** The icons chosen for the window and the radio changed (theme.js redrawSigns): every sign draws them again. */
@@ -132,6 +138,12 @@ export interface MassimoParts {
   serverEvent(ev: ServerEvent): void;
   /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long", "common", "context" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
   passwordProblem: typeof passwordProblem;
+  /**
+   * The app's Back on a server's page asks this (AP AppPages v1.4, Block 15: the app runs it in the page shown): the box
+   * opened last closed as Escape does, the ☰ and the ⋯ among them, a modal dialog that joined and a question, true where there
+   * was one, a held box counting as found and staying (shared/popup.ts closeTopPopup).
+   */
+  closeTop: typeof closeTopPopup;
   /** The list of common passwords, fetched once (shared/password.tsx); the UI test loads it before it gives the rule its cases. */
   commonPasswords: typeof commonPasswords;
   /** The SHA-1 of a text's UTF-8 bytes in hex (shared/sha1.ts), as Go's internal/password hashes; the UI test gives it every text of cases.json's hashes. */
@@ -190,6 +202,9 @@ helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts
 speedHost(() => state.settings.readingSpeed);
 stayHost(() => state.settings.toastStay);
 shownHost(() => state.settings.toastShown);
+// The TOTP codes the server took from this page a moment ago (AP AppPages v1.4, Block 17, D31-D): the page's memory, lost at a reload,
+// and in the app the bridge's, which a connect page's Store login shares; an app before the calls leaves the page its own.
+const takenHere = takenCodes();
 // The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
 // the apps' connect page passes its own with each ask.
 setWebHost({
@@ -200,6 +215,29 @@ setWebHost({
   skew: () => serverSkew,
   signedOut: () => !me.peek(),
   inApp: () => !!appBridge(),
+  codeTaken: async (code) => {
+    const b = appBridge();
+    if (b?.codeTaken) {
+      try {
+        await b.codeTaken(code);
+        return;
+      } catch {
+        // the app's record is out of reach: this page's own serves
+      }
+    }
+    takenHere.took(code);
+  },
+  codeWasTaken: async (code) => {
+    const b = appBridge();
+    if (b?.codeWasTaken) {
+      try {
+        return (await b.codeWasTaken(code)) === true;
+      } catch {
+        // as above
+      }
+    }
+    return takenHere.wasTaken(code);
+  },
   endSession: (token) => endSession(token),
   passwordAt: (pending, password) => passwordAtStep<Passed | Step>(pending, password),
   loadMe: () => {
@@ -219,6 +257,7 @@ register("icons", iconsChanged);
 register("minute", minuteTick);
 register("clock", { hold: holdClock, release: releaseClock });
 register("pages", pagesPart);
+register("closeTop", closeTopPopup);
 register("passwordProblem", passwordProblem);
 register("commonPasswords", commonPasswords);
 register("sha1Hex", sha1Hex);
@@ -227,6 +266,8 @@ register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
 register("fmtShortTime", fmtShortTime);
 register("toast", toastParts);
+register("result", resultIn);
+register("resultOut", resultOut);
 register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);

@@ -19,6 +19,7 @@
 
 import type { ComponentChildren } from "preact";
 import { Badge } from "./badge";
+import { Caption } from "./caption";
 import { Switch } from "./field";
 
 /**
@@ -26,13 +27,17 @@ import { Switch } from "./field";
  * lock, which shows it as chosen or not and keeps it from being changed,
  * and held, why it is shown chosen and kept from being changed whatever
  * is chosen (one another chosen option brings with it), said in a badge
- * after its label; set is never told of a held option.
+ * after its label; set is never told of a held option. sign is a mark of
+ * the option that stands between its checkbox and its label, in the check
+ * look alone (the kinds of Clear all, whose label is their count: "2
+ * errors").
  */
 export interface ChoiceMore {
   title?: string;
   badge?: ComponentChildren;
   lock?: boolean;
   held?: string;
+  sign?: ComponentChildren;
 }
 
 /** An option of Choices: its value, its label, whether it cannot be chosen (shown not chosen, and off), and more. */
@@ -48,7 +53,7 @@ export type Choice = [value: string, label: string, disabled?: boolean, more?: C
  * legend a fieldset under that legend; without a heading, a legend or All
  * it draws no head; All chooses no held option. look "check" draws checkboxes (.checks), all.all the
  * label of All, a checkbox first, on while every option is chosen, and no
- * None (all.none left out), its options without more.
+ * None (all.none left out), its options without more but their sign.
  */
 export function Choices({ title, legend, label, id, cls, options, chosen, set, all, empty, look = "switch" }: {
   title?: string;
@@ -75,9 +80,10 @@ export function Choices({ title, legend, label, id, cls, options, chosen, set, a
           </label>
         )}
         {options.length === 0 && empty && <p class="muted">{empty}</p>}
-        {options.map(([v, l, off]) => (
+        {options.map(([v, l, off, more]) => (
           <label key={v} class="check">
-            <input type="checkbox" value={v} checked={!off && chosen.includes(v)} disabled={off} onChange={(ev) => toggle(v, ev.currentTarget.checked)} /> {l}
+            <input type="checkbox" value={v} checked={!off && chosen.includes(v)} disabled={off} onChange={(ev) => toggle(v, ev.currentTarget.checked)} />
+            {more?.sign} {l}
           </label>
         ))}
       </div>
@@ -85,7 +91,7 @@ export function Choices({ title, legend, label, id, cls, options, chosen, set, a
   }
   const head = (title || all) && (
     <div class="choices-head">
-      {title && <h4>{title}</h4>}
+      {title && <Caption title={title} />}
       {all && <button type="button" disabled={every} onClick={() => set(free)}>{all.all}</button>}
       {all?.none && <button type="button" disabled={chosen.length === 0} onClick={() => set([])}>{all.none}</button>}
     </div>

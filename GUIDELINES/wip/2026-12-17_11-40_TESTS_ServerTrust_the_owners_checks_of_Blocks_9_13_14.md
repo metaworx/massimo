@@ -29,6 +29,135 @@ Placeholders: `<box>` is the box's address in the home network,
 4. A second device with a desktop browser, on the home Wi-Fi.
 5. A way to cut the router's internet, and the reverse proxy's log.
 
+## Setup with a Windows box, the Windows nginx and a public host
+
+This setup is for an owner whose router gets a private WAN address from the provider,
+so that no forward from the internet reaches the home network,
+and whose computer runs Windows with its own nginx.
+It replaces steps 1 and 2 of "Setup, once":
+the settings and the checks that follow are the same.
+Where this section says a name, it is a placeholder (`<box>`, `<proxy>`,
+`<public>`, `<port>`, `<tunnelport>`, `<testuser>`);
+the real names and the files are kept outside the repository.
+
+### The parts
+
+| Part | What it is | Where it is |
+|---|---|---|
+| The box | `massimo serve` of a build of `claude/servertrust-block-14`, on a temporary data directory, with no Cube and two test accounts | the Windows computer, `<box>:<port>` in the home network, so no NAT lies between it and the phone |
+| The reverse proxy in the home network | the Windows computer's nginx, a server for `<public>` on port 443 with the public name's certificate, passing to `127.0.0.1:<port>` | the same computer, so `<proxy>` is the box's own address (192.0.2.7 below) |
+| The public way | a public host, whose nginx passes `<public>` to a port on its loopback, `<tunnelport>`, which an ssh remote forward from the Windows computer leads to the box | the internet; the tunnel is made from the inside, so the router needs no forward |
+| The router's internet | the means to cut the way out | the router |
+| The phone and a second device | the nightly app; a desktop browser on the home Wi-Fi | as in "Setup, once" |
+
+The public host's sshd allows a remote forward for one user and one port only
+(`AllowTcpForwarding remote` and `PermitListen 127.0.0.1:<tunnelport>` in a `Match User <testuser>` block,
+checked with `sshd -t` and reloaded),
+and its nginx passes `<public>` to `http://127.0.0.1:<tunnelport>`
+with the headers of docs/reverse-proxy.md's nginx sample.
+That host's nginx site for `<public>` gives up what it served for the time of the test.
+
+### The settings
+
+The box (`-no-env`, so that no settings file of another server is read):
+
+```text
+massimo -no-env -data <a temporary directory> serve -listen 0.0.0.0:<port>
+  -trusted-proxies 127.0.0.1 -proxy-certs <the proxy's fullchain.pem>
+  -proxy off -announce=off -discover-interval 0 -poll 0
+MASSIMO_LAN_ADDRESSES=192.0.2.7:<port>
+MASSIMO_PROXY_LAN_ADDRESS=192.0.2.7
+MASSIMO_PUBLIC_URL=https://<public>
+```
+
+`-proxy off` keeps the box from answering as a Cube on the Cube port,
+which a real server on the same computer holds.
+The first owner is made before the box listens,
+so that the public way never meets an empty store, which leaves the API open.
+The Windows nginx has `server_name <public>`, `listen 443 ssl`,
+the certificate files of `<public>` (copied from the public host),
+and docs/reverse-proxy.md's nginx sample for the rest:
+`proxy_pass http://127.0.0.1:<port>`,
+`Host`, `X-Forwarded-For` and `X-Forwarded-Proto`,
+and, for the event stream,
+`proxy_buffering off` and a long `proxy_read_timeout`.
+Its log is the proxy's log of the checks;
+a `log_format` with `$remote_addr` and `$http_x_forwarded_for` shows what they ask for.
+The Windows firewall opens both ports to the home network alone,
+one line each, in an administrator's command prompt;
+the removal lines are in Section E:
+
+```text
+netsh advfirewall firewall add rule name="massimo-test <port>" dir=in action=allow protocol=TCP localport=<port> profile=private remoteip=localsubnet
+netsh advfirewall firewall add rule name="massimo-test 443" dir=in action=allow protocol=TCP localport=443 profile=private remoteip=localsubnet
+```
+
+### What each part serves
+
+`x` = needed, `o` = helps or is the way tried, blank = not used.
+The box is in every row.
+
+| Rows | Windows nginx | Public host and tunnel | Router's internet cut |
+|---|---|---|---|
+| A1 to A3, D1 to D7, D9 | | | |
+| B1, B3, B10 | | o (the page at `<public>`) | |
+| B2, B6, B11 | | x (mobile data, a foreign network) | |
+| B4 | x (the learned way) | x (the first sign-in at `<public>`) | |
+| B5 | x | | x |
+| B7 | x | x (it opens at `<public>`) | |
+| B8 | x | x (once with internet) | x |
+| B9 | | | x |
+| C1 to C7, C9 | | x (the page at `<public>` first) | x (C1; C4 puts it back) |
+| C8 | | x (the phone on mobile data) | |
+| C10 | | | |
+| D8 | o | o (either answers; `/ca.crt` is 404 at both) | |
+
+The rows that need the reverse proxy in the home network are B4, B5, B7 and B8;
+the rows that the public host alone serves are B2, B6 and B11.
+At home, with the internet,
+`<public>` leads to the public host, not to the Windows nginx.
+The Windows nginx is reached only by the app's way at home,
+which `MASSIMO_PROXY_LAN_ADDRESS` names and B4, B5, B7 and B8 test.
+
+### Cutting the public way
+
+- **Stop the tunnel.**
+  Ctrl+C in its window: `<public>` then answers 502 from the public host,
+  at home and away.
+  Use it where the check needs the public name reachable and failing.
+- **Take the site off the public host.**
+  Its backup is copied back and nginx reloaded: the same answer,
+  and the tunnel can stay up.
+- **Cut the router's internet.**
+  The router's own switch, or its WAN cable.
+  It is the better test for B5 and C1:
+  the phone and the browser then meet the failure of a real outage,
+  no address to reach, where the tunnel's end gives an answer of 502.
+  The Windows nginx and the box keep working,
+  and the tunnel ends by itself within a minute or two (its keepalive).
+  Put the internet back before B6, C4 and B10.
+
+### The sign-in page is public while the tunnel is up
+
+While the tunnel runs,
+anyone who knows `<public>` reaches the box's sign-in page.
+Take care of that for the whole test:
+a temporary data directory, test accounts with passwords made for it,
+no real Cube, no real room's data,
+a tunnel that runs only while a check needs it,
+and the tunnel taken down, and the public host's site given back, at the end.
+
+### What the setup costs the owner
+
+| Step | Cost |
+|---|---|
+| The box | copy `massimo.exe` and a start script to the Windows computer, run it in a window; nothing is installed |
+| The Windows nginx | one file in its `conf.d`, the certificate files beside it, `nginx -t` and a reload (its other sites go on) |
+| The firewall | two rules, removed again in Section E |
+| The public host | `sudo`: a user for the tunnel, a `Match` block in sshd, a change of the nginx site for `<public>`, a copy of its certificate files (the key leaves that host for the test) |
+| The tunnel | one command in a window, for as long as the checks need the public way |
+| The phone | the nightly app, beside the release app |
+
 ## A. Setup and the settings (any device)
 
 | # | Do | Expect |
@@ -96,6 +225,39 @@ Each on the device named; the box's CA is fresh from `massimo tls show`.
 Remove the CA from each device that took it (D1 to D5),
 the test accounts and the nightly app,
 and put the settings of the box back as they were.
+
+With the setup of the Windows box, the Windows nginx and a public host,
+also, in this order:
+
+1. **The tunnel.**
+   Stop it (Ctrl+C), and check that `<public>` no longer reaches the box.
+2. **The public host's nginx.**
+   Copy the backup of the site back, `nginx -t`, reload,
+   and look at what `<public>` serves again.
+   Delete the backup.
+3. **The public host's sshd.**
+   Copy its backup of the configuration back,
+   so that the `Match User <testuser>` block goes,
+   then `sshd -t` and reload.
+   Delete the backup.
+4. **The tunnel's user and key.**
+   Remove `<testuser>` and its home on the public host,
+   and the key pair on the Windows computer.
+5. **The copied certificate and key.**
+   Delete the directory of the proxy's files on the Windows computer,
+   and any staging copy on the public host.
+   The key of `<public>`'s certificate was on a second computer for the test.
+6. **The Windows nginx's file.**
+   Delete it from `conf.d`, `nginx -t`, reload.
+   Its log of the test goes with it.
+7. **The firewall.**
+   Remove the two rules,
+   `netsh advfirewall firewall delete rule name="massimo-test <port>"`
+   and the same with `name="massimo-test 443"`,
+   and look that none is left.
+8. **The temporary data directory,**
+   and the copy of `massimo.exe` the start script made.
+9. **The router's internet,** if a check left it cut.
 
 ## Results
 

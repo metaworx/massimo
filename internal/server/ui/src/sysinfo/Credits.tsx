@@ -16,6 +16,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { StateLine } from "../shared/badge";
 import { Fold } from "../shared/fold";
 import { tParts } from "../shared/lang";
 import { busyProps } from "../shared/question";
@@ -105,7 +106,7 @@ function CreditsBody() {
     <div id="credits-info-body">
       {credits.error ? (
         <>
-          <p class="small cubes-msg bad">{t("credits.failed", { error: credits.error })}</p>
+          <StateLine text={t("credits.failed", { error: credits.error })} ok={false} cls="small cubes-msg" />
           <button ref={retry} type="button" id="credits-retry" {...busyProps("", loading)} onClick={() => {
             retried = true;
             loadCredits();

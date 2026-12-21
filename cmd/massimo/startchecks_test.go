@@ -589,6 +589,7 @@ var startTakesAny = map[string]anyValue{
 	env.ACMEEmail:            {"not an address", "the ACME order's, after the start, which logs its failure; unread outside acme"},
 	env.ACMEDirectory:        {"not a URL", "the ACME order's, after the start, which logs its failure; unread outside acme"},
 	env.PublicURL:            {"not a URL", "the announcement's url, as it is"},
+	env.AppContractMin:       {"not a number", "a test server's hidden override of /healthz's app_contract.min; what is no whole number above 0 leaves the constant"},
 	env.AllowedHosts:         {"not a name", "names an open server answers to, as they are; a name no client sends allows nothing"},
 	env.LocalNames:           {"not a name", "names of the box's own certificate; what is no name and no address adds nothing to it"},
 	env.ProxyCerts:           {"no/such/file", "the proxy's certificate files, read as the signed answer needs them; one that does not read is warned of and refuses that answer alone"},

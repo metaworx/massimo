@@ -76,8 +76,9 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { app, readApp, toServers } from "../shared/app";
-import { ResultLine } from "../shared/badge";
+import { outcomeOf } from "../shared/action";
+import { app, appOld, readApp, toServers } from "../shared/app";
+import { Notice, ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
 import { hid } from "../shared/cls";
 import { Select } from "../shared/field";
@@ -342,6 +343,7 @@ export function Card() {
     <>
       <BrandName />
       <ServerLine />
+      {appOld.value && <Notice id="login-app-old" cls="app-old small" role="note" text={t("notice.appOld")} />}
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
@@ -402,7 +404,7 @@ export function Card() {
           </div>
         </form>
         <div id="login-keep-failed" class={"login-keep-failed" + hid(!keepFailed)}>
-          <p id="login-keep-failed-text" class="small" role="alert">{keepFailed || ""}</p>
+          <ResultLine id="login-keep-failed-text" cls="small" role="alert" res={keepFailed && outcomeOf(keepFailed, { ...keepFailed, from: () => retryRef.current })} />
           <div class="actions">
             <button type="button" id="login-keep-skip" onClick={() => keepChosen(false)}>{t("login.keepSkip")}</button>
             <button ref={retryRef} type="button" id="login-keep-retry" class="primary" onClick={() => keepChosen(true)}>{t("login.keepRetry")}</button>

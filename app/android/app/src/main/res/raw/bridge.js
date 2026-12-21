@@ -116,6 +116,9 @@
     api.takeLink = () => call("takeLink");
     // the link that adds this server to another phone, with its code, asked of the server with the session held (version 12)
     api.appLink = (id, url) => call("appLink", id, url);
+    // the public address of a server added from the LAN, offered once signed in, and the user's answer (within version 12, D57-B)
+    api.remoteOffer = (id, url) => call("remoteOffer", id, url);
+    api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);
@@ -133,6 +136,10 @@
     api.connect = () => call("connect");
     api.openServerSettings = () => call("openServerSettings");
     api.openAppSettings = () => call("openAppSettings");
+    // the TOTP codes this server took from this phone, kept by the app in memory for 90 s (version 12): codeTaken(code) after a
+    // request the server took, codeWasTaken(code) after a refusal 2fa_wrong, which answers true for a code taken a moment ago
+    api.codeTaken = (code) => call("codeTaken", String(code));
+    api.codeWasTaken = (code) => call("codeWasTaken", String(code));
   }
   Object.defineProperty(window, "massimo", { value: Object.freeze(api), enumerable: true });
 

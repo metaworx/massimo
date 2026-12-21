@@ -18,10 +18,15 @@
  * (Block 11), the server settings' tabs and Connection's form as
  * MassimoParts.connection (src/connection.tsx, Block 8), the password's
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
- * (Block 5), and the list's ☰ as MassimoParts.menu (src/listmenu.tsx,
- * Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
+ * (Block 5), the dialog's eye as MassimoParts.reveal(on) (Block 18), and
+ * the list's ☰ as MassimoParts.menu (src/listmenu.tsx, Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
  * (src/serverhead.tsx, Blocks 12 and 14), and the messages at the page's
- * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4). The page
+ * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4), and the
+ * lines of the page's own elements, which showResult of components.js hands
+ * to MassimoParts.result and lets go of with MassimoParts.resultOut
+ * (shared/result.tsx, Block 5), and the frames and the line of a sheet
+ * that others wait behind as MassimoParts.sheetWaiting (shared/sheetwait.tsx,
+ * AP AppPages v2.2, Block 33). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -38,10 +43,13 @@ import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
+import { reveal } from "./shared/password";
 import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
+import { resultIn, resultOut } from "./shared/result";
+import { SheetWait } from "./shared/sheetwait";
 import { toastParts } from "./shared/toast";
 import { mountToasts } from "./shared/toasts";
 import { mountTooltip } from "./shared/tooltip";
@@ -254,15 +262,31 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
   render(<KvList facts={list} />, host);
 }
 
+/**
+ * sheetWaiting draws what a sheet shows of the others that wait behind it into host: a frame for each, two at most,
+ * and the line that says how many (text), none for 0; joined counts the asks that have waited, which the frames
+ * pulse for (AP AppPages v2.2, Block 33).
+ */
+function sheetWaiting(host: HTMLElement, n: number, text: string, joined: number): void {
+  render(<SheetWait n={n} text={text} joined={joined} />, host);
+}
+
 register("confirm", confirm);
+register("sheetWaiting", sheetWaiting);
 register("takeOn", takeOn);
 register("facts", facts);
 register("askPassword", askPassword);
+// whether the password dialog offers its eye, which the page sets at each opening from the probe's answer (connect.js askPassword; AP AppPages v1.4, Block 18)
+register("reveal", (on: boolean) => {
+  if (reveal.peek() !== on) reveal.value = on;
+});
 register("pageLinks", mountPageLinks);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);
 register("toast", toastParts);
+register("result", resultIn);
+register("resultOut", resultOut);
 (window as unknown as { MassimoParts: typeof parts }).MassimoParts = parts;
 mountToasts();
 mountTooltip();

@@ -41,6 +41,8 @@ func TestPortServerProof(t *testing.T) {
 	// signature of the signing certificate of the box's CA.
 	ask := func(client *http.Client, scheme, forwarded string) (kind, value string, resp *http.Response) {
 		t.Helper()
+		// Built by hand, not through testkit.Request: it goes through the client it is given (the port's own, or over),
+		// whose TLS configuration and redirect handling the test sets, which http.DefaultClient has not.
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, scheme+"://"+p.addr+"/api/v1/server-proof", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)

@@ -62,7 +62,11 @@ class Bridge(
     private val main: Handler,
     private val proven: Proven = Proven(),
     private val links: (String) -> Link.Read = { Link.follow(it) },
+    private val takenCodes: TakenCodes = TakenCodes(),
 ) {
+    // the public address last offered for each server, which the user's answer binds to (D57-B)
+    private val offers = RemoteOffers(servers)
+
     /** Host is what the bridge needs of the activity. */
     interface Host {
         /** open loads [url], an address of the server, in the WebView. */
@@ -227,7 +231,10 @@ class Bridge(
     fun covers(origin: String?): Boolean = guarded(origin) && opened?.let { !it.withheld && keeper.inMemory(it.id) } == true
 
     /** close drops the app key a step still holds, as the activity goes (onDestroy). */
-    fun close() = appKey.dropAll()
+    fun close() {
+        appKey.dropAll()
+        takenCodes.clear()
+    }
 
     /** postCodes posts the revoke codes waiting for the server [id] at [url], the address it was opened at, in the background (D112-A): Open at start's. */
     fun postCodes(id: String, url: String) {
@@ -630,7 +637,21 @@ class Bridge(
                 val pending = string(args, 2)
                 val code = string(args, 3)
                 if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
-                relay(answer) { proved(api.proofSecond(url, s.pin, pending, code)) }
+                relay(answer) { takenCodes.relayed(s.id, code) { proved(api.proofSecond(url, s.pin, pending, code)) } }
+            }
+            // a server's page's own sign-in is sent by the WebView, so the page tells what the server took (contract version 12; AP
+            // AppPages v1.4, Block 17, D31-D): a TOTP code after a request the server took, and whether a code a `2fa_wrong` refused
+            // was taken a moment ago; both for the server the app opened, in memory, answering a boolean alone
+            "codeTaken" -> {
+                val code = string(args, 0)
+                if (code.length > MAX_LABEL) throw bad()
+                takenCodes.took((now ?: throw bad()).id, code)
+                answer.ok(null)
+            }
+            "codeWasTaken" -> {
+                val code = string(args, 0)
+                if (code.length > MAX_LABEL) throw bad()
+                answer.ok(takenCodes.wasTaken((now ?: throw bad()).id, code))
             }
             // whether the user of the session held at the server has a second factor (GET /api/v1/me, D15-B), which the dialog of
             // a user without a password asks the factor's code for; the session never goes to the page
@@ -646,6 +667,23 @@ class Bridge(
             "appLink" -> {
                 val (s, url) = proofAt(args)
                 relay(answer) { sessions.held(s)?.let { api.appLink(url, s.pin, it) } }
+            }
+            // the public address a server added from the LAN may be asked to use when away from home, read from its link with the
+            // session held (AP ServerTrust v1.4, Block 13, D57-B): nothing saved and nothing dialled; null for none
+            "remoteOffer" -> {
+                val id = string(args, 0)
+                val url = string(args, 1)
+                relay(answer) { offerRemote(id, url) }
+            }
+            // the user's answer to that offer: Yes saves the address as the server's `remote`, as the connect page's own save does,
+            // and learns its home addresses; No notes it as declined. The server as saved, or null.
+            "remoteAnswer" -> {
+                val id = string(args, 0)
+                val address = string(args, 1)
+                val yes = args.opt(2) == true
+                val url = args.opt(3) as? String ?: ""
+                if (address.length > MAX_TOKEN || url.length > MAX_TOKEN) throw bad()
+                background(answer) { answerRemote(id, address, yes, url) }
             }
             // the one-time code of a user without a password, with the factor's code where the user has one, for the proof of
             // a change (POST /api/v1/me/second-factor, D15-B): the session held is the bearer; the answer is the proof and the
@@ -681,7 +719,7 @@ class Bridge(
     private fun json(s: Server): JSONObject {
         val kept = logins.get(s.id)
         val opening = Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)).field
-        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening).apply {
+        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening, sessions.capabilities(s)).apply {
             // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
             sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
         }
@@ -693,25 +731,74 @@ class Bridge(
     // its node are taken back into its entry (AP MobileApp, D117-A), so
     // that the answer shows them waiting.
     private fun save(input: JSONObject, answer: Answer) {
-        background(answer) {
-            val id = ServerStore.str(input, "id")
-            val old = if (id.isEmpty()) null else servers.get(id)
-            val saved = servers.save(input)
-            if (saved.node.isNotEmpty()) {
-                runCatching { codes.adopt(saved) }.onFailure { e -> log.warn("save: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+        background(answer) { saveNow(input) }
+    }
+
+    // saveNow is save's work, on a worker thread: the server as the connect page sees it once kept.
+    private fun saveNow(input: JSONObject): JSONObject {
+        val id = ServerStore.str(input, "id")
+        val old = if (id.isEmpty()) null else servers.get(id)
+        return kept(old, servers.save(input))
+    }
+
+    // kept is what follows a server's being kept as [saved], [old] being what it was, null for a new one: its removed
+    // server's codes taken back, the way taken to the addresses it had dropped, its login and session moved; the server as the
+    // connect page sees it.
+    private fun kept(old: Server?, saved: Server): JSONObject {
+        if (saved.node.isNotEmpty()) {
+            runCatching { codes.adopt(saved) }.onFailure { e -> log.warn("save: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+        }
+        val s = servers.get(saved.id) ?: saved
+        // a way taken to the server is of the addresses it had
+        if (old != null && (old.lan != s.lan || old.remote != s.remote || old.node != s.node)) main.post { host.unroute(s.id, old.remote) }
+        if (old != null && logins.get(s.id) != null && old.node != s.node) forgetLogin(s.id)
+        if (old != null) keeper.move(s.id, sessions.inMemory(s))
+        main.post { host.privacy() }
+        return json(s)
+    }
+
+    // offerRemote reads the link of the server [id] over the session held, at [base], an https:// address of it, and answers
+    // the public address the user is asked to use when away from home, {address, host, unicode} (PublicOffer, D57-B), null for
+    // none: a server with a public address already, or an address of another way than https://, or without a session. It saves
+    // and dials nothing: the address is used after the user's Yes alone, and every way proves the box's key before it is used.
+    // The offer is noted, which the answer binds to (RemoteOffers); the places the link says the box is reached at in the home
+    // network are no candidates.
+    private fun offerRemote(id: String, base: String): JSONObject? {
+        if (exited.get()) return null
+        val s = servers.get(id) ?: throw BridgeException(R.string.err_no_server)
+        if (s.remote.isNotEmpty() || !base.startsWith("https://") || !s.has(base)) return null
+        val token = sessions.held(s) ?: return null
+        val link = api.appLink(base, s.pin, token)
+        val offer = PublicOffer.choose(s, ServerApi.addressesOf(link), ServerApi.stringsAt(link, "lan"), ServerApi.stringsAt(link, "proxy_lan"))
+        if (offer == null) {
+            offers.forget(id)
+            return null
+        }
+        offers.offered(s, offer.address)
+        return JSONObject().put("address", offer.address).put("host", offer.host).apply { if (offer.unicode.isNotEmpty()) put("unicode", offer.unicode) }
+    }
+
+    // answerRemote takes the user's answer to the offer of [address] for the server [id]: Yes writes it as the server's remote
+    // address where the server still has none and is of the node it was offered for, as one change, has the way and the
+    // session follow as a save does, and has learnHome run again at [url], where the page found the server; No notes it as
+    // declined, so that it is not asked again. An answer for an address not offered, or one that changed meanwhile, changes
+    // nothing. The server as it is now; null for No.
+    private fun answerRemote(id: String, address: String, yes: Boolean, url: String): JSONObject? {
+        val s = servers.get(id) ?: throw BridgeException(R.string.err_no_server)
+        return when (offers.answer(id, address, yes)) {
+            RemoteOffers.Result.DECLINED -> null
+            RemoteOffers.Result.NONE -> json(s)
+            RemoteOffers.Result.SAVED -> {
+                val saved = kept(s, servers.get(id) ?: s)
+                if (url.startsWith("https://")) onIo { learnHome(id, url) }
+                saved
             }
-            val s = servers.get(saved.id) ?: saved
-            // a way taken to the server is of the addresses it had
-            if (old != null && (old.lan != s.lan || old.remote != s.remote || old.node != s.node)) main.post { host.unroute(s.id, old.remote) }
-            if (old != null && logins.get(s.id) != null && old.node != s.node) forgetLogin(s.id)
-            if (old != null) keeper.move(s.id, sessions.inMemory(s))
-            main.post { host.privacy() }
-            json(s)
         }
     }
 
     // open loads a server's address, or My profile's there with a key
-    // marked (`#profile?key=<id>`, contract version 4), as a tap's rule
+    // marked (`#profile?key=<id>`, contract version 4), or one of the six pages
+    // of the server's ☰ (`ServerStore.PAGES`; AP AppPages v1.4, Block 20), as a tap's rule
     // says (Opening, contract version 5; AP MobileApp, D72-B, D74-A): the
     // page at once, or the fingerprint first, without the key for the
     // session held or with it for a new one, the prompt titled with the
@@ -1225,6 +1312,7 @@ class Bridge(
                     r.fold({ removed ->
                         // no page of it is kept for a restore
                         current.getAndUpdate { o -> o?.takeIf { it.id != id } }
+                        offers.forget(id)
                         main.post {
                             host.unroute(id, remote)
                             host.privacy()

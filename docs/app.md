@@ -151,11 +151,18 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   since the app's page has no settings of its own,
   and over a box that is open, such as the fingerprint sheet,
   where the column stands in the box (docs/ui.md, "Toasts");
+  a tap or the keyboard opens the pile to show every message,
+  a swipe to the right closes a card,
+  and "Clear all" asks which kinds to clear (docs/ui.md, "The open pile");
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.
-  An address typed that is not one is said under the field,
-  and a server's open settings keep their own line;
+  An address typed that is not one is said under the field, a hint
+  with neither × nor end that the next try takes back,
+  and a server's open settings and App settings keep their own line, an
+  error with a × that stays until it is closed, until a save of App settings
+  that works takes it back, or until the settings are left (the web UI's
+  result line, `MassimoParts.result`, docs/ui.md, "Signs, texts and buttons");
 - **a server's settings**, which take the focus themselves,
   not the name's field, for the keyboard's sake:
   a head with the server's name and a labelled ✕,
@@ -295,13 +302,44 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
+  the fingerprint sheet, the move sheet and the question of a link,
+  are asked in one queue (`connect.js`, `sheets`).
+  A sheet asked while another is asked or open waits, in the order asked,
+  and opens when the open one has closed, whichever way
+  (its buttons, Escape, Back); its ask settles as it always did,
+  and every ask's promise settles, so that a link's flow never stays stuck.
+  The move sheet keeps its rule and never queues:
+  it is not asked while another sheet is asked, open or waiting,
+  and asked again at a later discovery.
+  The open sheet shows what waits:
+  a frame behind it for each, two at most, as the message pile's front card
+  has them (`PileFrames`): the sheet is an opaque card (`.sheet-card`, in the
+  dialog's flow, so that it scrolls with the text) over the frames, and only
+  their steps show, 6 and 12 px, above it and to its right.
+  A modal dialog clips what lies outside it, so the room is 12 px of the
+  dialog's own padding, which the dialog takes as a sheet joins:
+  the open sheet grows by those 12 px above, and is 12 px wider where the
+  window allows, so that its text keeps its column; on a phone, where the
+  dialog is at its maximum width, the column is 12 px narrower and a text may
+  take a line more (a language with long words does); and the
+  line, "One more question is waiting." or "N more questions are waiting.",
+  appears under its buttons, a polite status
+  that is in the page's tree while it is empty,
+  so that a screen reader hears one that joins
+  (`MassimoParts.sheetWaiting`, `SheetWait` of `src/shared/sheetwait.tsx`;
+  the keys `connect.sheetWaits.*`).
+  Nothing waiting, a sheet is as it always was.
+  The frames pulse once as an ask joins the queue, and not at all where
+  `prefers-reduced-motion` asks for less (the page has no setting of its own);
+  nothing blinks steadily, and the sheets are not switched between;
 - **Back**
   (Android; AP AppPages v1.1, Block 3, in place of the history entry of
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: a floating box (a question, the ☰, the password's
-  dialog, a box of the shared parts), a dialog (the fingerprint sheet and the
-  move sheet), a panel (a server's
+  dialog, a box of the shared parts), a dialog (the fingerprint sheet, the
+  move sheet and the link's question, a sheet that waits included), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
@@ -311,9 +349,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (`MainActivity.followBack`, which `doUpdateVisitedHistory` and `onPageFinished`
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
-  On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
-  the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
+  the sheet that is open, as its Cancel does (the fingerprint sheet's, the
+  move sheet's Not now, the link's), the next that waits then opening
+  ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
   staying (D3-A), and a box held, its Yes being sent or a one-time code shown
@@ -323,7 +362,30 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
   Back, with the question open, is its Stay: the question closes, the settings
-  stay with their changes;
+  stay with their changes.
+  On a server's page (AP AppPages v1.4, Block 15; F1 to F3, D29-A) the
+  callback is on for every server's page (`shown` a server's origin, also
+  where nothing is behind it: the server opened at the app's start), off
+  where nothing is shown yet.
+  The app first asks the page, `web.evaluateJavascript` with the script
+  `window.MassimoParts && typeof MassimoParts.closeTop === "function" ?
+  MassimoParts.closeTop() : false`, one ask at a time, a late answer dropped by
+  a sequence number: `true` ends the Back (the ☰, a question or a dialog
+  closed, or a held box found, which stays open; the page's `closeTop` is the
+  web page's own, so a server of an older version answers `false`);
+  any other answer, or none within 1 s, goes on to the step.
+  The step goes back in the WebView's history where the page before the
+  current one is of the server's origin (a page of ☰ pushes its own entry);
+  where it is the list, or there is none, the Back would leave the server: the
+  first shows Android's toast "Press Back again for the server list" and arms
+  for two seconds from the answer, a second Back within them (timed at its
+  press) leaves, back into the list or, with none behind, loading it;
+  any change of the history and a Back that closed something disarm, and a
+  newer toast cancels the older.
+  After three `true` answers in a row, each within two seconds of the one
+  before, Back skips the ask while Backs keep coming within two seconds of the
+  one before, so that a page that always answers `true` cannot trap the user
+  (`ServerBack`);
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,
@@ -341,7 +403,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"**, a card with Start, Stop and the status,
-  where the app has the server built in (`core`).
+  where the app has the server built in (`core`); the status, like the
+  search's state under "On this network", is a line of a state in the colours
+  of its own classes, neither green nor red, with no × and no end
+  (`plain`, docs/ui.md, "Signs, texts and buttons").
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
@@ -456,6 +521,8 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+`MassimoParts.reveal(on)` sets whether the dialog's password field offers its
+eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 
 ### The list's ☰
 
@@ -528,6 +595,35 @@ settings panel after it, and the Android tests read the classes they read
 before: `.server-row`, `button.server-open`, `.server-menu-btn` and
 `.server-menu-<item>`; `.server-name` and `.server-where` stay for the UI tests
 and the styles.
+
+**What cannot work together** is said on the row before the server is opened
+(AP AppPages v1.4, Block 22, D30-A): the probe's `app_min` above the app's
+number (`massimo.version`) puts the badge "Update the app" (warn) beside the
+state's, and a feature the app needs (`APP_NEEDS` of `connect.js`, empty until
+the app starts to need one) that `features` lacks puts "This server is too old
+for this app"; Server info says the same in a line (`.server-app-old`,
+`.server-too-old`, the missing features named).
+Only a server that answered says it, and a tap still opens the server: the
+message never blocks.
+The server's own page says it too, in the app alone, from the `min` of the
+`/healthz` answer it reads at each look (docs/ui.md, "The app is older than the
+server needs").
+
+**A signed-in server's ⋯ offers the server's pages** (AP AppPages v1.4,
+Block 20, F7, D32-A).
+Under its own items and a rule the ⋯ of a server whose session is held and
+checked (its `capabilities`, in "A server" below) draws an item for each page of the
+server's ☰ that the session may open, in ☰'s order, with ☰'s icons and its
+`nav.*` labels, as `.server-menu-page-<view>` (`log`, `cube`, `system`,
+`maint`, `info`, `me`).
+A tap runs `open(id, url + hash)` as a tap on the row would with that place,
+the opening rule (the fingerprint first where the phone asks) unchanged, and
+the server's own page falls back to Rooms for a page the session may not see
+and shows the sign-in card where the session was withheld or has ended.
+A server with no session held, or whose session has not been checked yet,
+shows none and no rule.
+The ⋯'s tooltip (`data-tip` on its summary), the tap and the long press are as
+before.
 
 ## The bridge, `window.massimo`
 
@@ -634,6 +730,9 @@ the page sees only what follows.
   Version 12 (AP ServerTrust, Block 10) adds on the connect page `readLink`,
   `followLink`, `takeLink` and `appLink`, and the event `link`
   ("The link that adds a server").
+  Within version 12, with no new number, a server's page gains `codeTaken` and
+  `codeWasTaken`, and `proofSecond`'s `2fa_wrong` may carry `used: true`
+  (AP AppPages v1.4, Block 17; "The codes the server took").
   Version 10 adds on the connect page `backOpen(open)`, whether the list's page
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
@@ -643,13 +742,30 @@ the page sees only what follows.
   with no new number (AP AppPages v1.1, Block 5), as `trade` did for version 9;
   so did the server field `opening` (AP AppPages v1.2, Block 12)
   and the pending step's `skew` (Block 13).
+  The server field `capabilities` and `open`'s six page fragments came
+  within version 12, with no new number (AP AppPages v1.4, Block 20).
+  The probe result's `password_reveal` came within version 12 with no new
+  number (AP AppPages v1.4, Block 18).
+  The probe result's `app_min` and `features` came within version 12 with no
+  new number (AP AppPages v1.4, Block 22).
+- **What the number says of a server.**
+  A server names the lowest contract version at which its page works as it is
+  meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
+  `internal/server`), and the app compares it with `massimo.version`.
+  The number is true only while it rises with every app release that changes
+  what the app asks of a server or what a page of it needs, not for bridge
+  changes alone: bridge changes raise it as before, and so do the app releases
+  the rule names.
+  The field is read where the TLS is not proven, so it only shows a message
+  ("Update the app", below): nothing is allowed, loosened or hidden by it, and
+  no step of the app asks it.
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
   - on a server's page, the origin of the address `open` loaded: `version`,
     `token`, `setToken`, `login.status`, `login.keep`, `login.fingerprint`,
-    `connect`, `openServerSettings` and `openAppSettings` alone,
-    for that server alone;
+    `connect`, `openServerSettings`, `openAppSettings`, `codeTaken` and
+    `codeWasTaken` alone, for that server alone;
   - on any other origin, a page the server's page links to: nothing.
 
   The adapter checks the origin of every message against these,
@@ -679,7 +795,7 @@ the page sees only what follows.
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
 | `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes, and a new record with the `node` of one: the record for it is that server, which Remove and a new Add replace |
-| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"); another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
+| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"); another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
 | `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
@@ -692,7 +808,7 @@ the page sees only what follows.
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP, the private ranges included (AP ServerTrust, D27-A: the bridge rejects with the words of "Over plain HTTP", nothing is made or sent); refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
 | `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7 in 0.18 and 9 in 0.19, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
 | `proofFinish(id, url, login, ke3)` | the proof, a string, or a pending step | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; for a user with a second factor the pending step in place of the proof, an object `{second, pending, expires_at, recovery_left, skew}` that `proofSecond` answers (within version 10; AP AppPages v1.1, Block 5), where `skew` is the server's clock less the phone's in ms as the app noted it from the answers' `Date` (`KeyProof.offsetMs`; 0 where none is known; AP AppPages, Block 13 (D25-A)), a further step carrying it too; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
-| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address over the trust of the server ("The server's CA"); a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left; a step too old with `2fa_not_started` |
+| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address over the trust of the server ("The server's CA"); a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left, and `used: true` where the code is one this server took from the phone a moment ago ("The codes the server took"); a step too old with `2fa_not_started` |
 | `secondFactor(id, url)` | `true` or `false` | whether the user of the session the app holds for the server has a second factor (within version 10; D15-B): `GET /api/v1/me` with that session, which the page never sees; refused without a session held there |
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
@@ -721,6 +837,7 @@ the page sees only what follows.
 | `trusted_at` | when `trust` pinned `fp`, RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
 | `unrevoked` | the keys of the phone's left valid there whose id is known, each `{user, id}`, its user (a string) and its row at the server (a number), no secret, with `refused: true` where the server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A; absent in an older file, read as `false`, kept by a later note; the page shows no line for such an entry, D142-A, and the next sign-in asks about it, "The question about a refused key"): where Forget login or Forget all could not revoke one (the server not reached, the prompt dismissed, plain HTTP, the private ranges included, the key not opening, the revoke failing, or the server refusing the key's own revoke (`401`, D137-A), with no code), and where a login is forgotten that the phone no longer opens or whose certificate was trusted anew (Forget login of such a login too); never Remove's, whose server goes with them; the next session the app holds there for that user revokes them; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
 | `opening` | within version 10 (AP AppPages v1.2, Block 12; no new number, version 10 being unreleased): how a tap on the server would open it, the rule of `Opening.of`: `open` (the page, with the session held or at its card), `ask` (the fingerprint first, then the page), `login` (the kept login's key, for a session) or `trade` (the key, for a session owed a trade); the list's ⋯ draws the icon of Open as from it, which the page cannot work out from `login`, `ask` and `session`; read only, never kept; absent from an app before it; a tap makes two exceptions by the address it opens, which the page maps, its probe having chosen the address: over plain HTTP, the home network's included (D36-A, AP ServerTrust D26-A), a `login` opens the card with no prompt and a `trade` opens the page at once, and a login kept before binding (D155-C) opens the card |
+| `capabilities` | within version 12 (AP AppPages v1.4, Block 20, D32-A; no new number, version 12 being unreleased): what the session the app holds for the server may do, the `capabilities` array of the answer of the session's last check (`GET /api/v1/me`, which the check makes anyway: no request of its own), as names, in the server's order; read only, never kept; absent where the server holds no session or its session has not been checked since the app started (a session held from before is not asked for it), so that the page draws no server page for it; as old as the last check, and the server's own page decides on opening what the session may see; absent from an app before it |
 | `login_bound` | version 8 (D147-E): `true` where the kept login is bound to the phone, `false` for none or one kept before binding; with the server's probe (`key_proof` in its result) the connect page's Login section says "Bound to this phone", "Kept before binding: the next sign-in binds it" or "This server cannot bind the login" |
 | `clock_off` | version 8 (D161-C): present while the server's last check found the phone's time for it off after the one retry, the offset in seconds with the sign of the server's `offset` (positive: ahead); the Login section says it |
 | `unended` | the sessions of the phone's left valid there, each `{user, id, created_at}`, as `unrevoked`'s keys and when the session was made, as the server wrote it (contract version 5, AP MobileApp D70-A): where the app forgot one without the server ending it, the server not answering (Forget login, Forget all, Sign out, Sign out of all, a session `setToken` replaced), by the id and the user its last check found (`session`, `setToken`'s); one never checked is forgotten on the phone alone; never Remove's, which names them in its answer; the next session the app holds there for that user revokes them, where the user's list has the id as a session made at that time, so that an id a store rolled back gave another live session is not signed out (one whose time is not known never matches, and is dropped unasked), and never the token in use, nor a session whose sign-out is running in the app (D130-A); a session `setToken` replaces is noted from the moment it is replaced until it is ended, so that an app ended meanwhile leaves it recorded; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
@@ -736,6 +853,8 @@ the page sees only what follows.
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
+| `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
+| `app_min`, `features` | within version 12 (unreleased; AP AppPages v1.4, Block 22): `app_min` is the answer's `app_contract.min`, the lowest contract version the server's page works with, 0 for none (a server before the field, or one that gives no whole number above 0); `features` is the answer's `features` map, name to version, `{}` where it has none; both present for an `ok` answer alone, absent for any other answer and for a redirect that was not followed. They only show a message: the row says "Update the app" below `app_min`, and "This server is too old for this app" where a feature the app needs (its list begins empty) is missing from `features`; no step of the app follows them (see "A server's row", below) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -764,7 +883,9 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
-| `appLink(id, url)` | `{link, qr}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `null` without a session; the session never goes to the page |
+| `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
+| `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
+| `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
 
 ### The calls of a server's page
 
@@ -780,6 +901,8 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
 | `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
+| `codeTaken(code)` | `null` | version 12 (AP AppPages v1.4, Block 17, D31-D): the page tells that the server took this TOTP code from it, after a request the server answered without a refusal; six digits once white space is left out, anything else is ignored; kept for this server alone ("The codes the server took") |
+| `codeWasTaken(code)` | `true`, or `false` | whether the app has this code as one the server took less than 90 s ago, which the page asks after a refusal `2fa_wrong`, to say that the code was used; for this server alone |
 
 The page asks `token()` once, at its start, before it asks the server who is in;
 without a token, or with one the server refuses,
@@ -806,6 +929,47 @@ the app pinned what the user compared when the server was added, the
 certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
+
+### The links a server's page passes on
+
+A server's page is the server's own,
+so the app takes a link off it to Android only where it is the web,
+mail or a second factor's setup (AP AppPages v1.4, Block 19):
+`http`, `https`, `mailto` and `otpauth` (`Origins.externalScheme`);
+any other scheme (`javascript:`, `intent:`, `file:`) is dropped.
+An `otpauth:` link starts an `ACTION_VIEW` intent only for a tap,
+as the link that adds a server does (`Origins.handsOn`):
+never from a script alone or a redirect.
+Where no app on the phone takes it,
+the app's own toast `link_unhandled` says to enter the key shown on the page instead,
+and the page stays.
+
+### The codes the server took
+
+A one-time code of a second factor works once,
+and the server refuses a second use as it refuses a wrong code (`2fa_wrong`).
+To say that a refused code was used a moment ago, not wrong
+(AP AppPages v1.4, Block 17, F6, D31-D),
+the app keeps what the server took from this phone, in `TakenCodes`:
+
+- the six digits of a TOTP code the server answered without a refusal;
+  never a recovery code, never a code that was refused;
+- per server (the id the app opened, so that a server's page reaches its own
+  record alone), at most 16 codes, the oldest dropped;
+- for 90 s after the taking,
+  when no step of the server's window of three matches the code any more;
+- in memory alone: never in the server store, a file, a log or the page's
+  storage, and cleared when the bridge closes.
+
+On the connect page the record is the app's own:
+`proofSecond` records the code on success and,
+where the server refuses a code on the record with `2fa_wrong`,
+adds `used: true` to the refusal's `params`.
+A server's page, whose sign-in the WebView sends itself,
+calls `codeTaken` and `codeWasTaken`;
+for an app before them it keeps its own record in the page's memory,
+as a browser does.
+The calls come within contract version 12, which is unreleased: no new number.
 
 ### The events
 
@@ -975,7 +1139,8 @@ An unknown `type` is ignored by the page.
   **Not now**, Escape and Back change nothing,
   and the same address is not asked again for that server
   until the page loads again (kept in the page, not stored).
-  One sheet shows at a time, and none while another sheet shows;
+  One sheet shows at a time, and the move sheet none while another sheet is
+  asked, open or waiting ("One sheet at a time");
   a move that comes meanwhile is dropped,
   and asked at the server's next probe (a `network` event, ↻, a search).
   The move is saved onto the server as the list holds it after that probe,
@@ -1409,6 +1574,42 @@ address.
   name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
   ([server.md](server.md), "One name at home and away").
   The reverse proxy's is named by `MASSIMO_PROXY_LAN_ADDRESS` alone.
+- **A public address for a server found on the LAN.**
+  A server added from the LAN holds the box's address and its CA but no public
+  address, so that away from home it has no way and the box's addresses are not
+  learned.
+  Once the app holds a session there and the page has the server answering at an
+  `https://` address, the page asks the app for an offer (`remoteOffer`): the app
+  reads the link's `addresses` over the pinned route and offers the one
+  `https://` address of a public host: a DNS name or a public IP address, not an
+  IP address of a private, loopback, link-local or shared range (one of IPv6 that
+  holds an IPv4 address, as `::ffff:`, NAT64 and 6to4 do, is judged by it, and an
+  IPv4 octet with a leading zero is none), not a name of the home network:
+  `.local`, `.localhost`, `.lan`, `.home`, `.internal`, `.home.arpa`,
+  `.localdomain`, `.corp` or `.intranet`, or one without a dot; not any place the
+  server is reached at in the home network: its own LAN address, those it told of
+  before and those its link tells of now (`lan` and `proxy_lan`, the box's
+  configured names among them, which may be no reserved name); with no user,
+  query or fragment.
+  Where the server has a public address already (by link, QR code or by hand),
+  the link names no such address or **several**, or the user said No to it
+  before, there is no question and nothing is done; the user can still type an
+  address in the server's settings.
+  The question, in the move sheet, reads "Also use *host* when you are away from
+  home?" and names the host as the app dials it, with its name in its own letters
+  beside it where it is written in punycode; the address is not used before Yes.
+  Yes saves it as the server's remote address through the same checks as any
+  saved address and learns the box's addresses at home (`remoteAnswer`); No
+  keeps the address as declined with the server, as its origin, so that no other
+  path of the same host is offered; Escape and Back answer nothing, and the
+  question comes again when the page loads again.
+  An answer counts only for the address the app offered last for that server and
+  the node it had then: Yes writes the address only where the server still has no
+  remote address, as one change, and nothing is changed otherwise.
+  The question never queues behind or over another sheet or dialog, nor another
+  server's question; the server is asked at a later check.
+  Every way proves the box's key before it is used, so a wrong address cannot take
+  the server over.
 - **The end of a way.**
   Leaving the server's page ends it, as do removing the server and changing its
   addresses.
@@ -1594,6 +1795,10 @@ or once the app left the screen, the key is refused with `403 password_needed`,
 never `401` (AP KeyLife v1.3, D30-A).
 The app passes the refusal on in plain words, with its `code` and `params`;
 the connect page's Store login then asks for the password in its dialog,
+with the eye where the server's `/healthz` says so
+(`password_reveal` of the probe's answer of the address the password goes to,
+read at each opening, never stored, and none where no current answer says so;
+the field only shows or hides the eye, whatever its value, and loosens nothing),
 makes its proof (`proofStart`, `proofFinish`) and keeps again with it,
 which the key's request carries as `X-Massimo-Password-Proof`
 (AP MobileApp, D162-A),

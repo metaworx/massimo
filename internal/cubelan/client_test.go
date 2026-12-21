@@ -284,9 +284,9 @@ func TestClientWaitsForItsAddress(t *testing.T) {
 	c := New(Options{Dialer: dial})
 	evs := events(t, c)
 	go c.Run(ctx)
-	// No end to wait for: a client without an address waits silently.
-	// A dial it made meanwhile comes before the one to the address, so
-	// that the dials checked once connected hold it.
+	// Built by hand, not through Never: no end exists, a client without an
+	// address waits silently. A dial it made meanwhile comes before the one to
+	// the address, so that the dials checked once connected hold it.
 	time.Sleep(100 * time.Millisecond)
 	if c.Address() != "" {
 		t.Fatalf("an address without SetAddress: %q", c.Address())
@@ -466,6 +466,9 @@ func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	// that returned before the apply would find its reply missing.
 	c.beforeApply = func(m cube.Message) {
 		if m.Type == 'L' || m.Type == 'C' {
+			// Built by hand, not through Gate.Pass: the hook's pause stands in
+			// for a slow apply, and a stall of the runner only makes the test
+			// prove less, never fail.
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
@@ -544,6 +547,9 @@ func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 	if _, err := c.Send(ctx, del); err != nil {
 		t.Fatal(err)
 	}
+	// Built by hand, not through Scale: a lower bound against the fake's
+	// ReplyGap of 100 ms between the three A lines, so a slow runner can only
+	// make took longer.
 	if took := time.Since(start); took < 180*time.Millisecond {
 		t.Fatalf("Send of a t: for three devices returned after %s, before the Cube's third A", took)
 	}
@@ -634,16 +640,13 @@ func TestGreetingCLineAnsweringASend(t *testing.T) {
 		}
 	}()
 	// The re-read goes out mid-greeting and the Cube's first C answers it.
+	// The connection is open once the client has its pipe, its greeting not
+	// complete; the Send, which waits for its reply, is in a goroutine.
+	testkit.Eventually(t, "the connection to be open", c.isConnected, testkit.Every(time.Millisecond))
 	replied := make(chan error, 1)
 	go func() {
-		for {
-			_, err := c.Send(ctx, cube.Message{Type: 'c', Data: first.String()})
-			if !errors.Is(err, ErrNotConnected) {
-				replied <- err
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
+		_, err := c.Send(ctx, cube.Message{Type: 'c', Data: first.String()})
+		replied <- err
 	}()
 	r := cube.NewReader(server)
 	server.SetReadDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
@@ -757,30 +760,22 @@ func TestLostFromALossToTheNextGreeting(t *testing.T) {
 		t.Fatal("lost after the greeting")
 	}
 
-	var sawLost atomic.Bool
-	done := make(chan struct{})
-	sampled := make(chan struct{})
-	go func() {
-		defer close(sampled)
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			if c.Lost() {
-				sawLost.Store(true)
-			}
-			time.Sleep(100 * time.Microsecond)
+	// Lost is read all through the Reconnect, which ends the check: the
+	// Reconnect runs in a goroutine, and the test is where it reads.
+	reconnected := make(chan error, 1)
+	go func() { reconnected <- c.Reconnect(ctx) }()
+	var reconnectErr error
+	over := false
+	testkit.Never(t, "lost during a deliberate reconnect", c.Lost, func() bool {
+		select {
+		case reconnectErr = <-reconnected:
+			over = true
+		default:
 		}
-	}()
-	if err := c.Reconnect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	close(done)
-	<-sampled
-	if sawLost.Load() {
-		t.Error("lost during a deliberate reconnect")
+		return over
+	}, testkit.Every(100*time.Microsecond))
+	if reconnectErr != nil {
+		t.Fatal(reconnectErr)
 	}
 
 	// The reconnect's greeting, then the loss: the event follows Lost.
@@ -1675,6 +1670,10 @@ func TestAFailedReconnectIsALoss(t *testing.T) {
 	_, at := evs.Await(t, 0, "first greeting", kind(EventConnected))
 
 	refuse.Store(true)
+	// Built by hand, not through Scale: the Reconnect with every dial refused
+	// runs until this context ends, a window the product waits out; a slow
+	// runner fits fewer dials into it, and the AwaitN below waits for the
+	// two failed retries anyway.
 	rctx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if err := c.Reconnect(rctx); err == nil {
