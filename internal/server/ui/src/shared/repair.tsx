@@ -23,7 +23,9 @@ import { useId, useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
 import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
+import { Caption } from "./caption";
 import { TextField } from "./field";
+import { GroupTitle } from "./grouptitle";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
@@ -308,12 +310,11 @@ export function RepairBox({ scope }: { scope: string }) {
   if (!box) return null;
   return (
     <div class="panel repair-box needs-repair" role="group">
-      <div class="repair-head">
-        <h3 class="repair-title">{t("repair.title")}</h3>
+      <GroupTitle title={t("repair.title")} end={(
         <button type="button" class="repair-close" aria-label={t("repair.close")} onClick={() => toggleRepair(scope, box.kind, box.path)}>
           {t("action.close")}
         </button>
-      </div>
+      )} />
       {repairsOf(box).map((r) => <RepairItem key={r.key} box={box} r={r} item={box.items[r.key] || newItem()} />)}
     </div>
   );
@@ -333,7 +334,7 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   const naming = listing(r, p);
   return (
     <div class="repair-item" data-repair={r.key}>
-      <h4 class="repair-name">{t("repair." + r.key)}</h4>
+      <Caption title={t("repair." + r.key)} group cls="repair-name" />
       <p class="muted small repair-help">{t("repair." + r.key + "Help")}</p>
       <ResultLine res={item.result} cls="repair-result" />
       {r.direct && (

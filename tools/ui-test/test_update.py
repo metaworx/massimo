@@ -214,7 +214,7 @@ def test_last_updates(page):
     }""")
     assert texts == expect, "the lines: %r, not %r" % (texts, expect)
     assert "v0.0.3 (devel)" in texts[0] and "v0.0.2 (alpha)" in texts[1], "the channel in brackets: %r" % texts
-    assert page.locator("#update-history h4").is_visible(), "the heading"
+    assert page.locator("#update-history h4.group-title").is_visible(), "the heading"
 
     page.unroute("**/api/v1/update*")
     safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(

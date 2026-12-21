@@ -291,10 +291,10 @@ export function House() {
   return (
     <>
       <header class="tile-head">
-        <h2 class="house-title" title={whole} aria-label={whole}>
+        <h3 class="house-title" title={whole} aria-label={whole}>
           {state.apt ? <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" /> : <CubeIcon />}
           <span class="house-name">{name}</span>
-        </h2>
+        </h3>
       </header>
       <div class="house-modes">
         <span class="muted">{t("house.mode")}</span>

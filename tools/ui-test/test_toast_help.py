@@ -26,7 +26,7 @@ import re
 import pytest
 
 from conftest import HEIGHT
-from helpers import (TOAST, ax_name, axe_results, click_in, has_focus, motion, page_text, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay,
+from helpers import (TOAST, ax_name, axe_results, click_in, has_focus, heading_levels, motion, page_text, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay,
                      toast_unguarded, toasts_placed, wait_until)
 
 BAR = "#toasts .toast-bar"
@@ -654,6 +654,23 @@ def pile_in(page, theme):
     assert toast_unguarded(page) and page.locator(BAR).is_visible(), "the cards went into the pile, whose bar shows"
     opened(page)
     page.mouse.move(0, 0)
+
+
+def test_the_help_has_its_title_an_h3_and_six_captions_of_the_one_look(column):
+    """The box is a dialog with a title of its own, an h3 (a dialog keeps its title, AP UiCleanup, Block 8), and its six sections are captions,
+    h4 of the class caption, with the look every caption has (0.9 rem, weight 600, no line): its headings are walked apart from the page's and no
+    level is skipped in either."""
+    page = column
+    with_bar(page)
+    opened(page)
+    seen, wrong = heading_levels(page, "the help of the messages")
+    assert not wrong, "the headers' levels:\n" + "\n".join(wrong)
+    title = [h for h in seen if h["kind"] == "dialog"]
+    assert [(h["tag"], h["text"]) for h in title] == [("h3", page_text(page, "toast.help.title"))], f"the box's own title, an h3: {title}"
+    captions = [h for h in seen if h["kind"] == "caption"]
+    keys = ("toast.help.kinds", "toast.help.stay", "toast.help.do", "toast.help.line", "toast.help.pile", "toast.help.buttons")
+    assert [h["text"] for h in captions] == [page_text(page, k) for k in keys], f"the six sections, in order: {captions}"
+    assert {(h["tag"], h["look"]) for h in captions} == {("h4", ("14.4px", "600", "0px"))}, f"h4 of the caption's look: {captions}"
 
 
 @pytest.mark.parametrize("theme", ("light", "dark"))

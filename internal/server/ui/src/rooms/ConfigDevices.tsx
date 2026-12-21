@@ -22,6 +22,7 @@
 import { useEffect } from "preact/hooks";
 import type { Device } from "../api";
 import { Notice } from "../shared/badge";
+import { Caption } from "../shared/caption";
 import { DeviceIds } from "../shared/device";
 import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, numberNorm, useDraft, type Draft } from "../shared/field";
 import { hasChanges } from "../shared/forms";
@@ -112,7 +113,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <h4>{t("cfg.radiators")}</h4>
+      <Caption title={t("cfg.radiators")} />
       <NumberRows room={room} drafts={drafts} rows={[
         { f: "boost_minutes", label: "cfg.boostMinutes", help: "boostMinutes", min: 0, max: 60, step: 5, unit: "unit.minutes" },
         { f: "boost_valve_pct", label: "cfg.boostValve", help: "boostValve", min: 0, max: 100, step: 5, unit: "%" },
@@ -268,7 +269,7 @@ export function ConfigDevices({ room, cs }: { room: PageRoom; cs: ConfigState })
   return (
     <div>
       {(room.devices.some(isThermostat) || hasChanges(cfgFormKey(roomScope(room), room.id, "valves"))) && <Valves room={room} cs={cs} />}
-      <h4>{t("cfg.devices")}</h4>
+      <Caption title={t("cfg.devices")} />
       {room.devices.length === 0 && <p class="muted">{t("room.noDevices")}</p>}
       {room.devices.map((d) => <DeviceForm key={d.rf_address} room={room} cs={cs} d={d} />)}
     </div>

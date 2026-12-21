@@ -6676,7 +6676,10 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out,
+        user with audit alone: login (with second where a second step was
+        answered: code, recovery, setup or skip), login_pending (a sign-in
+        that waits for its second step: user, remote and step, code,
+        setup_code, setup or password), login_failed, locked_out,
         second_factor_reset (a second factor reset, at warn: user, and by
         with remote, or via cli), and the settled line of a failed sign-in
         or a reset;

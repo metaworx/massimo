@@ -545,6 +545,9 @@ type signIn struct {
 	// reads none again, as scoped says.
 	scope  *store.Scope
 	scoped bool
+	// second is how the factor passed after a second step (code, recovery,
+	// setup or skip), for the line of the log; "" for none.
+	second string
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
@@ -720,7 +723,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if in.attempt != nil {
 		s.cleared(ctx, in.attempt)
 	}
-	s.logSignIn("login", u.Name, u.ID, ip)
+	s.logSignInWith("login", u.Name, u.ID, ip, "", in.second)
 	labelsOf(ctx).refreshLanguage(u.ID) // the role is named in the signed-in user's language
 	// The scope of the user as the request's principal would carry it, read
 	// once for the answer (meBase takes it from the principal).

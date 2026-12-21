@@ -128,6 +128,9 @@ type pendingSecond struct {
 	// sign-in, which the session it gives then counts as fresh
 	// (second_fresh.go).
 	factorCode bool
+	// passedBy is how the user's factor passed in this sign-in, once it
+	// did: code or recovery; "" before.
+	passedBy string
 	// tries counts the wrong codes. It, asks, setup, code, password,
 	// keepCodes, factorCode and login.locked change under Server.factorMu
 	// alone.
@@ -214,7 +217,25 @@ func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User,
 	if !ok {
 		return "", passwordBusy(store.ErrBusy)
 	}
+	// A proof of the password is no sign-in. A move from one step of a
+	// sign-in to the next is no second line: the step is held once.
+	if p.login.purpose != purposeProof {
+		s.logSignInWith("login_pending", u.Name, u.ID, p.login.ip, p.asks.word(), "")
+	}
 	return id, nil
+}
+
+// word is what the step asks, as the log's login_pending names it.
+func (a stepAsks) word() string {
+	switch a {
+	case asksOneTimeCode:
+		return "setup_code"
+	case asksSetup:
+		return "setup"
+	case asksPassword:
+		return "password"
+	}
+	return "code"
 }
 
 // countFailure counts a failed sign-in against a name and an address, and
@@ -287,6 +308,10 @@ type secondPassed struct {
 	// made, where not nil, is the session the store made with the end of a
 	// step that sets a factor up.
 	made *store.CodeSignedIn
+	// second is how the factor passed: code, recovery, setup or skip; ""
+	// where the sign-in ends with no factor (a one-time code in place of
+	// the password).
+	second string
 }
 
 // loginSecond handles POST /api/v1/login/second: the right code of a
@@ -312,7 +337,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	p, u := passed.p, passed.u
-	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode}
+	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
 	if passed.made != nil {
 		in.extra = map[string]any{}
@@ -432,8 +457,10 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		s.tried(req.Pending, p, s.wrongCode(ctx, u, ip, failures))
 		return none, refuse(http.StatusUnauthorized, code2FAWrong, secondTries-p.tries)
 	}
+	p.passedBy = "code"
 	if recovery != "" {
 		s.recoveryUsed(ctx, u, ip)
+		p.passedBy = "recovery"
 	}
 	p.factorCode = true
 	if p.byCode {
@@ -442,7 +469,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return secondPassed{next: passwordStep(req.Pending, p)}, nil
 	}
 	s.logins.endSecond(req.Pending)
-	return secondPassed{p: p, u: u}, nil
+	return secondPassed{p: p, u: u, second: p.passedBy}, nil
 }
 
 // tried counts a wrong code against the pending step p of the identifier

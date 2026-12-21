@@ -9010,7 +9010,13 @@ A room setpoint's warning, its re-send's included, is settled by a later
 `resend_confirmed` of the same room,
 and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/settle).
 The server's sign-ins, source `server`, only on the pages and streams of a
-user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
+user with `audit`: `login` (`user`, `remote`, and `second` where a second step
+was answered: how the factor passed, `code`, `recovery`, `setup` or `skip`),
+`login_pending` (`user`, `remote`, `step`: what a sign-in that waits for its
+second step asks, `code`, `setup_code`, `setup` or `password`; one line for the
+sign-in, written when the step is held, none for a proof of the password and
+none for the move from one step to the next; at `info`, no alert, and it counts
+nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor

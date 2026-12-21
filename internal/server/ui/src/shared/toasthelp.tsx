@@ -34,6 +34,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { type ComponentChildren, createRef } from "preact";
 import { useLayoutEffect } from "preact/hooks";
+import { Caption } from "./caption";
 import { Float } from "./float";
 import { HelpButton } from "./help";
 import { Icon } from "./icon";
@@ -234,7 +235,7 @@ export function HelpBox() {
       role="dialog" labelledBy={titleId} cls={covers ? "toast-help whole" : "toast-help"} foot={own}>
       <h3 id={titleId}>{t("toast.help.title")}</h3>
 
-      <h4>{t("toast.help.kinds")}</h4>
+      <Caption title={t("toast.help.kinds")} />
       <ul>
         {TOAST_KINDS.map((k) => (
           <Row key={k} kind={k} sample={<ToastSign kind={k} />}>{words("toast.help.kind." + k)}</Row>
@@ -242,7 +243,7 @@ export function HelpBox() {
       </ul>
       <p>{t("toast.help.kindsNote")}</p>
 
-      <h4>{t("toast.help.stay")}</h4>
+      <Caption title={t("toast.help.stay")} />
       {stays ? (
         <>
           <p>{t("toast.help.stayClosed.first")}</p>
@@ -255,7 +256,7 @@ export function HelpBox() {
         </>
       )}
 
-      <h4>{t("toast.help.do")}</h4>
+      <Caption title={t("toast.help.do")} />
       <ul>
         <Row sample={<Line how="idle" />}>{words("toast.help.do.read", { hold: secs(HOLD_MOST_MS), press: secs(PRESS_MS) })}</Row>
         <Row sample={<BarIcon symbol="icon-basket-open" />}>{words("toast.help.do.open")}</Row>
@@ -265,7 +266,7 @@ export function HelpBox() {
       </ul>
       <p>{t("toast.help.do.guard", { guard: secs(GUARD_MS) })}</p>
 
-      <h4>{t("toast.help.line")}</h4>
+      <Caption title={t("toast.help.line")} />
       <ul>
         <Row sample={<Line how="gone" />}>{words("toast.help.line.solid")}</Row>
         <Row sample={<Line how="moves" />}>{words("toast.help.line.dashed")}</Row>
@@ -274,7 +275,7 @@ export function HelpBox() {
       {less ? <p>{t("toast.help.line.less")}</p> : null}
       <p>{t("toast.help.line.stands")}</p>
 
-      <h4>{t("toast.help.pile")}</h4>
+      <Caption title={t("toast.help.pile")} />
       <Pile />
       <ul>
         <Row>{t("toast.help.pile.bar", { frames: EDGES })}</Row>
@@ -284,7 +285,7 @@ export function HelpBox() {
         <Row>{t("toast.help.pile.turns", { round: secs(ROUND_MS) })}</Row>
       </ul>
 
-      <h4>{t("toast.help.buttons")}</h4>
+      <Caption title={t("toast.help.buttons")} />
       <ul>
         {BUTTONS.map(([name, symbol, key]) => (
           <Row key={name} sample={symbol}>{t(key)}</Row>
