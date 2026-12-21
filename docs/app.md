@@ -335,7 +335,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
-  the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
+  the fingerprint sheet, as its Cancel does, the move sheet and the link sheet
+  before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
   staying (D3-A), and a box held, its Yes being sent or a one-time code shown

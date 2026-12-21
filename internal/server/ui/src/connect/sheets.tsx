@@ -29,7 +29,7 @@ import { syncBack } from "./back";
 class Sheet<T> {
   /** What the sheet shows, the last asked even after it closes. */
   data: Signal<T | null> = signal(null);
-  /** Whether it is asked: the dialog is open as this is true, closed as it is false. */
+  /** Whether it is asked: true from the ask, before the part opens the dialog; false from the dialog's close event (closed()). */
   shown: Signal<boolean> = signal(false);
   /** The sheet's dialog, once drawn. */
   box: HTMLDialogElement | null = null;
@@ -128,7 +128,7 @@ export function closeSheet(): boolean {
 
 /**
  * Box is a sheet's modal dialog: opened in the drawing that shows it, focus on focus's element, the app told what is
- * open; closed as shown goes false. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
+ * open, as shown goes true. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
  */
 function Box<T>({ sheet, id, label, described, cls, focus, children }: {
   sheet: Sheet<T>;
@@ -148,8 +148,6 @@ function Box<T>({ sheet, id, label, described, cls, focus, children }: {
       el.showModal();
       focus.current?.focus();
       syncBack(); // Back closes the sheet as its Cancel does (closeSheet)
-    } else if (!shown && el.open) {
-      el.close();
     }
   }, [shown]);
   return (

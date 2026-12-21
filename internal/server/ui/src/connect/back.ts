@@ -32,7 +32,7 @@ function boxes(): number {
 }
 
 // anyOpen reports whether anything is open that Back closes: a box (the ☰
-// is one), a dialog (the fingerprint sheet, the move sheet; the password's is
+// is one), a dialog (the fingerprint, move and link sheets; the password's is
 // a box of the shared parts), a panel, the settings' question among them, a
 // page other than the first.
 function anyOpen(): boolean {
@@ -63,8 +63,8 @@ export function onBack() {
 }
 
 // closeTop closes what Back closes, the topmost first: the fingerprint
-// sheet, as its Cancel does (askTrust resolves false) and the move sheet as
-// its Not now does; then a floating box, among them the password's dialog
+// sheet, as its Cancel does (askTrust resolves false), the move sheet as
+// its Not now does and the link sheet as its Cancel does; then a floating box, among them the password's dialog
 // and the ☰, as Escape closes it (MassimoParts.closeTop; askPassword
 // resolves null), the focus going back to the button where it was in the box
 // or on the button, a held one staying, before the panel under it (D3-A,
