@@ -288,6 +288,14 @@ since the browser's TLS greeting (SNI) still says that name.
 Any other in the home network in front of the box's own address
 belongs in `-trusted-proxies`,
 or the box cannot tell its requests from a browser's at home.
+A proxy that ends TLS and forwards over HTTPS adds no forwarding header either
+where it is left as it is
+(nginx with `proxy_pass https://…` and no `proxy_set_header`):
+the box sees the proxy's own address as the peer,
+so a client of that proxy anywhere on the internet passes for one at home
+and the check is defeated;
+have the proxy pass `X-Forwarded-For` and name it in `-trusted-proxies`,
+of which either alone makes the box refuse the exchange.
 Where the box runs in a container,
 Docker's or Podman's port publishing can rewrite a connection's source
 address to one of the container's network, which the box does not detect:

@@ -2603,6 +2603,12 @@ The order is what makes a stop half-way harmless:
    and such a build makes itself another;
    `identity.key.new` becomes `identity.key`.
 
+A phone follows the new key by the statement of the kind `ca` only where it
+pins the old CA key: Server info shows that CA key's fingerprint.
+A phone that holds only a key it learned at the server's public address
+follows no statement, and must remove the server and add it again
+(docs/server.md, "A stolen key"; docs/app.md, "A learned key only narrows").
+
 A store opened for writing that finds `identity.key.new` settles it before it
 reads the key file: where the record names its key,
 step 3 is done again, each part without effect the second time;
