@@ -2858,7 +2858,7 @@ massimo-week-program { display: contents; }
 .server-tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn-mark); box-shadow: 0 0 0 2px var(--card); }
 .server-cert .cert-address { margin: 0 0 10px; }
 /* Info's two parts, Server and Certificate, each under its heading
-   (settings.ts settingsPanel, ui/src/connect/connection.tsx, AP MobileApp v1.7, D163-A) */
+   (ui/src/connect/infosection.tsx, AP MobileApp v1.7, D163-A) */
 .server-info-head { margin: 0 0 8px; }
 /* one name column for Server's list and Certificate's, so that their values start alike */
 @media (min-width: 481px) {

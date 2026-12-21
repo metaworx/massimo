@@ -36,7 +36,7 @@ export function seenProbe(s: Server): Probe {
 // draws Info's rows: each a name and a value, its class on the value, the
 // value monospaced with mono, or with fingerprint the certificate's
 // fingerprint, which copies itself.
-export function infoFacts(rows: InfoFact[]): HTMLElement {
+function infoFacts(rows: InfoFact[]): HTMLElement {
   const host = document.createElement("div");
   window.MassimoParts.facts(host, rows);
   return host;
