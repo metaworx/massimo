@@ -40,9 +40,9 @@
  * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
  * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
  *
- * What the bundle holds of the parts: the floating box and its confirmation, Info's facts in the shared list, and no
+ * What the bundle holds of the parts: the floating box and its confirmation, the link's body as the shared list of facts, and no
  * region of the web page. The modules reach them as window.MassimoParts.confirm and window.MassimoParts.facts (docs/app.md,
- * "A confirmation on the connect page", and the Info bullet of a server's settings), and the boxes open as
+ * "A confirmation on the connect page", and the Info bullet of a server's settings, where the link's body is drawn), and the boxes open as
  * MassimoParts.open (their count), closeTop and watch, which Back reads (docs/app.md, "Back"), MassimoParts.takeOn,
  * the form of the take-on of another server, the shared TypedConfirm (AP AppPages v1.1, Block 7; docs/app.md), the
  * list's row of page links as MassimoParts.pageLinks (Block 11), a server's settings panel, its tabs, Connection's form,
@@ -246,7 +246,7 @@ function mountPageLinks(box: HTMLElement, onPick: (view: string) => void): Links
   return { show: (current, settings) => { state.value = { current, settings }; } };
 }
 
-/** facts draws Info's facts into the element host of the page (a list of KvList, as the Info part's, infosection.tsx), again in place at each call. */
+/** facts draws the link's body (askAppLink of info.ts) into the element host of the page, a list of KvList as the Info part's (infosection.tsx), again in place at each call. */
 function facts(host: HTMLElement, rows: InfoFact[]): void {
   render(<KvList facts={factList(rows)} />, host);
 }

@@ -547,8 +547,10 @@ the questions are asked from.
 draws a server's settings panel into `host`, the panel's element
 (`div.panel.server-panel`, which the page makes with its focus and its
 `aria-label`), and gives the handle of Connection's form (`conn.form`).
-The panel is one part, drawn from the page's model (`servers`, `probes`),
-so that it follows the server as it changes:
+The panel is one part, drawn from the page's model (`servers`, `probes`) at the
+moments the hand-drawn panel was drawn, those of `fillFacts` (`conn.drawn`,
+`drawn.ts`), not as the model changes; a server that is gone from the list
+leaves the panel as the last of those moments drew it:
 
 - **the head**, `.server-panel-head`, with the server's name
   (`.server-panel-title`) and the labelled ✕ (`.server-close`), which closes the
@@ -590,8 +592,8 @@ across a probe.
 The Login section is a part too (AP AppPages v2.1, Block 26;
 `ui/src/connect/loginsection.tsx`), which the panel part draws into the
 section's `.server-facts`; it is drawn from the page's model (`servers`,
-`probes`, `can`), so that it follows the server as it changes, with the same
-classes and texts: `.server-session` and Sign out, `.server-login-kept` and
+`probes`, `can`) at `fillFacts`' moments, with the same classes and texts:
+`.server-session` and Sign out, `.server-login-kept` and
 Forget login, Store login, the clock note, `.server-key-left` with
 `.server-key-show`, `.server-session-left`; the section's line `.server-msg`
 is the part's, written by `showResult` and let go of with the panel.

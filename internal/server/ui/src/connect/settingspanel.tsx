@@ -69,7 +69,7 @@ export function nextSection(): number {
 function TakeOn({ node, take, at }: { node: string; take: PanelOptions["take"]; at: number }) {
   const host = useRef<HTMLDivElement>(null);
   const [n] = useState(nextSection);
-  // told again at each moment the panel is drawn at (at), as fillTakeOn did, a new onTake each time so that the part is drawn again
+  // told again at each moment the panel is drawn at (at), as fillTakeOn did, the same call each time (a fresh onTake closes over nothing that changes); what is typed stays while the node does
   // biome-ignore lint/correctness/useExhaustiveDependencies: at is the moment, not a value the call reads
   useLayoutEffect(() => {
     window.MassimoParts.takeOn(host.current!, { n, node, onTake: (typed, taken) => take(typed, taken) });

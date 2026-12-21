@@ -150,7 +150,7 @@ interface Lines {
   live: Live;
 }
 
-/** Content is the section's lines, remounted by its key (LoginSection), updated in place otherwise. */
+/** Content is the section's lines, a view kept for its key (LoginSection): only the buttons of Act follow what the data holds now (live), in place. */
 function Content({ o, s, v, live }: { o: LoginOptions; s: Server; v: Lines; live: Signal<Live> }) {
   const { down, clock, bind, id, stores, none, left, unended } = v;
   return (

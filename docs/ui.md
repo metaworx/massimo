@@ -5173,7 +5173,11 @@ the script `connect.js` there; every function kept its name, body and calls):
 `conn`'s data fields are signals underneath since Block 24, made by `shared/adopt.ts`'
 `adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
 web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
-`addresses.ts`, `probe.ts`, `move.ts`, `list.ts` (the list's logic; its drawing is
+`addresses.ts`, `probe.ts`, `move.ts`,
+`drawn.ts` (the moments a server's panel is drawn at:
+`fillFacts` writes `conn.drawn` through `drawnWrite`,
+and the panel's parts follow it with `useDrawn`),
+`list.ts` (the list's logic; its drawing is
 the part `serverlist.tsx`) and `open.ts`, `settings.ts`
 (a server's settings: opening, closing, saving, the take-on; its panel is the part
 `settingspanel.tsx`), `login.ts` (its Login
@@ -5201,9 +5205,9 @@ dialog's own `close` event (Escape, Back: false), which also tells the app what 
 (`syncBack`); `back.ts` reads `sheetOpen` and closes the sheet with `closeSheet`.
 The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
 A server's Login section is a part since AP AppPages v2.1, Block 26
-(`loginsection.tsx`), drawn from `conn`'s signals (`servers`, `probes`, `can`),
-so that the section follows the data in place, the focus and the elements
-staying, and no module draws it again (`fillFacts` no longer does).
+(`loginsection.tsx`), drawn from `conn`'s data (`servers`, `probes`, `can`) at the
+moments `fillFacts` writes (`conn.drawn`, `drawn.ts`), the data read untracked,
+with the elements and the focus staying where `fillLogin` kept them.
 Its ids, classes, texts and order are those `fillLogin` drew: `.server-session`
 with Sign out, `.server-login-kept` with Forget login and the bound, unbound
 or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
@@ -5214,7 +5218,7 @@ sets only whether it is off and its title.
 A server's settings panel is one part since Block 27 (`settingspanel.tsx`,
 `MassimoParts.settingsPanel`): its head, the tabs and Connection's form
 (`connection.tsx`), the Login section and Info (`infosection.tsx`),
-drawn from `conn`'s signals into the element `settings.ts` makes
+drawn from `conn`'s data at the same moments (`drawn.ts`) into the element `settings.ts` makes
 (`settingsPanel`), which gives the handle of Connection's form (`conn.form`);
 `destroy` takes the whole panel off, the Login section's line let go of with it.
 Where the hand-drawn code drew an element anew the part does,
@@ -5243,13 +5247,13 @@ The rows are drawn in the order they were made in and placed in the order of the
 by the steps the hand-drawn list took (each after the one before it, a row in its place
 not touched, a new row last until it is placed),
 so that the focus is lost where a row is moved, and only there, as it was.
+Rows that go in one drawing are taken before it, in the page's order, each with its head's
+hand-over made while the rows beside it still stand, as the hand-drawn loop took them
+(the unmount that follows finds them gone).
 The open settings panel is no child of the part:
 `settle` (`list.ts`) puts its element at its row's end and takes it from any other row
 as the row is drawn, and calls `fillFacts` there, as it did.
 `<template id="tpl-server">` is gone from `connect.html`.
-Rows that go in one drawing are taken before it, in the page's order, each with its head's
-hand-over made while the rows beside it still stand, as the hand-drawn loop took them
-(the unmount that follows finds them gone).
 The cards of the page are parts since Block 29 (`cards.ts`): the Add card
 (`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
 App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`).
