@@ -22,6 +22,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { mounter } from "../shared/region";
 import type { ServerHeadActions, ServerHeadHandle, ServerHeadState } from "./serverhead";
 import { rowMenus } from "./list";
+import { $ } from "./state";
 import type { Server } from "./types";
 
 /** What the list draws a row from: the server and what its head holds for it now. */
@@ -109,8 +110,20 @@ export function mountList(): boolean {
   return mount();
 }
 
-/** drawList draws the rows, in the order given, now. */
+/**
+ * drawList draws the rows, in the order given, now. The rows that went are taken first, in the page's order, each with its head's
+ * hand-over made while it and the rows beside it still stand, as the hand-drawn loop took them (Preact would unmount them in the
+ * order they were made, which hands the focus on from other neighbours where several go at once); the unmount that follows finds
+ * the head emptied already and does nothing (the head's second destroy renders null into an empty host, and its hand-over finds
+ * its row gone).
+ */
 export function drawList(rows: ListRow[], acts: ListActs) {
-  const box = document.getElementById("server-list")!;
+  const box = $("server-list");
+  const kept = new Set(rows.map((r) => r.s.id));
+  for (const li of [...box.children] as HTMLElement[]) {
+    if (kept.has(li.dataset.id!)) continue;
+    rowMenus.get(li)?.destroy();
+    li.remove();
+  }
   render(<ServerList box={box} rows={rows} acts={acts} />, box);
 }

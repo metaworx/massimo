@@ -410,7 +410,7 @@ func TestUIPage(t *testing.T) {
 	if n < 30 {
 		t.Fatalf("only %d lookups found in the scripts", n)
 	}
-	// 12 lookups and 5 mounts at the last count (#sheets, #server-list, #add, #app-card, #core-card).
+	// 13 lookups and 5 mounts at the last count (#sheets, #server-list, #add, #app-card, #core-card).
 	if fromSources < 15 {
 		t.Fatalf("only %d lookups and mounts found in the page's modules, which are most of what it looks up", fromSources)
 	}

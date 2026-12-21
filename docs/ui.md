@@ -5247,6 +5247,9 @@ The open settings panel is no child of the part:
 `settle` (`list.ts`) puts its element at its row's end and takes it from any other row
 as the row is drawn, and calls `fillFacts` there, as it did.
 `<template id="tpl-server">` is gone from `connect.html`.
+Rows that go in one drawing are taken before it, in the page's order, each with its head's
+hand-over made while the rows beside it still stand, as the hand-drawn loop took them
+(the unmount that follows finds them gone).
 The cards of the page are parts since Block 29 (`cards.ts`): the Add card
 (`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
 App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`).
