@@ -125,7 +125,7 @@
   "err.address_not_permitted": "the server is not permitted to use the address {address} ({detail})",
   "err.address_port_missing": "the address {address} names no port: write host:port ({detail})",
   "err.address_too_many_colons": "the address {address} has too many colons: an IPv6 address goes in brackets, as in [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "the failed sign-in of line {line} is not yours to settle",
+  "err.alert_settle_forbidden": "the alert of line {line} is not yours to settle",
   "err.alert_settled_otherwise": "the line {line} ({kind}) settles by itself once what it says is over, not by hand",
   "err.alert_unknown": "the line {line} is no open alert: it may be settled already",
   "err.apartment_key_taken": "an apartment with the key {key} exists already",

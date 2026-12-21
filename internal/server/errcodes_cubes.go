@@ -150,5 +150,5 @@ var (
 var (
 	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
 	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
-	codeAlertSettleForbidden  = errorCode("alert_settle_forbidden", "the failed sign-in of line %d is not yours to settle", "line")
+	codeAlertSettleForbidden  = errorCode("alert_settle_forbidden", "the alert of line %d is not yours to settle", "line")
 )

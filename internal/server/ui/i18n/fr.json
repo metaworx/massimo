@@ -127,7 +127,7 @@
   "err.address_not_permitted": "le serveur n'a pas le droit d'utiliser l'adresse {address} ({detail})",
   "err.address_port_missing": "l'adresse {address} n'indique aucun port : écrivez hôte:port ({detail})",
   "err.address_too_many_colons": "l'adresse {address} contient trop de deux-points : une adresse IPv6 se met entre crochets, comme dans [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "vous ne pouvez pas régler la connexion échouée de la ligne {line}",
+  "err.alert_settle_forbidden": "vous ne pouvez pas régler l'alerte de la ligne {line}",
   "err.alert_settled_otherwise": "la ligne {line} ({kind}) se règle d'elle-même dès que ce qu'elle signale est terminé, pas à la main",
   "err.alert_unknown": "la ligne {line} n'est pas une alerte ouverte : elle est peut-être déjà réglée",
   "err.apartment_key_taken": "un logement avec la clé {key} existe déjà",

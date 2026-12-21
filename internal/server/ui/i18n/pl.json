@@ -132,7 +132,7 @@
   "err.address_not_permitted": "serwer nie ma prawa używać adresu {address} ({detail})",
   "err.address_port_missing": "adres {address} nie podaje portu: wpisz host:port ({detail})",
   "err.address_too_many_colons": "adres {address} ma za dużo dwukropków: adres IPv6 pisze się w nawiasach kwadratowych, jak w [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "nie możesz rozstrzygnąć nieudanego logowania z wiersza {line}",
+  "err.alert_settle_forbidden": "nie możesz rozstrzygnąć alertu z wiersza {line}",
   "err.alert_settled_otherwise": "wiersz {line} ({kind}) rozstrzyga się sam, gdy minie to, co zgłasza, nie ręcznie",
   "err.alert_unknown": "wiersz {line} nie jest otwartym alertem: może został już rozstrzygnięty",
   "err.apartment_key_taken": "apartament z kluczem {key} już istnieje",

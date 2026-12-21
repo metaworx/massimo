@@ -674,10 +674,10 @@ The page never offers it the list of all apartments: it is shown its own.
   error text of the house, and no one's name but the guest's own and that of
   the users it made: who else acted is left out.
   The alerts of the log follow the same window.
-  A guest may settle, besides its own failed sign-ins and those of the users it
-  made, an alert of its rooms that a person settles, such as a failed command or
-  an unconfirmed write: it is then settled for everyone, the house's own view
-  included.
+  A guest settles its own failed sign-ins and those of the users it made.
+  It sees the other alerts of its rooms, such as a failed command or
+  an unconfirmed write, but cannot settle them:
+  they are the house's to settle.
 - **When a stay ends.**
   At the end (or start) of a stay the page reads who is signed in again by itself,
   without a reload.

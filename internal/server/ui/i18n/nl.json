@@ -126,7 +126,7 @@
   "err.address_not_permitted": "de server mag het adres {address} niet gebruiken ({detail})",
   "err.address_port_missing": "het adres {address} noemt geen poort: schrijf host:poort ({detail})",
   "err.address_too_many_colons": "het adres {address} heeft te veel dubbele punten: een IPv6-adres staat tussen vierkante haken, zoals in [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "de mislukte aanmelding van regel {line} mag je niet afhandelen",
+  "err.alert_settle_forbidden": "de waarschuwing van regel {line} mag je niet afhandelen",
   "err.alert_settled_otherwise": "de regel {line} ({kind}) wordt vanzelf afgehandeld zodra voorbij is wat hij meldt, niet met de hand",
   "err.alert_unknown": "de regel {line} is geen open waarschuwing: misschien is hij al afgehandeld",
   "err.apartment_key_taken": "er bestaat al een appartement met de sleutel {key}",

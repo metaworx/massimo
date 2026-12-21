@@ -505,6 +505,8 @@ type alertView struct {
 	Kind       string         `json:"kind"`
 	Level      string         `json:"level"`
 	CubeSerial string         `json:"cube_serial"`
+	Device     string         `json:"device"`
+	Flag       string         `json:"flag"`
 	Seen       *bool          `json:"seen"`
 	Settle     *bool          `json:"settle"`
 	Line       map[string]any `json:"line"`

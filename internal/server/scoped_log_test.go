@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
@@ -172,9 +174,10 @@ func TestScopedLogMembershipInAdvance(t *testing.T) {
 }
 
 // Alerts of the house in the windows: a warning of a room of casa written in
-// gina's stay is hers to see, with its line and no S/N, and a person's to
-// settle; one of the gap, of another apartment's room and of a Cube without a
-// room is as unknown to her as an id no alert has.
+// gina's stay is hers to see, with its line and no S/N, but the house's to
+// settle, not hers (403; AP Apartments v1.5, Block 12, D66-A); one of the gap,
+// of another apartment's room and of a Cube without a room is as unknown to
+// her as an id no alert has.
 func TestScopedAlertsAndSettleFollowTheWindow(t *testing.T) {
 	t.Parallel()
 	v, clock, gina, key := scopedStreamRig(t)
@@ -196,8 +199,8 @@ func TestScopedAlertsAndSettleFollowTheWindow(t *testing.T) {
 		if a.CubeSerial != "" || a.Line["cube_serial"] != nil {
 			t.Errorf("an alert with the Cube's S/N: %+v", a)
 		}
-		if a.Settle == nil || !*a.Settle {
-			t.Errorf("alert %d is not hers to settle: %+v", a.ID, a)
+		if a.Settle != nil && *a.Settle {
+			t.Errorf("alert %d of the house is listed to settle: %+v", a.ID, a)
 		}
 	}
 	unknown, _ := settleAlertBody(t, v.ts, key, 999999999)
@@ -208,13 +211,26 @@ func TestScopedAlertsAndSettleFollowTheWindow(t *testing.T) {
 			t.Errorf("gina settles %s alert: %d %s %s", what, status, code, body)
 		}
 	}
-	if status, code := settleAlert(t, v.ts, key, inStay); status != 200 {
-		t.Fatalf("gina settles the alert of her stay: %d %s", status, code)
+	// listed to her, so a 403 and not a 404; the alert stays open for her and
+	// for the owner (D66-A)
+	for _, id := range []int64{inStay, earlier} {
+		if status, code := settleAlert(t, v.ts, key, id); status != 403 || code != "alert_settle_forbidden" {
+			t.Errorf("gina settles the house's alert %d: %d %s, want 403 alert_settle_forbidden", id, status, code)
+		}
+	}
+	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{earlier, inStay}) {
+		t.Errorf("gina's alerts after her refused settle: %v", got)
+	}
+	if got := alertIDs(mustAlerts(t, v.ts, "secret")); !slices.Contains(got, inStay) {
+		t.Errorf("the owner's alerts after gina's refused settle: %v", got)
+	}
+	// the owner settles it, and it is gone from gina's list too
+	if status, code := settleAlert(t, v.ts, "secret", inStay); status != 200 {
+		t.Fatalf("the owner settles it: %d %s", status, code)
 	}
 	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{earlier}) {
-		t.Errorf("gina's alerts after her settle: %v", got)
+		t.Errorf("gina's alerts after the owner's settle: %v", got)
 	}
-	// the settle holds for everyone: the owner no longer has it open
 	if got := alertIDs(mustAlerts(t, v.ts, "secret")); slices.Contains(got, inStay) || !slices.Contains(got, gap) {
 		t.Errorf("the owner's alerts after the settle: %v", got)
 	}
@@ -440,7 +456,8 @@ func TestScopedLogNamesOnlyTheReaderAndItsMade(t *testing.T) {
 }
 
 // A flapping Cube elsewhere with more lines than the alerts scan does not
-// crowd out the guest's alert: it is listed and settled (the review's item 6).
+// crowd out the guest's alert: it is listed, and the house's to settle, not
+// hers (the review's item 6; D66-A).
 func TestScopedAlertsAreNotCrowdedOutByTheHouse(t *testing.T) {
 	t.Parallel()
 	v, clock, _, key := scopedStreamRig(t)
@@ -458,11 +475,11 @@ func TestScopedAlertsAreNotCrowdedOutByTheHouse(t *testing.T) {
 	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{mine}) {
 		t.Fatalf("the guest's alerts: %v, want only %d", got, mine)
 	}
-	if status, code := settleAlert(t, v.ts, key, mine); status != 200 {
-		t.Errorf("the guest settles it: %d %s", status, code)
+	if status, code := settleAlert(t, v.ts, key, mine); status != 403 || code != "alert_settle_forbidden" {
+		t.Errorf("the guest settles it: %d %s, want 403 alert_settle_forbidden", status, code)
 	}
-	if got := alertIDs(mustAlerts(t, v.ts, key)); len(got) != 0 {
-		t.Errorf("after the settle: %v", got)
+	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{mine}) {
+		t.Errorf("after the refused settle: %v, want it listed", got)
 	}
 }
 
@@ -643,5 +660,137 @@ func TestScopedLogKeepsTheWordsOfACommandAndAnUnconfirmedWrite(t *testing.T) {
 	}
 	if b, _ := json.Marshal(lines); strings.Contains(string(b), "MEQ0000777") || strings.Contains(string(b), "192.168") {
 		t.Errorf("a serial or an address in the log: %s", b)
+	}
+}
+
+// A guest settles its own failed sign-ins and, holding guests, those of the
+// users it made; the house's alerts of its rooms are listed to it without
+// settle and are 403 to it, wherever a person settles them (AP Apartments
+// v1.5, Block 12, D66-A).
+func TestScopedSettlesTheMadeUsersAlertsNotTheHouses(t *testing.T) {
+	t.Parallel()
+	v, clock, _, _ := scopedStreamRig(t)
+	now := clock.Now()
+	if _, err := v.st.AddRole(t.Context(), store.Role{Key: "hostr", Capabilities: []string{"read", "guests"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	rex, key := v.guest(t, "rex", "hostr", 0)
+	v.stayBetween(t, clock, "casa", rex.Name, -1, 1)
+	v.guest(t, "kid", store.RoleGuest, rex.ID)
+	room1 := v.roomRowID(t, "KEQ0000100", 1)
+	house := v.roomLine(t, "KEQ0000100", now.Add(-10*time.Minute), room1, 0,
+		event{Kind: "unconfirmed", Source: "queue", Level: "warn", Serial: "KEQ0000100", Summary: map[string]any{"room": 1, "write": writeSetpoint, "target": "room:1"}})
+	own := addFailedSignIn(t, v.st, "rex", time.Time{})
+	kid := addFailedSignIn(t, v.st, "kid", time.Time{})
+	alerts, _ := alertsOf(t, v.ts, key, "")
+	for _, a := range alerts {
+		settles := a.Settle != nil && *a.Settle
+		if want := a.ID != house; settles != want {
+			t.Errorf("alert %d (%s): settle %v, want %v", a.ID, a.Kind, settles, want)
+		}
+	}
+	if got := alertIDs(alerts); !slices.Equal(got, []int64{kid, own, house}) {
+		t.Fatalf("rex's alerts %v, want %v", got, []int64{kid, own, house})
+	}
+	if status, code := settleAlert(t, v.ts, key, house); status != 403 || code != "alert_settle_forbidden" {
+		t.Errorf("rex settles the house's: %d %s, want 403 alert_settle_forbidden", status, code)
+	}
+	for what, id := range map[string]int64{"its own": own, "the made user's": kid} {
+		if status, code := settleAlert(t, v.ts, key, id); status != 200 {
+			t.Errorf("rex settles %s failed sign-in: %d %s", what, status, code)
+		}
+	}
+	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{house}) {
+		t.Errorf("rex's alerts after its settles: %v, want only the house's %d", got, house)
+	}
+}
+
+// A device's flag in a room of the guest's stay is listed to it and is 409
+// to settle, as to everyone: only the device's clearing settles it, and no
+// 403, which is the house's alert of a kind a person settles (D66-A).
+func TestScopedDeviceFlagIsListedAndSettledOtherwise(t *testing.T) {
+	t.Parallel()
+	v, _, _, key := scopedStreamRigWith(t, func(o *Options) { o.PollInterval = 100 * time.Millisecond })
+	fc, rt := v.fc, v.s.runtimes()[0]
+	fc.KeepErrors(true) // the flag lasts through the automatic reset of its report
+	dev := v.roomDevice(t, rt, 1)
+	rf, err := cube.ParseRFAddress(dev.RFAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	pumpSync(t, v.s)
+	if err := fc.SetState(rf, fakecube.State{Reported: &on, Error: &on}); err != nil {
+		t.Fatal(err)
+	}
+	var flag alertView
+	testkit.Eventually(t, "the flag among the guest's alerts", func() bool {
+		alerts, _ := alertsOf(t, v.ts, key, "")
+		for _, a := range alerts {
+			if a.Flag == "error" && a.Device == dev.RFAddress {
+				flag = a
+				return true
+			}
+		}
+		return false
+	})
+	if flag.Settle != nil && *flag.Settle {
+		t.Errorf("the flag is listed to settle: %+v", flag)
+	}
+	if status, code := settleAlert(t, v.ts, key, flag.ID); status != 409 || code != "alert_settled_otherwise" {
+		t.Errorf("the guest settles the flag: %d %s, want 409 alert_settled_otherwise", status, code)
+	}
+}
+
+// An integration acting for a scoped user reads no room's row (D65-A): the
+// house's alert of its rooms is not among the alerts it is listed, so a settle
+// of it is 404 and never 200 (AP Apartments v1.5, Block 12, D66-A).
+func TestScopedIntegrationSettlesNoHouseAlert(t *testing.T) {
+	t.Parallel()
+	v, clock, gina, _ := scopedStreamRig(t)
+	room1 := v.roomRowID(t, "KEQ0000100", 1)
+	house := v.roomLine(t, "KEQ0000100", clock.Now().Add(-10*time.Minute), room1, 0,
+		event{Kind: "unconfirmed", Source: "queue", Level: "warn", Serial: "KEQ0000100", Summary: map[string]any{"room": 1, "write": writeSetpoint, "target": "room:1"}})
+	i, key := registerHA(t, v.st, []string{"read", "setpoint", "preferences", "notifications", "guests"})
+	actsAs(t, v.s, key, haAnna, LevelAdmin)
+	if code, text := callAPI(t, v.ts, "PUT", "/api/v1/integrations/"+i.UUID+"/users/"+haAnna, "secret", `{"user":"`+gina.Name+`"}`); code != 200 {
+		t.Fatalf("the link: %d %s", code, text)
+	}
+	via := as(haAnna, LevelAdmin)
+	var list struct {
+		Alerts []alertView `json:"alerts"`
+	}
+	if resp, body := callWith(t, v.ts, "GET", "/api/v1/log/alerts", key, "", via); resp.StatusCode != 200 || json.Unmarshal([]byte(body), &list) != nil {
+		t.Fatalf("the integration's alerts: %d %s", resp.StatusCode, body)
+	}
+	if got := alertIDs(list.Alerts); slices.Contains(got, house) {
+		t.Errorf("the integration's alerts %v hold the house alert %d", got, house)
+	}
+	resp, body := callWith(t, v.ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(house, 10)+"/settle", key, "", via)
+	if resp.StatusCode != 404 || !strings.Contains(body, "alert_unknown") {
+		t.Errorf("the integration settles the house alert: %d %s, want 404 alert_unknown", resp.StatusCode, body)
+	}
+	if got := alertIDs(mustAlerts(t, v.ts, "secret")); !slices.Contains(got, house) {
+		t.Errorf("the owner's alerts %v lost the house alert %d", got, house)
+	}
+}
+
+// A house alert of a kind only its counterpart settles, in a room of the
+// guest's window, is listed to it and 409 to settle, as to everyone, not the
+// 403 of a kind a person settles (D66-A).
+func TestScopedCounterpartOnlyHouseAlertIs409(t *testing.T) {
+	t.Parallel()
+	v, clock, _, key := scopedStreamRig(t)
+	room1 := v.roomRowID(t, "KEQ0000100", 1)
+	backup := v.roomLine(t, "KEQ0000100", clock.Now().Add(-10*time.Minute), room1, 0,
+		event{Kind: "backup", Source: "server", Level: "warn", Serial: "KEQ0000100", Summary: map[string]any{"n": 1}})
+	if got := alertIDs(mustAlerts(t, v.ts, key)); !slices.Equal(got, []int64{backup}) {
+		t.Fatalf("the guest's alerts %v, want %d listed", got, backup)
+	}
+	if status, code := settleAlert(t, v.ts, key, backup); status != 409 || code != "alert_settled_otherwise" {
+		t.Errorf("the guest settles it: %d %s, want 409 alert_settled_otherwise", status, code)
+	}
+	if status, code := settleAlert(t, v.ts, "secret", backup); status != 409 {
+		t.Errorf("the owner settles it: %d %s, want 409 as well", status, code)
 	}
 }

@@ -3214,7 +3214,8 @@ export interface LogAlert {
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
    * kind that no later event and no end settles, or a command, an unconfirmed
    * write or a wall_reset, beside its counterpart; of a failed sign-in only
-   * where the caller may settle it; absent otherwise
+   * where the caller may settle it; absent otherwise, and always on the house's
+   * alerts and device flags a scoped reader is listed
    */
   settle?: boolean;
   /**

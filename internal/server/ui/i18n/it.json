@@ -127,7 +127,7 @@
   "err.address_not_permitted": "il server non è autorizzato a usare l'indirizzo {address} ({detail})",
   "err.address_port_missing": "l'indirizzo {address} non indica una porta: scrivi host:porta ({detail})",
   "err.address_too_many_colons": "l'indirizzo {address} ha troppi due punti: un indirizzo IPv6 va tra parentesi quadre, come in [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "non puoi risolvere l'accesso non riuscito della riga {line}",
+  "err.alert_settle_forbidden": "non puoi risolvere l'avviso della riga {line}",
   "err.alert_settled_otherwise": "la riga {line} ({kind}) si risolve da sola quando ciò che segnala è finito, non a mano",
   "err.alert_unknown": "la riga {line} non è un avviso aperto: forse è già risolto",
   "err.apartment_key_taken": "esiste già un appartamento con la chiave {key}",

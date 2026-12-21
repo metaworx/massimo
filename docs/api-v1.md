@@ -654,17 +654,23 @@ is scoped as that user is.
   no `/cubes` route from Block 10, part 10e, on.
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
   each with `settle`, and the alerts of the house whose line is a row of its
-  rooms inside its windows (each line told as in the log, "GET /log" above:
+  rooms inside its windows, listed without `settle`
+  (each line told as in the log, "GET /log" above:
   no `cube_serial`, no `serial`, no other user's name), read from the windows
   themselves, so that the house's own alerts never crowd them out, and the
-  flags set on the devices of those rooms, and no other alert:
+  flags set on the devices of those rooms, also without `settle`, and no other alert:
   not the server's, a Cube's, nor the failed sign-ins of a user it did not
   make.
   A reset of a second factor is the audit's line, which a scoped principal,
   holding no `audit`, never gets.
   A limited session whose `guests` waits for its second factor
   gets its own alone.
-- `POST /api/v1/log/alerts/{id}/settle` settles one of them.
+- `POST /api/v1/log/alerts/{id}/settle` settles one of the failed sign-ins:
+  its own and, holding `guests`, the made users'.
+  An alert of its rooms inside its windows is listed but the house's to
+  settle: `403` (`alert_settle_forbidden`) where a person settles it,
+  `409` (`alert_settled_otherwise`) where only something else does
+  (a device's flag among them; D66-A).
   An alert of the house outside its rooms or its windows, another account's
   failed sign-in, a reset line and an id no alert has answer one `404`
   (`alert_unknown`).
@@ -1429,7 +1435,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings` |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -8819,13 +8825,18 @@ its `settled` line is the audit's, as its own line is,
 and settles it for every reader, with `audit` or without.
 A scoped principal settles its own failed sign-ins and, holding `guests`,
 those of the users it made, alone.
+The other alerts of its rooms (the warnings and errors of its stays' windows
+and the flags of those rooms' devices) are listed to it without `settle`:
+they are the house's to settle (AP Apartments v1.5, Block 12, D66-A).
 `404` (`alert_unknown`) for an id that is no open alert of the caller's
 and no open failed sign-in on their own name:
 no line of that id, an alert settled already,
 or an audit's line that the caller does not see;
 `403` (`alert_settle_forbidden`) for a failed sign-in
 among the caller's alerts that the caller may not settle,
-or the time zone's warning or the shared-LAN alert for a caller without `settings`;
+or the time zone's warning or the shared-LAN alert for a caller without `settings`,
+or, for a scoped principal, an alert of its rooms listed to it
+that a person settles (the house's to settle);
 `409` (`alert_settled_otherwise`) for an alert
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:

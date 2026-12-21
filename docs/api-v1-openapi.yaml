@@ -6491,7 +6491,9 @@ paths:
         A scoped principal gets the failed sign-ins on its own name, and
         for a maker holding guests on the names of the users it made, each
         to settle, and the alerts of the house whose line is a row of its
-        rooms inside its stays' windows; no other alert, no cube_serial.
+        rooms inside its stays' windows and the flags of those rooms'
+        devices, which come without settle (the house's to settle);
+        no other alert, no cube_serial.
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
@@ -6545,8 +6547,12 @@ paths:
       x-capability: read
       x-mode: filtered
       description: |
-        A scoped principal settles those failed sign-ins and the alerts of
-        its rooms inside its windows; any other id is 404 alert_unknown.
+        A scoped principal settles its own failed sign-ins and, holding
+        guests, those of the users it made. An alert of its rooms inside
+        its windows is listed to it without settle: 403 alert_settle_forbidden
+        where a person settles it, 409 alert_settled_otherwise where only
+        something else does (a device's flag among them); any other id is
+        404 alert_unknown (D66-A).
         The open alert of that line among the signed-in user's alerts, of
         a kind that no later event and no end settles, or a command, an
         unconfirmed write or a wall_reset, whose counterpart may never
@@ -6578,7 +6584,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403":
-          description: "The capability read is missing, or the line is a failed sign-in among the caller's alerts that the caller may not settle, or the time zone's warning or the shared-LAN alert without the capability settings (code alert_settle_forbidden)"
+          description: "The capability read is missing, or the line is a failed sign-in among the caller's alerts that the caller may not settle, or the time zone's warning or the shared-LAN alert without the capability settings, or an alert of a scoped caller's rooms listed to it without settle, of a kind a person settles (the house's to settle) (code alert_settle_forbidden)"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -10714,7 +10720,7 @@ components:
           allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
         time: {type: string, format: date-time}
         seen: {type: boolean, description: "With seen=true: whether the signed-in user marked it seen; absent without"}
-        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; of a failed sign-in only where the caller may settle it; absent otherwise"}
+        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; of a failed sign-in only where the caller may settle it; absent otherwise, and always on the house's alerts and device flags a scoped reader is listed"}
         line:
           type: object
           additionalProperties: true

@@ -125,7 +125,7 @@
   "err.address_not_permitted": "der Server darf die Adresse {address} nicht verwenden ({detail})",
   "err.address_port_missing": "die Adresse {address} nennt keinen Port: als Host:Port schreiben ({detail})",
   "err.address_too_many_colons": "die Adresse {address} hat zu viele Doppelpunkte: eine IPv6-Adresse steht in eckigen Klammern, wie in [::1]:80 ({detail})",
-  "err.alert_settle_forbidden": "die fehlgeschlagene Anmeldung der Zeile {line} darfst du nicht erledigen",
+  "err.alert_settle_forbidden": "die Warnung der Zeile {line} darfst du nicht erledigen",
   "err.alert_settled_otherwise": "die Zeile {line} ({kind}) erledigt sich von selbst, sobald vorbei ist, was sie meldet, nicht von Hand",
   "err.alert_unknown": "die Zeile {line} ist keine offene Warnung: vielleicht ist sie schon erledigt",
   "err.apartment_key_taken": "eine Wohnung mit dem Schlüssel {key} gibt es schon",

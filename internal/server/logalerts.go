@@ -358,6 +358,8 @@ type logAlert struct {
 	Seen *bool `json:"seen,omitempty"`
 	// Settle says that a person settles it (settleLogAlert), and of a
 	// failed sign-in that the reader may (signInRights); true or absent.
+	// Never on the house's alerts and flags a scoped reader is listed
+	// (D66-A).
 	Settle bool `json:"settle,omitempty"`
 	// Line, with lines=true, is its line as GET /api/v1/log lists it;
 	// absent without.
@@ -739,15 +741,17 @@ func (s *Server) scopedAlerts(ctx context.Context, st *store.Store, p *principal
 	return out, nil
 }
 
-// scopedAllAlerts are the alerts a scoped principal gets from the log, and
-// settles (AP Apartments v1.5, Block 12): scopedAlerts, its own account's and
+// scopedAllAlerts are the alerts a scoped principal gets from the log
+// (AP Apartments v1.5, Block 12): scopedAlerts, its own account's and
 // the made users' failed sign-ins, and the warnings and errors of the rows
 // of its rooms inside its stays' windows. These are read from the windows
 // directly (the newest alertScan of them, storedLog over the windows), then
 // settled by the rules as the house's are, so that the house's own alerts
 // never crowd out a guest's; the flags set on the devices of those rooms
 // come with them. The server's own, a Cube's, and the rows of no room are
-// never among them. Newest first.
+// never among them. Newest first. Only scopedAlerts' are the principal's to
+// settle; the house's are listed without Settle, as they are the house's to
+// settle (D66-A).
 func (s *Server) scopedAllAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
 	out, err := s.scopedAlerts(ctx, st, p)
 	if err != nil {
@@ -797,6 +801,7 @@ func (s *Server) scopedAllAlerts(ctx context.Context, st *store.Store, p *princi
 	}
 	for _, a := range house {
 		if !slices.ContainsFunc(out, func(o logAlert) bool { return o.ID == a.ID }) {
+			a.Settle = false // listed, not the guest's to settle (AP Apartments v1.5, Block 12, D66-A)
 			out = append(out, a)
 		}
 	}
@@ -1064,7 +1069,8 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 // kind, the person named; the settled line of one of namedKinds is the
 // audit's (D10-A).
 // One of namedKinds among the alerts that the person may not settle
-// (signInRights) is 403. An id that is no open alert of the person's is
+// (signInRights) is 403, as is, for a scoped principal, an alert of its
+// rooms listed to it that a person settles: the house's to settle (D66-A). An id that is no open alert of the person's is
 // 404, also one already settled and an audit line that the person does
 // not see; one of a kind that only something else settles, a device's
 // flag among them, 409. One settle at a time, so that a second finds
@@ -1083,9 +1089,11 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	p := principalOf(r)
 	var list []logAlert
 	if p.scoped() {
-		// a scoped principal settles those of scopedAllAlerts alone (10d,
-		// D62-A, Block 12): an alert of the house outside its rooms and its
-		// windows is as unknown to it as an id no alert has
+		// a scoped principal sees those of scopedAllAlerts, and settles its
+		// own failed sign-ins and the made users' alone (10d, D62-A, D66-A,
+		// Block 12): an alert of the house outside its rooms and its windows
+		// is as unknown to it as an id no alert has, one inside is listed
+		// but the house's to settle (403 where a person settles it, else 409)
 		if list, err = s.scopedAllAlerts(r.Context(), st, p); err != nil {
 			return err
 		}
@@ -1107,7 +1115,8 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	a := list[i]
 	switch {
 	case a.Settle:
-	case ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments:
+	case ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments,
+		p.scoped() && a.Flag == "" && bySettle(a.Kind): // a house alert listed to a guest (D66-A)
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:
 		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)
