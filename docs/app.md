@@ -33,6 +33,15 @@ are parts drawn from signals into `#sheets` (AP AppPages v2.1, Block 25,
 `#move-dialog`, `#link-dialog`, their titles, texts and buttons);
 they exist once the page has started, as the bridge is found,
 and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
+Its cards are parts too (AP AppPages v2.1, Block 29, `ui/src/connect/cards.ts`):
+the Add card, with the servers found and the Add form (`addcard.tsx`),
+App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`),
+drawn into the sections `#add`, `#app-card` and `#core-card` of `connect.html`,
+with the ids, classes and texts the markup had
+(`#add-form`, `#add-address`, `#add-warn`, `#add-msg`, `#found-list`,
+`#found-state`, `#search-btn`, `#app-appearance`, `#app-msg`,
+`#core-status`, `#core-stop`, `#core-start`);
+`#probe-btn` stays in the skeleton.
 A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 

@@ -116,52 +116,22 @@
 
   <!-- the page of the Add server link: the first page while the list is
        empty, else shown until a server is added or another page is chosen;
-       its address field takes no focus, so that a phone's keyboard stays
-       closed (src/connect/pages.ts showPage) -->
-  <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd">
-    <div class="section-body">
-      <h3 class="connect-sub" data-i18n="connect.found">On this network</h3>
-      <ul id="found-list" class="found-servers"></ul>
-      <p class="found-line"><span id="found-state" class="muted small" role="status"></span> <button type="button" id="search-btn" class="small" data-i18n="connect.searchAgain">Search again</button></p>
-      <form id="add-form" class="add-form">
-        <div class="field wide">
-          <label for="add-address" data-i18n="connect.address">Address</label>
-          <input type="text" id="add-address" class="field-control" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.1.20:8099" required>
-          <p class="muted small field-hint" data-i18n="connect.addressHint">A name or an address, with its port where it is not the usual one, the whole URL, or the link of your Massimo.</p>
-          <p id="add-warn" class="small field-hint warn-text hidden" data-i18n="connect.plainHttp">Not encrypted: outside the home network, anyone on the way can read the sign-in and change the page.</p>
-        </div>
-        <p id="add-msg" class="small cubes-msg hidden" role="status"></p>
-        <div class="actions"><span class="actions-right"><button type="submit" class="primary" data-i18n="connect.addButton">Add</button></span></div>
-      </form>
-    </div>
-  </section>
+       drawn into the empty section by a part (src/connect/addcard.tsx, AP
+       AppPages v2.1, Block 29): the servers found on this network and the
+       Add form, whose address field takes no focus, so that a phone's
+       keyboard stays closed (src/connect/pages.ts showPage) -->
+  <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd"></section>
 
   <!-- the page of the Settings link, the app's own settings (src/connect/pages.ts
        showPage): the appearance of the list and of every server's page
-       set to "as the system" -->
-  <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp">
-    <div class="section-body">
-      <div class="field wide">
-        <label for="app-appearance" data-i18n="appearance.title">Appearance</label>
-        <select id="app-appearance" class="field-control" disabled>
-          <option value="system" data-i18n="appearance.modeSystem">as the system</option>
-          <option value="light" data-i18n="appearance.modeLight">light</option>
-          <option value="dark" data-i18n="appearance.modeDark">dark</option>
-        </select>
-        <p class="muted small field-hint" data-i18n="connect.appearanceHint">For this list and for every server's page whose appearance is “as the system”.</p>
-      </div>
-      <p id="app-msg" class="small cubes-msg hidden" role="status"></p>
-    </div>
-  </section>
+       set to "as the system"; drawn into the empty section by a part
+       (src/connect/appcard.tsx) -->
+  <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp"></section>
 
-  <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h">
-    <header class="tile-head"><h2 id="core-h" data-i18n="connect.core">Run the server on this phone</h2></header>
-    <div class="section-body">
-      <p class="muted small" data-i18n="connect.coreText">The phone then talks to the Cube itself. A Cube takes one connection at a time: while the phone holds it, nothing else reaches that Cube directly.</p>
-      <p id="core-status" role="status"></p>
-      <div class="actions"><span class="actions-right"><button type="button" id="core-stop" data-i18n="connect.coreStop">Stop</button><button type="button" id="core-start" class="primary" data-i18n="connect.coreStart">Start</button></span></div>
-    </div>
-  </section>
+  <!-- the server on this phone, shown where the app has it built in
+       (src/connect/core.ts initCore); drawn into the empty section by a part
+       (src/connect/corecard.tsx) -->
+  <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h"></section>
 </main>
 
 </div>
@@ -194,11 +164,6 @@
      Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
-
-<!-- A server discovery found that is not in the list (src/connect/found.ts foundRow). -->
-<template id="tpl-found">
-  <li class="found-server"><span class="found-name"></span><span class="found-where mono muted small"></span><button type="button" class="found-add" data-i18n="connect.addButton">Add</button></li>
-</template>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

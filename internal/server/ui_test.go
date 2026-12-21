@@ -307,8 +307,7 @@ func TestUIBrand(t *testing.T) {
 // The page is assembled from index.html and the partials: every file of
 // ui/partials/ is listed in uiPartials exactly once and every listed one
 // exists, no marker is left, the page is served at / as assembled, and
-// every id the scripts look up ($("…")) and every template they clone
-// (fromTemplate("…")) is in it, or, for the
+// every id the scripts look up ($("…")) is in it, or, for the
 // script of another page (uiPageScripts), in that page.
 func TestUIPage(t *testing.T) {
 	t.Parallel()
@@ -351,7 +350,7 @@ func TestUIPage(t *testing.T) {
 			t.Errorf("%s does not load %s", name, script)
 		}
 	}
-	lookup := regexp.MustCompile(`(?:\$|fromTemplate)(?:<\w+>)?\("([^"]+)"\)`)
+	lookup := regexp.MustCompile(`\$(?:<\w+>)?\("([^"]+)"\)`)
 	scripts, _ := fs.Glob(uiFiles, "ui/*.js")
 	n := 0
 	for _, f := range scripts {
@@ -405,14 +404,14 @@ func TestUIPage(t *testing.T) {
 			}
 		}
 	}
-	if mounts < 2 {
-		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets) and the list's (#server-list) are two", mounts)
+	if mounts < 5 {
+		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets), the list's (#server-list) and the cards' (#add, #app-card, #core-card) are five", mounts)
 	}
-	if n < 50 {
+	if n < 30 {
 		t.Fatalf("only %d lookups found in the scripts", n)
 	}
-	// 39 lookups and 2 mounts at the last count (#sheets, #server-list).
-	if fromSources < 36 {
+	// 12 lookups and 5 mounts at the last count (#sheets, #server-list, #add, #app-card, #core-card).
+	if fromSources < 15 {
 		t.Fatalf("only %d lookups and mounts found in the page's modules, which are most of what it looks up", fromSources)
 	}
 	// A plain script reaches what a part draws only through MassimoParts:

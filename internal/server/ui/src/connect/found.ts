@@ -9,13 +9,13 @@
  * (onFound, foundRow) and the list of those found with the search's state (plainState, renderFound).
  */
 
-import { addServer } from "./add";
+import { renderFound } from "./addcard";
 import { hostOf, serviceURL } from "./addresses";
-import { renderServers, showWhere } from "./list";
+import { renderServers } from "./list";
 import { maybeMoveLan } from "./move";
 import { keepServer } from "./probe";
-import { $, conn, SEARCH_MS, serverById } from "./state";
-import type { FoundServer, FoundService, Server } from "./types";
+import { conn, SEARCH_MS, serverById } from "./state";
+import type { FoundService, Server } from "./types";
 
 // search asks the app to look for servers on the LAN; they arrive as
 // found events while it runs.
@@ -77,14 +77,6 @@ export function onFound(svc: FoundService) {
   renderFound();
 }
 
-function foundRow(f: FoundServer): HTMLElement {
-  const li = fromTemplate("tpl-found");
-  li.dataset.url = f.url;
-  const add = li.querySelector<HTMLElement>(".found-add")!;
-  add.addEventListener("click", () => whileBusy(add, () => addServer([f.url], { name: f.name, node: f.node })));
-  return li;
-}
-
 // plainState says a neutral state in its element (the search's, the server
 // on the phone's): a result line of a state, with neither colour nor ×, nor
 // end, in the colours of the element's own classes (showResult), taken back
@@ -92,30 +84,6 @@ function foundRow(f: FoundServer): HTMLElement {
 // screen reader is not told the same state at every render.
 export function plainState(el: HTMLElement, text: string) {
   if (el.textContent !== text) showResult(el, text, true, true, null, true);
-}
-
-// renderFound brings the found servers up to date row by row, and says
-// how the search goes.
-export function renderFound() {
-  const list = $("found-list");
-  const rows = new Map<string | undefined, HTMLElement>([...list.children].map((li: any) => [li.dataset.url, li]));
-  for (const f of conn.found) {
-    let li = rows.get(f.url);
-    rows.delete(f.url);
-    if (!li) {
-      li = foundRow(f);
-      list.appendChild(li);
-    }
-    li.querySelector(".found-name")!.textContent = f.name;
-    showWhere(li.querySelector<HTMLElement>(".found-where")!, hostOf(f.url), f.name);
-  }
-  for (const li of rows.values()) li.remove();
-  let state = "";
-  if (conn.searching) state = t("connect.searching");
-  else if (conn.searchError) state = t("connect.searchFailed", { error: conn.searchError });
-  else if (!conn.found.length) state = t("connect.foundNone");
-  plainState($("found-state"), state);
-  setBusy($("search-btn"), conn.searching);
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.

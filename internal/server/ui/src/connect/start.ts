@@ -9,10 +9,11 @@
  * document is read, as connect.js did.
  */
 
-import { addAddress, warnPlain } from "./add";
 import { initApp, initMenu, initVersion } from "./app";
 import { initBack, onBack } from "./back";
-import { initCore, renderCore } from "./core";
+import { mountCards } from "./cards";
+import { initCore } from "./core";
+import { renderCore } from "./corecard";
 import { onFound, search } from "./found";
 import { openFromAddress, sayUnreachable, unreachableFromAddress } from "./fragment";
 import { takeLinks } from "./link";
@@ -52,17 +53,12 @@ export async function init() {
   $("servers").classList.remove("hidden");
   initPages();
   window.addEventListener("massimo", onBridgeEvent as EventListener);
-  $("add-form").addEventListener("submit", (ev: Event) => {
-    ev.preventDefault();
-    addAddress();
-  });
-  $("add-address").addEventListener("input", warnPlain);
   $("probe-btn").addEventListener("click", (ev) => whileBusy(ev.currentTarget as HTMLElement, probeAll));
-  $("search-btn").addEventListener("click", search);
   initMenu();
   initBack();
   if (!mountSheets()) throw new Error("connect.html has no #sheets: the sheets are not drawn");
   if (!mountList()) throw new Error("connect.html has no #server-list: the list is not drawn");
+  if (!mountCards()) throw new Error("connect.html has no #add, #app-card or #core-card: the cards are not drawn");
   initVersion();
   await loadServers();
   renderServers();

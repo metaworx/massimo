@@ -10,6 +10,7 @@
  * (initVersion, askCan) and Exit (exitApp).
  */
 
+import { appEls } from "./appcard";
 import { renderMenu, renderServers } from "./list";
 import { forgetAll, signOutAll } from "./signout";
 import { showPage } from "./pages";
@@ -34,19 +35,19 @@ export function applyAppearance(a: string) {
 // to the page; one the app refused is said in the card, the choice as
 // it was.
 export async function saveAppearance() {
-  const sel = $<HTMLSelectElement>("app-appearance");
+  const { select: sel, msg } = appEls();
   const want = Object.assign({}, conn.app, { appearance: sel.value });
   let saved;
   try {
     saved = await whileBusy(sel, () => conn.bridge!.saveSettings(want));
   } catch (e: any) {
     sel.value = conn.app.appearance;
-    showResult($("app-msg"), t("connect.saveFailed", { error: e.message }), false);
+    showResult(msg, t("connect.saveFailed", { error: e.message }), false);
     return;
   }
   conn.app = Object.assign({ appearance: "system" }, saved || want);
   applyAppearance(conn.app.appearance);
-  showResult($("app-msg"), "", true);
+  showResult(msg, "", true);
 }
 
 // initApp reads the app's settings where it has them and gives the page
@@ -61,8 +62,8 @@ export async function initApp() {
     conn.app = { appearance: "system" };
   }
   if (!APPEARANCES.includes(conn.app.appearance)) conn.app = { ...conn.app, appearance: "system" };
-  $<HTMLSelectElement>("app-appearance").value = conn.app.appearance;
-  $<HTMLSelectElement>("app-appearance").disabled = false;
+  appEls().select.value = conn.app.appearance;
+  appEls().select.disabled = false;
   applyAppearance(conn.app.appearance);
   if (location.hash === APP_HASH) showPage("app");
 }
@@ -75,7 +76,6 @@ export function initMenu() {
   if (parts && typeof parts.menu === "function") {
     conn.menu = parts.menu($("list-menu"), { signOutAll, forgetAll, exit: exitApp });
   }
-  $("app-appearance").addEventListener("change", saveAppearance);
 }
 
 // initVersion notes the app's version where the bridge gives it (about,

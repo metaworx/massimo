@@ -35,7 +35,7 @@ refer to linked documents for extended guidance.
   6. Commit Policy (STRICT)
   7. Additional References
   8. Document Governance
-- Massimo — Project Contract (v1.39.0)
+- Massimo — Project Contract (v1.40.0)
   1. Project Facts
   2. Primary References
   3. Project-Specific Conventions
@@ -504,7 +504,7 @@ Their values come from `GUIDELINES/config.ini`.
 
 ---
 
-# Massimo — Project Contract (v1.39.0)
+# Massimo — Project Contract (v1.40.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -787,13 +787,13 @@ the ones an agent trips over most come first:
     the toast and the service worker (`notify.js`, `notifytext.js`, `sw.js`);
     and the connect page (`src/connect/`, the typed modules of its bundle,
     `connect-parts.js`, which `connect.html` loads after `i18n.js` and `components.js`),
-    which clones the `<template>`s of `connect.html`.
+    which draws its list, its cards, its sheets and a server's settings as parts
+    and holds no `<template>`.
     A plain script builds an element with the builders of `components.js`
     and writes no copy of one (the week programme editor's own inputs
-    aside, and the connect page's: the fields its `connect.html` holds,
-    until a part draws them;
-    a server's Connection form and its tabs, the take-on's field and the
-    ☰ are parts).
+    aside; a server's Connection form and its tabs, the take-on's field,
+    the ☰ and, on the connect page, the Add form and App settings
+    are parts).
     It looks up the skeleton's ids alone (`TestUIPage`),
     and in the whole page only what every element of a kind shares,
     a part's too: the help slots of the cards' heads (`app.js`),

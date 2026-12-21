@@ -32,6 +32,11 @@
  * The list of servers is a part too (src/connect/serverlist.tsx, Block 28): its rows, drawn into #server-list by drawList, which renderServers
  * calls, the head of each row being MassimoParts.serverHead's.
  *
+ * The cards of the page are parts too (src/connect/cards.ts, Block 29): the Add card with the servers found and the Add form
+ * (addcard.tsx, foundlist.tsx, addform.tsx), App settings (appcard.tsx) and the server on the phone (corecard.tsx), each
+ * drawn into its section of connect.html once at the page's start (mountCards), as the sheets and the list are, and again by
+ * renderFound and renderCore where they were.
+ *
  * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
  * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
  *
@@ -70,12 +75,18 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
 import "./connect/add";
+import "./connect/addcard";
+import "./connect/addform";
 import "./connect/addresses";
 import "./connect/app";
+import "./connect/appcard";
 import "./connect/back";
+import "./connect/cards";
 import "./connect/core";
+import "./connect/corecard";
 import "./connect/fragment";
 import "./connect/found";
+import "./connect/foundlist";
 import "./connect/info";
 import "./connect/link";
 import "./connect/list";

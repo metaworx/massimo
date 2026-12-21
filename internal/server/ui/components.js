@@ -664,14 +664,6 @@ function takeBackState(el) {
   if (stateLines.has(el)) showResult(el, "");
 }
 
-// fromTemplate clones the first element of a <template> of the page.
-// The template's data-i18n texts are those of the language of the last
-// applyI18n(document); a change of language applies them again and then
-// redraws what was cloned from them.
-function fromTemplate(id) {
-  return document.getElementById(id).content.firstElementChild.cloneNode(true);
-}
-
 // downloadBlob saves a blob as a file: a blob: link with the download
 // attribute, which the page's Content-Security-Policy allows.
 function downloadBlob(name, blob) {

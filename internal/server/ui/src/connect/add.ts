@@ -14,10 +14,11 @@ import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } fr
 import { addLink } from "./link";
 import { shownName, renderServers } from "./list";
 import { showPage } from "./pages";
-import { renderFound } from "./found";
+import { renderFound } from "./addcard";
+import { addEls } from "./addform";
 import { loadServers, probeServer } from "./probe";
 import { askTrust } from "./trust";
-import { $, conn, say, serverById } from "./state";
+import { conn, say, serverById } from "./state";
 import type { ProbeResult, Server, TrustSheet } from "./types";
 
 // addServer probes the addresses of a server to add and adds it at the
@@ -157,10 +158,8 @@ export async function saveNew({ name, url, node, fp, movedFp, keep, urls }: { na
 // addAddress adds the server at the address typed; one that is not an
 // address is said under the field, where it is typed.
 export async function addAddress() {
-  const input = $<HTMLInputElement>("add-address");
-  const msg = $("add-msg");
+  const { input, msg, submit: button } = addEls();
   const text = input.value.trim();
-  const button = $("add-form").querySelector<HTMLButtonElement>("button[type=submit]");
   // a pasted link, read by its form alone, which sends nothing
   const link = conn.bridge!.readLink ? await conn.bridge!.readLink(text).catch(() => null) : null;
   let add;
@@ -184,8 +183,9 @@ export async function addAddress() {
 // warnPlain warns under the address of a plain-HTTP URL typed outside
 // the home network.
 export function warnPlain() {
-  const urls = addressURLs($<HTMLInputElement>("add-address").value);
-  $("add-warn").classList.toggle("hidden", !(urls.length === 1 && plainOutside(urls[0])));
+  const { input, warn } = addEls();
+  const urls = addressURLs(input.value);
+  warn.classList.toggle("hidden", !(urls.length === 1 && plainOutside(urls[0])));
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.

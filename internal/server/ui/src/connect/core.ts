@@ -6,25 +6,20 @@
  *
  * The server on the phone on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's section "the server
  * on the phone (Block 7 of AP MobileApp)"): its card, where the app has it built in, its state and its Start and Stop
- * (renderCore, coreDo, initCore).
+ * (coreDo, initCore; the card is a part, corecard.tsx, Block 29).
  */
 
-import { hostOf } from "./addresses";
-import { plainState } from "./found";
+import { renderCore } from "./corecard";
 import { $, conn } from "./state";
-import type { CoreStatus } from "./types";
+import type { CoreCalls, CoreStatus } from "./types";
 
-export function renderCore(st: CoreStatus | undefined) {
-  const s: CoreStatus = st || {};
-  let text = t("connect.coreStopped");
-  if (s.running) text = t("connect.coreRunning", { address: hostOf(s.address || "") });
-  else if (s.error) text = t("connect.coreError", { error: s.error });
-  plainState($("core-status"), text);
-  setOff($("core-start"), !!s.running);
-  setOff($("core-stop"), !s.running);
+// coreCalls is the server on the phone's calls where the app has it built in, else null.
+export function coreCalls(): CoreCalls | null {
+  const core = conn.bridge && conn.bridge.core;
+  return core && typeof core.status === "function" ? core : null;
 }
 
-async function coreDo(btn: HTMLElement, fn: () => Promise<CoreStatus | undefined>) {
+export async function coreDo(btn: HTMLElement, fn: () => Promise<CoreStatus | undefined>) {
   try {
     const st = await whileBusy(btn, fn);
     if (st) renderCore(st);
@@ -36,11 +31,9 @@ async function coreDo(btn: HTMLElement, fn: () => Promise<CoreStatus | undefined
 // initCore shows the card of the server on the phone where the app has
 // it built in.
 export async function initCore() {
-  const core = conn.bridge!.core;
-  if (!core || typeof core.status !== "function") return;
+  const core = coreCalls();
+  if (!core) return;
   $("core-card").classList.remove("hidden");
-  $("core-start").addEventListener("click", (ev) => coreDo(ev.currentTarget as HTMLElement, () => core.start()));
-  $("core-stop").addEventListener("click", (ev) => coreDo(ev.currentTarget as HTMLElement, () => core.stop()));
   try {
     renderCore(await core.status());
   } catch (e: any) {

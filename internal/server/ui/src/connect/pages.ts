@@ -9,6 +9,8 @@
  * chosen (renderPages, initPages, focusLinks) and the choice of a page (showPage).
  */
 
+import { leaveApp } from "./appcard";
+import { leaveAdd } from "./addform";
 import { syncBack } from "./back";
 import { search } from "./found";
 import { $, APP_HASH, can, conn } from "./state";
@@ -75,9 +77,9 @@ export function showPage(view: string | null) {
     renderPages();
     return;
   }
-  if (was === "add") showResult($("add-msg"), "", false);
+  if (was === "add") leaveAdd();
   if (was === "app") {
-    showResult($("app-msg"), "", false);
+    leaveApp();
     history.replaceState(history.state, "", location.pathname + location.search);
   }
   if (now === "app") history.replaceState(history.state, "", location.pathname + location.search + APP_HASH);

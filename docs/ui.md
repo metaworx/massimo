@@ -5247,6 +5247,36 @@ The open settings panel is no child of the part:
 `settle` (`list.ts`) puts its element at its row's end and takes it from any other row
 as the row is drawn, and calls `fillFacts` there, as it did.
 `<template id="tpl-server">` is gone from `connect.html`.
+The cards of the page are parts since Block 29 (`cards.ts`): the Add card
+(`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
+App settings (`appcard.tsx`) and the server on the phone (`corecard.tsx`).
+Each is drawn into its section of `connect.html`, which stays in the skeleton
+with its `hidden` class (`#add`, `#app-card`, `#core-card`; `showPage` shows
+and hides them), by `mounter` once at the page's start (`mountCards`, after the
+list; a section that is not empty is an error, as is a page without it),
+and `TestUIPage` holds the five mounts to the page's ids.
+The ids and classes, the order and the texts are the markup's;
+a text is `t()`'s at its drawing, no `data-i18n` (a part carries none),
+so that a language set after the page's start is not followed by what is drawn already,
+which the app never does, the page being loaded anew.
+Nothing is drawn again that the hand-drawn page did not draw again:
+the Add form and App settings are drawn once, their elements the page's for as long
+as it lives, so that what is typed, its caret and its focus, a busy submit or select
+and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`,
+`whileBusy`); the logic reaches the elements through `addEls` and `appEls`,
+the ids standing in no markup.
+The found list is drawn by `renderFound` (`addcard.tsx`) and the server on the phone by
+`renderCore` (`corecard.tsx`), each at the moments it was called and in the same task,
+from what it is given then and no signal:
+a found row is kept by its address and made anew where there is none,
+new rows last and none moved (the hand-drawn list's order),
+its name and address written at each drawing (`showWhere`),
+and its Add adds the server as found when the row was made;
+the state lines say a state through `plainState`,
+the search's button turns busy (`setBusy`),
+and Start and Stop are turned off through `setOff`,
+which a busy button keeps until it has answered, as `renderCore` did.
+`<template id="tpl-found">` and `fromTemplate` of `components.js` are gone.
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
 Android tests read by name are on `window`, each at the end of its module and
@@ -5520,9 +5550,8 @@ and a script embedded that the page does not load
 The connect page (`connect.html`) loads `i18n.js`, `components.js`
 and its bundle `connect-parts.js` ("The parts"),
 and no `parts.js` and no script of its own:
-what it builds again and again is a `<template>` of its own,
-which its modules clone with `fromTemplate`, fills with `textContent`
-and wires with `addEventListener`; no script uses `innerHTML`.
+what it draws, it draws as parts (the list, the cards, the sheets, a server's settings);
+no script uses `innerHTML`.
 
 ### The stream
 
