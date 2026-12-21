@@ -2231,6 +2231,65 @@ and every request of the login carries a signature of that key.
   the fingerprint the phone in another's hand,
   which the hint of the three choices says.
 
+## The core
+
+The core is the Massimo server as a library, the Go package `app/core`
+(AP MobileApp, Block 1):
+what `massimo serve` runs, started and stopped by a few calls,
+so that an app can carry it.
+The page does not call it; the shell does, and the page asks the shell
+(`core.start()`, `core.stop()` and `core.status()`, above, Block 7).
+This is the core's own API and how it is built;
+what the app does with it comes with Block 7.
+
+```text
+Start(dataDir, listen, optionsJSON string) error
+Stop() error
+Status() string
+SetEvents(Events)
+```
+
+- `Start` opens the store in `dataDir`
+  and serves the API and the web UI on `listen`,
+  empty for `127.0.0.1:8099`: plain HTTP on the loopback,
+  which only the phone itself reaches,
+  no Cube proxy and no announcement on the LAN unless the options ask for them.
+  There is one server at a time: a second `Start` is an error.
+  `Stop` returns once the server has stopped and the store is closed,
+  and does nothing where none runs.
+  Every call is safe beside the others, from any thread,
+  and returns a panic as an error instead of ending the app's process.
+- `Status` is a JSON object: `running`, `address`, `url`, `version`,
+  `cubes` (each `{serial, name, address, configured}`), and `error`
+  where the last run ended by itself or the call met one.
+- `Events`, which `SetEvents` registers, is what the app implements:
+  `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
+  and `OnNotification(json)`, the server's local deliverer (`internal/push`):
+  a notification as Web Push carries it, with the user's id as `user_id`.
+  A callback must not call `Start` or `Stop`.
+- The options are one JSON object, every key optional, an unknown one refused:
+  `version`, `proxy`, `announce`, `name`, `plain_http`,
+  `poll_interval`, `refresh_interval` and `discover_interval`,
+  as `massimo serve`'s flags of those names take them;
+  the package comment of `app/core/core.go` lists each with its default.
+
+`make app-core-android` binds the package with gomobile
+(`golang.org/x/mobile`, a `tool` of `go.mod`)
+into `app/android/core/core.aar`:
+the Java classes `core.Core` and `core.Events` and the library for the four ABIs,
+for `minSdk` 26.
+It needs an Android NDK and an SDK platform under `ANDROID_HOME`
+(or `ANDROID_NDK_HOME` for the NDK) and a JDK 17,
+and says which of them it misses.
+`make app-core-ios` makes `app/ios/Frameworks/Core.xcframework`
+for devices and the simulator; it needs macOS with Xcode.
+Both build the web UI first, which the server embeds,
+and are made to build the same bytes from any path
+(`-trimpath`, no build ID, no build information):
+CI builds the `.aar` twice at two paths and compares them
+(`GUIDELINES/project/CI.md`, section 2).
+The outputs are not committed.
+
 ## Testing
 
 The pytest suite of `tools/ui-test/` covers the connect page with a fake

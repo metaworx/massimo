@@ -9,6 +9,7 @@ tested and put on a phone.
 | Directory | What |
 |---|---|
 | `android/` | the Gradle project of the Android app, the module `app` |
+| `core/` | the server as a library, a Go package the apps carry, bound by `make app-core-android` and `make app-core-ios` (`docs/app.md`, "The core") |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
 | `android/signing/` | the public certificates of the app's signing keys and of the two F-Droid repositories' keys (below, "The signing keys") |
 
@@ -262,7 +263,9 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   pointing there and its `cmdline-tools/latest/bin` and `platform-tools`
   on the `PATH` (in `~/.profile`); then
   `sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools`.
-  The NDK comes with Block 1's `make app-core-android`, not before.
+  The NDK is for the core, `make app-core-android` (`docs/app.md`, "The core"),
+  not for Gradle: `sdkmanager "ndk;27.2.12479018"`; the target takes the newest
+  one under `ANDROID_HOME/ndk/`, or the one `ANDROID_NDK_HOME` names.
 - Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
   Gradle runs the web UI's bundler with it (above, `makeUi`).
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
