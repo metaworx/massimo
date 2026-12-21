@@ -1622,6 +1622,20 @@ def assert_frames_peek_out(page, dialog="fp"):
                 assert pixel_at(page, card["l"] + dx, mid) == colour, f"the card's colour, no frame over the content, at {dx}, {mid}"
 
 
+def sheet_extent(page):
+    """The trust sheet's measures: the dialog's height, its content's (the card's blocks but the line's host), the line's block (margin and height) and a text line's height."""
+    return page.evaluate("""() => {
+        const card = document.querySelector('#fp-dialog .sheet-card');
+        const host = document.getElementById('fp-wait');
+        const line = host.querySelector('.sheet-wait-line');
+        const blocks = [...card.children].filter((e) => e !== host);
+        return {dialog: document.getElementById('fp-dialog').getBoundingClientRect().height,
+                content: blocks.reduce((h, e) => h + e.getBoundingClientRect().height, 0),
+                line: host.getBoundingClientRect().height + parseFloat(getComputedStyle(line).marginTop),
+                lineHeight: parseFloat(getComputedStyle(document.getElementById('fp-text')).lineHeight) || 24};
+    }""")
+
+
 def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch, guard):
     """One sheet is open at a time (AP AppPages v2.2, Block 33): a link that
     comes in while the trust sheet is open waits behind it, which shows a
@@ -1637,7 +1651,7 @@ def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch,
     line = page.locator("#fp-wait .sheet-wait-line")
     assert waiting_frames(page) == 0 and line.inner_text() == "", "nothing waits yet"
     assert line.get_attribute("role") == "status", "the status is in the tree while it is empty"
-    height = page.locator("#fp-dialog").bounding_box()["height"]
+    before = sheet_extent(page)
     page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
     assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5), "a frame behind the sheet"
     assert line.inner_text() == page_text(page, "connect.sheetWaits.one"), line.inner_text()
@@ -1645,7 +1659,11 @@ def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch,
     assert not link.is_visible() and not page.evaluate("document.getElementById('link-dialog').open"), "one sheet at a time"
     assert page.evaluate("document.querySelectorAll('dialog[open]').length") == 1
     assert_frames_peek_out(page)
-    assert page.locator("#fp-dialog").bounding_box()["height"] - height <= 12 + 8 + 28, "the sheet grows by the frames' 12 px above and the line's place under the buttons"
+    after = sheet_extent(page)
+    assert after["dialog"] - before["dialog"] == pytest.approx(12 + after["line"] + after["content"] - before["content"], abs=2), \
+        f"the sheet grows by the frames' 12 px above, the line's block under the buttons and the change of its own text: {before} {after}"
+    assert 0 <= after["content"] - before["content"] <= 2 * after["lineHeight"] + 1, \
+        "the text takes at most two lines more: where the dialog cannot widen (a phone), its column is 12 px narrower"
     assert_axe(page, "the sheet with another waiting")
     page.locator("#fp-cancel").click()
     link.wait_for(state="visible")

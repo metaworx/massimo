@@ -319,7 +319,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   their steps show, 6 and 12 px, above it and to its right.
   A modal dialog clips what lies outside it, so the room is 12 px of the
   dialog's own padding, which the dialog takes as a sheet joins:
-  the open sheet grows by those 12 px above, and is 12 px wider, and the
+  the open sheet grows by those 12 px above, and is 12 px wider where the
+  window allows, so that its text keeps its column; on a phone, where the
+  dialog is at its maximum width, the column is 12 px narrower and a text may
+  take a line more (a language with long words does); and the
   line, "One more question is waiting." or "N more questions are waiting.",
   appears under its buttons, a polite status
   that is in the page's tree while it is empty,
