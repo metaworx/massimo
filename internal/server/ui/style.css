@@ -2897,6 +2897,18 @@ massimo-week-program { display: contents; }
 .found-line > :empty { display: none; }
 .add-form .field { margin-bottom: 8px; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* the server on the phone's modes (connect.html #core-card, connect.js renderCore): a radio and its label on a row, the
+   mode's hint under the label, so that each choice says what it brings without opening anything */
+.core-modes { display: grid; gap: 10px; margin: 8px 0 12px; }
+.core-mode { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px; }
+.core-mode > input { margin: 0; accent-color: var(--accent); }
+.core-mode > label { color: var(--fg); }
+.core-mode > .core-mode-hint { grid-column: 2; margin: 2px 0 0; }
+#core-card .field { margin-bottom: 8px; }
+/* the state of the server and the way to its page on one line, wrapping where the room is short */
+.core-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 4px 0 10px; }
+.core-now > p { margin: 0; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.core-now > button { margin-left: auto; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
