@@ -34,6 +34,13 @@
 //            calls window.__fakeBridge.answerSave() (the last held call), as
 //            holdSettings does
 //            (AP AppPages v2.2, Block 32)
+//   holdSignOut true: signOut() and signOutAll() answer only once the test
+//            calls window.__fakeBridge.answerSignOut() or answerSignOutAll()
+//            (the last held call of each); the session goes with the
+//            answer, not at the call: signOut() and signOutAll() apply the
+//            sign-out when they answer, 30 ms after the call without a hold
+//   signOutError a message: signOut() and signOutAll() reject with it
+//            where they answer, and the session stays
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -250,6 +257,16 @@
       rec.answerSave = () => resolve(copy(s));
     });
   };
+  // signingOut answers a sign-out and applies it when it answers: 30 ms after the call or, with holdSignOut, when the test
+  // says; with signOutError it rejects and the session stays
+  const signingOut = (hold, apply) => {
+    const answer = () => {
+      if (cfg.signOutError) return Promise.reject(new Error(cfg.signOutError));
+      return Promise.resolve(copy(apply()));
+    };
+    if (!cfg.holdSignOut) return later(null, 30).then(answer);
+    return new Promise((resolve, reject) => hold(() => answer().then(resolve, reject)));
+  };
   window.massimo = {
     version: 5,
     servers() {
@@ -355,13 +372,17 @@
     signOut(id, url) {
       call("signOut", id, url);
       const s = server(id);
-      if (s) signedOut(s, !!url);
-      return later({ ended: !!url }, 30);
+      return signingOut((cb) => (rec.answerSignOut = cb), () => {
+        if (s) signedOut(s, !!url);
+        return { ended: !!url };
+      });
     },
     signOutAll() {
       call("signOutAll");
-      for (const s of rec.servers) signedOut(s, reached(s, ""));
-      return later(null, 30);
+      return signingOut((cb) => (rec.answerSignOutAll = cb), () => {
+        for (const s of rec.servers) signedOut(s, reached(s, ""));
+        return null;
+      });
     },
     settings() {
       call("settings");

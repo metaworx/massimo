@@ -1092,6 +1092,129 @@ def test_connect_sessions(new_context, case, watch, guard):
     assert wait_until(page, "!document.querySelector('.session-badge')", 3), "no mark left"
 
 
+SIGN_OUT_LAN = "https://192.168.1.10:8443/"
+
+
+def sign_out_page(new_context, guard, watch, case, **more):
+    """The page with Home (a session, a certificate) and Cabin (a session)
+    and Home's settings open, a sign-out held on its way, as the bridge
+    holds it until answerSignOut() (AP AppPages v2.2, Block 32, D44-A)."""
+    cert = {"node": NODE1, "fingerprint": FP1, "self_signed": True, "subject": "CN=massimo.local", "names": ["massimo.local"],
+            "not_before": "2026-11-01T12:00:00Z", "not_after": "2027-11-01T12:00:00Z"}
+    config = {"servers": [server("s1", "Home", NODE1, lan=SIGN_OUT_LAN, fp=FP1, session="anna", trusted_at="2026-11-20T08:30:00Z"),
+                          server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob")],
+              "answers": {SIGN_OUT_LAN: cert, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna", "s2": "bob"}, "holdSignOut": True}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    row(page, "Home").locator(".server-cog").click()
+    row(page, "Home").locator(".server-sign-out").wait_for()
+    return page
+
+
+def redraw_session(page, sid, user):
+    """Has the session check of a server answer another user: a network
+    event asks for the probes, whose session check the test then waits for,
+    so that none is left to land later, and the open settings' facts are
+    drawn anew."""
+    page.evaluate(f"""() => {{ window.__fakeBridgeConfig.sessions[{sid!r}] = {user!r};
+      window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
+    page.locator(f".server-row[data-id='{sid}'] .server-session", has_text=user).wait_for()
+
+
+def redraw_facts(page, year):
+    """Has Home's open settings' facts drawn anew, its certificate changed
+    and its session check answered another user (redraw_session)."""
+    page.evaluate(f"window.__fakeBridgeConfig.answers[{SIGN_OUT_LAN!r}].not_after = '{year}-11-01T12:00:00Z'")
+    redraw_session(page, "s1", "anne")
+    row(page, "Home").locator(".server-cert", has_text=str(year)).wait_for()
+
+
+def test_connect_sign_out_runs_once(new_context, case, watch, guard):
+    """A server's sign-out runs once at a time: a Sign out drawn while it
+    runs is drawn busy, a second tap and a second call do not reach the
+    bridge, and when it ends the line goes (AP AppPages v2.2, Block 32,
+    D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    redraw_facts(page, 2028)
+    again = home.locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out drawn meanwhile is busy"
+    page.evaluate("() => { signOut('s1', null, null); }")  # a tap on the disabled button sends nothing: the call proves the guard
+    assert len(calls(page, "signOut")) == 1, f"one sign-out: {calls(page, 'signOut')}"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, "Home")
+    home.locator(".server-sign-out").wait_for(state="detached")
+    assert len(calls(page, "signOut")) == 1, "and still one"
+
+
+def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guard):
+    """A sign-out that fails says so, and the Sign out on the page is free
+    again, though it was drawn anew while the sign-out ran; the next tap
+    reaches the bridge (AP AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, signOutError="no answer")
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3)
+    redraw_facts(page, 2028)
+    assert home.locator(".server-sign-out").is_disabled(), "the Sign out drawn meanwhile is busy"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    line = home.locator(".server-msg")
+    line.wait_for(state="visible")
+    assert "no answer" in line.inner_text(), f"the failure is said: {line.inner_text()!r}"
+    out = home.locator(".server-sign-out")
+    assert not out.is_disabled() and out.get_attribute("aria-busy") is None, "free again"
+    out.click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3), "the next tap reaches the bridge"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+
+
+def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, guard):
+    """While Sign out of all runs the open settings' Sign out is busy, also
+    where it is drawn anew, and free again when it has failed (AP
+    AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, signOutError="no answer")
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-sign-out").wait_for()
+    menu_entry(page, "menu-sign-out-all").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOutAll')", 3)
+    assert cabin.locator(".server-sign-out").is_disabled(), "busy while Sign out of all runs"
+    redraw_session(page, "s2", "bobby")
+    again = cabin.locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and where it is drawn anew"
+    page.evaluate("window.__fakeBridge.answerSignOutAll()")
+    wait_toast(page, "no answer", bad=True)
+    assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
+    assert cabin.locator(".server-sign-out").get_attribute("aria-busy") is None
+
+
+def test_connect_sign_out_and_sign_out_of_all_exclude_each_other(new_context, case, watch, guard):
+    """Sign out of all waits for the sign-outs that run, none starts while
+    it runs, and the open settings' Sign out is busy till it ends (AP
+    AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3)
+    menu_entry(page, "menu-sign-out-all").click()
+    page.evaluate("() => { signOutAll(); }")
+    assert home.locator(".server-sign-out").is_disabled()
+    page.evaluate("() => { signOut('s2', null, null); }")
+    assert len(calls(page, "signOut")) == 1 and len(calls(page, "signOutAll")) == 0, "it waits for the sign-out that runs, and none starts"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOutAll').length === 1", 5), "then it runs, once"
+    page.evaluate("() => { signOut('s2', null, null); }")
+    assert len(calls(page, "signOut")) == 1, "no sign-out starts while it runs"
+    page.evaluate("window.__fakeBridge.answerSignOutAll()")
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    assert len(calls(page, "signOutAll")) == 1
+    assert wait_until(page, "!document.querySelector('.session-badge')", 3), "no mark left"
+
+
 SESSION_LEFT = {"en": "A session of this phone is still valid here: session {id} of {user}, ended at the next sign-in as that user.",
                 "de": "Eine Sitzung dieses Telefons gilt hier noch: Sitzung {id} von {user}, beendet bei der nächsten Anmeldung als dieser Benutzer."}
 REMOVE_SESSIONS_LEFT = {"en": "Session 11 of this phone stays valid there until it ends", "de": "Sitzung 11 dieses Telefons bleibt dort gültig"}

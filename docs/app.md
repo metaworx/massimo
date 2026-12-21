@@ -347,6 +347,11 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, and a **Sign out** drawn while it runs is drawn busy.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The certificate.**
   The probe's result at the address in use gives a server's settings the
   certificate's line and dialog; "trusted since" is `trusted_at` where the

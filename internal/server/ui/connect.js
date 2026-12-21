@@ -62,6 +62,8 @@ const conn = {
   opening: false, // a server being opened, its prompt perhaps shown (openServer)
   panel: null, // their form
   toastServer: null, // the id of the server the toast says does not answer (say)
+  signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
+  signingOutAll: false, // Sign out of all runs, and waits for those running (signOutAll)
 };
 
 // theBridge is the app's bridge on this page, null in a browser.
@@ -638,6 +640,8 @@ function fillFacts(form, s) {
   clear(box);
   if (s.session) {
     const out = button(t("connect.signOut"), "server-sign-out", () => signOut(s.id, out, form.querySelector(".server-msg")));
+    // drawn anew while a sign-out runs, it is busy as the button tapped is (AP AppPages v2.2, Block 32, D44-A)
+    if (conn.signingOut.has(s.id) || conn.signingOutAll) setBusy(out, true);
     box.appendChild(elem("p", "server-fact server-session", t("connect.sessionLine", { name: s.session }), " ", out));
   }
   if (cert) {
@@ -673,6 +677,28 @@ function showsKeys(box, answers) {
 // version 5) and keep what is typed in them, and the toast says whether
 // the server ended it.
 async function signOut(id, btn, msg) {
+  // one at a time for a server, whichever button or call asks again, and
+  // not while Sign out of all runs (AP AppPages v2.2, Block 32, D44-A): the
+  // busy state is the button's, and a redraw makes another
+  if (conn.signingOut.has(id) || conn.signingOutAll) return;
+  const run = signOutRun(id, btn, msg);
+  conn.signingOut.set(id, run);
+  try {
+    await run;
+  } finally {
+    conn.signingOut.delete(id);
+    // the button on the page now, drawn busy meanwhile, is free again, but
+    // while Sign out of all runs
+    if (conn.open === id) signOutBusy(conn.signingOutAll);
+  }
+}
+
+// signOutBusy turns the open settings' Sign out busy or free.
+function signOutBusy(on) {
+  if (conn.panel) setBusy(conn.panel.querySelector(".server-sign-out"), on);
+}
+
+async function signOutRun(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
@@ -692,16 +718,27 @@ async function signOut(id, btn, msg) {
 
 // signOutAll signs the app out of every server (signOutAll), from the ☰.
 async function signOutAll() {
+  // once at a time, and after the sign-outs that run (AP AppPages v2.2,
+  // Block 32, D44-A); none starts while it runs
+  if (conn.signingOutAll) return;
+  conn.signingOutAll = true;
+  signOutBusy(true);
   try {
-    await conn.bridge.signOutAll();
-  } catch (e) {
-    say(t("connect.signOutFailed", { error: e.message }), { bad: true });
-    return;
+    await Promise.allSettled([...conn.signingOut.values()]);
+    try {
+      await conn.bridge.signOutAll();
+    } catch (e) {
+      say(t("connect.signOutFailed", { error: e.message }), { bad: true });
+      return;
+    }
+    for (const s of conn.servers) s.session = null;
+    await loadServers();
+    renderServers();
+    say(t("connect.signedOutAll"));
+  } finally {
+    conn.signingOutAll = false;
+    signOutBusy(false);
   }
-  for (const s of conn.servers) s.session = null;
-  await loadServers();
-  renderServers();
-  say(t("connect.signedOutAll"));
 }
 
 // commonName is the common name (CN) of a distinguished name as the app
