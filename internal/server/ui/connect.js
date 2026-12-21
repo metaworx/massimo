@@ -68,6 +68,8 @@ const conn = {
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
   moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
+  remoteTried: new Set(), // the ids of the servers whose link was read for a public address this page load (askRemote)
+  remoteAsking: false, // the question of a public address shows or waits (askRemote)
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -383,6 +385,7 @@ async function checkSession(id, url, seq) {
     await loadServers();
     if (conn.probeSeq[id] !== seq) return;
     renderServers();
+    askRemote(id, url);
     return;
   }
   if ((s.session || null) === user) return;
@@ -551,30 +554,109 @@ async function askMove(s, url) {
 // moveSheet shows the move sheet for s and the address found, and
 // resolves true at Use it. While it shows, Back closes it as Not now
 // does (syncBack, closeTop).
-function moveSheet(s, url) {
-  const dlg = $("move-dialog");
-  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
-  $("move-text").textContent = s.lan
+async function moveSheet(s, url) {
+  const text = s.lan
     ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
     : t("connect.moveTextNone", { found: hostOf(url) });
+  return (await askSheet({ title: t("connect.moveTitle", { name: s.name }), text, yes: t("connect.moveYes"), no: t("connect.moveNo") })) === "yes";
+}
+
+// askSheet shows the move sheet, a title, a text and two buttons, [what]'s
+// {title, text, yes, no}, and resolves "yes" or "no" for the button pressed,
+// "" for Escape or Back, which close it as the No button does without an
+// answer; the buttons' words are the move sheet's again once it closed.
+function askSheet(what) {
+  const dlg = $("move-dialog");
+  $("move-title").textContent = what.title;
+  $("move-text").textContent = what.text;
+  $("move-yes").textContent = what.yes;
+  $("move-no").textContent = what.no;
   return new Promise((resolve) => {
-    let yes = false;
+    let answer = "";
     $("move-yes").onclick = () => {
-      yes = true;
+      answer = "yes";
       dlg.close();
     };
-    $("move-no").onclick = () => dlg.close();
+    $("move-no").onclick = () => {
+      answer = "no";
+      dlg.close();
+    };
     dlg.onclose = () => {
       $("move-yes").onclick = null;
       $("move-no").onclick = null;
       dlg.onclose = null;
-      resolve(yes);
+      $("move-yes").textContent = t("connect.moveYes");
+      $("move-no").textContent = t("connect.moveNo");
+      resolve(answer);
       syncBack();
     };
     dlg.showModal();
     $("move-no").focus();
-    syncBack(); // Back closes the sheet as its Not now does (closeTop)
+    syncBack(); // Back closes the sheet as its No does (closeTop)
   });
+}
+
+// askRemote asks the user once whether a server added from the LAN, which has no
+// public address, also takes the one its link lists, when away from home (AP
+// ServerTrust v1.4, Block 13, D57-B). The app reads the link over the session it
+// holds (remoteOffer) and offers the one public https address it lists, none
+// where the server has one, the link lists none or several, or the user said No
+// to it; the question names the host as the app dials it, and in its own
+// letters beside it where it has others. The address is used after Yes alone:
+// the app saves it as the server's remote address and learns its home
+// addresses (remoteAnswer), which it does for the address it offered alone; No
+// keeps that it was declined, so that it is not asked again; Escape and Back
+// answer nothing, and it is asked again when the page loads again. One link is
+// read for a server each page load. As the move sheet, the question never
+// queues: where a sheet is asked, open or waiting, or another dialog is open, or
+// another server's question shows, nothing is asked, and the server's turn
+// comes at a later check (remoteTried forgets it).
+async function askRemote(id, url) {
+  if (!can("remoteOffer") || !can("remoteAnswer") || conn.remoteTried.has(id) || sheetsBusy()) return;
+  const s = serverById(id);
+  if (!s || s.remote || !String(url).startsWith("https://")) return;
+  conn.remoteTried.add(id);
+  let offer;
+  try {
+    offer = await conn.bridge.remoteOffer(id, url);
+  } catch (e) {
+    conn.remoteTried.delete(id); // the next check reads the link again
+    return;
+  }
+  if (!offer || !offer.address || !offer.host) return;
+  const now = serverById(id);
+  if (!now || now.remote || now.node !== s.node) return;
+  if (sheetsBusy()) {
+    conn.remoteTried.delete(id); // asked at a later check, once the question or the sheet shown is answered
+    return;
+  }
+  let text = t("connect.remoteText", { host: offer.host });
+  if (offer.unicode) text += " " + t("connect.remoteIdn", { host: offer.host, unicode: offer.unicode });
+  conn.remoteAsking = true;
+  let answer;
+  try {
+    answer = await inSheets("move-dialog", () => {
+      // at the sheet's turn the server must still be as it was offered for
+      const cur = serverById(id);
+      if (!cur || cur.remote || cur.node !== s.node) return Promise.resolve("");
+      return askSheet({ title: t("connect.remoteTitle", { name: cur.name }), text, yes: t("connect.remoteYes"), no: t("connect.remoteNo") });
+    });
+  } finally {
+    conn.remoteAsking = false;
+  }
+  if (answer !== "yes" && answer !== "no") return;
+  try {
+    const saved = await conn.bridge.remoteAnswer(id, offer.address, answer === "yes", url);
+    if (saved) await probeServer(keepServer(saved));
+  } catch (e) {
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+  }
+}
+
+// sheetsBusy reports whether a question of a public address may not be put now: another server's shows or is read for, a
+// sheet is asked or waits (the sheets' queue), or a dialog is open, as askMove asks it.
+function sheetsBusy() {
+  return conn.remoteAsking || sheets.active || sheets.waiting.length > 0 || !!document.querySelector("dialog[open]");
 }
 
 // rowBadge is a badge as the row's head takes it, data (MassimoParts.serverHead).

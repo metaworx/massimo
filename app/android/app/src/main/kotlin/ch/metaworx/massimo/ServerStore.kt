@@ -135,7 +135,9 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * alone, the addresses a redirect of the server's led to (D25-C), [home]
  * the addresses of the box in the home network that the server told the app
  * of (AP ServerTrust, D45-A), and [homeProxy] the reverse proxy's there that
- * it told of (D53-A), both kept in the file alone.
+ * it told of (D53-A), both kept in the file alone, and [declined] the
+ * public addresses the user answered No to when asked to use one when away
+ * from home (D57-B, [PublicOffer]), kept in the file alone as well.
  */
 data class Server(
     val id: String,
@@ -160,6 +162,7 @@ data class Server(
     val learnedCa: String = "",
     val home: List<String> = emptyList(),
     val homeProxy: List<String> = emptyList(),
+    val declined: Set<String> = emptySet(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -229,6 +232,7 @@ data class Server(
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
         if (home.isNotEmpty()) put("home", JSONArray(home))
         if (homeProxy.isNotEmpty()) put("home_proxy", JSONArray(homeProxy))
+        if (declined.isNotEmpty()) put("declined_remote", JSONArray(declined.toList()))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
@@ -384,6 +388,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             // what the server told of the box's addresses is its node's
             home = if (old != null && old.node == node) old.home else emptyList(),
             homeProxy = if (old != null && old.node == node) old.homeProxy else emptyList(),
+            // an address declined is the node's too
+            declined = if (old != null && old.node == node) old.declined else emptySet(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -488,6 +494,34 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             .distinct().take(MAX_HOME)
         val dialled = valid(proxy).filter { runCatching { URI(it).rawPath.orEmpty() in setOf("", "/") }.getOrDefault(false) }
         change(id) { if (it.node == node) it.copy(home = valid(box), homeProxy = dialled) else it }
+    }
+
+    /**
+     * decline notes that the user answered No to the public [address] offered for the server [id] ([PublicOffer], D57-B),
+     * of whose origin none is offered again: another path of the same host is the same answer. A No to an origin noted
+     * already makes it the newest; at most [MAX_HOME] are kept, the newest, and none of a server not kept.
+     */
+    @Synchronized
+    fun decline(id: String, address: String) {
+        val a = runCatching { address(address) }.getOrNull()?.takeIf { it.startsWith("https://") } ?: return
+        val origin = Origins.of(a) ?: return
+        change(id) { s -> s.copy(declined = (s.declined.filter { Origins.of(it) != origin } + a).takeLast(MAX_HOME).toSet()) }
+    }
+
+    /**
+     * setRemote saves [address] as the public address of the server [id] where it is still kept, has no `remote` address
+     * and is of the [node] given, and reports whether it wrote; otherwise it changes nothing. The address passes [address]'s
+     * check, which refuses with a [BridgeException]; a way taken to the server's old addresses is the caller's to drop.
+     */
+    @Synchronized
+    fun setRemote(id: String, node: String, address: String): Boolean {
+        val s = servers.firstOrNull { it.id == id } ?: return false
+        if (s.remote.isNotEmpty() || s.node != node) return false
+        val remote = address(address)
+        if (remote.isEmpty()) return false
+        moves.remove(id)
+        change(id) { it.copy(remote = remote) }
+        return true
     }
 
     @Synchronized
@@ -809,6 +843,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     certAt = strings(o.optJSONArray("cert_at")),
                     home = strings(o.optJSONArray("home")).toList(),
                     homeProxy = strings(o.optJSONArray("home_proxy")).toList(),
+                    declined = strings(o.optJSONArray("declined_remote")),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )

@@ -139,6 +139,16 @@
 //            the server with the session held: {link, qr}, {unsupported: true}
 //            for a server before the link, "error:<message>", or nothing for
 //            none
+//   remoteOffers by server id, what remoteOffer(id, url) reads of the server's
+//            link (contract version 12; AP ServerTrust v1.4, Block 13, D57-B):
+//            the offer {address, host, unicode} the app's PublicOffer would
+//            make of it, "error:<message>", or nothing for none; as the app,
+//            the fake offers nothing to a server with a remote address, one
+//            without a session or an address the user declined, which it keeps
+//            in the tab's session storage, so that a reload of the page keeps
+//            it, as the app's file does. remoteAnswer(id, address, yes, url)
+//            saves the address as the server's remote for Yes and notes it
+//            declined for No
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
@@ -489,6 +499,15 @@
     if (!base || (base !== s.lan && base !== s.remote)) return false;
     return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
+  // declined are the public addresses the user declined for the server id, kept in the tab's session storage; [add] notes one more
+  const declined = (id, add) => {
+    const all = JSON.parse(sessionStorage.getItem("__fakeDeclined") || "{}");
+    if (add) {
+      all[id] = [...(all[id] || []), add];
+      sessionStorage.setItem("__fakeDeclined", JSON.stringify(all));
+    }
+    return all[id] || [];
+  };
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
@@ -697,6 +716,26 @@
       appLink(id, url) {
         call("appLink", id, url);
         return answerOf((cfg.appLinks || {})[id] || null, 20);
+      },
+      remoteOffer(id, url) {
+        call("remoteOffer", id, url);
+        const s = server(id);
+        const offer = (cfg.remoteOffers || {})[id] || null;
+        if (typeof offer === "string") return answerOf(offer, 20);
+        if (!s || s.remote || !s.session || !offer || declined(id).includes(offer.address)) return later(null, 20);
+        return later(offer, 20);
+      },
+      remoteAnswer(id, address, yes, url) {
+        call("remoteAnswer", id, address, yes, url);
+        const s = server(id);
+        if (!s) return answerOf("error:There is no such server in the app.", 20);
+        if (!yes) {
+          declined(id, address);
+          return later(null, 20);
+        }
+        if (s.remote) return later(shown(s), 20);
+        s.remote = address;
+        return later(shown(s), 20);
       },
     });
   }
