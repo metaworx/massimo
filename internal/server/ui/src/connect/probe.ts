@@ -172,7 +172,7 @@ async function checkSession(id: string, url: string | undefined, seq: number) {
     return;
   }
   if ((s.session || null) === user) return;
-  s.session = user;
+  conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: user } : x));
   renderServers();
 }
 

@@ -40,7 +40,7 @@ export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElem
     return;
   }
   const name = s ? s.name : "";
-  if (s) s.session = null;
+  if (s) conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: null } : x));
   await loadServers();
   renderServers();
   if (res && res.ended) say(t("connect.signedOut", { name }));
@@ -71,7 +71,7 @@ async function signedOutAll() {
     say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
     return;
   }
-  for (const s of conn.servers) s.session = null;
+  conn.servers = conn.servers.map((x) => ({ ...x, session: null }));
   await loadServers();
   renderServers();
   say(t("connect.signedOutAll"));
