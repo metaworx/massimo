@@ -55,7 +55,7 @@ export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElem
 // (AP AppPages v1.1, D17-A).
 export function signOutAll() {
   hideToast();
-  window.MassimoParts.confirm(menuButton(), {
+  window.MassimoParts.confirm(menuButton()!, {
     kind: "warning",
     text: t("connect.signOutAllQuestion"),
     yes: t("connect.signOutAll"),
@@ -87,7 +87,7 @@ async function signedOutAll() {
 export function turnOff(id: string, btn: HTMLElement | null, msg: HTMLElement | null, menu?: ServerHeadHandle | null) {
   const s = serverById(id);
   hideToast(); // the box may reach the window's foot, where the toast would cover it
-  window.MassimoParts.confirm(menu ? menu.button() : btn, {
+  window.MassimoParts.confirm(menu ? menu.button()! : btn!, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
     yes: t("connect.loginOffYes"),
@@ -149,7 +149,7 @@ export function menuButton(): HTMLElement | null {
 // without them, and forgot on the phone alone.
 export function forgetAll() {
   hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
-  window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
+  window.MassimoParts.confirm(menuButton()!, { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s): [string, string] => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids: string[]) => ids.map((id) => names.get(id) || id).join(", ");
     let res: ForgetAllAnswer;

@@ -86,11 +86,11 @@ function askHost(id: string, url: string): AskHost {
     prove: (user, password, second) => makeProof(id, url, user, password, (step) => second(noted(step))),
     // a step's answer: the proof as it ends (a session none holds, so no token), or the next step
     send: (body) => bridged(async () => {
-      const r = await conn.bridge!.proofSecond(id, url, body.pending, body.code as string);
+      const r = await conn.bridge!.proofSecond!(id, url, body.pending, body.code as string);
       return typeof r === "string" ? { token: "", proof: r } : noted(r);
     }),
-    oneTimeCode: (code, factorCode) => bridged(() => conn.bridge!.oneTimeCode(id, url, code, factorCode)),
-    factor: () => (can("secondFactor") ? conn.bridge!.secondFactor(id, url) : false),
+    oneTimeCode: (code, factorCode) => bridged(() => conn.bridge!.oneTimeCode!(id, url, code, factorCode)),
+    factor: () => (can("secondFactor") ? conn.bridge!.secondFactor!(id, url) : false),
     skew: () => skewMs, // the server's clock less the phone's, as a server's page's (serverSkew), from the step's skew
     signedOut: () => false,
     inApp: () => true,
@@ -125,7 +125,7 @@ async function makeProof(id: string, url: string, user: string, password: string
   const start = opaque.client.startLogin({ password });
   let started: ProofStart;
   try {
-    started = await conn.bridge!.proofStart(id, url, user, start.startLoginRequest);
+    started = await conn.bridge!.proofStart!(id, url, user, start.startLoginRequest);
   } catch (e) {
     throw stepFailed(e);
   }
@@ -138,7 +138,7 @@ async function makeProof(id: string, url: string, user: string, password: string
   if (done) {
     let end: string | Step;
     try {
-      end = await conn.bridge!.proofFinish(id, url, started.login, done.finishLoginRequest);
+      end = await conn.bridge!.proofFinish!(id, url, started.login, done.finishLoginRequest);
     } catch (e) {
       throw stepFailed(e);
     }
@@ -152,7 +152,7 @@ async function makeProof(id: string, url: string, user: string, password: string
     return { proof: passed.proof };
   }
   try {
-    await conn.bridge!.proofFinish(id, url, started.login, NO_KE3);
+    await conn.bridge!.proofFinish!(id, url, started.login, NO_KE3);
   } catch (e) {
     // refused as a wrong password, as it is meant to be
   }

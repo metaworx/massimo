@@ -122,7 +122,7 @@ async function askAppLink(body: HTMLElement, id: string, url: string): Promise<b
   line(t("applink.loading"), "muted");
   let v: AppLinkAnswer | null;
   try {
-    v = await conn.bridge!.appLink(id, url);
+    v = await conn.bridge!.appLink!(id, url);
   } catch (e: any) {
     line(t("applink.failed", { error: e.message }), "warn-text");
     return false;

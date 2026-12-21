@@ -35,7 +35,7 @@ export function askRemove(id: string, menu: ServerHeadHandle) {
   if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
   if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
   hideToast(); // the box may reach the window's foot, where the toast would cover it
-  window.MassimoParts.confirm(menu.button(), { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
+  window.MassimoParts.confirm(menu.button()!, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
 }
 
 // removeServer forgets a server, its certificate, its session and its

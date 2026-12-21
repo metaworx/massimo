@@ -88,7 +88,7 @@ export async function initVersion() {
   if (!can("about")) return;
   let v = "";
   try {
-    const a = (await conn.bridge!.about()) || {};
+    const a = (await conn.bridge!.about!()) || {};
     v = typeof a.version === "string" ? a.version.trim() : "";
     conn.can = a.can !== false;
   } catch (e) {
@@ -105,7 +105,7 @@ export async function askCan() {
   if (!can("about")) return;
   let a;
   try {
-    a = (await conn.bridge!.about()) || {};
+    a = (await conn.bridge!.about!()) || {};
   } catch (e) {
     return;
   }
@@ -122,7 +122,7 @@ export async function askCan() {
 // apps.
 export async function exitApp() {
   try {
-    await conn.bridge!.exit();
+    await conn.bridge!.exit!();
   } catch (e: any) {
     say(e.message, { kind: "error" });
   }

@@ -42,7 +42,7 @@ export interface LeftSession {
 
 /** A server as the app keeps it (docs/app.md, "The calls of the connect page": the server's fields). */
 export interface Server {
-  /** The adapter's; absent before the first save. */
+  /** The adapter's, given at the first save: a server the bridge answers has it, what `save` is given (a Partial) has none yet. */
   id: string;
   name: string;
   node: string;
@@ -238,7 +238,12 @@ export interface CoreCalls {
   status(): Promise<CoreStatus>;
 }
 
-/** The app's bridge, window.massimo (docs/app.md). The calls after version 2 are tested for (can) before they are used. */
+/** The app's bridge, window.massimo (docs/app.md). The calls a contract version may lack are optional here, and the page tests for them (can) before it uses them: about,
+ * exit and keep (version 7), proofStart and proofFinish (7 on 0.18, 9 on 0.19), takeNode (9), backOpen, proofSecond, secondFactor
+ * and oneTimeCode (10), readLink, followLink, takeLink and appLink (12), the names of Origins.kt's connectCalls added after
+ * its first. A call the app has always had, settings, session and signOutAll among them, is required, though the page
+ * tests for some of them. A call that answers with nothing where the app has none to give (`servers`, `probe`, `settings`,
+ * `about`) is typed as possibly null, which the page's fallbacks handle. */
 export interface Bridge {
   /** The contract version the app speaks. */
   version?: number;
@@ -246,11 +251,11 @@ export interface Bridge {
   push?: unknown;
   /** The server on the phone, absent where the app has none built in. */
   core?: CoreCalls;
-  servers(): Promise<Server[]>;
+  servers(): Promise<Server[] | null>;
   save(server: Partial<Server>): Promise<Server>;
   remove(id: string, url: string): Promise<RemoveAnswer>;
   discover(ms: number): Promise<null>;
-  probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[]>;
+  probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[] | null>;
   trust(id: string, fp: string, added?: boolean): Promise<null>;
   open(id: string, url: string, opts?: { signIn?: boolean }): Promise<boolean>;
   forget(id: string, url: string): Promise<ForgetAnswer>;
@@ -258,22 +263,22 @@ export interface Bridge {
   session(id: string, url: string): Promise<string | null>;
   signOut(id: string, url: string): Promise<SignOutAnswer>;
   signOutAll(): Promise<null>;
-  settings(): Promise<AppSettings>;
+  settings(): Promise<AppSettings | null>;
   saveSettings(s: AppSettings): Promise<AppSettings>;
-  about(): Promise<{ version?: string; can?: boolean }>;
-  exit(): Promise<null>;
-  keep(id: string, url: string, proof?: string): Promise<boolean>;
-  proofStart(id: string, url: string, user: string, ke1: string): Promise<ProofStart>;
-  proofFinish(id: string, url: string, login: string, ke3: string): Promise<string | Step>;
-  proofSecond(id: string, url: string, pending: unknown, code: string): Promise<string | Step | Passed>;
-  secondFactor(id: string, url: string): Promise<boolean>;
-  oneTimeCode(id: string, url: string, code: string, factorCode?: string): Promise<CodeGiven>;
-  backOpen(open: boolean): Promise<null>;
-  takeNode(id: string, node: string): Promise<Server>;
+  about?(): Promise<{ version?: string; can?: boolean } | null>;
+  exit?(): Promise<null>;
+  keep?(id: string, url: string, proof?: string): Promise<boolean>;
+  proofStart?(id: string, url: string, user: string, ke1: string): Promise<ProofStart>;
+  proofFinish?(id: string, url: string, login: string, ke3: string): Promise<string | Step>;
+  proofSecond?(id: string, url: string, pending: unknown, code: string): Promise<string | Step | Passed>;
+  secondFactor?(id: string, url: string): Promise<boolean>;
+  oneTimeCode?(id: string, url: string, code: string, factorCode?: string): Promise<CodeGiven>;
+  backOpen?(open: boolean): Promise<null>;
+  takeNode?(id: string, node: string): Promise<Server>;
   readLink?(text: string): Promise<Link>;
   followLink?(url: string): Promise<Link>;
-  takeLink(): Promise<Link>;
-  appLink(id: string, url: string): Promise<AppLinkAnswer | null>;
+  takeLink?(): Promise<Link>;
+  appLink?(id: string, url: string): Promise<AppLinkAnswer | null>;
 }
 
 /** What the fingerprint sheet is asked (askTrust): the address, the old and the new fingerprint, whether the new one is a CA key's, and a redirect's. */
@@ -432,7 +437,7 @@ declare module "../index" {
   interface MassimoParts {
     serverHead: (host: HTMLElement, actions: ServerHeadActions) => ServerHeadHandle;
     connection: (host: HTMLElement, o: ConnectionOptions) => ConnectionHandle;
-    confirm: (from: HTMLElement | null, q: Confirmation) => void;
+    confirm: (from: HTMLElement, q: Confirmation) => void;
     takeOn: (host: HTMLElement, p: TakeOnArgs | null) => void;
     facts: (host: HTMLElement, rows: InfoFact[]) => void;
     /** Whether the password dialog offers its eye, which the page sets at each opening. */

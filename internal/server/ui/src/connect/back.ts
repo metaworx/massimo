@@ -47,7 +47,7 @@ export function syncBack() {
   const open = anyOpen();
   if (open === back.told) return;
   back.told = open;
-  conn.bridge!.backOpen(open).catch(() => {
+  conn.bridge!.backOpen!(open).catch(() => {
     if (back.told === open) back.told = null;
   });
 }

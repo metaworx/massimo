@@ -292,7 +292,7 @@ function fillTakeOn(panel: HTMLElement, s: Server) {
 // fails with it), and the server probed again.
 async function takeOn(id: string, node: string, taken: () => void) {
   try {
-    await conn.bridge!.takeNode(id, node);
+    await conn.bridge!.takeNode!(id, node);
   } catch (e) {
     probeServer(serverById(id));
     throw e;

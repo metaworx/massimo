@@ -211,13 +211,13 @@ async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement | null)
   try {
     kept = await whileBusy(btn, async () => {
       try {
-        return await conn.bridge!.keep(id, url!);
+        return await conn.bridge!.keep!(id, url!);
       } catch (e: any) {
         if (!asksPassword(e)) throw e;
         const answer = await askPassword(id, url!, e.params);
         if (!answer || !answer.proof) throw storeAsked(e, s);
         try {
-          return await conn.bridge!.keep(id, url!, answer.proof);
+          return await conn.bridge!.keep!(id, url!, answer.proof);
         } catch (again: any) {
           // asked again, or the proof did not stand: the refusal in plain words, once
           throw asksPassword(again) || (again && again.code === "password_proof_wrong") ? storeAsked(again, s) : again;
