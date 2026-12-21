@@ -1,4 +1,4 @@
-# AP UiCleanup v1.3: Result lines, stacked toasts, headers
+# AP UiCleanup v1.4: Result lines, stacked toasts, headers
 
 ## TL;DR
 
@@ -7,8 +7,8 @@ ladder of previews over a pile (the owner's model J),
 Change password says when the password was set,
 headers follow one model of levels
 and every icon-only button has a tooltip.
-Blocks 1 to 13 are merged (2026-12-14 to 2026-12-21); one small block, 14, is
-built, not yet merged.
+Blocks 1 to 14 are merged (2026-12-14 to 2026-12-21); one small block, 15, is
+built after them.
 
 - a message stays as long as reading it takes, 2 to 15 s; errors and questions
   stay (D68-J); a "Cube offline" until the Cube is back (D101-C), for every Cube
@@ -18,7 +18,12 @@ built, not yet merged.
 - v1.3: eight NOTEs folded, D118-A to D133-A recorded
 - Block 14 → Clear all's box quiet for a screen reader (D126-A), and the app's
   questions drop no message (D133-A)
-- carried at retirement: D127-A to D130-A, D132-A
+- v1.4: four points that v1.3 carried are built in Block 15 (D134-A): a failed
+  save takes itself back after a later success (D127-A), `#update-backup` is a
+  `Result` (D128-A), Tab from the help box's last control closes the box
+  (D129-A), and the box's following of the bar is tested frame by frame
+  (D130-A)
+- carried at retirement: D132-A
 
 ### Blocks
 
@@ -39,7 +44,10 @@ built, not yet merged.
     (merged, #776)
 13. The help about the messages (merged, #826)
 14. Clear all's box is quiet for a screen reader, and the app's questions drop no
-    message
+    message (merged, #840)
+15. Four small points built: a failed save takes itself back, `#update-backup`
+    is a `Result`, Tab leaves the help box, and the box follows the bar frame by
+    frame under test (built)
 
 ## Discussion
 
@@ -554,7 +562,8 @@ The open points of v1.2, and those the NOTEs found.
 D125-B is the owner's answer of 2026-12-16, recorded here;
 D126-A to D132-A were confirmed as recommended on 2026-12-21
 ("Confirm all recommendations"), each re-read against `main` that day;
-D133-A is the owner's answer of the same day to the finding of Block 10's text.
+D133-A is the owner's answer of the same day to the finding of Block 10's text;
+D134-A is the owner's later word of the same day that four of them are built.
 
 - **D125-B. "Cube offline" and "Cube back" for a Cube that is not shown**
   (v1.2's open point 20; the owner's, 2026-12-16; built in Block 4, #774).
@@ -584,21 +593,23 @@ D133-A is the owner's answer of the same day to the finding of Block 10's text.
   Re-read: `login.js` and `src/log/alerts.ts` still say them with
   `showMessage`, as an error of the page's own, which stays until its × or a
   sign-out takes it away.
-  Carried at retirement.
-  Not taken: to fix it in this plan.
+  Carried at retirement by v1.3; taken up in Block 15 (D134-A).
+  Built in Block 15: what `showMessage` returns takes that message back, only
+  while the line still says it.
 - **D128-A. `#update-backup` is a hand-drawn paragraph, not a `Result`.**
   It is in `Software.tsx` and in no table of the plan;
   `test_error_texts.py` reads it as a plain paragraph, the other two lines of
   Software as result lines.
   Re-read: still a `<p id="update-backup" class="muted small">`.
-  Carried at retirement.
-  Not taken: to convert it in this plan.
+  Carried at retirement by v1.3; taken up in Block 15 (D134-A).
+  Built in Block 15: a `StateLine`, read as a result line by the tests.
 - **D129-A. Tab from the help box's last control leaves the page.**
   The browser's own controls take the focus, and no focus event reaches the
   page, so `Float`'s `leave` cannot close the box then:
   it stays open until the focus comes back and moves, or a press.
   The test leaves the box by Shift+Tab, which stays in the page.
-  Carried at retirement.
+  Carried at retirement by v1.3; taken up in Block 15 (D134-A).
+  Built in Block 15: a Tab without Shift on the box's last control closes it.
 - **D130-A. The box's frame-by-frame following of the bar is untested.**
   The help's box follows the bar frame by frame while the bar moves by a
   transition (about 350 ms), by `requestAnimationFrame`, and once more at
@@ -608,7 +619,9 @@ D133-A is the owner's answer of the same day to the finding of Block 10's text.
   fails without it):
   the tests' paused clock fakes `requestAnimationFrame` too,
   so the frames in between do not run.
-  Carried at retirement.
+  Carried at retirement by v1.3; taken up in Block 15 (D134-A), the test first.
+  Built in Block 15: the transition is held at a fraction of its time, and the
+  box was found to follow the bar by the frames already.
 - **D131-A. `push_renew` has a row under "Kinds".**
   It is info (a Web Push alone; its text says to open the page), by the rule for
   a kind the page does not know.
@@ -662,6 +675,32 @@ D133-A is the owner's answer of the same day to the finding of Block 10's text.
   `hideToast()` itself stays, with its tests and its docs: no script calls it
   now, and whether it goes is not decided here.
   Not taken: the four calls stay, carried at retirement.
+- **D134-A. Four of the carried points are built, in one small Block 15** (the
+  owner's, 2026-12-21: "PLAN++ 15 with D130", after the evaluation that D127-A,
+  D128-A and D129-A are small and that D130-A can be tested).
+  D127-A, D128-A, D129-A and D130-A stop being "carried at retirement"; their
+  texts above stay as the finding of each.
+  Built so, in one block:
+  - D128-A: `#update-backup` becomes the shared line of a hint or a state
+    (`StateLine`), as Block 7 drew the other two lines of Software;
+  - D127-A: a failed save's line on the message line is taken back by a later
+    save of the same thing that works, and by no other: what `showMessage` says
+    can be taken back by what it returned, and only while the line still says
+    it, since the line is shared; `pushPreferences` of `login.js` and
+    `saveLogSeen` of `src/log/alerts.ts` use it;
+  - D129-A: a Tab without Shift on the last control of a box with `leave`
+    closes the box (`popup.ts`), the Tab going on as it does;
+  - D130-A: a test of the box's following of the bar by the frames, with the
+    bar's transition paused at a fraction of its time.
+  D130-A was tried first: a paused transition holds the bar where the test
+  reads it, and the test depends on no time, so it is built;
+  the box already followed the bar, so the code is not changed for it.
+  Had it not, it would not have been built, the code not changed for it, the
+  reason said, and it would have stayed carried.
+  D132-A stays carried: it needs a phone, a WebView, other browsers, a screen
+  reader and a finger.
+  Not taken: all four stay carried at retirement; D127-A to D129-A built
+  and D130-A carried without trying it.
 
 D74 is Dropdowns' (the follow-up of its Block 21), not this plan's.
 
@@ -699,9 +738,10 @@ plan of its own is undecided
 
 None.
 The open point 20 of v1.2 is closed (D125-B), and the points the NOTEs found
-are decided (D126-A to D133-A):
-D126-A and D133-A are built in Block 14, D131-A is done in this revision,
-and D127-A to D130-A and D132-A are carried at retirement (under "Open points").
+are decided (D126-A to D134-A):
+D126-A and D133-A are built in Block 14 (#840), D131-A is done in v1.3,
+D127-A to D130-A are built in Block 15 (D134-A), and D132-A is carried at
+retirement (under "Open points").
 
 ## Analysis
 
@@ -767,7 +807,7 @@ refusal (× and no time), **St** a state and **H** a field's hint (neither).
   `#add-warn`), the Save button's tick, the "Copied" bubble,
   and `#boot-error`, which shows where the parts may not have loaded;
   and `#update-backup` of Software, a hand-drawn paragraph that no table of the
-  plan named (D128-A).
+  plan named (D128-A), which Block 15 drew as a state line.
 
 ### The toast's call sites
 
@@ -1661,7 +1701,7 @@ Differs from the plan:
 - A field's limit has no text in the page while the value is in its range, as
   every result line; its `aria-describedby` names it only while the value is over.
 - The app's `#found-state` and `#core-status` were taken by Block 5.
-- `#update-backup` was not converted (D128-A).
+- `#update-backup` was not converted (D128-A; Block 15 converted it).
 
 **Verification** (done): `make ui-screenshots` of the pages concerned, the same
 byte for byte, 59 of 59, and nine failed-load scenes in the four cases; a
@@ -1893,8 +1933,9 @@ Differs from the plan:
   the file has no screenshot helper, as the copies guard refuses a copy of
   `shoot()`.
 - Found and left open: Clear all's box has no `quiet` (D126-A, Block 14);
-  Tab from the box's last control leaves the page (D129-A);
-  the frame-by-frame following of the bar is untested (D130-A).
+  Tab from the box's last control leaves the page (D129-A, built in Block 15);
+  the frame-by-frame following of the bar is untested (D130-A, tested in
+  Block 15).
 
 **Verification** (done): `tools/ui-test/test_toast_help.py` in four cases, which
 reads the accessibility tree for the one "?" (`ax_name` with `"ignored"`),
@@ -1905,7 +1946,7 @@ reads the accessibility tree for the one "?" (`ax_name` with `"ignored"`),
 D126-A and D133-A.
 Waits for nothing (Block 13 is merged).
 Base `origin/main`.
-Built on 2026-12-21, in the pull request that carries v1.3.
+Merged on 2026-12-21 (#840), the pull request that carried v1.3.
 Changes `src/shared/toastclear.tsx`, `connect.js` (the app's connect page),
 a comment of `components.js`, `docs/ui.md`, `tools/ui-test/test_toast_pile.py`,
 `tools/ui-test/test_connect.py` and the test kit (`tools/ui-test/helpers.py`,
@@ -1965,6 +2006,145 @@ a comment of `components.js`, `docs/ui.md`, `tools/ui-test/test_toast_pile.py`,
 - Not tried: a real screen reader reading the box as it opens, and TalkBack on
   the app's connect page (D132-A); the tests read the attribute and the store.
 
+### Block 15: Four small points built
+
+D134-A, which took up D127-A, D128-A, D129-A and D130-A.
+Waited for nothing (Block 14 was merged).
+Base `origin/main`.
+Built on 2026-12-21 in four commits after the plan's revision, one for each
+point, in the order below; its pull request is not open.
+Changed `src/software/Software.tsx`, `components.js` and `app.js` (with the
+declarations `src/plain/components.d.ts` and `src/plain/app.d.ts`), `login.js`,
+`src/log/alerts.ts`, `src/shared/popup.ts` and a comment of
+`src/shared/float.tsx`, `docs/ui.md`, `tools/ui-test/test_error_texts.py`,
+`test_update.py`, `test_preferences.py`, `test_log_alerts.py`,
+`test_failed_sign_ins.py`, `test_sign_in_resend.py`, `test_toast_help.py`
+and the test kit (`tools/ui-test/helpers.py`, `docs/ui-testing.md`,
+`docs/testing.md`).
+
+1. D128-A: `#update-backup` in `Software.tsx` is a `StateLine`
+   (`id="update-backup"`, `cls="muted small"`, no `kept`), as the helper's line
+   beside it is, no longer a hand-drawn `<p class="muted small">`.
+   It keeps its id, its classes and its place, and is hidden while it has no
+   text, as before (the line's own `hidden` class);
+   its text now sits in the line's `.result-text`, the line having neither × nor
+   time.
+   `software_says` of `test_error_texts.py` reads the three lines of Software
+   alike (its `lined` flag is gone), and `test_update_backup_line` of
+   `test_update.py` reads the shape too: a paragraph with the two classes, one
+   `.result-text`, no `.result-x`, and `hidden` where the server sends no
+   backup.
+   Before and after, at 390 and 1100 px in English and German,
+   the line's box, margins, font and colour, read by a throwaway test (not
+   committed), are the same, and the screenshots of its panel are the same byte
+   for byte: no pixel differs.
+2. D127-A: what `showResult` of `components.js` says is taken back by what it
+   returns (`() => void`), and `showMessage` of `app.js` returns it;
+   that call takes its text back only while the line still says that call's text
+   (a `WeakMap` of the line's element to the call that said what it says now;
+   the × or the time clears it), so that another message shown meanwhile on the
+   shared line stays, and a line closed or replaced is left alone.
+   `pushPreferences` of `login.js` keeps the one of each preference's failure
+   (`prefsSync.failed`) and calls it once a push of that preference works, and
+   `saveLogSeen` of `src/log/alerts.ts` does so for the log's marks.
+   This is a take-back named by the message it takes back, beside the page's
+   own taking back of lines (D119-A: `takeBackState`, `forgetLines`).
+   No text is new.
+   The test kit: `Refusal`, which `test_sign_in_resend.py` had as a class of its
+   own, moved into `helpers.py` and takes a `status`, an `error` and a `watch`
+   (a refusal that is not a 401 is a console error that the guard lists as
+   expected), and `message_line(page)` is the message line's text, `""` while it
+   is hidden; `test_failed_sign_ins.py` and `test_sign_in_resend.py` use them;
+   `docs/ui-testing.md` (section 1, and the topic "A save the server does not
+   take") and `docs/testing.md` name them.
+3. D129-A: in the capture-phase keydown listener of `popup.ts`, where Escape is
+   seen, a Tab without Shift, Ctrl, Alt or Meta on the last control that a box
+   with `leave` holds (`lastTabbable`: the last one that Tab stops at and that
+   is shown, enabled and not inert) closes the box, the Tab going on as it does;
+   Shift+Tab off the first control is the focus event's, as before.
+   No box without `leave` is touched, and no property of `Float` is new.
+   A `Float`'s foot, its own "?", lies inside the box and is its last control
+   where it has one, so that the Tab that closes such a box is the one pressed
+   on the "?".
+   The comments of `popup.ts` and `float.tsx` and three places of `docs/ui.md`
+   say so.
+4. D130-A: feasible, and built as a test.
+   `hold_transitions(page, selector)` of the kit pauses every CSS transition
+   that starts under the element as its `transitionrun` event is dispatched,
+   in the same task and before a frame of it is drawn, and
+   `transitions_at(page, fraction)` sets them to a fraction of their time
+   through the Web Animations API (`HOLD_TRANSITIONS`, `TRANSITIONS_AT`);
+   `docs/ui-testing.md` and `docs/testing.md` name them, with what follows a
+   thing that moves by a transition.
+   `test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves` in
+   `test_toast_help.py` opens the help, holds the transitions, has the app take
+   the front card back, reads the bar's place at 0 (where it steps in from), and
+   at 30 and at 70 per cent, with the clock run by one frame each time, reads
+   that the bar is on its way (more than 4 px from its start), that the box's
+   left edge is within half a pixel of the "?" and that the box's foot is 2 to 8
+   px above the bar;
+   the transition does not end while it is held, and nothing waits for real time.
+   Found: the box already followed the bar by the frames (the gap measured about
+   4 px at both fractions, the "?" at (33.2, 843.8) and (32.1, 844.9) against
+   (38, 839) at its start), so the code is not changed for it.
+5. A fragment for D127-A alone: `CHANGELOG.d/0.19/Fixed/claude-uicleanup-failed-save-line.md`,
+   since a failed save of the settings or of the log's marks stayed on the line
+   after a later save worked also in 0.18, where the line was the page's own;
+   none for D128-A (the same look), D129-A and D130-A (the help's box is
+   unreleased in 0.19, and a test changes no behaviour);
+   each commit says which (`GUIDELINES/shared/COMMIT.md` §5.2).
+
+**Verification** (done)
+
+- A test for each point, in four cases (390 and 1100 px, English and German),
+  each failed by a mutation, which was put back after it:
+  - D128-A: `test_software_errors_by_cause` and `test_update_backup_line` take
+    the shape and the hidden class; with the paragraph put back they fail (8 of
+    8);
+  - D127-A: `test_a_failed_push_of_the_settings_is_taken_back_by_a_later_one_that_works`
+    (`test_preferences.py`: the push fails, the next works and the line is gone,
+    fails again, another message is shown on the line, the next works and the
+    other message stays) and, in `test_log_alerts.py`,
+    `test_a_failed_save_of_the_marks_is_taken_back_by_a_later_one_that_works` and
+    `test_a_save_of_the_marks_that_works_leaves_another_message_on_the_line`;
+    with the identity check of the handle left out, 8 of 8 fail (the
+    preferences' and the log's "another message stays"), with `showMessage`'s
+    return left out 8 of 8 fail (the preferences' and the log's "taken back");
+    they wait for the page's own state (`prefsSync.held`, `settled`, `frames`),
+    never a fixed time;
+  - D129-A: `test_tab_from_the_last_control_of_the_box_closes_it_where_it_leaves_the_page`
+    and `test_tab_goes_on_inside_the_box_to_its_own_question_mark_and_from_there_closes_it`
+    in `test_toast_help.py`; with the Tab call taken out of `pressed` they fail
+    (8 of 8);
+  - D130-A: the test of item 4; with the first `requestAnimationFrame` follow of
+    `toasthelp.tsx` taken out, the `transitionend` one kept, it fails (4 of 4:
+    the box 4.76 px off the "?" at 30 per cent).
+- Run in four cases, 2 workers, at a low priority:
+  `test_error_texts.py` (36 cases), `test_update.py` (112),
+  `test_maint_updates.py` (196), `test_toast_help.py` (134),
+  `test_toast_pile.py` (132), `test_toast_column.py` (148),
+  `test_toasts.py` (88), `test_headings.py` (16), `test_preferences.py` (28),
+  `test_log_alerts.py` (40), `test_failed_sign_ins.py` (28),
+  `test_result_line.py` (84) and `test_sign_in_resend.py` (104):
+  1146 passed.
+  Then the branch was rebased onto `origin/main`, which had merged AppPages'
+  Block 33 (#841), and the files that touch what the block changed were run
+  again, with `test_connect.py` (484 cases), since the connect page bundles
+  `popup.ts` and `components.js`:
+  `test_toast_help.py`, `test_toast_pile.py`, `test_toast_column.py`,
+  `test_toasts.py`, `test_preferences.py`, `test_log_alerts.py`,
+  `test_failed_sign_ins.py`, `test_error_texts.py`, `test_update.py` and
+  `test_connect.py`: 1230 passed.
+- `make ui`, `make ui-check` (Biome, 249 files, no fixes), the idioms,
+  `tools/helpers`, `tools/uibundle` and the server tests: all well.
+  The instrumented Android tests compile
+  (`:app:compileFossDebugAndroidTestKotlin`; they run in CI's Android job alone).
+  `GUIDELINES/shared/tools/check` is well on the final tree.
+- Not tried: a Tab out of the page into a real browser's own controls (the test
+  reads the keydown and the box, not the browser's chrome), a phone and the app's
+  WebView, Firefox and Safari, a screen reader (D132-A);
+  `signins.hideFailed`, another failed save's line of the page, is left as it is.
+
 ### Build order and bases
 
 | Order | Block | Base |
@@ -1973,12 +2153,12 @@ a comment of `components.js`, `docs/ui.md`, `tools/ui-test/test_toast_pile.py`,
 | done | 4, 9, 12 | merged (#774, #778, #776) |
 | done | 5, 6, 7 | merged (#812, #801, #811) |
 | done | 10, 11, 13 | merged (#782, #813, #826) |
-| done | 8 | merged (#833) |
-| 1 | 14 | `origin/main` |
+| done | 8, 14 | merged (#833, #840) |
+| 1 | 15 | `origin/main` |
 
-Block 14 is the last block of the plan.
-It changes `src/shared/toastclear.tsx` and `connect.js`, which the app bundles, so
-CI's Android job runs for it.
+Block 15 is the last block of the plan.
+It changes `src/shared/popup.ts`, `components.js` and `login.js`, which the app
+bundles or shares, so CI's Android job runs for it.
 Nothing but the plan's retirement is left after it, which waits for the owner's
 word (`GUIDELINES/shared/COMMIT.md` §6); the carried points go into the next
 revision of the LeftOpen analysis then.
@@ -1986,15 +2166,13 @@ No release is cut by this plan.
 
 ### Who is told
 
-Once, when Block 14's building starts, one message each
+Once, when Block 15's building starts, one message
 (the messages for the earlier blocks are not recorded as sent):
 
-- session "MobileApp, Block 8", whose plan asks to be told before the server
-  page's shared code changes (`src/shared/`, `src/profile/`, `src/signin/`,
-  `components.js`, `login.js`, `app.js`): Block 14 changes one shared part and,
-  in `components.js`, a comment;
-- AppPages' session: the app's connect page bundles `src/shared/`, and Block 14
-  changes the page's own script, `connect.js` (four calls go).
+- AppPages' session: the app's connect page bundles `src/shared/` and loads
+  `components.js`, and Block 15 changes `popup.ts` of `src/shared/` (a Tab on a
+  box's last control closes it) and `showResult` of `components.js` (it returns
+  what takes its line back).
 
 AP ServerTrust's Blocks 8 and 10 are merged (#764, #768), so no block of this
 plan waits for them.
@@ -2005,22 +2183,20 @@ None is a question.
 Open point 20 of v1.2 is closed: B, built in Block 4 (D125-B).
 
 **Carried at retirement.**
-Each goes into the next revision of the LeftOpen analysis when the plan
-retires, and none is built or decided again by this plan:
+It goes into the next revision of the LeftOpen analysis when the plan
+retires, and is not built or decided again by this plan:
 
-- D127-A: `prefs.saveFailed` and `log.markFailed` stay up after a later success;
-- D128-A: `#update-backup` is a hand-drawn paragraph, not a `Result`;
-- D129-A: Tab from the help box's last control leaves the page;
-- D130-A: the box's frame-by-frame following of the bar is untested;
 - D132-A: what nobody has tried, on a phone, in the app's WebView, in Firefox and
   Safari, with a screen reader and with a finger, to the owner's phone checks
   and CI's Android jobs.
+
+D127-A to D130-A, carried by v1.3, are built in Block 15 (D134-A).
 
 **Carried from v1.0**, no question:
 after a rollback to a binary of 202 and back, the date can be older than the
 password (accepted in Block 1; no action);
 a password set before this release has no date until it is changed;
-the app shows Blocks 3 to 14 only with a new build of it;
+the app shows Blocks 3 to 15 only with a new build of it;
 Dropdowns' open point 16, "AP UI cleanup & consistency", is answered by this
 plan, its own plan being left as it is.
 
@@ -2033,15 +2209,16 @@ each failed once on a host at a load of about 25 and passed on the retry.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +UiCleanup v1.3`
-- Block 14, the box: `fix(ui): Clear all's box is not read out as it opens`
-- Block 14, the app's questions:
-  `fix(ui): The app's questions leave the messages in the column`
+- The plan: `chore(aps): +UiCleanup v1.4`
+- Block 15, `#update-backup`: `refactor(ui): Software's backup line is a state line`
+- Block 15, a failed save: `fix(ui): A failed save takes its line back after a later success`
+- Block 15, the help box: `fix(ui): Tab from the help box's last control closes it`
+- Block 15, the box's following: `test(ui): The help box follows the bar frame by frame`
 
 The merged blocks' messages are in git.
-Block 14's pull request title is `merge(UiCleanup/Block-14):` and a headline,
+Block 15's pull request title is `merge(UiCleanup/Block-15):` and a headline,
 at most 101 characters in all:
-`merge(UiCleanup/Block-14): Clear all's box is quiet and the app's questions keep the messages`.
+`merge(UiCleanup/Block-15): A failed save takes itself back and Tab leaves the help box`.
 
 ## Change History
 
@@ -2106,3 +2283,14 @@ at most 101 characters in all:
   the builders' facts, the table of the Dropdowns blocks, and the proposed
   commit messages of the merged blocks.
   Open: nothing is asked; five points are carried at retirement.
+- v1.4 (2026-12-21): by `PLAN++` ("PLAN++ 15 with D130"), after Block 14 merged
+  (#840).
+  It records D134-A: the four points that v1.3 carried at retirement, D127-A
+  (a failed save takes itself back after a later success), D128-A
+  (`#update-backup` as a `Result`), D129-A (Tab from the help box's last control
+  closes the box) and D130-A (the box's following of the bar tested frame by
+  frame, the test tried first), are built in one small Block 15.
+  Block 14 is marked merged; Block 15 is added, with what was built and how it
+  was checked, and D127-A to D130-A say "Built in Block 15";
+  D132-A stays the one point carried at retirement.
+  Open: nothing is asked.
