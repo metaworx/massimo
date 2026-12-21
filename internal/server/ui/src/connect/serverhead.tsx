@@ -10,7 +10,7 @@
  * with no name for a screen reader, which reads the name first), the
  * name, the address under it and the badges, all in ONE button that opens
  * the server, and the shared Dots beside it, right-most. The page's list
- * (list.ts) calls MassimoParts.serverHead(host, actions) with the row's
+ * (serverlist.tsx) calls MassimoParts.serverHead(host, actions) with the row's
  * slot .server-head, which gives it a handle: show(state) says what the
  * head holds for the server now (its name, address, badges and what the ⋯
  * holds), button() is the ⋯'s summary (the anchor of the questions asked
