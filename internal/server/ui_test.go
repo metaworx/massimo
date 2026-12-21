@@ -1024,9 +1024,11 @@ func alsoText(also []string) string {
 }
 
 // wholeFields are the fields of the page's data that are signals
-// underneath (ui/src/shared/data.ts, AP UiParts D123-A): a write tells
-// the parts only as an assignment of the field, so none of them is
-// written in place.
+// underneath: the server page's state and the rest of
+// ui/src/shared/data.ts (AP UiParts D123-A) and the connect page's model
+// conn (ui/src/connect/state.ts, adopt of ui/src/shared/adopt.ts; AP
+// AppPages v2.1, Block 24). A write tells the parts only as an assignment
+// of the field, so none of them is written in place.
 var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.rooms", "state.unlisted", "state.roomsOf", "state.device", "state.me",
 	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels",
 	"conn.servers", "conn.probes", "conn.probeSeq", "conn.seen", "conn.heard", "conn.found", "conn.app", "conn.panels"}
@@ -1035,19 +1037,29 @@ var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.room
 // name of the room: a room's fields are signals, its devices written whole.
 var roomDevicesInPlace = regexp.MustCompile(`\.devices\[[^\]]*\](?:\.[\w$]+)*\s*=[^=]|\.devices\.length\s*=[^=]|\.devices\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\(`)
 
+// brackets is what a bracket may hold: text, and brackets in it up to
+// three deep (conn.probes[conn.servers[ids[0]].id]).
+const brackets = `\[[^\[\]]*(?:\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\][^\[\]]*)*\]`
+
+// assignOp is an assignment of any kind: =, a compound one (+=, ||=, ??=, <<=
+// and the others), not a comparison.
+const assignOp = `(?:=[^=]|[-+*/%&|^]=|\*\*=|\|\|=|&&=|\?\?=|<<=|>>>?=)`
+
 // writtenInPlace finds a write in place to a field of wholeFields on a
-// line: an item assigned by its index, an array's method that changes
-// it (a map's or a set's too), delete, Object.assign into it, or a
-// property of it assigned; and a
-// write in place to a room's devices.
+// line: an item assigned by its index (any assignment, a compound one or
+// ++ and -- either side too; the index may hold brackets), a property of
+// it assigned, an array's method that changes it (a map's or a set's
+// too), delete, Object.assign into it; the field may be named through
+// window; and a write in place to a room's devices.
 func writtenInPlace(line string) bool {
 	if roomDevicesInPlace.MatchString(line) {
 		return true
 	}
 	for _, f := range wholeFields {
-		q := regexp.QuoteMeta(f)
-		re := regexp.MustCompile(`(?:^|[^\w.$])` + q + `(?:\[[^\]]*\]|\.[\w$]+)+\s*=[^=]|(?:^|[^\w.$])` + q +
-			`\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin|set|delete|clear|add)\(|delete\s+` + q + `\b|Object\.assign\(\s*` + q + `\b`)
+		q := `(?:^|[^\w.$])(?:window\.)?` + regexp.QuoteMeta(f)
+		acc := `(?:` + brackets + `|\.[\w$]+)+`
+		re := regexp.MustCompile(q + acc + `\s*(?:` + assignOp + `|\+\+|--)|(?:\+\+|--)\s*(?:^|[^\w.$])?(?:window\.)?` + regexp.QuoteMeta(f) + acc +
+			`|` + q + `\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin|set|delete|clear|add)\(|delete\s+(?:window\.)?` + regexp.QuoteMeta(f) + `\b|Object\.assign\(\s*(?:window\.)?` + regexp.QuoteMeta(f) + `\b`)
 		if re.MatchString(line) {
 			return true
 		}
@@ -1133,6 +1145,30 @@ func TestWrittenInPlace(t *testing.T) {
 		{"conn.app.appearance = \"system\";", true},
 		{"conn.probes = { ...conn.probes, [s.id]: p };", false},
 		{"conn.panels = [...conn.panels, name];", false},
+		{"conn.probeSeq[s.id] += 1;", true},
+		{"conn.probeSeq[s.id]++;", true},
+		{"++conn.probeSeq[s.id];", true},
+		{"conn.probeSeq[s.id]--;", true},
+		{"conn.probes[id] ??= {};", true},
+		{"conn.probes[id] ||= {};", true},
+		{"conn.probes[id] &&= p;", true},
+		{"conn.found.length -= 1;", true},
+		{"conn.probes[ids[0]] = p;", true},
+		{"conn.probes[conn.servers[0].id] = p;", true},
+		{"window.conn.probes[id] = p;", true},
+		{"window.state.rooms[i] = r;", true},
+		{"state.cubes[i].name += x;", true},
+		{"conn.probeSeq = { ...conn.probeSeq, [s.id]: (conn.probeSeq[s.id] || 0) + 1 };", false},
+		{"const seq = (conn.probeSeq[s.id] || 0) + 1;", false},
+		{"if (conn.probeSeq[id] !== seq) return;", false},
+		{"if (conn.probeSeq[id] >= seq) return;", false},
+		{"if (conn.probes[id] == null) return;", false},
+		{"const n = conn.found.length - 1;", false},
+		{"for (let i = 0; i < conn.found.length; i++) use(i);", false},
+		{"const probes = {}; probes[id] = p; probes.x += 1;", false},
+		{"other.conn.probes[id] = p;", false},
+		{"myconn.probes[id] = p;", false},
+		{"const found = []; found[0] = f; found.length -= 1;", false},
 	} {
 		if got := writtenInPlace(c.line); got != c.want {
 			t.Errorf("writtenInPlace(%q) = %v, want %v", c.line, got, c.want)
