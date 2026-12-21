@@ -397,7 +397,7 @@ func TestUIPage(t *testing.T) {
 	if n < 50 {
 		t.Fatalf("only %d lookups found in the scripts", n)
 	}
-	if fromSources < 60 {
+	if fromSources < 30 {
 		t.Fatalf("only %d lookups found in the page's modules, which are most of what it looks up", fromSources)
 	}
 	// A plain script reaches what a part draws only through MassimoParts:

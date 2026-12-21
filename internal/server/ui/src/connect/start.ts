@@ -20,7 +20,7 @@ import { renderServers } from "./list";
 import { initPages } from "./pages";
 import { loadServers, probeAll } from "./probe";
 import { $, conn, theBridge } from "./state";
-import { initFingerprintSheet } from "./trust";
+import { mountSheets } from "./sheets";
 
 // onBridgeEvent takes the app's events; an unknown type is ignored. The
 // list pulled down (refresh, contract version 7) checks every server again
@@ -60,7 +60,7 @@ export async function init() {
   $("search-btn").addEventListener("click", search);
   initMenu();
   initBack();
-  initFingerprintSheet();
+  mountSheets();
   initVersion();
   await loadServers();
   renderServers();

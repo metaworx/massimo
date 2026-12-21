@@ -12,7 +12,8 @@
 import { untracked } from "@preact/signals";
 import { firstPage, focusLinks, pageNow, showPage } from "./pages";
 import { closeSettingsAsked } from "./settings";
-import { $, back, can, conn } from "./state";
+import { closeSheet, sheetOpen } from "./sheets";
+import { back, can, conn } from "./state";
 
 // panelShown notes that a server's settings panel ("settings") was opened,
 // or closed, and tells the app what is open (syncBack).
@@ -35,7 +36,7 @@ function boxes(): number {
 // a box of the shared parts), a panel, the settings' question among them, a
 // page other than the first.
 function anyOpen(): boolean {
-  return boxes() > 0 || $<HTMLDialogElement>("fp-dialog").open || $<HTMLDialogElement>("move-dialog").open || $<HTMLDialogElement>("link-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || sheetOpen() || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -72,12 +73,7 @@ export function onBack() {
 // saved); else a server's settings, with changes asking first, the focus
 // where its own close puts it.
 export function closeTop() {
-  for (const id of ["fp-dialog", "move-dialog", "link-dialog"]) {
-    if ($<HTMLDialogElement>(id).open) {
-      $<HTMLDialogElement>(id).close();
-      return;
-    }
-  }
+  if (closeSheet()) return;
   if (boxes() > 0) {
     window.MassimoParts.closeTop();
     return;

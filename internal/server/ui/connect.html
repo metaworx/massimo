@@ -171,38 +171,15 @@
      Outside #page-root, as there: they stay above the page and its dialogs. -->
 <div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 
-<!-- The fingerprint sheet: a self-signed certificate seen for the first
-     time, or one that is not the one trusted before. -->
-<dialog id="fp-dialog" aria-labelledby="fp-title">
-  <h3 id="fp-title"></h3>
-  <p id="fp-text"></p>
-  <div id="fp-old-row" class="fp-row"><span class="muted small" data-i18n="connect.fpOld">Trusted until now</span><span class="copy-pair"><span id="fp-old" class="mono tls-fp"></span></span></div>
-  <div class="fp-row"><span id="fp-new-label" class="muted small"><span id="fp-new-cert" data-i18n="connect.fpNew">The server's certificate</span><span id="fp-new-ca" class="hidden" data-i18n="connect.fpCA">The server's CA key</span></span><span class="copy-pair"><span id="fp-new" class="mono tls-fp"></span></span></div>
-  <p id="fp-compare" class="muted small">Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.</p>
-  <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
-</dialog>
-
-<!-- The move sheet (src/connect/move.ts askMove, H7-move: A): a saved server found
-     at another LAN address, which its pinned certificate does not prove
-     its own, takes it only at Use it. -->
-<dialog id="move-dialog" aria-labelledby="move-title">
-  <h3 id="move-title"></h3>
-  <p id="move-text"></p>
-  <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
-</dialog>
-
-<!-- The question before a server is added by a link (src/connect/link.ts askLink, AP
-     ServerTrust, "The link and its code"): a link comes from anyone, so
-     the app always asks, with the name and the addresses as the link gives
-     them. -->
-<dialog id="link-dialog" aria-labelledby="link-title" aria-describedby="link-text">
-  <h3 id="link-title" data-i18n="connect.link.title">Add this server?</h3>
-  <p id="link-name" class="link-name"></p>
-  <p class="muted small" data-i18n="connect.link.addresses">Its addresses, as the link gives them:</p>
-  <ul id="link-addresses" class="mono small link-addresses"></ul>
-  <p id="link-text" data-i18n="connect.link.text">Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.</p>
-  <div class="actions"><button type="button" id="link-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="link-add" class="primary" data-i18n="connect.link.add">Add</button></div>
-</dialog>
+<!-- The sheets (src/connect/sheets.tsx, AP AppPages v2.1, Block 25), drawn
+     here by parts, each a modal dialog: the fingerprint sheet of a
+     self-signed certificate seen for the first time or not the one trusted
+     before (#fp-dialog, askTrust), the move sheet of a saved server found
+     at another LAN address, which its pinned certificate does not prove its
+     own (#move-dialog, askMove, H7-move: A), and the question before a
+     server is added by a link (#link-dialog, askLink, AP ServerTrust, "The
+     link and its code"). -->
+<div id="sheets"></div>
 
 <!-- The password asked again (AP MobileApp, D162-A; AP AppPages v1.1, Block 5):
      Store login that the server refused 403 password_needed asks in the

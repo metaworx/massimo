@@ -10,39 +10,18 @@
  */
 
 import { hostOf, isPrivateHost } from "./addresses";
-import { syncBack } from "./back";
 import { addServer, saveNew, takes } from "./add";
 import { shownName } from "./list";
 import { showPage } from "./pages";
-import { $, conn, say } from "./state";
+import { showLink } from "./sheets";
+import { conn, say } from "./state";
 import type { LinkData } from "./types";
 
 // askLink shows the server a link names, its name and addresses as the
 // link gives them, and resolves true when the user adds it; Back closes it
 // as Cancel does (syncBack, closeTop).
 export function askLink(link: LinkData): Promise<boolean> {
-  const dlg = $<HTMLDialogElement>("link-dialog");
-  $("link-name").textContent = link.name || hostOf(link.addresses[0]);
-  clear($("link-addresses"));
-  for (const a of link.addresses) $("link-addresses").appendChild(textEl("li", a));
-  return new Promise((resolve) => {
-    let add = false;
-    $("link-add").onclick = () => {
-      add = true;
-      dlg.close();
-    };
-    $("link-cancel").onclick = () => dlg.close();
-    dlg.onclose = () => {
-      $("link-add").onclick = null;
-      $("link-cancel").onclick = null;
-      dlg.onclose = null;
-      resolve(add);
-      syncBack();
-    };
-    dlg.showModal();
-    $("link-cancel").focus();
-    syncBack();
-  });
+  return showLink({ name: link.name || hostOf(link.addresses[0]), addresses: link.addresses });
 }
 
 // addLink adds the server of a link, after asking (AP ServerTrust, "The

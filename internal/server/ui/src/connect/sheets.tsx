@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+/**
+ * @file internal/server/ui/src/connect/sheets.tsx
+ *
+ * The apps' connect page's three sheets as parts (AP AppPages v2.1, Block 25; their markup was connect.html's): the
+ * fingerprint sheet (#fp-dialog), the question what a link names (#link-dialog) and the move sheet (#move-dialog), each
+ * a modal <dialog> drawn from its signals into the page's #sheets (mountSheets, at the page's start). A module asks
+ * with askTrust, askLink or askMove, which are promises over these (trust.ts, link.ts, move.ts): the sheet's signals are
+ * set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now), and the
+ * promise resolves, true at the sheet's button that goes on, false at any other close: Cancel, Escape, or Back (closeSheet).
+ * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). What the sheet drew
+ * last stays in it once it is closed. The fingerprints are the shared part's (shared/fingerprint.tsx), as Info's are.
+ * The dialog is plain, not dialog.tsx's Modal: Back closes it through closeSheet before the floating boxes
+ * (closeTop of back.ts), where a Modal joins their stack.
+ */
+
+import { type Signal, signal } from "@preact/signals";
+import type { ComponentChildren, RefObject } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { Fingerprint } from "../shared/fingerprint";
+import { tParts } from "../shared/lang";
+import { mounter } from "../shared/region";
+import { TlsCommand } from "../shared/tlscommand";
+import { syncBack } from "./back";
+
+/** One sheet: what it shows, whether it is asked, its dialog and the ask under way. */
+class Sheet<T> {
+  /** What the sheet shows, the last asked even after it closes. */
+  data: Signal<T | null> = signal(null);
+  /** Whether it is asked: the dialog is open as this is true, closed as it is false. */
+  shown: Signal<boolean> = signal(false);
+  /** The sheet's dialog, once drawn. */
+  box: HTMLDialogElement | null = null;
+  private answer = false;
+  private resolve: ((yes: boolean) => void) | null = null;
+
+  /** ask shows what, and resolves true at the button that goes on, false at any other close. */
+  ask(what: T): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.answer = false;
+      this.resolve = resolve;
+      this.data.value = what;
+      this.shown.value = true;
+    });
+  }
+
+  /** close closes the dialog, with the answer: true at the button that goes on. */
+  close(yes: boolean) {
+    this.answer = yes;
+    this.box?.close();
+  }
+
+  /** closed is the dialog's close event: the ask is answered and the app told what is open. */
+  closed() {
+    this.shown.value = false;
+    const resolve = this.resolve;
+    this.resolve = null;
+    resolve?.(this.answer);
+    syncBack();
+  }
+
+  open(): boolean {
+    return !!this.box?.open;
+  }
+}
+
+/** What the fingerprint sheet draws (askTrust makes it): its title and text, the fingerprints, whether the new one is a CA key's. */
+export interface TrustView {
+  title: string;
+  text: string;
+  ca: boolean;
+  /** The fingerprint trusted until now, "" or none for a first one. */
+  old?: string;
+  fresh?: string;
+}
+
+/** What the link sheet draws: the link's name and addresses as the link gives them. */
+export interface LinkView {
+  name: string;
+  addresses: string[];
+}
+
+/** What the move sheet draws: its title and text. */
+export interface MoveView {
+  title: string;
+  text: string;
+}
+
+const trust = new Sheet<TrustView>();
+const link = new Sheet<LinkView>();
+const move = new Sheet<MoveView>();
+
+/** showTrust asks the fingerprint sheet; it resolves true at Trust. */
+export const showTrust = (v: TrustView) => trust.ask(v);
+/** showLink asks the link sheet; it resolves true at Add. */
+export const showLink = (v: LinkView) => link.ask(v);
+/** showMove asks the move sheet; it resolves true at Use it. */
+export const showMove = (v: MoveView) => move.ask(v);
+
+/** sheetOpen reports whether a sheet is open, which Back closes (anyOpen); false while the part is not drawn. */
+export function sheetOpen(): boolean {
+  return trust.open() || move.open() || link.open();
+}
+
+/**
+ * closeSheet closes the sheet that is open, the fingerprint sheet first, as its Cancel does, then the move sheet, as its
+ * Not now does, then the link sheet, and reports whether one was open.
+ */
+export function closeSheet(): boolean {
+  for (const s of [trust, move, link]) {
+    if (s.open()) {
+      s.box?.close();
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Box is a sheet's modal dialog: opened in the drawing that shows it, focus on focus's element, the app told what is
+ * open; closed as shown goes false. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
+ */
+function Box<T>({ sheet, id, label, described, cls, focus, children }: {
+  sheet: Sheet<T>;
+  id: string;
+  label: string;
+  described?: string;
+  cls?: string;
+  focus: RefObject<HTMLElement | null>;
+  children: ComponentChildren;
+}) {
+  const shown = sheet.shown.value;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sheet and focus are fixed handles, read as the dialog opens
+  useLayoutEffect(() => {
+    const el = sheet.box;
+    if (!el) return;
+    if (shown && !el.open) {
+      el.showModal();
+      focus.current?.focus();
+      syncBack(); // Back closes the sheet as its Cancel does (closeSheet)
+    } else if (!shown && el.open) {
+      el.close();
+    }
+  }, [shown]);
+  return (
+    <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={() => sheet.closed()}>
+      {children}
+    </dialog>
+  );
+}
+
+/** The fingerprint sheet: a self-signed certificate seen for the first time, or one that is not the one trusted before. */
+function TrustSheet() {
+  const v = trust.data.value || { title: "", text: "", ca: false };
+  const cancel = useRef<HTMLButtonElement>(null);
+  const fingerprint = (id: string, fp: string | undefined, name: string) => <Fingerprint id={id} fp={fp || ""} cls={fp && fp.split(":").length === 2 ? "ca-key" : ""} name={name} />;
+  return (
+    <Box sheet={trust} id="fp-dialog" label="fp-title" cls={v.old ? "fp-changed" : undefined} focus={cancel}>
+      <h3 id="fp-title">{v.title}</h3>
+      <p id="fp-text">{v.text}</p>
+      <div id="fp-old-row" class={"fp-row" + (v.old ? "" : " hidden")}>
+        <span class="muted small">{t("connect.fpOld")}</span>
+        {fingerprint("fp-old", v.old, t("connect.fpCopyOld"))}
+      </div>
+      <div class="fp-row">
+        <span id="fp-new-label" class="muted small">
+          <span id="fp-new-cert" class={v.ca ? "hidden" : undefined}>{t("connect.fpNew")}</span>
+          <span id="fp-new-ca" class={v.ca ? undefined : "hidden"}>{t("connect.fpCA")}</span>
+        </span>
+        {fingerprint("fp-new", v.fresh, t(v.ca ? "connect.fpCopyCA" : "connect.fpCopyNew"))}
+      </div>
+      <p id="fp-compare" class="muted small">{tParts(v.ca ? "connect.fpCaCompare" : "connect.fpCompare", {}, { command: <TlsCommand /> })}</p>
+      <div class="actions">
+        <button type="button" id="fp-cancel" ref={cancel} onClick={() => trust.close(false)}>{t("action.cancel")}</button>
+        <button type="button" id="fp-trust" class="primary" onClick={() => trust.close(true)}>{t("connect.trust")}</button>
+      </div>
+    </Box>
+  );
+}
+
+/**
+ * The question before a server is added by a link (AP ServerTrust, "The link and its code"): a link comes from anyone,
+ * so the app always asks, with the name and the addresses as the link gives them.
+ */
+function LinkSheet() {
+  const v = link.data.value || { name: "", addresses: [] };
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <Box sheet={link} id="link-dialog" label="link-title" described="link-text" focus={cancel}>
+      <h3 id="link-title">{t("connect.link.title")}</h3>
+      <p id="link-name" class="link-name">{v.name}</p>
+      <p class="muted small">{t("connect.link.addresses")}</p>
+      <ul id="link-addresses" class="mono small link-addresses">
+        {v.addresses.map((a, i) => <li key={i}>{a}</li>)}
+      </ul>
+      <p id="link-text">{t("connect.link.text")}</p>
+      <div class="actions">
+        <button type="button" id="link-cancel" ref={cancel} onClick={() => link.close(false)}>{t("action.cancel")}</button>
+        <button type="button" id="link-add" class="primary" onClick={() => link.close(true)}>{t("connect.link.add")}</button>
+      </div>
+    </Box>
+  );
+}
+
+/** The move sheet (H7-move: A): a saved server found at another LAN address, which its pinned certificate does not prove its own, takes it only at Use it. */
+function MoveSheet() {
+  const v = move.data.value || { title: "", text: "" };
+  const no = useRef<HTMLButtonElement>(null);
+  return (
+    <Box sheet={move} id="move-dialog" label="move-title" focus={no}>
+      <h3 id="move-title">{v.title}</h3>
+      <p id="move-text">{v.text}</p>
+      <div class="actions">
+        <button type="button" id="move-no" ref={no} onClick={() => move.close(false)}>{t("connect.moveNo")}</button>
+        <button type="button" id="move-yes" class="primary" onClick={() => move.close(true)}>{t("connect.moveYes")}</button>
+      </div>
+    </Box>
+  );
+}
+
+/** mountSheets draws the three sheets into the page's #sheets once, at its start, the language being set. */
+export const mountSheets = mounter("sheets", () => (
+  <>
+    <TrustSheet />
+    <MoveSheet />
+    <LinkSheet />
+  </>
+));

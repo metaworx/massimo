@@ -26,6 +26,9 @@
  * components.js, then this bundle, without app.js; the page starts (init of src/connect/start.ts) as the document is
  * read, DOMContentLoaded.
  *
+ * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
+ * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
+ *
  * What the bundle holds of the parts: the floating box and its confirmation, Info's facts in the shared list, and no
  * region of the web page. The modules reach them as window.MassimoParts.confirm and window.MassimoParts.facts (docs/app.md,
  * "A confirmation on the connect page", and the Info bullet of a server's settings), and the boxes open as
@@ -79,14 +82,16 @@ import "./connect/pages";
 import "./connect/password";
 import "./connect/probe";
 import "./connect/remove";
+import "./connect/sheets";
 import "./connect/serverhead";
 import "./connect/settings";
 import "./connect/signout";
 import "./connect/state";
 import "./connect/trust";
 import { init } from "./connect/start";
-import type { Confirmation, FingerprintFact, InfoFact, LinksHandle, TakeOnArgs } from "./connect/types";
-import { Copy, CopyPair, copyHandlers } from "./shared/copy";
+import type { Confirmation, InfoFact, LinksHandle, TakeOnArgs } from "./connect/types";
+import { Copy } from "./shared/copy";
+import { Fingerprint } from "./shared/fingerprint";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
@@ -222,24 +227,6 @@ function mountPageLinks(box: HTMLElement, onPick: (view: string) => void): Links
   };
   render(<Row />, box);
   return { show: (current, settings) => { state.value = { current, settings }; } };
-}
-
-/**
- * Fingerprint is a certificate's fingerprint as the bare text a user
- * compares, its lines breaking after a colon only (a wbr after each), that
- * copies its colon form on a tap, Enter or Space, with its copy icon
- * beside it. Its own text is its accessible name, so it has no aria-label,
- * which would replace it; the name is its title and its icon's name.
- */
-function Fingerprint({ fp, cls, name }: { fp: string } & FingerprintFact) {
-  const groups = fp.split(":");
-  return (
-    <CopyPair get={() => fp} label={name}>
-      <span class={"mono tls-fp copyable " + cls} role="button" tabIndex={0} title={name} {...copyHandlers(() => fp)}>
-        {groups.map((part, i) => (i < groups.length - 1 ? [part + ":", <wbr key={i} />] : part))}
-      </span>
-    </CopyPair>
-  );
 }
 
 /** facts draws Info's facts into the element host of the page (a list of KvList), again in place at each call. */

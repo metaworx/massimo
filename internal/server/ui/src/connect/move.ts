@@ -11,9 +11,9 @@
  */
 
 import { hasCA, hostOf, isPrivateHost, plainHTTP } from "./addresses";
-import { syncBack } from "./back";
 import { keepServer, probeServer } from "./probe";
-import { $, conn, serverById } from "./state";
+import { showMove } from "./sheets";
+import { conn, serverById } from "./state";
 import type { ProbeResult, Server } from "./types";
 
 // moveableLan reports whether url may become s's LAN address without
@@ -111,28 +111,9 @@ async function askMove(s: Server, url: string) {
 // resolves true at Use it. While it shows, Back closes it as Not now
 // does (syncBack, closeTop).
 function moveSheet(s: Server, url: string): Promise<boolean> {
-  const dlg = $("move-dialog") as HTMLDialogElement;
-  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
-  $("move-text").textContent = s.lan
-    ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
-    : t("connect.moveTextNone", { found: hostOf(url) });
-  return new Promise<boolean>((resolve) => {
-    let yes = false;
-    $("move-yes").onclick = () => {
-      yes = true;
-      dlg.close();
-    };
-    $("move-no").onclick = () => dlg.close();
-    dlg.onclose = () => {
-      $("move-yes").onclick = null;
-      $("move-no").onclick = null;
-      dlg.onclose = null;
-      resolve(yes);
-      syncBack();
-    };
-    dlg.showModal();
-    $("move-no").focus();
-    syncBack(); // Back closes the sheet as its Not now does (closeTop)
+  return showMove({
+    title: t("connect.moveTitle", { name: s.name }),
+    text: s.lan ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) }) : t("connect.moveTextNone", { found: hostOf(url) }),
   });
 }
 

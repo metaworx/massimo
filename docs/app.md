@@ -27,6 +27,12 @@ its handles to elements and objects stay plain.
 `TestStateWrittenWhole` reads a field's writes by the name `conn.<field>`:
 a property of an item taken from a field, through `find`, `serverById` or `for … of`,
 it does not see, so that review holds those.
+Its three sheets, the fingerprint sheet, the move sheet and the question of a link,
+are parts drawn from signals into `#sheets` (AP AppPages v2.1, Block 25,
+`ui/src/connect/sheets.tsx`), with the ids they had as markup (`#fp-dialog`,
+`#move-dialog`, `#link-dialog`, their titles, texts and buttons);
+they exist once the page has started, as the bridge is found,
+and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
 A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 
@@ -316,8 +322,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: a floating box (a question, the ☰, the password's
-  dialog, a box of the shared parts), a dialog (the fingerprint sheet and the
-  move sheet), a panel (a server's
+  dialog, a box of the shared parts), a dialog (the fingerprint sheet, the move
+  sheet and the question of a link: parts of the page,
+  `ui/src/connect/sheets.tsx`), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
