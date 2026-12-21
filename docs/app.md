@@ -319,6 +319,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp`, and takes
   the one that answers with the server's `node`, the LAN one first;

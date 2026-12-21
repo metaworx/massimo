@@ -415,6 +415,79 @@ def service(name, host, node):
     return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": False, "fp": ""}
 
 
+def hear(page, name, host, node):
+    """A found event, as discovery sends one."""
+    page.evaluate("(svc) => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'found', service: svc } }))",
+                  service(name, host, node))
+
+
+def test_connect_found_list_holds_what_is_heard(new_context, case, watch, guard):
+    """A row's Add adds the entry the list holds at the tap: a name heard
+    again is the one Add sends (AP AppPages v2.2, Block 32, D43-A)."""
+    attic = "http://192.168.1.30:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, attic: {"node": NODE3}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+
+    hear(page, "Attic", "192.168.1.30", NODE3)
+    row_attic = page.locator(".found-server", has_text="Attic")
+    row_attic.wait_for()
+    hear(page, "Attic Annex", "192.168.1.30", NODE3)
+    page.locator(".found-server", has_text="Attic Annex").wait_for()
+    assert page.locator(".found-server").count() == 1
+    row_attic.locator(".found-add").click()
+    row_attic.wait_for(state="detached")
+    saved = calls(page, "save")[-1][1]
+    assert saved["name"] == "Attic Annex" and saved["node"] == NODE3, f"the name heard last is added: {saved}"
+
+
+def test_connect_found_list_one_row_an_address(new_context, case, watch, guard):
+    """Two servers heard at one address leave one row, through several
+    drawings, and its Add adds the server it shows (AP AppPages v2.2,
+    Block 32, D43-A)."""
+    cellar = "http://192.168.1.60:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, cellar: {"node": NODE2}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    # a server heard at the address another was heard at: one row, the one heard last
+    hear(page, "Cellar", "192.168.1.50", NODE2)
+    page.locator(".found-server", has_text="Cellar").wait_for()
+    hear(page, "Shed", "192.168.1.60", NODE4)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    hear(page, "Cellar", "192.168.1.60", NODE2)
+    for _ in range(3):
+        hear(page, "Cellar", "192.168.1.60", NODE2)
+        page.locator("#search-btn").click()
+        assert wait_until(page, "!document.getElementById('search-btn').disabled", 3)
+    assert wait_until(page, "document.querySelectorAll('.found-server').length === 1", 3), \
+        f"one row an address: {page.locator('.found-server').all_inner_texts()}"
+    shown = page.locator(".found-server")
+    assert "Cellar" in shown.inner_text() and "192.168.1.60:8099" in shown.inner_text(), "the server heard last"
+    shown.locator(".found-add").click()
+    shown.wait_for(state="detached")
+    saved = calls(page, "save")[-1][1]
+    assert saved["name"] == "Cellar" and saved["node"] == NODE2 and saved["lan"] == cellar, f"the server shown is added: {saved}"
+
+
+def test_connect_found_list_drops_a_saved_server(new_context, case, watch, guard):
+    """A saved server heard at the address of a found entry takes that
+    entry off the list (AP AppPages v2.2, Block 32, D43-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    hear(page, "Home", "192.168.1.60", NODE1)
+    assert wait_until(page, "document.querySelectorAll('.found-server').length === 0", 3), "the address is a saved server's now"
+    assert page.evaluate("conn.found.length") == 0
+
+
 def test_connect_names(new_context, case, watch, guard):
     """A server added by its address is named by it, and its row shows
     the address once; the name discovery hears for its node replaces

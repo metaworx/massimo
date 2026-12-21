@@ -1214,13 +1214,26 @@ function onFound(svc) {
     conn.heard[node] = name;
   }
   if (saved) {
+    // an entry left at this address, or for this node, is a server saved now
+    // (AP AppPages v2.2, Block 32, D43-A)
+    const left = (x) => x.node === node || x.url === url;
+    if (conn.found.some(left)) {
+      conn.found = conn.found.filter((x) => !left(x));
+      renderFound();
+    }
     takeHeardName(saved, name).then(maybeMoveLan);
     return;
   }
   const f = { name: name || hostOf(url), url, node };
-  const i = conn.found.findIndex((x) => (node && x.node === node) || x.url === url);
-  if (i >= 0) conn.found[i] = f;
-  else conn.found.push(f);
+  // One entry an address and one a server (AP AppPages v2.2, Block 32,
+  // D43-A): what is heard replaces the entry with its node or its address
+  // where the list has one, and an entry left at that address by an older
+  // announcement goes.
+  const same = (x) => (node && x.node === node) || x.url === url;
+  const at = conn.found.findIndex(same);
+  const found = conn.found.filter((x) => !same(x));
+  found.splice(at < 0 ? found.length : at, 0, f);
+  conn.found = found;
   renderFound();
 }
 
@@ -1228,7 +1241,13 @@ function foundRow(f) {
   const li = fromTemplate("tpl-found");
   li.dataset.url = f.url;
   const add = li.querySelector(".found-add");
-  add.addEventListener("click", () => whileBusy(add, () => addServer([f.url], { name: f.name, node: f.node })));
+  // Add adds the entry the list holds for the row's address at the tap, with
+  // the name and the node last heard (AP AppPages v2.2, Block 32, D43-A).
+  add.addEventListener("click", () =>
+    whileBusy(add, () => {
+      const now = conn.found.find((x) => x.url === li.dataset.url);
+      return now ? addServer([now.url], { name: now.name, node: now.node }) : undefined;
+    }));
   return li;
 }
 
