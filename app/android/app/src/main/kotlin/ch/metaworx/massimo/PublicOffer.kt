@@ -27,7 +27,7 @@ data class Offer(val address: String, val host: String, val unicode: String = ""
 object PublicOffer {
     // the names that are no public ones: those of internal/server/private-suffixes.txt (RFC 6762, RFC 8375, ICANN's `.internal`, the
     // customary `.lan`, `.home` and `.localdomain`), a superset of it, and `localhost` (RFC 6761), `.corp` and `.intranet`
-    private val homeSuffixes = listOf("local", "localhost", "lan", "home", "internal", "home.arpa", "localdomain", "corp", "intranet")
+    internal val homeSuffixes = listOf("local", "localhost", "lan", "home", "internal", "home.arpa", "localdomain", "corp", "intranet")
     private val label = Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
     // an octet has no leading zero ("012" is read as octal by some resolvers): such a host is no IP address, and no name either
     private val ipv4 = Regex("""^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$""")
@@ -45,10 +45,22 @@ object PublicOffer {
      */
     fun choose(s: Server, addresses: List<String>, lan: List<String> = emptyList(), proxy: List<String> = emptyList()): Offer? {
         if (s.remote.isNotEmpty()) return null
-        val own = (listOf(s.lan) + s.home + s.homeProxy + lan + proxy).mapNotNullTo(mutableSetOf()) { Origins.of(it) }
-        val found = addresses.mapNotNull(::candidate).filter { Origins.of(it.address) !in own }.distinctBy { it.address }
-        val declined = s.declined.mapNotNullTo(mutableSetOf()) { Origins.of(it) }
-        return found.singleOrNull()?.takeIf { Origins.of(it.address) !in declined }
+        val own = (listOf(s.lan) + s.home + s.homeProxy + lan + proxy).mapNotNullTo(mutableSetOf()) { originOf(it) }
+        val found = addresses.mapNotNull(::candidate).filter { originOf(it.address) !in own }.distinctBy { it.address }
+        val declined = s.declined.mapNotNullTo(mutableSetOf()) { originOf(it) }
+        return found.singleOrNull()?.takeIf { originOf(it.address) !in declined }
+    }
+
+    // originOf is the origin of [url] (Origins.of) with the root label's dot of its host left out: `nas.example.invalid.` and
+    // `nas.example.invalid` are the same place, which the candidates, written without it, are compared with.
+    private fun originOf(url: String): String? {
+        val o = Origins.of(url) ?: return null
+        val scheme = o.substringBefore("://") + "://"
+        val rest = o.substringAfter("://")
+        if (rest.startsWith("[")) return o
+        val colon = rest.lastIndexOf(':')
+        val host = if (colon < 0) rest else rest.substring(0, colon)
+        return scheme + host.trimEnd('.') + if (colon < 0) "" else rest.substring(colon)
     }
 
     /** candidate is the offer [url] makes, null where it is no `https://` address of a public host, in the form [Offer] describes. */

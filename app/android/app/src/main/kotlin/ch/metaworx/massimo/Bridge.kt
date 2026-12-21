@@ -789,7 +789,8 @@ class Bridge(
             RemoteOffers.Result.DECLINED -> null
             RemoteOffers.Result.NONE -> json(s)
             RemoteOffers.Result.SAVED -> {
-                val saved = kept(s, servers.get(id) ?: s)
+                // the server removed since the write has nothing to follow
+                val saved = servers.get(id)?.let { kept(s, it) } ?: return null
                 if (url.startsWith("https://")) onIo { learnHome(id, url) }
                 saved
             }

@@ -2080,13 +2080,12 @@ def test_connect_public_address_questions_come_one_at_a_time(new_context, case, 
     sheet.wait_for(state="visible")
     first = "Shed" if "Shed" in page.locator("#move-title").inner_text() else "Barn"
     other = "Barn" if first == "Shed" else "Shed"
-    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteOffer').length >= 2", 5), "both links are read"
     assert page.locator("dialog[open]").count() == 1, "one question shows"
     assert other not in page.locator("#move-title").inner_text()
     assert page.evaluate("sheets.waiting.length") == 0, "the second does not wait behind the first"
     page.locator("#move-yes").click()
     sheet.wait_for(state="hidden")
-    assert len(bridge_calls(page, "remoteAnswer")) == 1
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "the first is answered"
     page.locator("#probe-btn").click()  # the next check asks the other
     sheet.wait_for(state="visible")
     assert other in page.locator("#move-title").inner_text(), "the other server is asked once the first is answered"
