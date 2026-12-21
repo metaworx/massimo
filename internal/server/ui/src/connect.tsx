@@ -26,8 +26,7 @@
  * components.js, then this bundle, without app.js; the page starts (init of src/connect/start.ts) as the document is
  * read, DOMContentLoaded.
  *
- * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, drawn from
- * conn's signals into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
+ * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, drawn at fillFacts' moments (drawn.ts) into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
  *
  * The list of servers is a part too (src/connect/serverlist.tsx, Block 28): its rows, drawn into #server-list by drawList, which renderServers
  * calls, the head of each row being MassimoParts.serverHead's.

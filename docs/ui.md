@@ -5267,8 +5267,10 @@ a text is `t()`'s at its drawing, no `data-i18n` (a part carries none),
 so that a language set after the page's start is followed only where the card is drawn again:
 the Add card at each `renderFound`, the server on the phone at each `renderCore`,
 App settings not (it is drawn once), which the app never does, the page being loaded anew.
+The Add form is a child of the Add card, which `renderFound` draws again each time,
+its texts worked out again (`t()`) and only its elements kept; App settings is drawn once.
 Nothing is drawn again that the hand-drawn page did not draw again:
-the Add form and App settings are drawn once, their elements the page's for as long
+the Add form's elements and App settings are the page's for as long
 as it lives, so that what is typed, its caret and its focus, a busy submit or select
 and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`,
 `whileBusy`); the logic reaches the elements through `addEls` and `appEls`,

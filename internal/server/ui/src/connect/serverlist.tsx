@@ -12,7 +12,7 @@
  * part reads no signal of the data (D41 decides whether it follows the data instead), so it draws as the hand-drawn list drew:
  * where renderServers was called, in the same task, the same rows by the id, in the order of the names shown.
  * A row is kept by its server's id as long as the server is in the list, and made anew where there was none; a row that went is
- * taken from the page with its head's hand-over made while it still stands (the cleanup of its first layout effect). The open
+ * taken from the page with its head's hand-over made while it still stands (drawList's pre-removal, rowMenus.get(li)?.destroy(); the row's own cleanup is a second destroy, which does nothing). The open
  * settings panel is no child of the part's: the page puts its element in its row's end (settle, list.ts), which the part leaves
  * where it is.
  */
@@ -42,7 +42,7 @@ function Row({ row, acts }: { row: ListRow; acts: ListActs }) {
   const head = useRef<HTMLDivElement>(null);
   const menu = useRef<ServerHeadHandle | null>(null);
   const id = row.s.id;
-  // the head is made with the row, and goes with it while the row still stands (the focus goes on to the row beside)
+  // the head is made with the row; where the row goes, drawList destroys it first, while the row still stands (the focus goes on to the row beside), and this cleanup destroys it a second time, which does nothing
   useLayoutEffect(() => {
     const handle = window.MassimoParts.serverHead(head.current!, acts.actions(id, () => handle));
     menu.current = handle;
@@ -114,8 +114,8 @@ export function mountList(): boolean {
  * drawList draws the rows, in the order given, now. The rows that went are taken first, in the page's order, each with its head's
  * hand-over made while it and the rows beside it still stand, as the hand-drawn loop took them (Preact would unmount them in the
  * order they were made, which hands the focus on from other neighbours where several go at once); the unmount that follows finds
- * the head emptied already and does nothing (the head's second destroy renders null into an empty host, and its hand-over finds
- * its row gone).
+ * the head emptied already and does nothing (the head's second destroy renders null into an empty host); no hand-over runs a
+ * second time, the first render(null, host) having unmounted the ServerHead already.
  */
 export function drawList(rows: ListRow[], acts: ListActs) {
   const box = $("server-list");

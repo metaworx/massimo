@@ -99,7 +99,7 @@ export function turnOff(id: string, btn: HTMLElement | null, msg: HTMLElement | 
 // revokes the key at the address the probe chose, with the session the
 // app holds there or with the key itself after the fingerprint, and
 // signs the app out there); the open settings lose its line and the
-// session's, drawn again from the list read again (the Login section, a part that follows conn's servers: loginsection.tsx), and keep
+// session's, drawn again from the list read again (the Login section, a part drawn at fillFacts' moments: loginsection.tsx), and keep
 // what is typed in them, and the toast says whether
 // the server revoked the key, or whether this Forget login left it, to revoke
 // at the next sign-in there (`left`, contract version 4), or by its revoke
