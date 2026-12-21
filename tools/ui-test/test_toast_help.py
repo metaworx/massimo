@@ -27,7 +27,7 @@ import pytest
 
 from conftest import HEIGHT
 from helpers import (TOAST, ax_name, axe_results, click_in, has_focus, heading_levels, motion, page_text, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay,
-                     toast_unguarded, toasts_placed, wait_until)
+                     toast_unguarded, toasts_placed, wait_until, hold_transitions, transitions_at)
 
 BAR = "#toasts .toast-bar"
 HELP = "#toasts .toast-bar .help-btn"
@@ -763,3 +763,33 @@ def test_a_front_card_the_app_takes_back_while_the_help_is_open_leaves_the_box_b
     assert ok, f"the box above its button, in line with it: {got}"
     assert toast_look(page)["help"] and page.locator(HELP).get_attribute("aria-expanded") == "true", "open still, every time held"
 
+
+def test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves(column):
+    """The bar moves by a CSS transition (about 350 ms) when the app takes the front card back; the box follows it by the page's frames
+    (requestAnimationFrame, which the paused clock runs by run_for), and once more where the transition ends. The transitions are held at 30
+    and at 70 per cent of their time and the clock is run by one frame each time: the box's foot is on the bar's top and its left edge in line
+    with the "?" there, which only the frames can bring about, since the transition does not end while it is held and no real time counts
+    (AP UiCleanup, D130-A)."""
+    page = column
+    page.evaluate("() => { window.__hs = ['error', 'question', 'warning', 'success'].map((k, i) => showToast(`H${i} ${k}.`, { kind: k, timeout: 0 })); }")
+    toast_settle(page)
+    page.locator(".toast-hide").click()
+    page.mouse.move(0, 0)
+    toast_settle(page)
+    opened(page)
+    front = toast_look(page)["front"]
+    hold_transitions(page, "#toasts")
+    page.evaluate("() => { window.__hs[0].cancel(); }")
+    assert wait_until(page, f"MassimoParts.toast.inspect().front !== {front}", 5), f"the front card went: {toast_look(page)}"
+    assert wait_until(page, "window.__held.length > 0", 5), "the bar's transitions started and are held"
+    assert transitions_at(page, 0) > 0, "the transitions are held"
+    page.clock.run_for(16)
+    start = look(page)["button"]  # where the bar steps in from
+    for fraction in (0.3, 0.7):
+        assert transitions_at(page, fraction) > 0, "the transitions are held"
+        page.clock.run_for(16)
+        got = look(page)
+        moved = abs(got["button"]["x"] - start["x"]) + abs(got["button"]["y"] - start["y"])
+        assert moved > 4, f"the bar is on its way at {fraction:.0%} of its time: {start} to {got['button']}"
+        assert got["shown"] and abs(got["box"]["x"] - got["button"]["x"]) <= 0.5, f"the box in line with the ? at {fraction:.0%}: {got}"
+        assert 2 <= got["button"]["y"] - got["box"]["bottom"] <= 8, f"the box's foot on the bar's top at {fraction:.0%}: {got}"

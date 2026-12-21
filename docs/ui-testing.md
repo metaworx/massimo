@@ -76,6 +76,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   before a test reads the style a change leads to;
   those of what `but` names are not waited for.
   ("A style read after a change")
+- `hold_transitions`, `transitions_at`:
+  hold the transitions that start under an element where they start, and put
+  them at a fraction of their time, so that what follows a moving thing is read
+  in the middle of its move, with no real time counting.
+  ("A style read after a change")
 - `toasts_placed`:
   waits until every message at the page's foot is drawn and placed
   and the column's transitions and animations have ended
@@ -1204,6 +1209,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.
+- `HOLD_TRANSITIONS`, `TRANSITIONS_AT`: the page scripts of `hold_transitions`
+  and `transitions_at`.
 - `TOOLTIP`, `TOOLTIP_AT`, `ICON_ONLY`: the page scripts of `tooltip`,
   `tooltip_at` and `lacking_tooltip`.
 - `HEADINGS`, `HEADING_LEVEL`: the page script of `heading_levels`, and the level
@@ -1909,6 +1916,20 @@ Block 7):
   A test reads a computed style that a change leads to after it,
   never straight after the click;
   a style that no transition leads to is read at once.
+  What follows a thing that moves by a transition, as the help's box follows
+  the bar frame by frame (`requestAnimationFrame`), is read in the middle of
+  the move: `hold_transitions(page, sel)` pauses each transition that starts
+  under `sel` as its `transitionrun` is dispatched, before a frame of it is
+  drawn, so that it moves by no real time,
+  and `transitions_at(page, fraction)` puts every one held at that fraction of
+  its time and returns how many there are (the browser applies the easing);
+  the frames are the paused clock's, run one at a time by `page.clock.run_for`,
+  so that no wait counts on the host's speed
+  (`test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves` of
+  `test_toast_help.py`, which the loop of `requestAnimationFrame` taken out of
+  `toasthelp.tsx`, with only `transitionend` left, fails).
+  The page's clock fakes `requestAnimationFrame`, so that no frame runs
+  between the calls: a frame is one `run_for(16)`.
 - **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
   of `helpers.py`, AP SteadyTests v1.4, Block 23):
   a field the page saves or pushes at its `change`, as a person leaves it,

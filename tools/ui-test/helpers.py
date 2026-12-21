@@ -359,6 +359,50 @@ ANIMATIONS_DONE = """async ([sel, ms, but]) => {
 }"""
 
 
+# HOLD_TRANSITIONS makes every CSS transition that starts under an element
+# wait at its start, paused as its `transitionrun` event is dispatched, in
+# the same task and before a frame of it is drawn: no transition moves
+# until a test sets where it stands (TRANSITIONS_AT).
+HOLD_TRANSITIONS = """(sel) => {
+  const el = document.querySelector(sel);
+  window.__held = [];
+  el.addEventListener('transitionrun', (e) => {
+    for (const a of e.target.getAnimations()) {
+      if (a.transitionProperty === e.propertyName && !window.__held.includes(a)) {
+        a.pause();
+        window.__held.push(a);
+      }
+    }
+  }, true);
+}"""
+
+# TRANSITIONS_AT sets every transition held to a fraction of its time (its
+# delay included in neither: the time of its effect, its easing applied by
+# the browser), and returns how many there are.
+TRANSITIONS_AT = """(fraction) => {
+  for (const a of window.__held) a.currentTime = fraction * a.effect.getComputedTiming().endTime;
+  return window.__held.length;
+}"""
+
+
+def hold_transitions(page, sel):
+    """Every CSS transition that starts under the element sel from now on is
+    held where it starts, paused as it is created (the page's own task,
+    `transitionrun`), so that it moves by no real time: a test sets how far it
+    has come with transitions_at, and reads a box that follows what moves.
+    For the frames the page draws by `requestAnimationFrame`, which the
+    paused clock (pause_clock) runs by page.clock.run_for."""
+    page.evaluate(HOLD_TRANSITIONS, sel)
+
+
+def transitions_at(page, fraction):
+    """The transitions held by hold_transitions put at a fraction (0 to 1) of
+    their time, and how many are held; the page's style and layout read after
+    it are the ones of that moment of the transition, whatever the host's
+    speed."""
+    return page.evaluate(TRANSITIONS_AT, fraction)
+
+
 def animations_done(page, sel, seconds=3, but=None):
     """Waits until the finite CSS transitions and animations of the element
     sel, of what is under it and of their pseudo-elements have ended, for
