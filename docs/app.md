@@ -116,6 +116,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     a kept login turned off first as **Turn off** does;
     its question says so and warns of a key left,
     its toast naming the keys still valid there;
+    a Save and a removal close these settings when they are done,
+    and not those of another server opened meanwhile;
+    a Save, Remove, Sign out or Turn off that fails says so on its section's
+    line (Connection's for Save and Remove, Login's for Sign out and Turn off)
+    while the panel it was started from stays open,
+    else in a toast naming the server;
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Turn off** where one is
@@ -470,6 +476,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp`, and takes
   the one that answers with the server's `node`, the LAN one first;
@@ -536,6 +548,11 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, and a **Sign out** drawn while it runs is drawn busy.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The certificate.**
   The probe's result at the address in use gives a server's settings their
   Certificate section; "trusted since" is `trusted_at` where the
