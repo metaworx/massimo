@@ -2220,7 +2220,9 @@ A forwarder that passes the TCP connection through unread adds no header:
 one that routes by a public name is refused by the SNI,
 another, from an address of the home network not named as a trusted proxy,
 is not told apart from a browser at home,
-and nor is a container's port publishing that rewrites the source address.
+and nor is a container's port publishing that rewrites the source address;
+so is a proxy that ends TLS and sends no `X-Forwarded-For`,
+unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
