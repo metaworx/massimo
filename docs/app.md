@@ -81,13 +81,22 @@ What the page shows:
   which opens the server's page at My profile with the key marked (`unrevoked`),
   off while the probe finds the server at neither address,
   its title saying why (AP MobileApp, F33), "Notify me on this phone" (`push`,
-  where the app has push), Cancel and Save, and under them, after a rule,
+  where the app has push), Cancel and Save (which closes these settings when
+  it is done, and not those of another server opened meanwhile, whose Open at
+  start it brings up to date unless the switch was turned meanwhile; a Save
+  that fails says so on the panel's line, and in the toast, naming the server,
+  where the panel has closed meanwhile), and under them, after a rule,
   **Remove server** on a line of its own (F34), with a line saying what it does:
   the server leaves the list,
   and where it answers the phone is signed out there first,
   a kept login turned off first as **Turn off** does;
   its question says so and warns of a key left,
   its toast naming the keys still valid there;
+  a removal closes these settings when it is done, and not those of another
+  server opened meanwhile;
+  a failed Remove, Sign out or Turn off is said as a failed Save is: on the
+  settings' line while the panel it was started from stays open, else in a
+  toast naming the server;
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
@@ -316,6 +325,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp`, and takes
   the one that answers with the server's `node`, the LAN one first;
@@ -338,6 +353,11 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, and a **Sign out** drawn while it runs is drawn busy.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The certificate.**
   The probe's result at the address in use gives a server's settings the
   certificate's line and dialog; "trusted since" is `trusted_at` where the
