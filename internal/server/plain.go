@@ -153,10 +153,12 @@ func (s *Server) refusePlain(w http.ResponseWriter, r *http.Request) {
 const plainRefusedEvery = time.Minute
 
 // plainRefusals keeps when an address's refusal was last said, at most
-// maxTracked of them.
+// maxTracked of them; every is how long an address is not said again, zero
+// for plainRefusedEvery.
 type plainRefusals struct {
-	mu sync.Mutex
-	at map[string]time.Time
+	every time.Duration
+	mu    sync.Mutex
+	at    map[string]time.Time
 }
 
 // due reports whether the refusal of addr is to be said now, and notes
@@ -164,7 +166,11 @@ type plainRefusals struct {
 func (p *plainRefusals) due(addr string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if last, ok := p.at[addr]; ok && now.Sub(last) < plainRefusedEvery {
+	every := p.every
+	if every == 0 {
+		every = plainRefusedEvery
+	}
+	if last, ok := p.at[addr]; ok && now.Sub(last) < every {
 		return false
 	}
 	if p.at == nil {
@@ -172,7 +178,7 @@ func (p *plainRefusals) due(addr string, now time.Time) bool {
 	}
 	if len(p.at) >= maxTracked {
 		for a, t := range p.at {
-			if now.Sub(t) >= plainRefusedEvery {
+			if now.Sub(t) >= every {
 				delete(p.at, a)
 			}
 		}

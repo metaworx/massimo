@@ -533,6 +533,9 @@ type Server struct {
 	// plainRefusals keeps when a refused plain request was last logged
 	// (plain.go).
 	plainRefusals plainRefusals
+	// noALPNRefusals keeps when a handover refused for a handshake with no
+	// ALPN was last logged at warn, for each address (handover_api.go).
+	noALPNRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -1020,7 +1023,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
-		proofs: requestLimit{burst: proofBurst, window: proofWindow}}
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}, noALPNRefusals: plainRefusals{every: noALPNLogEvery}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {

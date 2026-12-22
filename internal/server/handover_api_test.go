@@ -279,22 +279,42 @@ func TestHandoverNoALPN(t *testing.T) {
 	token := h.token(t, h.session)
 	noALPN := func(r *http.Request) { r.TLS.NegotiatedProtocol = "" }
 	mark := h.log.Mark()
-	logged := func() int {
+	// said counts the lines that name no ALPN, of any peer and level;
+	// warned those at warn, of the peer given
+	said := func() int {
+		return h.log.Count(mark, func(r testkit.Record) bool { return strings.Contains(r.Msg, "no ALPN") })
+	}
+	warned := func(peer string) int {
 		return h.log.Count(mark, func(r testkit.Record) bool {
-			return r.Level == slog.LevelWarn && strings.Contains(r.Msg, "no ALPN") && r.Attrs["peer"] == "10.0.0.5"
+			return r.Level == slog.LevelWarn && strings.Contains(r.Msg, "no ALPN") && r.Attrs["peer"] == peer
 		})
 	}
-	for name, url := range map[string]string{"the exchange": homeURL, "the discard route": discardURL} {
-		before := logged()
-		if rec := h.exchange(token, homePeer, url, noALPN); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
-			t.Errorf("%s with no ALPN: %d %s", name, rec.Code, rec.Body.String())
+	// both routes refuse it; the line is a warning for the first request of
+	// an address, a debug line for the later ones within five minutes, and
+	// another address gets its own warning
+	for i, c := range []struct{ name, peer, url string }{
+		{"the exchange", homePeer, homeURL},
+		{"the discard route", homePeer, discardURL},
+		{"the exchange again", homePeer, homeURL},
+		{"another address, the discard route", "10.0.0.6:40000", discardURL},
+	} {
+		if rec := h.exchange(token, c.peer, c.url, noALPN); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s with no ALPN: %d %s", c.name, rec.Code, rec.Body.String())
 		}
-		if logged() != before+1 {
-			t.Errorf("%s: no line that names no ALPN and the peer: %v", name, h.log.Since(mark, nil))
+		if said() != i+1 {
+			t.Errorf("%s: no line that names no ALPN: %v", c.name, h.log.Since(mark, nil))
 		}
 	}
-	// the refusals that came first say nothing of ALPN
-	before := logged()
+	if warned("10.0.0.5") != 1 || warned("10.0.0.6") != 1 {
+		t.Errorf("one warning for each address, the rest at debug: %v", h.log.Since(mark, nil))
+	}
+	if n := h.log.Count(mark, func(r testkit.Record) bool {
+		return strings.Contains(r.Msg, "no ALPN") && r.Level == slog.LevelDebug && r.Attrs["peer"] == "10.0.0.5"
+	}); n != 2 {
+		t.Errorf("%d debug lines of the first address, want 2: %v", n, h.log.Since(mark, nil))
+	}
+	// the refusals that came first say nothing of ALPN, whichever the peer
+	before := said()
 	for name, c := range map[string]struct {
 		peer string
 		edit func(*http.Request)
@@ -307,7 +327,7 @@ func TestHandoverNoALPN(t *testing.T) {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	if logged() != before {
+	if said() != before {
 		t.Errorf("a refusal that is not the ALPN's names it: %v", h.log.Since(mark, nil))
 	}
 	// the token was used up by none; h2, http/1.1 and the discard pass
@@ -323,6 +343,30 @@ func TestHandoverNoALPN(t *testing.T) {
 	}
 	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
 		t.Errorf("the token, discarded, then exchanged: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A refusal for no ALPN is said at warn once for an address in five minutes,
+// and at most maxTracked addresses are kept, so that no one fills the log or
+// the memory without a sign-in.
+func TestNoALPNRefusalsAreSaidSeldom(t *testing.T) {
+	t.Parallel()
+	p := plainRefusals{every: noALPNLogEvery}
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	if !p.due("10.0.0.5", at) || p.due("10.0.0.5", at.Add(noALPNLogEvery-time.Second)) {
+		t.Error("an address is said once in the time")
+	}
+	if !p.due("10.0.0.6", at.Add(time.Second)) {
+		t.Error("another address has its own")
+	}
+	if !p.due("10.0.0.5", at.Add(noALPNLogEvery)) {
+		t.Error("said again after the time")
+	}
+	for i := range 2 * maxTracked {
+		p.due("192.0.2."+strconv.Itoa(i), at.Add(time.Hour))
+	}
+	if len(p.at) > maxTracked {
+		t.Errorf("%d addresses kept, at most %d", len(p.at), maxTracked)
 	}
 }
 
