@@ -62,7 +62,9 @@ class KeepOpen(private val base: (Int) -> String = { port -> "http://127.0.0.1:$
             c.outputStream.use { it.write(JSONObject().put(SETTING, on).toString().toByteArray()) }
             return when (c.responseCode) {
                 HttpURLConnection.HTTP_OK -> Result.WRITTEN
-                HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> Result.USERS
+                // 401 alone: a server with users asks for a token. A 403 is an OPEN server refusing this caller
+                // (`server_open_local_only`, `server_open_host_refused`): the setting may still be on, so it is no "users".
+                HttpURLConnection.HTTP_UNAUTHORIZED -> Result.USERS
                 HttpURLConnection.HTTP_CONFLICT -> if (code(c) == USERS_CODE) Result.USERS else Result.FAILED
                 else -> Result.FAILED
             }

@@ -226,6 +226,23 @@ class CoreControllerTest {
         assertEquals(true, r.controller.status().running)
     }
 
+    // A 403 of the write that shuts `auth.keep_open` is an open server refusing the caller, not a server with users: the setting
+    // may still be on, so the LAN must stay shut and the status say so (it is no `USERS`, which lets the LAN open).
+    @Test
+    fun aForbiddenWriteLeavesTheLanShut() {
+        FakeServer().use { server ->
+            server.answering = { if (it.startsWith("PUT ")) 403 else null }
+            val r = CoreRig(tmp.root, CoreSettings(CoreMode.FOREGROUND, lan = true), keepOpen = KeepOpen { server.base }::write)
+            r.controller.appForeground(true)
+            // started at the loopback, the write refused: no stop, no start with the LAN
+            assertEquals(listOf(start(false)), r.log)
+            val s = r.controller.status()
+            assertEquals(true, s.running)
+            assertEquals("127.0.0.1:8099", s.address)
+            assertEquals(r.said(R.string.core_err_open), s.error)
+        }
+    }
+
     // A server that could not be kept open at the loopback is no failure of the core: the page asks for the first owner.
     @Test
     fun aFailedKeepOpenLeavesTheCoreRunning() {

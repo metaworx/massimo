@@ -2723,6 +2723,10 @@ and the page learns the rest from the `core` event.
   because the setting is kept in the store and an earlier run may have left it on.
   A server that has users refuses the tokenless write (401),
   which is read as "nothing to shut".
+  A 403 is not: it is an open server refusing the caller
+  (`server_open_local_only`, `server_open_host_refused`),
+  the setting may still be on, and the write counts as failed,
+  so that the LAN stays shut.
   Where the setting cannot be shut, the LAN stays shut
   and the status says so (`core_err_open`).
   `KeepOpen` sends to the loopback address alone and nothing elsewhere.
