@@ -18,10 +18,11 @@
 # without a window, audio or snapshots, its data wiped, so that every
 # run starts as a new phone, the device's log kept from the moment adb
 # sees it; while it boots, the servers and the app's two APKs built; once
-# it has booted, its error dialogs, animations and autofill off and the
-# screen kept on; once its first setup has ended, as the system and
-# SystemUI see it, the PIN set, which a fingerprint needs, the lock screen
-# away before and after it;
+# it has booted, SELinux enforcing (it was started permissive, README.md,
+# "The core and Android's seccomp filter"), its error dialogs, animations
+# and autofill off and the screen kept on; once its first setup has ended,
+# as the system and SystemUI see it, the PIN set, which a fingerprint
+# needs, the lock screen away before and after it;
 # adb reverse for both servers' ports, the owner's key written to a file
 # on the emulator, the helper started; a guard that keeps the lock
 # screen away while Gradle runs (keyguard.log); the finger enrolled by
@@ -573,7 +574,7 @@ EOF
 echo "app-emulator: the emulator $serial, its CPUs $emu_cores"
 ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" ANDROID_AVD_HOME="$avd_home" "$emulator" -avd "$avd" -port "$port" \
 	-no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -wipe-data -accel on -gpu swiftshader_indirect \
-	-camera-back none -camera-front none -skip-adb-auth -show-kernel </dev/null >"$out/emulator.log" 2>&1 &
+	-camera-back none -camera-front none -skip-adb-auth -selinux permissive -show-kernel </dev/null >"$out/emulator.log" 2>&1 &
 emu_pid=$!
 # an emulator that outlives a killed run keeps its AVD from the sweep
 workdir_pid "$work" "$emu_pid"
@@ -619,6 +620,14 @@ until [ -n "$(timeout 10 "$adb" -s "$serial" shell pm path android </dev/null 2>
 done
 echo "app-emulator: booted $((SECONDS - started)) s after its start"
 booted_at=$SECONDS
+
+# SELinux enforcing again, now that the system has started: the emulator was started permissive so that zygote, which
+# reads the mode once at its own start, installs no seccomp filter in the apps it forks (Android's x86_64 filter kills the
+# core of AP MobileApp v2.0, Block 7, with SIGSYS at its first lstat; README.md, "The core and Android's seccomp filter"),
+# and enforcing it is as a phone has it, so that every other denial still shows. The apps forked from now on have no
+# filter and SELinux judges them.
+adbs shell su 0 setenforce 1 >/dev/null || die "SELinux could not be set to enforcing (su 0 setenforce 1), which the emulator's start left permissive; the image has no su?"
+[ "$(adbs shell getenforce | tr -d '\r')" = Enforcing ] || die "SELinux is not enforcing after su 0 setenforce 1"
 took "the wait for the boot past the builds' end" $((booted_at - built)) "from the builds' end; a few seconds where the emulator had booted by then"
 
 # no "isn't responding" dialog, and first, since SystemUI's ANR at its

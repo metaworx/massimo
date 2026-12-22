@@ -98,7 +98,10 @@ The first run on a machine also fetches the test libraries.
    its serial `emulator-<port>` (below, "The ports");
    the kernel's messages in its log (`-show-kernel`),
    and the device's log kept from the moment `adb` sees it,
-   so that a boot that stalls leaves both.
+   so that a boot that stalls leaves both;
+   SELinux is permissive (`-selinux permissive`) until the boot has ended,
+   which `su 0 setenforce 1` then ends
+   (below, "The core and Android's seccomp filter").
 3. While it boots, the two servers and the app's debug and test APKs built,
    the Go builds, the servers' start and Gradle's build one after the other.
    The run logs how long each part took (`app-emulator: <part> took <n> s`:
@@ -403,6 +406,43 @@ the steal the guest's own count of the time its CPUs waited for the host's.
 - **The radio's lines** (`RILJ`, `RIL`, `Telephony` and the like),
   some 1,000 to 2,600 a run,
   are 1 to 3 per cent of the device's log of 80,000 to 140,000 lines.
+
+## The core and Android's seccomp filter
+
+The Android app can carry the server as a native library, the core,
+which runs inside the app's own process
+(AP MobileApp v2.0, Block 7; `docs/app.md`, "The server on the phone").
+On the emulator's x86_64 image the first start of the core killed the app:
+`Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 6`,
+in the thread that called `Start`.
+System call 6 on x86_64 is `lstat`.
+Android's seccomp filter for apps does not allow it,
+and the core's SQLite (`modernc.org/libc`, `Xlstat` in `libc_linux_amd64.go`)
+calls it directly on linux/amd64,
+where Go's own `os.Lstat` uses `fstatat`.
+On arm64, the phones' architecture,
+the same function calls `fstatat`, which bionic uses itself:
+that is read from the source and has not been seen on a phone.
+
+Zygote installs the filter in every app it forks,
+unless SELinux is permissive when zygote itself starts
+(its log then says `seccomp disabled by setenforce 0`),
+and it reads the mode once.
+`setenforce 0` on a running emulator changes nothing for the filter,
+and a zygote started again costs a restart of the whole system.
+So the run starts the emulator permissive (`-selinux permissive`)
+and sets SELinux to enforcing as soon as the system has booted
+(`su 0 setenforce 1`, which the image allows, as `RouteTest` relies on):
+the apps forked from then on have no seccomp filter,
+and SELinux judges them as it does on a phone.
+The run stops where `getenforce` does not say Enforcing then.
+What the emulator cannot show of the core is Android's seccomp filter on a phone.
+
+The core's tests (`LocalModesTest`, `LocalServiceTest`) are skipped by an assumption
+where the app was built without the core
+(`app/android/core/core.aar`, `make app-core-android`; `docs/app.md`, "The build"),
+and a strict run, as CI's is, fails a test that was skipped:
+the job that runs them builds the core first.
 
 ## The fingerprint
 
