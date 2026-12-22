@@ -22,7 +22,7 @@
  */
 
 import { effect, signal, type Signal } from "@preact/signals";
-import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User } from "../api";
+import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
 import { type Run, userPath } from "../shared/account";
 import { actionRunner, type Outcome } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
@@ -166,17 +166,29 @@ export function saveName(name: string, display: string): Promise<boolean> {
  * changePassword sets the own password (PUT): the current one proved
  * first, where the user has one, by a sign-in by OPAQUE that sends it
  * nowhere, and the new one registered by OPAQUE in the browser; neither
- * goes to the server. Taken, who is in is read again.
+ * goes to the server. With endOthers the other sessions and API keys of the
+ * user end with it (D70-A), the session that sends it stays; the sessions
+ * and keys are then read again, and where the server could not end them the
+ * message says the password is changed and they are to be revoked. Taken,
+ * who is in is read again.
  */
-export function changePassword(u: User, current: string, password: string): Promise<boolean> {
+export function changePassword(u: User, current: string, password: string, endOthers = false): Promise<boolean> {
   const first = !u.has_password; // a user with keys only: no current one
+  let endFailed = false;
   const send = async () => {
     const body: Record<string, unknown> = first ? {} : await currentPassword(u, current);
     Object.assign(body, await registerPassword(u.name, password));
-    return api("PUT", userPath(u.name), body);
+    if (endOthers) body.end_others = true;
+    const got = await api<UserEnded | null>("PUT", userPath(u.name), body);
+    endFailed = !!got?.end_failed;
   };
-  return passwordRunner.run(send, t(first ? "me.passwordSet" : "me.passwordChanged"), (error) => t("users.failed", { name: u.name, error })).then((ok) => {
-    if (ok) loadMe();
+  const said = () => t(endFailed ? "me.passwordEndFailed" : first ? "me.passwordSet" : "me.passwordChanged");
+  return passwordRunner.run(send, said, (error) => t("users.failed", { name: u.name, error })).then((ok) => {
+    if (ok) {
+      loadMe();
+      // the sessions and keys that ended are gone from the list below
+      if (endOthers) loadProfile();
+    }
     return ok;
   });
 }

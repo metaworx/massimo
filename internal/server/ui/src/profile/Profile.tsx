@@ -19,11 +19,11 @@
  * Another user signed in draws all of it from nothing.
  */
 
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
-import { FormFooter, TextField, useDraft } from "../shared/field";
+import { FormFooter, Switch, TextField, useDraft } from "../shared/field";
 import { Foldable } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { useHelp } from "../shared/help";
@@ -119,6 +119,8 @@ function closePassword(): void {
  * needed (needsCurrent), the focus in that field. The summary says when the
  * password was last set, a badge with the date and, as its tooltip, the
  * time, none where the server holds no date (AP UiCleanup, Block 2). A
+ * switch, on at every opening, ends the user's other sessions and API keys
+ * with the change (D70-A; Change password alone). A
  * change taken closes the section, its fields empty, with the focus on its
  * title and a toast (send.ts; D67-A).
  */
@@ -130,6 +132,13 @@ function PasswordForm({ who }: { who: User }) {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
+  // ticked at every opening: a password changed is, as a rule, one that others may know (D70-A)
+  const [endOthers, setEndOthers] = useState(true);
+  // the fold closed, by a change taken or by hand: the next opening has it ticked again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the fold's state is what it follows, not what it reads
+  useEffect(() => {
+    if (!profile.passwordOpen) setEndOthers(true);
+  }, [profile.passwordOpen]);
   const currentRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
@@ -137,7 +146,7 @@ function PasswordForm({ who }: { who: User }) {
   const listWait = useListWait();
   // the new password's two fields alone: a current one a password manager fills in is no change
   const changed = password !== "" || again !== "";
-  const forget = { take: () => { setCurrent(""); setPassword(""); setAgain(""); } };
+  const forget = { take: () => { setCurrent(""); setPassword(""); setAgain(""); setEndOthers(true); } };
   form.track(changed, [forget]);
   const typed = (set: (v: string) => void) => (v: string) => {
     set(v);
@@ -174,7 +183,7 @@ function PasswordForm({ who }: { who: User }) {
       return true;
     };
     if (listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
-    form.save(() => changePassword(who, current, password).then((ok) => {
+    form.save(() => changePassword(who, current, password, hasPw && endOthers).then((ok) => {
       if (ok) closePassword();
       return ok;
     }));
@@ -189,6 +198,8 @@ function PasswordForm({ who }: { who: User }) {
           value={password} set={typed(setPassword)} again={again} setAgain={typed(setAgain)} inputRef={newRef} againRef={againRef} context={() => [who.name, who.display_name || ""]}
           refused={refused} suggest />
         {listWait.question}
+        {hasPw && <Switch id="me-end-others" name="end_others" label={t("me.endOthers")} checked={endOthers} onChange={setEndOthers} />}
+        {hasPw && <p class="muted small">{t("me.endOthersHint")}</p>}
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} after={help.button} />
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />
         {help.text}
