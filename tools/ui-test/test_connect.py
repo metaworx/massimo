@@ -1296,6 +1296,42 @@ def test_connect_core_card_one_change_at_a_time(new_context, case, watch, guard)
     wait_toast(page, page_text(page, "connect.coreFailed", error="Android would not start the service."), bad=True)
     assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3), "drawn back to the mode the app holds"
     core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    # a switch too: the second change of the same switch while the first is sent is drawn back and sends nothing
+    page = open_connect(new_context, guard, watch, dict(core_config(mode="foreground", **CORE_RUNS), holdCore=True))
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setLan')", 3)
+    assert core_view(page)["lanOn"], "the value chosen shows meanwhile"
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "document.getElementById('core-lan').checked", 3), "a second change is drawn back"
+    assert [c for c in core_calls(page) if c[0] == "core.setLan"] == [["core.setLan", True]], "and sends nothing"
+    page.evaluate("window.__fakeBridge.answerCore()")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert core_view(page)["lanOn"]
+
+
+def test_connect_core_card_reads_again_when_shown(new_context, case, watch, guard):
+    """The app stops the core of "while the app is open" as the app leaves and starts it as the app returns, which a page that is
+    not shown may not be told of by an event: shown again, the card reads the status anew, and a reading that a newer state
+    overtook is dropped, the newer state standing; a page that is not shown reads nothing."""
+    page = open_connect(new_context, guard, watch, core_config(mode="foreground", **CORE_RUNS))
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    shown = "(v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }"
+    # the core stopped while the page was hidden, and no event came
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '' }); }")
+    page.evaluate(shown, "hidden")
+    page.evaluate(shown, "visible")
+    core_says(page, "connect.coreStopped")
+    assert core_calls(page) == [["core.status"], ["core.status"]], "read at the start and when shown, never while hidden"
+    # a reading that an event overtakes: the reading answers what was true when it was made, the event comes after it
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); }")
+    page.evaluate(shown, "hidden")
+    page.evaluate(shown, "visible")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '', error: 'The port is taken by another app.' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreError", error="The port is taken by another app.")
+    # the third reading was answered, with the state it was made in; the card still says the newer one
+    assert wait_until(page, "window.__fakeBridge.coreAnswered === 3", 3)
+    assert core_view(page)["status"] == page_text(page, "connect.coreError", error="The port is taken by another app."), "the overtaken reading was dropped"
 
 
 def test_connect_core_card_opens_the_phones_server(new_context, case, watch, guard):

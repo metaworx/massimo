@@ -75,7 +75,9 @@
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
-//            test sees the page while a change is sent. The fake's default
+//            test sees the page while a change is sent. status() answers the state as
+//            it was when it was asked, and window.__fakeBridge.coreAnswered counts its
+//            answers. The fake's default
 //            contract stays 12 (below); a bridge with core has it whatever the
 //            number
 //   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
@@ -882,7 +884,13 @@
       status() {
         call("core.status");
         const fail = (cfg.coreFails || {}).status;
-        return fail ? answerOf("error:" + fail, 20) : later(st, 20);
+        if (fail) return answerOf("error:" + fail, 20);
+        // the state as it is when the app is asked, answered a moment later; coreAnswered counts the answers, for a test that
+        // waits for one that an event overtook
+        return later(copy(st), 20).then((v) => {
+          rec.coreAnswered = (rec.coreAnswered || 0) + 1;
+          return v;
+        });
       },
       setMode(mode) {
         call("core.setMode", mode);

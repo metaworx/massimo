@@ -91,6 +91,7 @@ const conn = {
   listed: false, // the list of servers is read: a link may be checked against it
   core: null, // the server on the phone's status as the app last gave it (core.status(), the event core), null before it did
   coreFailed: "", // why the app did not give it, where its status could not be read
+  coreSeq: 0, // counts the statuses the card was drawn from, so that a reading that was overtaken is dropped (readCore)
   coreOwn: {}, // the one value of the card a call is saving, shown meanwhile: {mode}, {boot} or {lan}
   coreBusy: false, // a change of the card is being sent (coreSet)
   coreAsking: false, // "always" is being asked about (onCoreMode)
@@ -2879,6 +2880,7 @@ function renderCore(st, failed) {
   if (st !== undefined) {
     conn.core = st && typeof st === "object" ? st : null;
     conn.coreFailed = conn.core ? "" : failed || "";
+    conn.coreSeq++;
   }
   const read = !!conn.core;
   const s = conn.core || {};
@@ -2999,9 +3001,26 @@ async function openCore() {
   await openServer(s.id);
 }
 
+// readCore reads the server on the phone's status and draws it, unless the
+// card was drawn from a newer one meanwhile (a call's answer, an event): that
+// one stands. A read that fails is said in the card where it is the first,
+// and else leaves the card as it is, the next event or reading bringing it up
+// to date.
+async function readCore(first) {
+  const seq = conn.coreSeq;
+  try {
+    const st = await conn.bridge.core.status();
+    if (seq === conn.coreSeq) renderCore(st);
+  } catch (e) {
+    if (first && seq === conn.coreSeq) renderCore(null, e.message);
+  }
+}
+
 // initCore shows the card of the server on the phone where the app has
-// it built in, with its state as the app gives it, and keeps it to date
-// (the event core).
+// it built in, with its state as the app gives it, and keeps it to date:
+// the event core, and a reading each time the page is shown again, since the
+// app stops the core while it is out of sight in the mode "while the app is
+// open", and an event sent to a page that is not shown may not reach it.
 async function initCore() {
   const core = conn.bridge.core;
   if (!core || typeof core.status !== "function") return;
@@ -3010,12 +3029,11 @@ async function initCore() {
   $("core-boot").addEventListener("change", (ev) => coreSet("boot", ev.target.checked));
   $("core-lan").addEventListener("change", (ev) => coreSet("lan", ev.target.checked));
   $("core-open").addEventListener("click", (ev) => whileBusy(ev.currentTarget, openCore));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !conn.coreBusy) readCore(false);
+  });
   renderCore(null, "");
-  try {
-    renderCore(await core.status());
-  } catch (e) {
-    renderCore(null, e.message);
-  }
+  await readCore(true);
 }
 
 // unreachableFromAddress takes the fragment #unreachable=<id> from the
