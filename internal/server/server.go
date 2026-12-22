@@ -348,6 +348,11 @@ type Options struct {
 	// before anything is written (users_api.go): what it changes is what
 	// another request changed meanwhile; nil for none.
 	keyOnlyChecked func(name string)
+	// ownPasswordStored, for the tests, is called with the user's name once
+	// a user's own new password is stored and before the other sessions and
+	// keys are ended (users_endothers.go): what it changes is what happens
+	// between the two; nil for none.
+	ownPasswordStored func(name string)
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
