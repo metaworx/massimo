@@ -7904,6 +7904,13 @@ which a browser does not send to the page's host:
 An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
+The app takes `ca` as the confirmation of the server's key:
+where only an address of a publicly trusted certificate answers,
+it asks that address for the signed answer and adds the server
+only if the CA key the answer carries has that hash,
+and then pins the key and saves all the addresses
+(docs/app.md, "The link that adds a server").
+
 The addresses are the server's own, never a request's `Host`:
 `MASSIMO_PUBLIC_URL`, over `https`,
 or, where it is not set and the proxy's certificate files

@@ -1572,6 +1572,82 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert page.locator("#add-address").input_value() == ""
 
 
+def saved_calls(page, count):
+    """The page's save calls once there are count of them (the page's calls are read after the wait on their number)."""
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === {count}", 5), f"{count} saves"
+    return bridge_calls(page, "save")
+
+
+def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, watch, guard):
+    """A link scanned away from home, where only the public address
+    answers over a certificate the phone trusts (AP ServerTrust, the link's
+    `ca`): the app proves the key of that address's signed answer is the
+    link's before anything is saved, and on a match the server is saved
+    with the link's LAN address too and has the key pinned as confirmed,
+    which no trust sheet asked."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA1}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert bridge_calls(page, "linkKey") == [], "nothing is asked before Add"
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["node"], saved["lan"], saved["remote"], saved["link_ca"]) == (NODE2, LINK_LAN, LINK_REMOTE, CA1), saved
+    assert bridge_calls(page, "linkKey") == [["linkKey", LINK_REMOTE, NODE2, CA1]], "the address that answered is asked"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted: the key is the link's word"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1, "pinned as confirmed"
+
+
+@pytest.mark.parametrize("keys, said", [
+    ({LINK_REMOTE: CA2}, "connect.link.caOther"),
+    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unproven"),
+], ids=["another-key", "not-proven"])
+def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context, case, watch, guard, keys, said):
+    """The signed answer at the public address carries another key than the
+    link's, or proves nothing: the server is not added and nothing of the
+    link is saved, its LAN address too, and the page says so in words of its
+    own, with the address."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": keys, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, page_text(page, said, address="cabin.example.org"), bad=True)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing is added"
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+def test_connect_link_away_from_home_without_a_ca_adds_as_before(new_context, case, watch, guard):
+    """A link with no `ca` asks nothing of the key and saves the public
+    address alone, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA2}, "links": {LINK: a_link(ca="")}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert bridge_calls(page, "linkKey") == [], "no `ca` in the link: no key is asked"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
+def test_connect_link_away_from_home_to_an_address_the_app_does_not_ask_adds_as_before(new_context, case, watch, guard):
+    """An address the app does not ask for its key (plain, or written as a
+    number) leaves the link's `ca` unused: the public address alone is
+    saved, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5), "the address is offered to the app, which asks none"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
 SELFSIGNED = "https://192.168.1.14:8443/"
 SELFSIGNED2 = "https://192.168.1.15:8443/"
 

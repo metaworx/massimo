@@ -1189,6 +1189,122 @@ class TrustTest {
         assertEquals(setOf(url("bare")), store.get(bare)!!.pin.saved)
     }
 
+    // The link's `ca` (AP ServerTrust, the link and its code): the key a signed answer at the link's public address carries is
+    // compared with the link's fingerprint before the server is added, and a match pins it as one the user confirmed.
+
+    @Test
+    fun theKeyOfASignedAnswerIsAskedOfALinksAddressAndKeptNowhere() {
+        val site = publicSite()
+        site.answers()
+        val asker = Asker("Massimo/test", system, Proven(), notes, 4_000)
+        assertEquals(box.ca, asker.key(site.base, NODE))
+        assertEquals(listOf("/api/v1/server-proof"), site.paths())
+        assertEquals("nothing is learned or noted", emptyList<String>(), notes.got)
+        // another server's answer carries another key, which does not read as the first's
+        val elsewhere = publicSite()
+        elsewhere.answers(by = TestCerts.proofCert(other), key = other.ca)
+        assertEquals(other.ca, asker.key(elsewhere.base, NODE))
+        assertTrue(CaTrust.fingerprintOf(box.ca) != CaTrust.fingerprintOf(other.ca))
+    }
+
+    @Test
+    fun theKeyOfALinksAddressIsAskedOnlyWhereTheSystemVouchesAndTheNodeIsTheLinks() {
+        val unvouched = publicSite(vouch = false)
+        unvouched.answers()
+        val asker = Asker("Massimo/test", system, Proven(), notes, 4_000)
+        unproven { asker.key(unvouched.base, NODE) }
+        val site = publicSite()
+        site.answers()
+        unproven { asker.key(site.base, "another") }
+        unproven { asker.key(site.base, "") }
+        val plain = Site(null, host = "localhost")
+        plain.answers()
+        unproven { asker.key(plain.base, NODE) }
+        assertFalse("plain HTTP is not asked", "/api/v1/server-proof" in plain.paths())
+        val numbered = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(numbered.leaf!!.cert)
+        numbered.answers()
+        unproven { asker.key(numbered.base, NODE) }
+        assertFalse("an address written as a number is not asked", "/api/v1/server-proof" in numbered.paths())
+        val older = publicSite()
+        older.answers(key = "")
+        unproven { asker.key(older.base, NODE) }
+        assertEquals(emptyList<String>(), notes.got)
+        // after the list's Exit nothing connects
+        val stopped = ServerApi("Massimo/test", system, stopped = { true })
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.linkKey(site.base, NODE) }
+        assertEquals(box.ca, api().linkKey(site.base, NODE))
+    }
+
+    @Test
+    fun aKeyThatMatchesALinksCaIsPinnedAsConfirmedWithTheAddressesOfTheLink() {
+        val site = publicSite()
+        site.answers()
+        val lan = lanSite()
+        val hash = CaTrust.fingerprintOf(box.ca)
+        val proven = Proven()
+        // as the bridge's linkKey keeps what it proved, and its save takes it
+        val key = api().linkKey(site.base, NODE)
+        assertEquals(hash, CaTrust.fingerprintOf(key))
+        proven.linked(NODE, hash, key)
+        val store = ServerStore(File(tmp.root, "linked.json"), now = { "2026-12-22T10:00:00Z" })
+        val saved = store.save(JSONObject().put("name", "Home").put("node", NODE).put("lan", lan.base).put("remote", site.base))
+        assertEquals("not pinned by the save alone", "", saved.ca)
+        val pinned = store.pinLinked(saved, hash, proven)
+        for (s in listOf(pinned, store.get(saved.id)!!, ServerStore(File(tmp.root, "linked.json")).get(saved.id)!!)) {
+            assertEquals("pinned as one the user confirmed", box.ca to "", s.ca to s.learnedCa)
+            assertEquals(hash, s.toJson().getString("ca_fingerprint"))
+            assertFalse(s.toJson().has("ca_learned"))
+            assertEquals("2026-12-22T10:00:00Z", s.trustedAt)
+            assertEquals("both addresses are the server's", lan.base to site.base, s.lan to s.remote)
+            assertEquals(box.ca, s.pin.signer)
+        }
+        // the box's own address at home is a way of it now, which a key only learned gives none (D40-A)
+        assertTrue(Routes.has(pinned))
+        assertFalse(Routes.has(pinned.copy(ca = "", learnedCa = box.ca)))
+        // no learning is left for it: its LAN address is its own, under the CA
+        assertEquals("", Asker("Massimo/test", system, Proven(), notes, 4_000).learn(site.base, pinned.pin))
+    }
+
+    @Test
+    fun aKeyThatDoesNotMatchALinksCaIsNeverPinned() {
+        val hash = CaTrust.fingerprintOf(box.ca)
+        val store = ServerStore(File(tmp.root, "unlinked.json"))
+        val saved = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", "https://right.example.invalid/"))
+        // nothing proved: the app kept no key for that link's hash
+        assertEquals(saved, store.pinLinked(saved, hash, Proven()))
+        // a key kept for another node or another hash is not this link's
+        val proven = Proven()
+        proven.linked("another", hash, box.ca)
+        proven.linked(NODE, CaTrust.fingerprintOf(other.ca), other.ca)
+        assertEquals(saved, store.pinLinked(saved, hash, proven))
+        assertEquals("", store.get(saved.id)!!.ca)
+        // a record that holds something pinned already, or another node, takes none
+        proven.linked(NODE, hash, box.ca)
+        val pinnedFp = store.save(JSONObject().put("name", "Pinned").put("node", NODE).put("remote", "https://pinned.example.invalid/")).also { store.trust(it.id, Fingerprint.of(byteArrayOf(1))) }
+        assertFalse(store.confirm(pinnedFp.id, NODE, box.ca))
+        assertFalse("another node", store.confirm(saved.id, "another", box.ca))
+        assertFalse("no node", store.confirm(saved.id, "", box.ca))
+        assertFalse("no such server", store.confirm("gone", NODE, box.ca))
+        val followed = store.save(JSONObject().put("name", "Followed").put("node", "$NODE-f").put("remote", "https://followed.example.invalid/"))
+        store.trust(followed.id, Fingerprint.of(byteArrayOf(2)), follow = "https://to.example.invalid")
+        assertFalse(store.confirm(followed.id, "$NODE-f", box.ca))
+        assertTrue(store.confirm(saved.id, NODE, box.ca))
+        assertFalse("a CA confirmed stays", store.confirm(saved.id, NODE, other.ca))
+        assertEquals(box.ca, store.get(saved.id)!!.ca)
+    }
+
+    @Test
+    fun aKeyLearnedBeforeALinkConfirmsItIsReplacedByTheConfirmedOne() {
+        val store = ServerStore(File(tmp.root, "learned-link.json"))
+        val saved = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", "https://right.example.invalid/"))
+        assertTrue(store.learned(saved.id, NODE, "https://right.example.invalid/", box.ca))
+        assertEquals(box.ca, store.get(saved.id)!!.learnedCa)
+        // nothing is pinned of a learned key, so that a confirmation takes its place
+        assertTrue(store.confirm(saved.id, NODE, box.ca))
+        assertEquals(box.ca to "", store.get(saved.id)!!.let { it.ca to it.learnedCa })
+    }
+
     @Test
     fun aTrustThatPutsAnotherCaInAKeysPlaceEndsTheSession() {
         val bare = Server("s1", "Home", NODE, "", "https://home.example.invalid/", "", Server.ASK_START, false)

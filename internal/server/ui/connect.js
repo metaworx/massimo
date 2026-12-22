@@ -2572,8 +2572,12 @@ function linkSheet(link) {
 // before the user adds. No fingerprint is compared where an address answers
 // with the link's node and a CA of the link's fingerprint, or with the
 // link's node over a certificate the phone trusts; else the server is added
-// as at an address typed, its trust question asked. It resolves whether the
-// server was added. turn, where given, is called as the link's turn comes:
+// as at an address typed, its trust question asked. Where the link has a
+// `ca` and the address answered over a certificate the phone trusts, the key
+// of the address's signed answer must be the link's (checkLinkCa): a server
+// whose key is another's is not added, and one whose key is the link's takes
+// the link's other addresses and has the key pinned as confirmed. It resolves
+// whether the server was added. turn, where given, is called as the link's turn comes:
 // at its sheet's turn in the queue, or at once where no sheet is asked
 // (takeLinks shows the first page then, AP AppPages v2.2, Block 33). A link
 // that waited behind another asks again whether its node is in the list now.
@@ -2625,11 +2629,43 @@ async function addLink(link, turn) {
     if (!fp) fp = pinned;
   }
   if (!ours.length) return addServer(link.addresses, { name: "", node: "", keep: true });
+  // an address the phone trusts answered: the link's `ca` is compared with the key it proves (the app pins the key on a match)
+  let linkCa = "";
+  if (!fp && link.ca && conn.bridge.linkKey) {
+    const checked = await checkLinkCa(link, ours);
+    if (checked === false) return false;
+    if (checked) linkCa = link.ca;
+  }
   const where = (url) => (isPrivateHost(new URL(url).hostname) ? "lan" : "remote");
   const urls = { lan: "", remote: "" };
   // the addresses that answered first; then, where a CA is pinned, which alone can answer at them, the link's others
-  for (const u of fp ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
-  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, keep: true, urls });
+  for (const u of fp || linkCa ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
+  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, linkCa, keep: true, urls });
+}
+
+// checkLinkCa compares the link's `ca` with the key that the signed answer of
+// the first of urls the app asks proves (linkKey): true for a match, which
+// the app keeps for the save, false for no match or an address that did not
+// prove itself, said as such, nothing added, and null where no address is
+// asked (plain, or written as a number), so that the link's `ca` stays unused
+// as it was.
+async function checkLinkCa(link, urls) {
+  for (const url of urls) {
+    let r;
+    try {
+      r = await conn.bridge.linkKey(url, link.node, link.ca);
+    } catch (e) {
+      say(t("connect.link.unproven", { address: hostOf(url) }), { kind: "error" });
+      return false;
+    }
+    if (!r) continue;
+    if (!r.match) {
+      say(t("connect.link.caOther", { address: hostOf(url) }), { kind: "error" });
+      return false;
+    }
+    return true;
+  }
+  return null;
 }
 
 // takeLinks asks about the link an intent carried, and about those that
@@ -2679,7 +2715,7 @@ async function fillsKnown(known, where, url) {
 // never with keep), and says where its address and certificate are
 // changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
+async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
@@ -2693,7 +2729,7 @@ async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       const at = urls || { lan: where === "lan" ? url : "", remote: where === "remote" ? url : "" };
-      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0, ...(linkCa ? { link_ca: linkCa } : {}) });
       if (fp) await conn.bridge.trust(saved.id, fp, true);
       if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }

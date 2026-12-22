@@ -459,6 +459,33 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         change(id) { if (it.ca.isEmpty()) it.copy(ca = ca, learnedCa = "") else it }
     }
 
+    /**
+     * confirm pins the CA key [ca] of the server [id], as one the user
+     * confirmed: the key whose fingerprint a link named, which the app proved
+     * itself at an address of the link before the server was saved. Only a
+     * record of that [node] with nothing pinned (no CA, no certificate, no
+     * redirect target) takes it; false where it is not kept.
+     */
+    @Synchronized
+    fun confirm(id: String, node: String, ca: String): Boolean {
+        val s = get(id) ?: return false
+        if (node.isEmpty() || s.node != node || s.ca.isNotEmpty() || s.fp.isNotEmpty() || s.followed.isNotEmpty()) return false
+        change(id) { it.copy(ca = ca, learnedCa = "", trustedAt = now()) }
+        return true
+    }
+
+    /**
+     * pinLinked is [saved], a server just added from a link whose `ca` has the
+     * fingerprint [linkCa], as it is after [confirm] took the key [proven]
+     * kept for that node and fingerprint (`linkKey`, [Proven.linked]); as it
+     * was where the app proved no key, or the record is not one to take it.
+     */
+    @Synchronized
+    fun pinLinked(saved: Server, linkCa: String, proven: Proven): Server {
+        val key = proven.linkedKey(saved.node, linkCa) ?: return saved
+        return if (confirm(saved.id, saved.node, key)) get(saved.id) ?: saved else saved
+    }
+
     @Synchronized
     override fun learned(id: String, node: String, base: String, ca: String): Boolean {
         // compared and set in one step: the record may have been changed while the address was asked
@@ -866,7 +893,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     }
 
     companion object {
-        private const val MAX_TEXT = 200
+        const val MAX_TEXT = 200
         private const val MAX_HOME = 6
 
         /** CA_KEPT is the code of a refusal to change what the app trusts of a server with a CA (docs/app.md, `trust`; D39-D). */

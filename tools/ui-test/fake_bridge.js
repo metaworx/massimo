@@ -135,6 +135,13 @@
 //            the test gives, {node, ca, name, addresses} or {error}; null
 //            for a text the map does not have
 //   followed by address, what followLink answers, as links
+//   linkKeys by address, the CA key's fingerprint the signed answer there carries
+//            for a link's server, which linkKey(url, node, ca) compares with
+//            the link's ca ({match}), "error:<message>" for an address that
+//            proves nothing, and nothing for one the app does not ask (plain,
+//            or written as a number): a match is kept, so that the save of a
+//            new server with that link_ca pins it (ca_fingerprint), and one
+//            without a match kept is refused, as the app's
 //   appLinks by server id, what appLink(id, url) answers, as the app asks
 //            the server with the session held: {link, qr}, {unsupported: true}
 //            for a server before the link, "error:<message>", or nothing for
@@ -548,6 +555,13 @@
       s.trusted_at = "";
       s.unrevoked = [];
       s.unended = [];
+      // as the app's save: a link_ca the app did not prove saves nothing, and one it did is pinned as confirmed
+      if (s.link_ca) {
+        if (!(rec.linked || {})[s.node + "|" + s.link_ca]) return answerOf("error:The app cannot do that.", 20);
+        s.ca_fingerprint = s.link_ca;
+        s.trusted_at = cfg.trustedAt || "2026-11-20T12:00:00Z";
+        delete s.link_ca;
+      }
       rec.servers.push(s);
       return later(shown(s));
     },
@@ -712,6 +726,14 @@
         return new Promise((resolve) => {
           rec.answerNoLink = () => resolve(null);
         });
+      },
+      linkKey(url, node, ca) {
+        call("linkKey", url, node, ca);
+        const key = (cfg.linkKeys || {})[url];
+        if (typeof key === "string" && key.startsWith("error:")) return answerOf(key, 20);
+        if (!key) return later(null, 20);
+        if (key === ca) (rec.linked = rec.linked || {})[node + "|" + ca] = true;
+        return later({ match: key === ca }, 20);
       },
       appLink(id, url) {
         call("appLink", id, url);
