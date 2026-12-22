@@ -2542,6 +2542,46 @@ SetEvents(Events)
   a proxy address changed in the web UI is stored and takes effect at no start of the core.
   The package comment of `app/core/core.go` lists each key with its default.
 
+On Android the core makes no system call that the app's filter blocks.
+An app runs under a seccomp filter
+(bionic's `SECCOMP_BLOCKLIST_APP.TXT` and `SECCOMP_BLOCKLIST_COMMON.TXT`),
+and a call it does not allow gets no error:
+the process ends with SIGSYS.
+The core is built for `GOOS=android`, which takes the files of `linux`,
+so a build constraint leaves out the two things a server on Linux does there.
+The clock's state is not asked of the kernel
+(`adjtimex`, blocked from Android 9),
+and `clock_synced` of `GET /api/v1/system` is absent (`internal/server/clock_linux.go`).
+A DNS-01 hook is not run (`internal/certs/hook_android.go`),
+since Go's start of a program probes `pidfd_send_signal` first,
+which the filter does not allow before Android 12,
+and a library built for an app has no handler for the signal that follows
+(golang/go issue 70508): the first start would end the app on Android 8 to 11.
+The core never asks for that challenge and starts no other program;
+the update's and the installer's starts are linked and never called.
+`app/core/seccomp` holds the tests:
+the Go files the core is built from for android/arm64 and android/arm
+name no wrapper of a blocked call,
+and the core linked for android/arm64 holds no program start and no `adjtimex`.
+
+What the core cannot change is SQLite's C library,
+which `modernc.org/sqlite` carries as Go
+(`modernc.org/libc`, pinned by SQLite's module).
+On 64-bit ARM a run of the core under QEMU's user mode with its system calls logged
+(a first start, the API, an event stream, a settings write,
+a server backup and a first owner, with and without the LAN) made 61 different ones,
+all allowed on Android 8 to 15.
+On 32-bit ARM (`armeabi-v7a`) the same run shows the library asking `statx`
+and `clock_gettime64` first,
+which the filter does not allow before Android 11,
+so a 32-bit process on Android 8 to 10 is ended as `Start` opens the store:
+the app is to leave the core off there,
+`!Process.is64Bit() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R`.
+x86 and x86-64 are no ABI the app ships.
+All of it is read from AOSP's policy and seen in QEMU's log;
+none of it has been run on a phone,
+where the filter has the last word.
+
 `make app-core-android` binds the package with gomobile
 (`golang.org/x/mobile`, a `tool` of `go.mod`)
 into `app/android/core/core.aar`:
