@@ -266,6 +266,45 @@ func TestHandoverNotHome(t *testing.T) {
 	}
 }
 
+// On an IPv6 home network the browsers have global addresses of the
+// network's prefix: a peer inside the prefix of an interface of the box is
+// home, one outside it, the box's own address and a public IPv4 address in
+// an IPv4 prefix of the box are not.
+func TestHandoverGlobalIPv6AtHome(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t, func(o *Options) {
+		o.hostNets = func() []*net.IPNet {
+			var out []*net.IPNet
+			for _, own := range []string{"127.0.0.1/8", "10.0.0.1/24", "2001:db8:1::1/64", "203.0.113.1/24"} {
+				ip, n, err := net.ParseCIDR(own)
+				if err != nil {
+					panic(err)
+				}
+				out = append(out, &net.IPNet{IP: ip, Mask: n.Mask})
+			}
+			return out
+		}
+	})
+	for name, c := range map[string]struct {
+		peer string
+		home bool
+	}{
+		"in the box's prefix":       {peer: "[2001:db8:1::5]:40000", home: true},
+		"in the prefix, far inside": {peer: "[2001:db8:1:0:dead:beef:0:7]:40000", home: true},
+		"another prefix":            {peer: "[2001:db8:2::5]:40000"},
+		"the box's own address":     {peer: "[2001:db8:1::1]:40000"},
+		"a public IPv4 prefix":      {peer: "203.0.113.5:40000"},
+		"the private one, as ever":  {peer: homePeer, home: true},
+	} {
+		rec := h.exchange(h.token(t, signedIn(t, h.st, "anna")), c.peer, homeURL, nil)
+		if c.home {
+			taken(t, rec)
+		} else if rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 // Where the box cannot read its own addresses, it takes no exchange.
 func TestHandoverWithoutHostAddresses(t *testing.T) {
 	t.Parallel()

@@ -58,8 +58,10 @@ type handoverRequest struct {
 
 // atHome reports whether a request came from the home network straight to
 // one of the box's addresses there: over TLS, from a private or link-local
-// address that is neither the loopback, one of the box's own nor a trusted
-// proxy, with no header a proxy adds, its Host one of the LAN addresses the
+// address, or a global IPv6 one inside the prefix of one of the box's own
+// interfaces (an IPv6 network of the box's has its global addresses at
+// home too), that is neither the loopback, one of the box's own nor a
+// trusted proxy, with no header a proxy adds, its Host one of the LAN addresses the
 // app's link lists and the name in TLS's SNI, where it sends one, the
 // Host's. A forwarder that passes the TCP connection through unread adds no
 // header: one routing by a public name is told by the SNI, another is not
@@ -71,7 +73,7 @@ func (s *Server) atHome(r *http.Request) bool {
 	}
 	peer := peerIP(r.RemoteAddr)
 	a, err := netip.ParseAddr(peer)
-	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast()) || s.trustedProxy(peer) || s.ownAddress(a) {
+	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast() || s.inOwnIPv6Prefix(a)) || s.trustedProxy(peer) || s.ownAddress(a) {
 		return false
 	}
 	reach, link := s.appLink()
@@ -103,6 +105,25 @@ func (s *Server) ownAddress(a netip.Addr) bool {
 		}
 	}
 	return len(nets) == 0
+}
+
+// inOwnIPv6Prefix reports whether a is a global IPv6 address inside the
+// prefix of one of the box's interfaces: on an IPv6 home network the
+// browsers have global addresses of the network's prefix, which no private
+// range names. An IPv4 prefix does not count, a public one being a hosting
+// provider's, not a home.
+func (s *Server) inOwnIPv6Prefix(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.Is6() || !a.IsGlobalUnicast() {
+		return false
+	}
+	ip := net.IP(a.AsSlice())
+	for _, n := range s.hostNetworks() {
+		if n.IP.To4() == nil && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // proxyHeader reports whether a request carries a header a proxy adds.
