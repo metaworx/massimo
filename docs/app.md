@@ -2597,6 +2597,8 @@ a module that `go.mod`'s replace gives a release of another module has the repla
 and one it gives a directory (`third_party/bytemare-ksf/`, `third_party/rsc-qr/`)
 the version `go.mod` requires, as a binary's own build information says them.
 No path is in them, so the `.aar` is the same bytes at any path with them too.
+A `go list` that fails fails the bind (`go list failed or found no module of the core`),
+and never leaves a part of the list in the credits.
 `golang.org/x/mobile` (BSD-3-Clause), whose packages the binding links into the library,
 has its entry in `internal/credits/credits.json`:
 `tools/credits` walks the core on the platforms the Makefile binds it for

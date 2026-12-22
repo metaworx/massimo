@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"text/template"
@@ -129,6 +130,54 @@ func TestAppCoreAndroidNamesWhatIsMissing(t *testing.T) {
 		t.Fatalf("make app-core-android passed without an SDK platform:\n%s", out)
 	}
 	wants(t, "the message without a platform", out, "app-core-android: no Android SDK platform (platforms/android-<n>/android.jar) under ANDROID_HOME")
+}
+
+// fakeGoList is the environment that puts a go command first on the PATH
+// which answers a go list of the core, whatever flags it has, with out and
+// the exit status given, and hands every other go command to the real one.
+func fakeGoList(t *testing.T, out string, status int) []string {
+	t.Helper()
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"case \"$*\" in\n" +
+		"*./app/core*) printf '%s\\n' \"$FAKE_GO_LIST\"; exit \"$FAKE_GO_STATUS\" ;;\n" +
+		"esac\n" +
+		"exec \"$REAL_GO\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "REAL_GO=" + realGo,
+		"FAKE_GO_LIST=" + out, "FAKE_GO_STATUS=" + strconv.Itoa(status)}
+}
+
+// TestAppCoreCreditsNeedAGoListThatSucceeded: the modules the bind hands the
+// credits are those of a go list that succeeded. One that failed after it had
+// named some modules gives no bind and says so in the words of the target,
+// as one that named none does, and not a bind with a part of the list, which
+// the -X of the credits would carry without a word (AP MobileApp v2.0,
+// Block 7).
+func TestAppCoreCreditsNeedAGoListThatSucceeded(t *testing.T) {
+	for _, target := range []string{"app-core-android", "app-core-ios"} {
+		t.Run(target, func(t *testing.T) {
+			line := bindLine(t, fakeGoList(t, "example.org/b@v2.0.0\nexample.org/a@v1.0.0", 0), target)
+			wants(t, "the bind's -ldflags after a go list that succeeded", ldflagsOf(t, line), "-X=go.metaworx.ch/massimo/internal/credits.coreModules=example.org/a@v1.0.0,example.org/b@v2.0.0,")
+			for _, tc := range []struct{ name, out string }{
+				{"part of the modules", "example.org/a@v1.0.0"},
+				{"none", ""},
+			} {
+				out, ok := makeIn(t, fakeGoList(t, tc.out, 1), "-n", target)
+				if ok {
+					t.Errorf("a go list that failed with %s gave a bind:\n%s", tc.name, out)
+				}
+				wants(t, "make -n "+target+" after a go list that failed with "+tc.name, out, target+": go list failed or found no module of the core")
+				lacks(t, "make -n "+target+" after a go list that failed with "+tc.name, out, "gomobile bind")
+			}
+		})
+	}
 }
 
 // moduleTemplate is the Makefile's APP_CORE_MODULE, the go list template

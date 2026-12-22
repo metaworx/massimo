@@ -545,11 +545,16 @@ APP_CORE_LDFLAGS = -s -w -buildid= -X=runtime.modinfo=
 # the one go.mod requires (a replace by a directory has none of its own).
 APP_CORE_MODULE = {{with .Module}}{{if not .Main}}{{.Path}}@{{if .Replace}}{{if .Replace.Version}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}{{else}}{{.Version}}{{end}}{{end}}{{end}}
 APP_CORE_MODULES = go list -deps -f '$(APP_CORE_MODULE)' $(APP_CORE_PKG)
-APP_CORE_MODULES_ANDROID = $(shell GOOS=android GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/java | grep . | LC_ALL=C sort -u | tr '\n' ',')
-APP_CORE_MODULES_IOS = $(shell GOOS=ios GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/objc | grep . | LC_ALL=C sort -u | tr '\n' ',')
+# A go list that fails leaves no list: a pipeline's status is its last
+# command's, so go list's own is taken in an assignment first and only a
+# go list that succeeded goes on (one that failed part-way would hand over a
+# part of the modules without a word; make 3.81, macOS's, has no
+# .SHELLSTATUS). The empty result is what the bind's $(error) catches.
+APP_CORE_MODULES_ANDROID = $(shell m=$$(GOOS=android GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/java) && printf '%s\n' "$$m" | grep . | LC_ALL=C sort -u | tr '\n' ',')
+APP_CORE_MODULES_IOS = $(shell m=$$(GOOS=ios GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/objc) && printf '%s\n' "$$m" | grep . | LC_ALL=C sort -u | tr '\n' ',')
 APP_CORE_CREDITS = -X=go.metaworx.ch/massimo/internal/credits.coreModules=
-APP_CORE_BIND  = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_IOS),$(error app-core-ios: go list found no module of the core))"
-APP_CORE_ANDROID_BIND = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_ANDROID),$(error app-core-android: go list found no module of the core)) -extldflags=-Wl,-z,max-page-size=16384"
+APP_CORE_BIND  = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_IOS),$(error app-core-ios: go list failed or found no module of the core))"
+APP_CORE_ANDROID_BIND = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_ANDROID),$(error app-core-android: go list failed or found no module of the core)) -extldflags=-Wl,-z,max-page-size=16384"
 APP_CORE_BUILD_TOOLS = GOOS= GOARCH= GOARM= go build -o $(APP_CORE_TOOLS)/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 # The Android SDK as gomobile finds it (internal/sdkpath in x/mobile):
 # ANDROID_HOME, else the default of the system, which is
