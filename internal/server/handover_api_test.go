@@ -266,6 +266,84 @@ func TestHandoverNotHome(t *testing.T) {
 	}
 }
 
+// On an IPv6 home network the browsers have global addresses of the
+// network's prefix: a peer inside a prefix of 64 bits or more of an interface
+// of the box is home. One outside it, a shorter prefix, the far end of a /127,
+// a /128, an address of 6to4 or Teredo (whatever prefix an interface has
+// there), an IPv4-mapped one, the box's own address and a public IPv4 prefix
+// of the box are not.
+func TestHandoverGlobalIPv6AtHome(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t, func(o *Options) {
+		o.hostNets = func() []*net.IPNet {
+			var out []*net.IPNet
+			for _, own := range []string{
+				"127.0.0.1/8", "10.0.0.1/24", "203.0.113.1/24",
+				"2001:db8:1::1/64",    // the home network's
+				"2001:db8:48::1/48",   // a prefix shorter than a network's: a provider's
+				"2001:db8:32::1/32",   // as short
+				"2001:db8:ff::1/127",  // a point-to-point link's two ends
+				"2001:db8:fe::1/128",  // the box alone
+				"2001:0:4136::1/32",   // Teredo's tunnel
+				"2002:c000:204::1/16", // 6to4's tunnel
+				"2002:c000:205::1/64", // a 6to4 address with a length of a network
+			} {
+				ip, n, err := net.ParseCIDR(own)
+				if err != nil {
+					panic(err)
+				}
+				out = append(out, &net.IPNet{IP: ip, Mask: n.Mask})
+			}
+			return out
+		}
+	})
+	for name, c := range map[string]struct {
+		peer string
+		home bool
+	}{
+		"in the box's prefix":       {peer: "[2001:db8:1::5]:40000", home: true},
+		"in the prefix, far inside": {peer: "[2001:db8:1:0:dead:beef:0:7]:40000", home: true},
+		"another prefix":            {peer: "[2001:db8:2::5]:40000"},
+		"the box's own address":     {peer: "[2001:db8:1::1]:40000"},
+		"a /48 of the box's":        {peer: "[2001:db8:48:7::5]:40000"},
+		"a /32 of the box's":        {peer: "[2001:db8:32:7::5]:40000"},
+		"the far end of a /127":     {peer: "[2001:db8:ff::]:40000"},
+		"a /128 of the box's":       {peer: "[2001:db8:fe::2]:40000"},
+		"Teredo":                    {peer: "[2001:0:4136:e378::5]:40000"},
+		"6to4, a /16":               {peer: "[2002:c000:204::5]:40000"},
+		"6to4, a /64":               {peer: "[2002:c000:205::5]:40000"},
+		"an IPv4-mapped address":    {peer: "[::ffff:203.0.113.5]:40000"},
+		"a public IPv4 prefix":      {peer: "203.0.113.5:40000"},
+		"the private one, as ever":  {peer: homePeer, home: true},
+	} {
+		rec := h.exchange(h.token(t, signedIn(t, h.st, "anna")), c.peer, homeURL, nil)
+		if c.home {
+			taken(t, rec)
+		} else if rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// Of the interfaces of the box only one that is up and no tunnel is a home
+// network's.
+func TestHomeInterface(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		flags net.Flags
+		home  bool
+	}{
+		"up":                  {flags: net.FlagUp | net.FlagBroadcast | net.FlagMulticast, home: true},
+		"down":                {flags: net.FlagBroadcast},
+		"a tunnel":            {flags: net.FlagUp | net.FlagPointToPoint},
+		"a tunnel that is up": {flags: net.FlagUp | net.FlagPointToPoint | net.FlagMulticast},
+	} {
+		if got := homeInterface(c.flags); got != c.home {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // Where the box cannot read its own addresses, it takes no exchange.
 func TestHandoverWithoutHostAddresses(t *testing.T) {
 	t.Parallel()

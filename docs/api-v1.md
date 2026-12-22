@@ -1468,7 +1468,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
-| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no address of the home network |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no host name or IP address of another computer |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -2207,7 +2207,12 @@ The exchange is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
-  address that is neither the loopback, one of the box's own interface
+  address, or a global IPv6 one inside a prefix of 64 bits or more of one of
+  the box's own interfaces that is up and no tunnel (the browsers of an IPv6
+  home network have such addresses; a public IPv4 prefix, an IPv6 prefix
+  shorter than 64 bits or of 127 bits or more, a tunnel and any address
+  of 6to4 (`2002::/16`) or Teredo (`2001::/32`) do not count),
+  that is neither the loopback, one of the box's own interface
   addresses nor one of `MASSIMO_TRUSTED_PROXIES`
   (where the box cannot read its own addresses, it takes no exchange);
 - the name in TLS's SNI, where the client sends one, is the `Host`'s,
@@ -7901,6 +7906,14 @@ which a browser does not send to the page's host:
 An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
+The app takes `ca` as the confirmation of the server's key:
+where only an address of a publicly trusted certificate answers,
+it asks that address for the signed answer (an address that is plain, or
+written as a number, is not asked, and adds the server as before)
+and adds the server only if the CA key the answer carries has that hash,
+and then pins the key and saves all the addresses
+(docs/app.md, "The link that adds a server").
+
 The addresses are the server's own, never a request's `Host`:
 `MASSIMO_PUBLIC_URL`, over `https`,
 or, where it is not set and the proxy's certificate files
@@ -7925,6 +7938,11 @@ does not see, in a container say:
 host names or IP addresses, each with a port or none,
 or `https://` URLs without a path, separated by commas.
 `MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
+The start refuses what no other computer reaches:
+the loopback, the unspecified address, an IPv6 link-local address and `localhost`,
+and a text that is no host name, IP address or `https://` URL of those forms.
+It does not check that a value lies in the home network:
+a public name is taken as it is.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
