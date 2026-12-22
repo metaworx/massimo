@@ -274,9 +274,13 @@ What to know:
 - **A Cube takes one connection at a time.**
   While the phone's server holds it,
   nothing else reaches that Cube directly: not another app, not a box.
-- **Until the server has an owner, any app on the phone can reach it**
-  at `127.0.0.1` and use it.
-  It is the phone's own address, not the app's.
+- **Every app on the phone can reach the server** at `127.0.0.1`,
+  the phone's own address, not the app's.
+  Until the server has an owner, any of them can claim it and use it;
+  after that, only its sign-in protects it.
+- **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
+  so the app keeps no login for it:
+  you sign in with your password, and the notices of plain HTTP apply.
 - **A lost phone loses the server.**
   Its data stays on the phone, and Android's backup leaves it out:
   the server, its users and its key are gone with the phone,
