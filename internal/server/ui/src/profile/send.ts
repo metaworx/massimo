@@ -85,6 +85,9 @@ export const profileMsg = runner.say;
 /** run sends a change of the user name, says ok, or that it failed and why: what this card and its sessions, keys and identities send. */
 export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users.failed", { name, error }));
 
+/** endFailed says that the last change of the own password was taken but the server could not end the others. */
+let endFailed = false;
+
 /**
  * The own password's runner: a refusal in the line under its form, a
  * change taken as a success at the page's foot, no line left (AP UiCleanup,
@@ -93,7 +96,9 @@ export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users
 const passwordRunner = actionRunner({
   set: (res) => {
     said.password = res && !res.ok ? res : null;
-    if (res?.ok) showToast(res.text, { kind: "success" });
+    // a change whose ending of the others failed is the one change that leaves
+    // something to do, so its message stays until it is closed (D70-A)
+    if (res?.ok) showToast(res.text, { kind: endFailed ? "error" : "success" });
   },
   bound: true,
 });
@@ -174,7 +179,7 @@ export function saveName(name: string, display: string): Promise<boolean> {
  */
 export function changePassword(u: User, current: string, password: string, endOthers = false): Promise<boolean> {
   const first = !u.has_password; // a user with keys only: no current one
-  let endFailed = false;
+  endFailed = false;
   const send = async () => {
     const body: Record<string, unknown> = first ? {} : await currentPassword(u, current);
     Object.assign(body, await registerPassword(u.name, password));

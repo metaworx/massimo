@@ -2743,17 +2743,19 @@ and a change taken after it takes the message away with the line's failure:
   puts the focus in it and sends nothing;
   only a holder of `users` whose password is still of version 1 may leave it empty,
   and the page then asks for the password in its dialog.
-  One's own user panel under System settings → Users,
-  where it asks for the current password, does the same, without the box below.
   Under the new password's fields, a **switch** **End my other sessions and API
   keys**, **on** at every opening, and a line saying that the other devices are
-  signed out and that the API keys stop working (AP ServerTrust v1.6, Block 18,
-  D70-A); it sends `end_others` with the new password, the calling session
-  stays, and the sessions and keys of the card below are read again.
+  signed out and that the API keys stop working, except two that stay: the key
+  the session was made from and the server's own key from its settings file
+  (AP ServerTrust v1.6, Block 18, D70-A).
+  It sends `end_others` with the new password, the calling session stays,
+  and the sessions and keys of the card below are read again.
   If the others could not be ended, the message says that the password is
-  changed and that they are to be revoked in that list.
-  **Set a password** has no such switch: a user with keys only has no password
-  that someone else could know.
+  changed and that the user signs in again and revokes them under Sessions and
+  keys; it is an error message, which stays until it is closed.
+  **Set a password** has the same switch: a session taken over at the home
+  address can be one of a user who has no password yet, and the words of
+  `session_moved` send that user to the box too.
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.

@@ -895,7 +895,9 @@ def test_the_dice_alternates_and_the_keyboard_reaches_it(page, case):
     page.keyboard.press("Tab")
     assert page.evaluate(FOCUSED, "#me-new-shown .copy-icon"), "then its icon"
     page.keyboard.press("Tab")
-    assert page.evaluate(FOCUSED, "#me-password-form .form-reset"), "then, the repetition hidden, the form's buttons, Reset first"
+    assert page.evaluate(FOCUSED, "#me-end-others"), "then, the repetition hidden, the switch that ends the others (AP ServerTrust, Block 18)"
+    page.keyboard.press("Tab")
+    assert page.evaluate(FOCUSED, "#me-password-form .form-reset"), "then the form's buttons, Reset first"
     page.evaluate("localStorage.setItem('massimo.suggest', 'chars')")
     try:
         page.reload()

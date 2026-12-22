@@ -13,11 +13,12 @@ every opening (AP ServerTrust v1.6, Block 18, D70-A): on, the change sends
 end_others and the user's other session and key end while the page's session
 stays; off, nothing is sent and nothing ends."""
 import datetime
+import json
 import urllib.error
 
 from conftest import api_call, keys_only_page
-from helpers import (FACTOR_PASSWORD, TOAST, frames, has_focus, open_fold, own_page, page_text, remove_user, sent_requests, settled, show_view, sign_in,
-                     toast_says, wait_until)
+from helpers import (FACTOR_PASSWORD, TOAST, frames, has_focus, open_fold, own_page, page_text, remove_user, safe_route, sent_requests, settled, show_view,
+                     sign_in, toast_says, wait_toast, wait_until)
 
 OTHER = "amber-window-kettle"
 
@@ -163,5 +164,81 @@ def test_end_others_is_on_and_sent_or_left_off(new_context, case, watch, guard, 
         assert came, f"the second change was sent: {got} requests"
         assert "end_others" not in sent[-1].post_data_json, "nothing asked of the others"
         assert alive(other), "the key stays"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_end_others_is_on_again_after_a_hand_close(new_context, case, watch, guard, after_pages):
+    """The switch unticked and the fold closed by hand: the next opening has
+    it ticked again."""
+    name = f"endagain-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+    try:
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        show_view(page, "profile")
+        open_fold(page, "#me-password")
+        page.locator("#me-end-others").uncheck(force=True)
+        assert not page.locator("#me-end-others").is_checked(), "unticked"
+        page.locator("#me-password summary").click()
+        assert wait_until(page, "!document.getElementById('me-password').open", 5), "closed by hand"
+        open_fold(page, "#me-password")
+        assert page.locator("#me-end-others").is_checked(), "ticked again at the next opening"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_failed_ending_stays_as_an_error_message(new_context, case, watch, guard, after_pages):
+    """The server answers end_failed: the password is changed, and the message
+    says the others are still there, as an error that stays until it is closed
+    (the change is real, the answer is the server's with the field added)."""
+    name = f"endfailed-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+    try:
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        show_view(page, "profile")
+        open_fold(page, "#me-password")
+
+        def answer(route):
+            got = route.fetch()
+            body = got.json()
+            body["end_failed"] = True
+            route.fulfill(response=got, body=json.dumps(body))
+        safe_route(page, f"**/api/v1/users/{name}", answer)
+        submit(page, FACTOR_PASSWORD, OTHER)
+        said = wait_toast(page, page_text(page, "me.passwordEndFailed"), bad=True)
+        assert said.kind == "error", f"the message is an error, not {said.kind}"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_set_a_password_has_the_switch_too(new_context, case, watch, guard, after_pages):
+    """A user with keys only sees the switch in Set a password, on, and the
+    first password carries end_others."""
+    name = f"endset-{case.width}-{case.lang}"
+    try:
+        page = keys_only_page(new_context, guard, watch, name)
+        show_view(page, "profile")
+        open_fold(page, "#me-password")
+        assert page.locator("#me-end-others").is_checked(), "on in Set a password"
+        sent = []
+
+        def put(route):
+            # the first password is asked for in a dialog, which the stub leaves out: it is the body that counts
+            if route.request.method != "PUT":
+                return route.continue_()
+            sent.append(route.request.post_data_json)
+            route.fulfill(status=200, content_type="application/json", body="{}")
+        safe_route(page, f"**/api/v1/users/{name}", put)
+        page.locator("#me-new").fill(OTHER)
+        page.locator("#me-again").fill(OTHER)
+        page.locator("#me-password-form button[type=submit]").click()
+        assert toast_says(page, "me.passwordSet"), "the first password is said"
+        came, got = settled(page, lambda: len(sent), lambda n: n >= 1)
+        assert came, f"the password was sent: {got} requests"
+        assert sent[-1].get("end_others") is True, "end_others sent"
     finally:
         after_pages(lambda: remove_user(name))
