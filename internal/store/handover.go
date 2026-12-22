@@ -9,7 +9,10 @@ package store
 // which the store keeps the hash alone, on the session's row. Its exchange
 // ends that session and opens another of the same user in one
 // transaction, which gets no handover token of its own (handed_over). The
-// ended row keeps the hash, so that a token tried again is known.
+// ended row keeps the hash, so that a token tried again is known, and
+// is marked handed_over 2 (HandedOverMoved), so that the session's own
+// token, sent again by the page that held it, is told from one that
+// expired (TokenEnding; AP ServerTrust, Block 17, D63-A).
 // Every function that sets or removes a password empties the user's
 // hashes (endHandovers); a sign-in's rehash and upgrade of a stored record
 // change no password and leave them.
@@ -20,6 +23,19 @@ import (
 	"errors"
 	"fmt"
 	"time"
+)
+
+// The values of tokens.handed_over (migration 0204): 0 for a session of
+// a sign-in, which may hold a handover token; HandedOverMade, 1, for a
+// session an exchange made, which holds none; HandedOverMoved, 2, for the
+// session an exchange ended, whose row is revoked in the same
+// transaction. Every reader tests = 0 on a row that lives (SetHandover,
+// ExchangeHandover), so a 2 is never read as a session that may hold a
+// handover token, and no migration is needed: the column is an INTEGER
+// that has no CHECK.
+const (
+	HandedOverMade  = 1
+	HandedOverMoved = 2
 )
 
 // HandoverLifetime is how long a handover token may be exchanged.
@@ -154,12 +170,16 @@ func (s *Store) ExchangeHandover(ctx context.Context, secret string, expires tim
 	if _, err := s.revokeToken(ctx, tx, old.ID); err != nil {
 		return failed(err)
 	}
+	// the revoke has raised the row's version; the mark rides with it
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handed_over = ? WHERE id = ?`, HandedOverMoved, old.ID); err != nil {
+		return failed(err)
+	}
 	id, err := s.insertToken(ctx, tx, r, u.ID, TokenSession, HashToken(newSecret), revokeHashOf(newSecret), expires,
 		KeyOptions{Label: label(old.Label), Factor: old.Factor}, false)
 	if err != nil {
 		return failed(err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handed_over = 1 WHERE id = ?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handed_over = ? WHERE id = ?`, HandedOverMade, id); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {

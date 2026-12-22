@@ -1231,7 +1231,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_proof_unvouched` | 403 | – | no signed answer for the way the request came: plain HTTP with no header of a trusted proxy, or a server without a store ("The signed answer") |
 | `server_proof_origin_foreign` | 403 | – | through a trusted proxy without certificate files, and the `origin` asked is none of the server's own host names; an address by number never is |
 | `server_proof_no_proxy_certificate` | 503 | – | through a trusted proxy, and there is no certificate to name: no file of `MASSIMO_PROXY_CERTS` gives a server certificate, and none did within the last seven days |
-| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
+| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired (a session that a handover took over is `session_moved`); and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
 | `user_account_disabled` | 403 | `user` | the token's or the sign-in's user is disabled |
@@ -1255,6 +1255,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
 | `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
 | `handover_not_home` | 403 | – | a handover token is exchanged from the home network only, at one of the box's home addresses, straight to the box, with no proxy between ("A session taken to the home address") |
+| `session_moved` | 401 | – | the token is the session's that an exchange of its handover token ended, taking it over at the home address; it is `token_wrong` in every other respect, same status, nothing counted against the address, and only a request that presents that token is told ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -2277,6 +2278,26 @@ It is not audited.
 The exchange's audit action is `session.handover`,
 whose detail names the two sessions, `from_token` and `to_token`,
 never the token.
+
+The session the exchange ended is marked in its row (`handed_over` 2), in the
+exchange's transaction.
+A later request that presents that session's own token, from the page that
+held it, is `401` `session_moved` in place of `token_wrong`:
+the same status, so that a client that reads the status alone ends its
+session as it did; the words say that the session was taken over at the home
+address (the exchange proves a client there, normally the user's own browser,
+and no more), that the user signs in again, and, if that was not them, revokes
+the other sessions in the list "Sessions and keys" of My profile and changes the
+password, since a user's own password change ends no other session;
+nothing is counted against the address, as for any token that ended.
+It does not say who moved the session or from where.
+The box logs the request at info (`api: a session taken over at the home address
+is used again`), with the address it came from and the session's id, never a token.
+Only a request that presents the moved token itself is told:
+a token nobody holds, one past its time and one logged out stay `token_wrong`,
+and a guess never hits a hash that was issued.
+The web page says it once, on the sign-in card, where it drops the token, and
+asks nothing more of it.
 
 ### The sign-in by OPAQUE: POST /api/v1/login/start, POST /api/v1/login/finish
 

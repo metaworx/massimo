@@ -265,6 +265,7 @@
   "err.handover_refused": "only the session of a sign-in can be taken to the home address",
   "err.handover_gone": "The handover no longer works. Sign in.",
   "err.handover_not_home": "A session is taken over from the home network only, at one of the box's home addresses, straight to the box, with no proxy between. Sign in.",
+  "err.session_moved": "This session was taken over at the home address. Sign in again. If that was not you, revoke the other sessions under Sessions and keys in My profile, and change your password.",
   "err.login_no_store": "this server keeps no users: sign in with its API key",
   "err.login_no_users": "this server has no users yet: create the first owner",
   "err.login_not_started": "the sign-in was not started or took too long: sign in again",
