@@ -3251,7 +3251,7 @@
   "connect.coreLan": "Other devices may connect",
   "connect.coreLanHint": "The server then asks for a first owner, as a server on the LAN does. It speaks TLS with this phone's own certificate authority; another phone adds it by its link (this phone's entry in the list, its settings, Info).",
   "connect.coreLoopback": "Every app on this phone can reach the server at 127.0.0.1. Until it has an owner, any of them can claim it; after that, only its sign-in protects it.",
-  "connect.coreLost": "The server's data stays on this phone, and Android's backup leaves it out. A lost phone loses the server, its users and its key, unless you took a backup of it: make one in the server's own pages, under Maintenance, and keep it elsewhere.",
+  "connect.coreLost": "The server's data stays on this phone, and Android's backup leaves it out: a lost phone loses the server, its users and its key. The app cannot save a backup file yet, so a backup works only through a target: in the server's own pages, under Maintenance → Server backups, add a key and a target of the kind SMB share or S3-compatible storage. The server's users and their sign-ins cannot be restored from such a backup on a phone.",
   "connect.coreStarting": "Starting…",
   "connect.coreStopped": "Not running.",
   "connect.coreRunning": "Running at {address}.",

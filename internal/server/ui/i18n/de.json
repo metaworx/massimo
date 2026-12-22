@@ -3251,7 +3251,7 @@
   "connect.coreLan": "Andere Geräte dürfen sich verbinden",
   "connect.coreLanHint": "Der Server verlangt dann einen ersten Eigentümer, wie ein Server im LAN. Er spricht TLS mit der eigenen Zertifizierungsstelle dieses Telefons; ein anderes Telefon fügt ihn über seinen Link hinzu (der Eintrag dieses Telefons in der Liste, seine Einstellungen, Info).",
   "connect.coreLoopback": "Jede App auf diesem Telefon kann den Server unter 127.0.0.1 erreichen. Solange er keinen Eigentümer hat, kann jede davon ihn übernehmen; danach schützt ihn nur seine Anmeldung.",
-  "connect.coreLost": "Die Daten des Servers bleiben auf diesem Telefon, und Androids Sicherung lässt sie aus. Ein verlorenes Telefon verliert den Server, seine Benutzer und seinen Schlüssel, wenn du keine Sicherung davon gemacht hast: mach eine auf den eigenen Seiten des Servers unter Wartung und bewahre sie anderswo auf.",
+  "connect.coreLost": "Die Daten des Servers bleiben auf diesem Telefon, und Androids Sicherung lässt sie aus: ein verlorenes Telefon verliert den Server, seine Benutzer und seinen Schlüssel. Die App kann noch keine Sicherungsdatei speichern, eine Sicherung gelingt darum nur über ein Ziel: füge auf den eigenen Seiten des Servers unter Wartung → Server-Sicherungen einen Schlüssel und ein Ziel der Art SMB-Freigabe oder S3-kompatibler Speicher hinzu. Die Benutzer des Servers und ihre Anmeldungen lassen sich aus einer solchen Sicherung auf einem Telefon nicht wiederherstellen.",
   "connect.coreStarting": "Startet…",
   "connect.coreStopped": "Läuft nicht.",
   "connect.coreRunning": "Läuft unter {address}.",

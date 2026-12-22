@@ -428,9 +428,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     every app on the phone can reach the server at `127.0.0.1`, that until it
     has an owner any of them can claim it, and that after that its sign-in
     alone protects it (the loopback is the phone's, "The server on the phone",
-    Limits), and what a lost phone loses and how a backup is taken (the
-    server's own pages, Maintenance), in words, with no link: the app has no
-    user manual in it;
+    Limits), and what a lost phone loses and what keeps a copy of the server
+    away from the phone, in words, with no link (the app has no user manual
+    in it): a backup target, set up in the server's own pages (Maintenance →
+    Server backups), since the app cannot save a backup file yet, and that the
+    server's users and their sign-ins are not restored from such a backup on
+    a phone ("The server on the phone", Limits);
   - **the state**, under the notice, a line in the colours of its own classes,
     neither green nor red, with no × and no end (`plain`, docs/ui.md, "Signs,
     texts and buttons"), like the search's state under "On this network":
@@ -2717,9 +2720,23 @@ and the page learns the rest from the `core` event.
   (`ManifestTest.kt`).
   A lost phone, an uninstalled app and "Clear storage" lose it with the rest,
   and Android restores none of it: the server on a new phone starts empty
-  and has to meet its Cubes anew, unless the user took a backup of the server
-  in the server's own pages (Maintenance) and kept it elsewhere,
-  which the card says too; the app itself makes and restores none.
+  and has to meet its Cubes anew.
+  The app itself makes and restores no backup of the server,
+  and it cannot save a backup file yet:
+  a download in the WebView only shows the toast `download_unsupported`
+  (`MainActivity.setDownloadListener`), so a backup downloaded from the
+  server's own pages is not kept.
+  What works is a backup target, which the server's own pages set up
+  (System settings → Maintenance → Server backups; the owner sets the keys):
+  a key under **Keys**, since the server makes no backup while none is set,
+  and under **Targets** a target of the kind **SMB share** or
+  **S3-compatible storage**, to which the server copies its backups.
+  The server makes its own at the time its page names, which only a running
+  core does (with `foreground`, only if the app is open then);
+  **Back up now** makes one at once.
+  The target a first backup makes by itself, **Directory on this box**
+  (in the data directory), lies on the phone and is lost with it.
+  The card says this in short.
 - A store that has no owner is claimed by whoever opens it first.
   On the phone the first page that opens is the app's,
   and `auth.keep_open` (FirstOwner, D18-A) lets it in without a sign-in:
@@ -2796,6 +2813,28 @@ of `lan`, of the app's being in front or of the service.
   both go through the app's own
   check of the certificate and ask the user to trust it,
   where the link names the CA and asks for nothing of the kind.
+- **A file picker takes the app out of the front.**
+  The page opens the phone's file picker where it asks for a file:
+  a backup to upload, a key file to read (Maintenance → Server backups, and
+  the first start from a backup).
+  The picker is another app's screen, so the app leaves the front,
+  and with `foreground` the controller stops the core about 700 ms later,
+  as for any other app on top, in the middle of what the file was for.
+  By the rule above this is so; it is not tried on a phone.
+  With `foreground` a key is pasted instead of read from a file,
+  and what needs a file is done under `permanent`.
+- **A backup brings less back than it holds.**
+  A server backup holds no key file (`identity.key` stays on the phone:
+  the core passes no `-key-in-backups`),
+  and the core gives the server no way to restart itself (`RestartOptions.Restart` is not set),
+  which a restore of users and sign-in, or of the identity, needs:
+  such a restore is refused with `server_restore_needs_restart` (`409`),
+  and the server's users and their sign-ins are not restored from a backup
+  on a phone (by the code as it reads; not tried on a phone).
+  Whether another scope restores there is not known from here
+  (one whose rows hold a sealed value asks for the key file too).
+  Whether the core is to hand the server a restart, or the backups the key file,
+  is the owner's decision; the card and the manual say what holds now.
 - **The Play Console** has to declare the foreground service type
   `connectedDevice` for a release there; F-Droid needs nothing.
 - **Phone makers** that kill a foreground service in the background
