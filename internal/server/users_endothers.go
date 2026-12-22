@@ -63,6 +63,8 @@ func (s *Server) endOthers(ctx context.Context, u store.User, keep int64) map[st
 	for _, id := range ended {
 		s.forgetMarks(id)
 	}
+	// the open event streams of the ended sessions look again at once
+	s.streamNudge.nudge()
 	answer["ended"] = append([]int64{}, ended...)
 	return answer
 }

@@ -1292,8 +1292,15 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if !keyOnly {
 			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
 		}
-		// The password is stored: ending the others, which was asked of
-		// one's own new password alone (checked above), cannot undo it.
+		// The password is stored: what was given or started with the old
+		// one stands no more, a proof of it and a sign-in begun with it
+		// (a sign-in that finished after the change would be a session no
+		// ending sees), and then the others end where that was asked, of
+		// one's own new password alone (checked above), which cannot undo it.
+		s.logins.dropProofs(u.ID)
+		for _, key := range s.logins.dropLogins(u.Name) {
+			s.signIns.release(key)
+		}
 		if req.EndOthers {
 			ending = s.endOthersOfOwnPassword(r, u)
 		}

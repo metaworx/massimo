@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,6 +36,22 @@ type endTokens struct{ other, key, caller string }
 func endTokensOf(t *testing.T, r secondRig, name string) endTokens {
 	t.Helper()
 	return endTokens{other: signedIn(t, r.st, name), key: userKeyOf(t, r.st, name), caller: signedIn(t, r.st, name)}
+}
+
+// endIDs are the ids of an endTokens' tokens.
+type endIDs struct{ other, key, caller int64 }
+
+// ids reads them.
+func (e endTokens) ids(t *testing.T, r secondRig) endIDs {
+	t.Helper()
+	id := func(secret string) int64 {
+		tok, ok, err := r.st.TokenByHash(t.Context(), store.HashToken(secret))
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return tok.ID
+	}
+	return endIDs{other: id(e.other), key: id(e.key), caller: id(e.caller)}
 }
 
 // alive says, for each of the tokens, whether /api/v1/me lets it in.
@@ -81,12 +98,33 @@ func TestOwnPasswordEndsOthers(t *testing.T) {
 	r.withPassword(t, "anna", store.RoleOperator)
 	e := endTokensOf(t, r, "anna")
 	mark := r.log.Mark()
+	ids := e.ids(t, r)
+	// what was entered on each session: the ended ones forget it, the kept one keeps it
+	now := r.s.askNow()
+	for _, id := range []int64{ids.other, ids.caller} {
+		r.s.marks.mark(id, now)
+		r.s.codeMarks.mark(id, now)
+	}
 	code, text := callAPI(t, r.ts, "PUT", endOwnPath, e.caller, endOwn(`,"end_others":true`))
 	if code != 200 {
 		t.Fatalf("the change: %d %s", code, text)
 	}
-	if ended, has, failed := endedOf(text); !has || len(ended) != 2 || failed {
-		t.Errorf("ended %v (named %v), failed %v: %s", ended, has, failed, text)
+	ended, has, failed := endedOf(text)
+	if want := []int64{ids.other, ids.key}; !has || failed || !slices.Equal(ended, want) {
+		t.Errorf("ended %v (named %v), failed %v, want %v: %s", ended, has, failed, want, text)
+	}
+	at := r.s.askNow()
+	if _, ok := r.s.marks.until(ids.other, at); ok {
+		t.Error("the ended session keeps the password's mark")
+	}
+	if _, ok := r.s.codeMarks.until(ids.other, at); ok {
+		t.Error("the ended session keeps the code's mark")
+	}
+	if _, ok := r.s.marks.until(ids.caller, at); !ok {
+		t.Error("the calling session lost the password's mark")
+	}
+	if _, ok := r.s.codeMarks.until(ids.caller, at); !ok {
+		t.Error("the calling session lost the code's mark")
 	}
 	if u := decodeUserView(text); u.Name != "anna" || !u.HasPassword {
 		t.Errorf("the answer is not the user's view: %s", text)
@@ -290,5 +328,105 @@ func TestOwnOpaqueRecordEndsOthers(t *testing.T) {
 	}
 	if _, code, body := opaqueSignIn(t, r.ts, "anna", "opaque-new-1", ""); code != 200 {
 		t.Errorf("the new password signs in: %d %s", code, body)
+	}
+}
+
+// A change made from a session that was made from an API key keeps that key
+// and the session, and ends the user's other sessions and keys.
+func TestOwnPasswordBySessionOfAKeyKeepsItsKey(t *testing.T) {
+	t.Parallel()
+	r := endRig(t)
+	r.withPassword(t, "anna", store.RoleOperator)
+	e := endTokensOf(t, r, "anna")
+	code, body := callAPI(t, r.ts, "POST", "/api/v1/login/key", e.key, `{}`)
+	var in struct{ Token string }
+	json.Unmarshal([]byte(body), &in)
+	if code != 200 || in.Token == "" {
+		t.Fatalf("a session of the key: %d %s", code, body)
+	}
+	other := userKeyOf(t, r.st, "anna")
+	code, text := callAPI(t, r.ts, "PUT", endOwnPath, in.Token, endOwn(`,"end_others":true`))
+	if code != 200 {
+		t.Fatalf("the change: %d %s", code, text)
+	}
+	ok := func(token string) bool {
+		c, _ := callAPI(t, r.ts, "GET", "/api/v1/me", token, "")
+		return c == 200
+	}
+	if !ok(in.Token) || !ok(e.key) {
+		t.Errorf("the calling session %v, its key %v: both stay", ok(in.Token), ok(e.key))
+	}
+	if ok(e.other) || ok(e.caller) || ok(other) {
+		t.Errorf("another session %v, a third %v, another key %v: all end", ok(e.other), ok(e.caller), ok(other))
+	}
+}
+
+// A sign-in begun with the old password does not finish once a new one is
+// stored, and a proof of the old one is void: neither can be a session or a
+// change that the ending of the others does not see (AP ServerTrust,
+// Block 18, the attacker's review, R1). It holds for every password change,
+// with end_others or without.
+func TestPasswordChangeVoidsTheOldPasswordsSignIns(t *testing.T) {
+	t.Parallel()
+	for _, end := range []bool{true, false} {
+		r := endRig(t)
+		r.withPassword(t, "anna", store.RoleOperator)
+		e := endTokensOf(t, r, "anna")
+		const oldPw, newPw = "opaque-old-1", "opaque-new-2"
+		if err := r.st.SetPasswordOpaque(t.Context(), "anna", oldPw, 0); err != nil {
+			t.Fatal(err)
+		}
+		proof := func() string {
+			_, code, body := opaqueSignIn(t, r.ts, "anna", oldPw, purposeProof)
+			var p struct{ Proof string }
+			json.Unmarshal([]byte(body), &p)
+			if code != 200 || p.Proof == "" {
+				t.Fatal(code, body)
+			}
+			return p.Proof
+		}
+		thiefProof, ownerProof := proof(), proof()
+		rec := opaqueRecord(t, r.ts, e.caller, "anna", newPw)
+		// started with the old password, finished after the change
+		c := opaqueClient(t)
+		ke1, err := c.GenerateKE1([]byte(oldPw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, body := callAPI(t, r.ts, "POST", "/api/v1/login/start", "", `{"user":"anna","ke1":"`+opaqueB64.EncodeToString(ke1.Serialize())+`"}`)
+		if code != 200 {
+			t.Fatal(code, body)
+		}
+		var st loginStarted
+		json.Unmarshal([]byte(body), &st)
+		b, _ := opaqueB64.DecodeString(st.KE2)
+		ke2, err := c.Deserialize.KE2(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ke3, _, _, err := c.GenerateKE3(ke2, nil, nil, opaqueOptions(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		more := ""
+		if end {
+			more = `,"end_others":true`
+		}
+		code, body = callAPI(t, r.ts, "PUT", endOwnPath, e.caller, `{"record":"`+rec+`","ksf":"`+store.OpaqueKSF+`","proof":"`+ownerProof+`"`+more+`}`)
+		if code != 200 {
+			t.Fatalf("end_others %v, the change: %d %s", end, code, body)
+		}
+		code, body = callAPI(t, r.ts, "POST", "/api/v1/login/finish", "", `{"login":"`+st.Login+`","ke3":"`+opaqueB64.EncodeToString(ke3.Serialize())+`"}`)
+		if code == 200 || strings.Contains(body, `"token"`) {
+			t.Errorf("end_others %v: the sign-in begun with the old password finished: %d %s", end, code, body)
+		}
+		rec = opaqueRecord(t, r.ts, e.caller, "anna", "thief-pass-3")
+		code, _ = callAPI(t, r.ts, "PUT", endOwnPath, e.caller, `{"record":"`+rec+`","ksf":"`+store.OpaqueKSF+`","proof":"`+thiefProof+`"}`)
+		if code != 403 {
+			t.Errorf("end_others %v: a proof of the old password was taken: %d", end, code)
+		}
+		if _, code, _ := opaqueSignIn(t, r.ts, "anna", newPw, ""); code != 200 {
+			t.Errorf("end_others %v: the new password signs in: %d", end, code)
+		}
 	}
 }

@@ -2804,6 +2804,11 @@ before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
+Every password stored, one's own or another's, a plain one or a record,
+also voids what was given or begun with the old one:
+the user's proofs of the password, and the sign-ins by OPAQUE started and not
+finished (`login/start` without its `login/finish`), whose `login/finish`
+answers `401` afterwards.
 
 **`end_others`** beside a user's **own** new `password` or `record`
 ends the user's other sessions and API keys once the password is stored,
@@ -2815,7 +2820,8 @@ The answer is the user as above with `ended`, the ids of what ended
 (`[]` where nothing else was there),
 or with `end_failed` true in its place where the others could not be ended:
 the new password stands then,
-and the user revokes them in the list of its sessions and keys.
+and the user signs in again
+and revokes them in the list of its sessions and keys.
 It is `400` on any other request, before anything of it is written:
 another user's password or record, one's own password removed,
 a request that sets none, and `POST /api/v1/users`.
