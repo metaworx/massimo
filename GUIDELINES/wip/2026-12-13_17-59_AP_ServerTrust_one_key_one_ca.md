@@ -2355,14 +2355,50 @@ Where the code differed from what the block's first brief assumed:
   its tests passed unchanged.
 - **The page's six languages are de, en, fr, it, nl, pl.**
   Not es or pt.
-- **The users list's own panel has no box.**
-  One's own user panel under System settings → Users also changes one's own
-  password (`saveUser`), by the same `PUT`;
-  the block adds the box to My profile alone, where the `session_moved` words
-  send the user, and says so in `docs/ui.md`.
-  The server's field is open to that panel too, should it be wanted.
 - **The Android app** has no password change of its own and sends no `PUT` to a
   user: no change there.
+- **The attacker's review (Opus), R1 to R8, worked in:**
+  - **R1, proven, older than the block.**
+    A sign-in by OPAQUE started with the old password finished after any
+    password change, as a session no ending saw, and a proof of the old password
+    stood for five minutes (a thief with the old password could even lock the
+    owner out with the box's own `end_others`).
+    A user with a second factor was not hit.
+    The block fixes it for every password change, own or another's, plain or
+    record: `putUser` drops the user's proofs (`dropProofs`) and pending
+    sign-ins (`dropLogins`, which also releases the address each held, as a
+    finish would) once the password is stored and before the ending.
+    Not widened to `/login/second`'s password step or the setup code: both end
+    a sign-in of their own and check the user's version.
+    `TestPasswordChangeVoidsTheOldPasswordsSignIns` drives the store and the
+    server directly, with and without `end_others`, and fails without the fix;
+    `TestOwnPasswordAsks` made its second proof when its turn came, since a
+    proof made before a change is void after it.
+  - **R2.** **Set a password** has the switch too, on by default: a session
+    taken over at the home address can be one of a user with no password yet.
+    `docs/ui.md` says so; the `session_moved` words keep naming the box.
+  - **R3.** `end_failed` is an error message that stays until it is closed,
+    not the green one that goes by itself.
+  - **R4.** Where the calling token is gone before the ending, nothing is
+    ended and the answer is `end_failed`; the smaller fix was taken: the message
+    says to sign in again and revoke the others under Sessions and keys, and no
+    longer points at a list that may be gone.
+    Ending all of the user's tokens there needs a store function of its own and
+    was not taken.
+  - **R5.** `endOthers` nudges the event streams after a successful ending,
+    so that the ended sessions' streams stop at once; the second factor's path
+    shares it.
+  - **R6.** The hint (`me.endOthersHint`, and `factor.endOthersHint`, six
+    languages) names the two keys that stay: the one the session was made from,
+    and the server's own key from its settings file.
+  - **R7.** The sentences about one's own panel under System settings → Users
+    were wrong (it offers no own password: `actionsOf` has `password` only for
+    another user); they are gone from `docs/ui.md` and from this section.
+  - **R8.** Tests: the ended ids are asserted by value, the marks are gone for
+    the ended session and kept for the calling one (removing the `forgetMarks`
+    loop fails), a session made from a key keeps the key, and the UI tests cover
+    the switch's reset after a hand-close, the `end_failed` message and Set a
+    password.
 - **Not run:** the page in a real browser by hand, the app's WebView, and a
   second node.
   The UI test ran in Chromium at 390 and 1100 pixels, English and German.
@@ -3557,7 +3593,7 @@ Read first: `internal/server/users_api.go` (`putUser`, `userRequest`,
   that the API keys stop working; it sends `end_others` and, taken, reads the
   sessions and keys again; where the server says `end_failed` the message says
   the password is changed and the others are to be revoked in the list.
-  **Set a password** has no switch.
+  **Set a password** has it too (R2).
   Six languages: `me.endOthers`, `me.endOthersHint`, `me.passwordEndFailed`.
   The `err.session_moved` words (six languages) and the server's English text of
   `session_moved` now tell the user to change the password in My profile and
@@ -3574,7 +3610,9 @@ The block changes a path that ends sessions, and asks for the user's own
 password, so it gets the second Opus review that plays the attacker (D16-A):
 a bearer who holds one session and no password (the change asks it),
 a stolen session that ends the owner's others, an API key used directly,
-`end_others` on another user's password, and a failed ending.
+`end_others` on another user's password, a failed ending, and a sign-in begun
+with the old password.
+It was done, and its findings are in "As built: Block 18".
 
 **Verification:**
 the Go tests (`internal/server/users_endothers_test.go`): an own change with
@@ -3591,6 +3629,11 @@ the UI test (`tools/ui-test/test_password_date.py`): the switch is on at every
 opening, its line names the API keys, saved on the change carries
 `end_others` and the other session and key end while the page's stays, saved off
 it carries none;
+a password stored voids the proofs and the sign-ins begun with the old one
+(`TestPasswordChangeVoidsTheOldPasswordsSignIns`); the ended ids and marks are
+asserted, and a key's session keeps its key;
+the UI tests also cover Set a password, the switch after a hand-close and the
+`end_failed` message;
 the six languages' keys (`TestUITranslations`), `make ui-check`, the OpenAPI
 file and its types (`go test ./tools/apitypes`).
 
@@ -3682,7 +3725,8 @@ before the retirement is offered (fix, carry to another plan, or drop):
 - Revision v1.3: `chore(aps): +ServerTrust v1.3`, committed
 - Revision v1.4: `chore(aps): +ServerTrust v1.4`, committed
 - Revision v1.5: `chore(aps): +ServerTrust v1.5`, committed
-- This revision: `docs(plan/servertrust): AP ServerTrust v1.6, Block 18 and D70-A`
+- This revision: `docs(plan/servertrust): AP ServerTrust v1.6, Block 18 and D70-A`,
+  and its attacker review's findings, in Block 18's list below
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -3727,11 +3771,16 @@ before the retirement is offered (fix, carry to another plan, or drop):
   - `docs(app): The name limit protects nothing inside the app`
 - Block 17: `feat(server/handover): A session ended by a handover answers
   session_moved, and the page says so`, merged (#858)
-- Block 18, two commits:
+- Block 18, five commits (the last three answer the attacker's review):
   - `feat(server/users): An own password change ends the other sessions and API
     keys on request`
   - `feat(ui/profile): Change password has a box that ends the other sessions
     and API keys`
+  - `fix(server/users): A new password voids the proofs and the sign-ins begun
+    with the old one`
+  - `fix(ui/profile): Set a password has the box too, and a failed ending stays
+    as an error`
+  - `docs(plan/servertrust): Block 18's attacker review, R1 to R8`
 
 Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`;
 the review's: `merge(ServerTrust/review): <headline>`.
@@ -3873,6 +3922,9 @@ the review's: `merge(ServerTrust/review): <headline>`.
   Recorded as merged: Block 16 (#857) and Block 17 (#858), whose "Not built"
   lines and the TL;DR's built line are updated; Block 17's words are changed by
   Block 18.
-  The block changes a path that ends sessions, so it gets the second Opus
-  review that plays the attacker (D16-A), and "Before the retirement" names it.
+  The block changes a path that ends sessions, so it got the second Opus
+  review that plays the attacker (D16-A), on 2026-12-22, from the code with two
+  attack tests, and its findings R1 to R8 are worked in ("As built: Block 18"):
+  among them a sign-in by OPAQUE begun with the old password that finished after
+  any password change, which the block now closes for every change.
   Nothing else is folded; no NOTE.
