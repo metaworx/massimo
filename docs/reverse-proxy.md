@@ -284,10 +284,12 @@ is refused, and the user signs in as before.
 A request counts as from the home network where its address is private or
 link-local, or a global IPv6 one inside the network of an interface of the box
 that is up and no tunnel: the whole network counts, so a wide public IPv6
-prefix on such an interface makes its neighbours home.
-One IPv6 subnet is what works; a browser in another IPv6 subnet than the box's
-(a routed IPv6 home) is refused, which fails closed, the user signing in once
-more, while two private IPv4 subnets pass.
+prefix (64 to 126 bits) on such an interface makes its neighbours home.
+For global IPv6 addresses one subnet is what works: a browser in another
+IPv6 subnet than the box's (a routed IPv6 home) is refused, which fails
+closed, the user signing in once more.
+A unique local IPv6 address (`fc00::/7`) counts as private from any subnet,
+and two private IPv4 subnets pass.
 A proxy or forwarder that passes the TCP or TLS connection through unread
 adds no header.
 One that routes by the public name is refused,
@@ -305,12 +307,16 @@ have the proxy pass `X-Forwarded-For` and name it in `-trusted-proxies`,
 of which either alone makes the box refuse the exchange.
 As a net, the box also refuses an exchange whose TLS greeting offered no ALPN
 protocol (it logs `api: handover refused, no ALPN in the TLS handshake`
-and the peer): that catches a TLS-ending proxy that offers none,
-which nginx and Apache do at their defaults (from memory, not run here).
-It does not catch a proxy that offers ALPN (Caddy, Traefik, Envoy)
-or a TCP forwarder, so "refused" proves no proxy and "not refused"
-no browser; the browsers' own ALPN is unverified until the project's
-browser checks have run.
+and the peer, at warn once in five minutes for an address): that catches a
+TLS-ending proxy that offers none.
+It does not catch a proxy that offers ALPN or a TCP forwarder, so "refused"
+proves no proxy and "not refused" no browser.
+Which proxies send none is from memory and not run here:
+nginx at its default is thought to send none, which the project's browser
+checks run; Caddy and Traefik are thought to offer ALPN; Envoy, HAProxy and a
+Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+The browsers' own ALPN is unverified until those checks have run.
 Where the box runs in a container,
 Docker's or Podman's port publishing can rewrite a connection's source
 address to one of the container's network, which the box does not detect:

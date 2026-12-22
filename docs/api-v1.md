@@ -2225,14 +2225,15 @@ The exchange is taken at home alone; anything else is `403`
   and the box logs `api: handover refused, no ALPN in the TLS handshake`
   with the peer's address.
 
-The rule's width: every address of the network of an interface that is up
-and no tunnel counts, so a box with a wide public IPv6 prefix on such an
-interface (a hosting provider's network, say) takes the other hosts of that
-prefix for home.
-One IPv6 subnet is what works: a browser in another IPv6 subnet than the
-box's interface, as in a routed IPv6 home, is refused,
+The rule's width, for global IPv6 addresses: every address of a network of
+64 to 126 bits of an interface that is up and no tunnel counts, so a box with
+a public IPv6 prefix of that length on such an interface (a hosting
+provider's network, say) takes the other hosts of that prefix for home.
+One IPv6 subnet is what works: a browser with a global IPv6 address in
+another subnet than the box's interface, as in a routed IPv6 home, is refused,
 which fails closed (the user signs in once more).
-Two private IPv4 subnets pass.
+A unique local IPv6 address (`fc00::/7`) counts as private, as a private IPv4
+address does, from any subnet, and so do two private IPv4 subnets.
 No setting widens the rule.
 
 A forwarder that passes the TCP connection through unread adds no header:
@@ -2243,10 +2244,16 @@ and nor is a container's port publishing that rewrites the source address;
 so is a proxy that ends TLS and sends no `X-Forwarded-For`,
 unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
 The ALPN test is a net for such a proxy, no proof:
-it catches one whose TLS greeting offers no ALPN (nginx and Apache at their
-defaults, from memory and not run here), and a browser that offers none;
-it does not catch a proxy that offers ALPN (Caddy, Traefik, Envoy, Go)
-or a TCP forwarder, which pass.
+it catches one whose TLS greeting offers no ALPN, and a browser that offers
+none; it does not catch a proxy that offers ALPN, or a TCP forwarder, which
+pass.
+Which proxies send no ALPN is from memory and not run here:
+nginx at its default is thought to send none, and the project's browser
+checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
+a Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+The box logs a refusal for no ALPN at warn once in five minutes for an
+address, and at debug otherwise.
 "Refused" proves no proxy, and "not refused" no browser.
 Browsers are expected to offer `h2` and `http/1.1`;
 that is not yet verified in Chrome, Firefox and Safari.
