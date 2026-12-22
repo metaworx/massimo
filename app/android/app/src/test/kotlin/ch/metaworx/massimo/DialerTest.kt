@@ -52,7 +52,7 @@ class DialerTest {
         assertNotNull("the proxy's own challenge is answered", got)
         assertEquals(RouteProxy.USER, got!!.userName)
         assertEquals("secret", String(got.password))
-        assertNotNull("by the address, with no host name", asked(host = "127.0.0.1", port = port))
+        assertNotNull("by the loopback site alone, with no host text", asked(host = "", port = port))
         assertNull("another host", asked(host = "192.0.2.9", port = port))
         assertNull("a name that is not the loopback", asked(host = "massimo.example.invalid", port = port))
         assertNull("another realm", asked(port = port, prompt = "another-realm"))
