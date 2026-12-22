@@ -239,6 +239,10 @@ In an app that has it built in, the phone can be a Massimo server itself:
 it talks to the Cube directly, with no box in between.
 It is optional, and off at first: the app is then a client of the servers
 in its list, as it always was.
+A phone whose app runs as 32-bit and whose Android is older than 11
+has no server on the phone and shows no card:
+Android's rules for apps would end the app there
+(read from Android's policy files, not tried on a phone).
 The card **Run the server on this phone**, under the list, chooses how it runs:
 
 - **Off, the app is a client only** (the default):

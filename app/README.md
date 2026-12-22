@@ -82,10 +82,10 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `Prober` | `GET <url>healthz` of each address in parallel; a certificate the server's CA signed, else one of the pinned fingerprint or one the system trusts for the host counts, any other is reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`); it follows the hand-over to the CA, a new key and a redirect (docs/app.md, "The server's CA"); `PinningTrustManager` is the rule, `ServerApi`'s too |
 | `CaTrust`, `SignedTexts`, `Proven` | the rules of a box's CA: which certificate is the server's, the signed answer and the key statements as they are verified, the requests for both, which carry nothing the app holds, and what was found of addresses while the app runs |
 | `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |
-| `CoreHost`, `CoreLib` | the server on the phone's seam to the core (docs/app.md, "The server on the phone"): `CoreHost` is what the adapter asks of it (`start`, `stop`, `status`, `setEvents`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`), so that the page has no `core` and no class of the core is linked |
+| `CoreHost`, `CoreLib` | the server on the phone's seam to the core (docs/app.md, "The server on the phone"): `CoreHost` is what the adapter asks of it (`start`, `stop`, `status`, `setEvents`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`), so that the page has no `core` and no class of the core is linked; `CoreOnPhone` (in `CoreAndroid.kt`) also makes it `null` on a 32-bit phone below Android 11 (docs/app.md, "The server on the phone", "The build") |
 | `CoreSettings`, `CoreRule` | the three choices of the user, kept in a JSON file of the app's own and never in the core's store: the mode (`off`, `foreground`, `permanent`), the switch **Other devices may connect** and the switch **Start when the phone starts**; `CoreRule` is the rule of what runs when, pure, with a table of cases for each answer |
 | `CoreController` | the one owner of the server on the phone: knows the choices and whether the app is in front (`ProcessLifecycleOwner`), and brings the core and the service to what the rule wants after each change, one `Start` or `Stop` at a time on a worker thread of its own, never on a caller's; says what went wrong in the app's words and tries again only at the next change; the `core` event's status |
-| `CoreService`, `BootReceiver`, `CoreAndroid` | the mode Always: a foreground service of type `connectedDevice` with a notification, its Switch off action and a Wi-Fi lock, started by the controller and by the phone's start (`BOOT_COMPLETED`, where the choice is on); `CoreAndroid` is what the controller asks of Android: the notification permission, the battery list, the model name, the data directory (`noBackupFilesDir/core`) |
+| `CoreService`, `BootReceiver`, `CoreAndroid` | the mode Always: a foreground service of type `connectedDevice` with a notification, its Switch off action and a Wi-Fi lock, started by the controller, by the phone's start (`BOOT_COMPLETED`, where the choice is on) and again by an update of the app (`MY_PACKAGE_REPLACED`, `UpdatedReceiver`, for Always); `CoreAndroid` is what the controller asks of Android: the notification permission, the battery list, the model name, the data directory (`noBackupFilesDir/core`) |
 | `KeepOpen` | the one request of the server on the phone that the adapter makes itself: `auth.keep_open` at the loopback, set so that the page opens a server that has no owner yet, shut before the LAN opens; plain HTTP to `127.0.0.1` and to no other host, no token |
 | `CoreCalls` | the connect page's `core.status`, `core.setMode`, `core.setLan` and `core.setBoot`, which refuse what is not a mode or a boolean before anything is changed |
 
@@ -277,11 +277,12 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
 - The server on the phone, which is optional in the build too: with
   `app/android/core/core.aar` (`make app-core-android`, at the repository's root,
   with the NDK above and the JDK 17) the app carries the core and offers the
-  three modes; without it the build is the client alone, as before, with no
-  `core` for the page. Gradle looks for the file at each build and takes the
-  source set `src/withCore/` or `src/noCore/` by it, so a build after
-  `make app-core-android` needs nothing else, and `make distclean` takes the
-  file away.
+  three modes (not on a 32-bit phone below Android 11, which has no server on
+  the phone whatever the build carries); without it the build is the client
+  alone, as before, with no `core` for the page. Gradle looks for the file at
+  each build and takes the source set `src/withCore/` or `src/noCore/` by it,
+  so a build after `make app-core-android` needs nothing else,
+  and `make distclean` takes the file away.
   The target binds the `.aar` with 16 KB pages,
   which lint's `Aligned16KB` asks of the app
   (`docs/app.md`, "The server on the phone", "The build"), for the four ABIs.
@@ -328,7 +329,8 @@ the merged manifest without the emoji font's initializer, with the service and
 the boot receiver of the server on the phone, the exact list of permissions
 and nothing of the core's data in a backup (`ManifestTest`);
 and the server on the phone: the rule of the three modes row for row
-(`CoreRuleTest`, `BootTest`), the choices kept (`CoreSettingsTest`),
+(`CoreRuleTest`, `BootTest`, `UpdatedTest`, `CoreOnPhoneTest`),
+the choices kept (`CoreSettingsTest`),
 the controller over a fake core, a fake phone and a fake service
 (`CoreControllerTest`, with `CoreRig`), `auth.keep_open` against a fake server
 (`KeepOpenTest`) and the connect page's calls (`CoreCallsTest`).

@@ -403,7 +403,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"** (version 13; AP MobileApp v2.0, Block 7),
-  a card where the app has the server built in (`core`) and none without it:
+  a card where the app has the server (`core`: built in, on a phone that can run
+  it, "The server on the phone", "The build") and none without it:
   - **the mode**, three radios, `off` ("Off, the app is a client only", the
     default), `foreground` ("While the app is open") and `permanent`
     ("Always, in the background"), whose choice calls `core.setMode`;
@@ -871,7 +872,7 @@ the page sees only what follows.
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended`, `held`, the server's CA, pinned or learned, and the redirect targets trusted, as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: the new node is trusted anew, and a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
-| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below; the `core` object is absent where the core is not built in, and the page then shows no card; the page reads it at its start and each time it is shown again, and follows the event `core` between |
+| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below; the `core` object is absent where the core is not built in or the phone cannot run it ("The server on the phone", "The build"), and the page then shows no card; the page reads it at its start and each time it is shown again, and follows the event `core` between |
 | `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`. `permanent` also asks the phone for what it needs (the notification permission, the exemption from battery saving) and resolves once the adapter has asked, not once the user has answered; the answers show in `notifications` and `battery` of the status and in the event `core` |
 | `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs |
 | `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone |
@@ -2582,11 +2583,21 @@ all allowed on Android 8 to 15.
 On 32-bit ARM (`armeabi-v7a`) the same run shows the library asking `statx`
 and `clock_gettime64` first,
 which the filter does not allow before Android 11,
-so a 32-bit process on Android 8 to 10 is ended as `Start` opens the store:
-the app is to leave the core off there,
-`!Process.is64Bit() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R`.
-x86 and x86-64 are no ABI the app ships.
-All of it is read from AOSP's policy and seen in QEMU's log;
+so a 32-bit process on Android 8 to 10 is ended as `Start` opens the store,
+and the app has no server on the phone there
+(the condition is stated in "The server on the phone", "The build").
+The `.aar` carries x86 and x86-64 libraries too, which that run did not cover.
+On x86-64 the library calls `lstat` directly, which the filter does not allow:
+that ended the app on the emulator's image, which therefore runs with the filter off
+(`tools/app-emulator/README.md`, "The core and Android's seccomp filter").
+The 32-bit x86 library is built from the same libc source as the ARM one
+and has not been run;
+the app's condition is the process's width and Android's release, not the architecture,
+so it covers 32-bit x86 as it does 32-bit ARM.
+It does not cover x86-64:
+an x86-64 phone or Chromebook with the filter on may end the app at the first start.
+The ARM findings are read from AOSP's policy and seen in QEMU's log,
+the x86-64 one was seen on an emulator;
 none of it has been run on a phone,
 where the filter has the last word.
 
@@ -2661,8 +2672,10 @@ the phone then holds the Cube's one client, and other devices may use it
 as a server.
 It is optional.
 A build without `app/android/core/core.aar` has none of it,
-a build with it has it off until the user turns it on,
-and either is the client alone that every earlier version is.
+and a phone that cannot run it has none whatever the build carries
+(a 32-bit phone below Android 11: "The build", below);
+where it is there it is off until the user turns it on,
+and in each case the app is the client alone that every earlier version is.
 The adapter (`CoreController`, `CoreService`, `CoreSettings`, `KeepOpen`)
 keeps three choices of its own, in `files/core_settings.json`,
 never in the core's store:
@@ -2926,18 +2939,18 @@ of `lan`, of the app's being in front or of the service.
 else `src/noCore/`, whose `CoreLib.factory` is `null`,
 so that the bridge has no `core` object and no class of `core.*` is linked.
 The manifest is the same either way.
-The `.aar` is linked with 16 KB pages ("The core", above),
-which lint's `Aligned16KB` asks of an app that targets Android 15 and later:
+The `.aar` is linked with 16 KB pages ("The core", above):
 one linked with 4 KB pages fails `lintFossDebug` with the core built in.
 Where the core is built in, an APK carries the library for the four ABIs;
 `app/README.md` has the sizes.
 
 A phone whose process is 32-bit and whose Android is older than 11 has no server on the phone,
 whatever the build carries:
-the core's SQLite library makes the system calls `statx` and `clock_gettime64` at every start on 32-bit ARM and x86,
-and Android's seccomp policy for apps allows them from Android 11 only,
-so that on Android 8 to 10 the app would be ended by `SIGSYS` at the first start;
-64-bit ARM is fine on 8 to 15.
+the core's SQLite library makes system calls that Android's seccomp policy for apps
+allows from Android 11 only, so that on Android 8 to 10 the app would be ended by `SIGSYS`
+at the first start, whereas 64-bit ARM is fine on 8 to 15.
+"The core", above, has the calls (`statx`, `clock_gettime64`) and what was seen:
+a run of 32-bit ARM under QEMU, and for 32-bit x86 the same libc source and no run.
 `CoreRule.phoneCanRun` is that condition,
 and `CoreOnPhone` is the one place that decides whether the app has the core:
 where it does not, `MassimoApp.core` is `null`,
@@ -2946,8 +2959,9 @@ the controller is never made, the library is never loaded,
 the service ends at once if anything starts it,
 and neither the phone's start nor an update starts anything,
 whatever mode the file keeps.
-It is from a reading of the policy files and an strace of the 32-bit build under QEMU,
-and has not been seen on a phone.
+The condition rests on that reading of the policy files and that run,
+and has not been seen on a phone;
+it does not leave out x86-64, which "The core" says may end the app.
 The JVM tests (`CoreRuleTest`, `CoreOnPhoneTest`, `BootTest`, `UpdatedTest`,
 `CoreSettingsTest`, `KeepOpenTest`, `CoreControllerTest`, `CoreCallsTest`, `ManifestTest`)
 need neither phone nor `.aar`:
