@@ -2740,6 +2740,8 @@
   "connect.removeSessionsLeft.other": "Die Sitzungen {ids} dieses Telefons bleiben dort gültig, bis sie 30 Tage nach ihrer letzten Nutzung enden: Widerrufe sie zuerst unter Mein Profil.",
   "connect.removeFailed": "Nicht entfernt: {error}",
   "connect.removeFailedOf": "{name} nicht entfernt: {error}",
+  "connect.keepFailedOf": "Du bist bei {name} angemeldet, aber die Anmeldung mit Fingerabdruck wurde nicht gespeichert: {error}",
+  "connect.keepSaidOf": "{name}: {error}",
   "connect.removed": "{name} entfernt.",
   "connect.removedRevoked": "{name} entfernt; sein Schlüssel ist beim Server widerrufen, und die App ist dort abgemeldet.",
   "connect.removedKeys.one": "Schlüssel {ids} dieses Telefons gilt dort noch: Widerrufe ihn unter Mein Profil.",

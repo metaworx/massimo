@@ -2742,6 +2742,8 @@
   "connect.removeSessionsLeft.other": "Le sessioni {ids} di questo telefono vi restano valide fino alla loro fine, 30 giorni dopo l'ultimo uso: revocale prima in Il mio profilo.",
   "connect.removeFailed": "Non rimosso: {error}",
   "connect.removeFailedOf": "{name} non rimosso: {error}",
+  "connect.keepFailedOf": "Hai effettuato l'accesso a {name}, ma l'accesso con impronta digitale non è stato conservato: {error}",
+  "connect.keepSaidOf": "{name}: {error}",
   "connect.removed": "{name} rimosso.",
   "connect.removedRevoked": "{name} rimosso; la sua chiave è revocata sul server, e l'app ne è uscita.",
   "connect.removedKeys.one": "La chiave {ids} di questo telefono vi è ancora valida: revocala in Il mio profilo.",

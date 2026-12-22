@@ -2741,6 +2741,8 @@
   "connect.removeSessionsLeft.other": "De sessies {ids} van deze telefoon blijven daar geldig tot ze aflopen, 30 dagen na het laatste gebruik: trek ze eerst in onder Mijn profiel.",
   "connect.removeFailed": "Niet verwijderd: {error}",
   "connect.removeFailedOf": "{name} niet verwijderd: {error}",
+  "connect.keepFailedOf": "Je bent aangemeld bij {name}, maar aanmelden met vingerafdruk is niet bewaard: {error}",
+  "connect.keepSaidOf": "{name}: {error}",
   "connect.removed": "{name} verwijderd.",
   "connect.removedRevoked": "{name} verwijderd; de sleutel is op de server ingetrokken, en de app is daar afgemeld.",
   "connect.removedKeys.one": "Sleutel {ids} van deze telefoon is daar nog geldig: trek hem in onder Mijn profiel.",

@@ -1012,6 +1012,152 @@ def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case,
     assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
 
 
+def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
+    """A Sign out or a Save that fails says so on its section's line while
+    that section is the one shown, and in a toast that names the server
+    where the user switched to another tab meanwhile: the line of a tab
+    not shown is not written (AP AppPages v2.2, Block 32, D48-A)."""
+    page = failure_page(new_context, guard, watch, case, holdSignOut=True, signOutError="boom shown", holdSave=True, saveError="no room shown")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    panel = home.locator(".server-panel")
+    panel.wait_for()
+    login, connection = ".server-login .server-msg", ".server-connection .server-msg"
+
+    # the section stays shown: its line, no toast
+    open_section(panel, "login").locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3), "the sign-out is under way"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    line = panel.locator(login)
+    line.wait_for(state="visible")
+    assert "boom shown" in line.inner_text(), f"on the section's line: {line.inner_text()!r}"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and not in the toast"
+    page.evaluate(f"() => {{ document.querySelector({login!r}).textContent = ''; }}")
+
+    # Sign out started on Login, Connection shown meanwhile: the toast, and the hidden line stays empty
+    page.evaluate("() => { window.__fakeBridgeConfig.signOutError = 'boom hidden'; window.__keptLine = document.querySelector('.server-login .server-msg'); }")
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3)
+    open_section(panel, "connection")
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Home", error="boom hidden"), bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "the line of the tab not shown is not written"
+    assert panel.locator(connection).inner_text() == "", "nor is the one shown"
+    close_toast(page)
+
+    # a Save from Connection, Login shown meanwhile: the same
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 1", 3), "the save is under way"
+    open_section(panel, "login")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, page_text(page, "connect.saveFailedOf", name="Home", error="no room shown"), bad=True)
+    assert panel.locator(connection).inner_text() == "", "the line of Connection, not shown, is not written"
+    assert panel.locator(".server-section[data-section='login']").is_visible(), "the tab shown stays"
+    close_toast(page)
+
+    # and where Connection stays shown, its line says it
+    open_section(panel, "connection")
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerSave()")
+    line = panel.locator(connection)
+    line.wait_for(state="visible")
+    assert "no room shown" in line.inner_text(), f"on Connection's line: {line.inner_text()!r}"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and not in the toast"
+
+
+def store_login_page(new_context, guard, watch, case, **more):
+    """The page with Home (a session, an address that answers over HTTPS)
+    and Cabin, where Store login of Home can be held on its way (AP AppPages
+    v2.2, Block 32, D48-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}, CABIN_LAN: {"node": NODE2}}, "keys": {"s1": {"user": "anna", "id": 61}}}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    return page
+
+
+def test_connect_failed_store_login_is_said_where_its_panel_closed(new_context, case, watch, guard):
+    """A Store login that fails says so on the Login line while its panel is
+    the open one, and in a toast that names the server where the cog closed
+    the panel or other settings were opened meanwhile, the closed line
+    staying empty (AP AppPages v2.2, Block 32, D48-A)."""
+    page = store_login_page(new_context, guard, watch, case, holdKeep=True, storeLogin=["error:boom keep"])
+    home = row(page, "Home")
+    line_js = "document.querySelector('.server-login .server-msg')"
+
+    def start(n):
+        page.evaluate(f"() => {{ window.__keptLine = {line_js}; }}")
+        home.locator(".server-store-login").click()
+        assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'keep').length === {n}", 3), "the keep is under way"
+
+    # the panel stays open: the line, no toast
+    panel = settings_of(page, "Home", "login")
+    start(1)
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    line = panel.locator(".server-login .server-msg")
+    line.wait_for(state="visible")
+    assert line.inner_text() == page_text(page, "login.keepError", error="boom keep"), f"on the line: {line.inner_text()!r}"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and not in the toast"
+    page.evaluate(f"() => {{ {line_js}.textContent = ''; }}")
+
+    # closed by the cog meanwhile: the toast names the server, the closed line stays empty
+    start(2)
+    home.locator(".server-cog").click()
+    panel.wait_for(state="detached")
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    wait_toast(page, page_text(page, "connect.keepFailedOf", name="Home", error="boom keep"), bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "no line written in the closed panel"
+    close_toast(page)
+
+    # other settings opened meanwhile: the toast, and the other panel's lines stay empty
+    settings_of(page, "Home", "login")
+    start(3)
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-cog").click()
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    wait_toast(page, page_text(page, "connect.keepFailedOf", name="Home", error="boom keep"), bad=True)
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    assert cabin.locator(".server-msg:not(.hidden)").count() == 0 and page.evaluate("window.__keptLine.textContent") == "", "no line written"
+
+
+def test_connect_store_login_said_text_is_in_the_toast_with_the_server(new_context, case, watch, guard):
+    """A Store login the password's dialog was cancelled for says its
+    refusal in plain words (e.said) on the line while the panel is open, and
+    after the server's name in a toast where the panel closed meanwhile: a
+    Save held from Connection, answered while the dialog shows, closes the
+    settings behind it (AP AppPages v2.2, Block 32, D48-A)."""
+    user = "anna"
+    page = store_login_page(new_context, guard, watch, case, holdSave=True, storeLogin=[{"asked": {"user": user, "way": "password"}}])
+    said = page_text(page, "connect.storeLoginAsked", user=user)
+    panel = settings_of(page, "Home")
+    panel.locator("input").first.fill("Renamed Home")
+    panel.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    open_section(panel, "login")
+    page.evaluate("() => { window.__keptLine = document.querySelector('.server-login .server-msg'); }")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    # the save answers while the dialog shows: its settings close behind it
+    page.evaluate("() => { window.__fakeBridge.answerSave(); }")
+    panel.wait_for(state="detached")
+    page.locator("dialog.password-ask #password-ask-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
+    wait_toast(page, page_text(page, "connect.keepSaidOf", name="Renamed Home", error=said), bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "no line written in the closed panel"
+    close_toast(page)
+    # the settings open as before: the text alone on the line
+    panel = settings_of(page, "Renamed Home", "login")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5)
+    page.locator("dialog.password-ask #password-ask-cancel").click()
+    assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "the text alone on the line"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and no toast"
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

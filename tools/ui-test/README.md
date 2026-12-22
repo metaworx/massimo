@@ -1122,6 +1122,12 @@ hence `failed_checks_forgotten`.
   by `login.status()`'s `key_id`,
   and reads its keys once the sign-in's revoke is done,
   a key it revoked not marked but named in a toast;
+  a Save, Remove, Sign out or Turn off that fails on a settings tab
+  that is not shown goes to the toast naming the server,
+  the hidden line staying empty,
+  and a failed Store login, held in the bridge,
+  is said where its panel has closed, the closed line empty,
+  its refusal in plain words after the server's name (D48-A);
   a server's settings name the kept login's key by its id. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.

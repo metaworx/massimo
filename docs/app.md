@@ -121,7 +121,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     a Save, Remove, Sign out or Turn off that fails says so on its section's
     line (Connection's for Save and Remove, Login's for Sign out and Turn off)
     while the panel it was started from stays open,
-    else in a toast naming the server;
+    else in a toast naming the server,
+    and so where that section is not the one shown,
+    the user having switched to another tab meanwhile;
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Turn off** where one is
@@ -142,6 +144,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
+    a Store login that fails says so on that line while these settings stay
+    open with Login shown, else in a toast naming the server,
+    as a failed Sign out does;
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,
