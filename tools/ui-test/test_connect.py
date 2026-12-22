@@ -799,6 +799,122 @@ def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case,
     assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
 
 
+LINE = "(document.querySelector('.server-panel .server-msg') || { textContent: 'no settings open' }).textContent"
+
+
+def line_says(page, text):
+    """Waits until the open settings' line says text, "" for none."""
+    assert wait_until(page, f"{LINE} === {json.dumps(text)}", 5), f"the line says {text!r}, not {page.evaluate(LINE)!r}"
+
+
+def line_has(page, text):
+    """Waits until the open settings' line has text in it."""
+    assert wait_until(page, f"{LINE}.includes({json.dumps(text)})", 5), f"the line has {text!r}: {page.evaluate(LINE)!r}"
+
+
+def config_is(page, **values):
+    """Sets the bridge's options (none for null) for the calls to come."""
+    page.evaluate(f"() => {{ Object.assign(window.__fakeBridgeConfig, {json.dumps(values)}); }}")
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A Sign out that failed says so on the panel's line, and a later
+    Sign out of the same server that works takes that line back (AP
+    AppPages v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, signOutError="boom out")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    config_is(page, signOutError=None)
+    home.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """Sign out of all that works takes back the open settings' line of a
+    failed Sign out (AP AppPages v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, signOutError="boom out")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    config_is(page, signOutError=None)
+    menu_entry(page, "menu-sign-out-all").click()
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, "")
+
+
+def test_connect_failed_turn_off_line_goes_when_turn_off_works(new_context, case, watch, guard):
+    """A Turn off that failed says so on the panel's line, and a later
+    Turn off of the same server that works takes it back (AP AppPages
+    v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, forgetError="boom off")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-login-off").click()
+    line_has(page, "boom off")
+    config_is(page, forgetError=None)
+    home.locator(".server-login-off").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_sign_out_works_leaves_a_later_message_on_the_line(new_context, case, watch, guard):
+    """The line is shared by Save, Remove, Sign out and Turn off: a failed
+    Save written on it after a failed Sign out stays when Sign out then
+    works (AP AppPages v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, signOutError="boom out", saveError="boom save")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    home.locator(".server-panel button[type=submit]").click()
+    line_has(page, "boom save")
+    config_is(page, signOutError=None)
+    home.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_has(page, "boom save")
+
+
+BAD_URL = {"en": "An address is a URL", "de": "Eine Adresse ist eine URL"}
+
+
+def test_connect_sign_out_works_leaves_another_message_on_the_line(new_context, case, watch, guard):
+    """A message the line was given outside a failure, Save's own check of
+    a bad address, stays when a Sign out that failed before works (AP
+    AppPages v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, signOutError="boom out")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    home.locator(".server-panel input[inputmode=url]").first.fill("not an address")
+    home.locator(".server-panel button[type=submit]").click()
+    line_has(page, BAD_URL[case.lang])
+    config_is(page, signOutError=None)
+    home.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_has(page, BAD_URL[case.lang])
+
+
+def test_connect_failed_turn_off_line_goes_when_forget_all_works(new_context, case, watch, guard):
+    """Forget all that works takes back the open settings' line of a failed
+    Turn off (AP AppPages v2.2, Block 32, D49-A)."""
+    page = failure_page(new_context, guard, watch, case, forgetError="boom off")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    home.locator(".server-login-off").click()
+    line_has(page, "boom off")
+    config_is(page, forgetError=None)
+    menu_entry(page, "menu-forget-all").click()
+    page.locator("#servers-ask .confirm-yes").click()
+    wait_toast(page, "")
+    assert wait_until(page, "!document.querySelector('.server-login-off')", 5), "the login is off"
+    line_says(page, "")
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

@@ -64,6 +64,7 @@ const conn = {
   toastServer: null, // the id of the server the toast says does not answer (say)
   signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
   signingOutAll: false, // Sign out of all runs, and waits for those running (signOutAll)
+  lineFailures: new Map(), // by a settings line (its element): the failure failed wrote there, {id, action, text} (AP AppPages v2.2, Block 32, D49-A)
 };
 
 // theBridge is the app's bridge on this page, null in a browser.
@@ -550,11 +551,39 @@ function fillRemove(form, s) {
 // meanwhile) in a toast that names the server, whose text has the key
 // `ofKey`. The line is the panel's own for as long as it is open: no
 // redraw replaces it.
-function failed(msg, s, key, ofKey, error) {
-  if (msg && conn.panel && conn.panel.contains(msg)) return showResult(msg, t(key, { error }), false);
+//
+// What it writes on a line is recorded, per line, with the server, the action
+// ("save", "remove", "signOut" or "turnOff") and the text, so that a later
+// success of the same action for the same server takes the line back
+// (failureGone) while the line still says it (AP AppPages v2.2, Block 32,
+// D49-A).
+function failed(msg, s, action, key, ofKey, error) {
+  if (msg && conn.panel && conn.panel.contains(msg)) {
+    const text = t(key, { error });
+    showResult(msg, text, false);
+    conn.lineFailures.set(msg, { id: s ? s.id : "", action, text });
+    return;
+  }
   const now = (s && serverById(s.id)) || s; // as the list holds it now: a rename saved meanwhile shows
   const name = now ? now.name || hostOf(now.lan || now.remote) : "";
   say(t(ofKey, { name, error }), { bad: true });
+}
+
+// failureGone takes back the failure line the open settings show of the
+// action ("signOut" or "turnOff") that has worked now, for the server id
+// (any server where id is not given: Sign out of all, Forget all), but only
+// while the line still says what failed wrote there: a message the line was
+// given since (a failed Save, say) stays (AP AppPages v2.2, Block 32, D49-A).
+function failureGone(action, id) {
+  for (const [msg, f] of conn.lineFailures) {
+    if (!conn.panel || !conn.panel.contains(msg)) {
+      conn.lineFailures.delete(msg); // a line of settings that are gone
+      continue;
+    }
+    if (f.action !== action || (id && f.id !== id)) continue;
+    conn.lineFailures.delete(msg);
+    if (msg.textContent === f.text) showResult(msg, "", false);
+  }
 }
 
 async function saveSettings(id, form, f) {
@@ -592,7 +621,7 @@ async function saveSettings(id, form, f) {
       }
     });
   } catch (e) {
-    return failed(f.msg, s, "connect.saveFailed", "connect.saveFailedOf", e.message);
+    return failed(f.msg, s, "save", "connect.saveFailed", "connect.saveFailedOf", e.message);
   }
   // Only the settings this save was made for close: those of another server
   // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
@@ -719,13 +748,14 @@ async function signOutRun(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.signOut(id, url));
   } catch (e) {
-    failed(msg, s, "connect.signOutFailed", "connect.signOutFailedOf", e.message);
+    failed(msg, s, "signOut", "connect.signOutFailed", "connect.signOutFailedOf", e.message);
     return;
   }
   const name = s ? s.name : "";
   if (s) s.session = null;
   await loadServers();
   renderServers();
+  failureGone("signOut", id);
   say(res && res.ended ? t("connect.signedOut", { name }) : t("connect.signedOutLocal", { name }));
 }
 
@@ -747,6 +777,7 @@ async function signOutAll() {
     for (const s of conn.servers) s.session = null;
     await loadServers();
     renderServers();
+    failureGone("signOut");
     say(t("connect.signedOutAll"));
   } finally {
     conn.signingOutAll = false;
@@ -816,12 +847,13 @@ async function turnOff(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.forget(id, url));
   } catch (e) {
-    failed(msg, s, "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
+    failed(msg, s, "turnOff", "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
     return;
   }
   await loadServers();
   dropLoginLine();
   renderServers();
+  failureGone("turnOff", id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.left === true) say(t("connect.loginOffLeft", { name }));
@@ -897,6 +929,7 @@ function forgetAll() {
     await loadServers();
     dropLoginLine();
     renderServers();
+    failureGone("turnOff");
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));
       return;
@@ -930,7 +963,7 @@ async function removeServer(id, msg) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    failed(msg, s, "connect.removeFailed", "connect.removeFailedOf", e.message);
+    failed(msg, s, "remove", "connect.removeFailed", "connect.removeFailedOf", e.message);
     await loadServers();
     renderServers();
     return;

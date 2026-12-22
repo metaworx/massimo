@@ -857,6 +857,16 @@ hence `failed_checks_forgotten`.
   as the bridge's version 5 keeps one, shows in its server's settings,
   Sign out without an answer leaves one,
   Remove signs out first and warns of one left and names it;
+  a slow Save or Remove closes only its own server's settings,
+  and another server's opened meanwhile stay open;
+  the found list holds one row to an address and one to a server,
+  and its Add adds what the row shows;
+  a server's sign-out runs once at a time and Sign out of all excludes it,
+  the Sign out drawn meanwhile busy;
+  a failed Save, Remove, Sign out or Turn off is said on the settings' line
+  while that panel is open, else in a toast naming the server,
+  and that line goes once the same Sign out or Turn off works,
+  or Sign out of all or Forget all does, while it still says the failure;
   a browser without the bridge sees the line saying the page is the app's;
   and the server's page in the app takes its token from the bridge,
   keeps none in the browser, and hands a sign-in and a sign-out to the bridge;

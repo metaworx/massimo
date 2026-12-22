@@ -96,7 +96,10 @@ What the page shows:
   server opened meanwhile;
   a failed Remove, Sign out or Turn off is said as a failed Save is: on the
   settings' line while the panel it was started from stays open, else in a
-  toast naming the server;
+  toast naming the server,
+  and that line goes once a Sign out or Turn off of the same kind works for
+  that server, a Sign out's too where Sign out of all works and a Turn off's
+  where Forget all works, unless the line says something else by then;
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
