@@ -73,6 +73,15 @@ class CoreSettingsStore(private val file: File) {
     }
 }
 
+/**
+ * StartPlan is what [CoreService] does at one start command ([CoreRule.startPlan]): [foreground], whether it calls
+ * `startForeground` (always: the promise of `startForegroundService`, which a service that stops without keeping it ends
+ * the app for); [keep], whether it stays, with its Wi-Fi lock, its listener and its notification, or takes the
+ * foreground state back and stops itself, holding nothing; [switchOff], whether the start command is the user's
+ * "Switch off", which sets the mode to `off` first.
+ */
+data class StartPlan(val foreground: Boolean, val keep: Boolean, val switchOff: Boolean)
+
 /** CoreRule is the rule of the three modes, pure, so that a table of cases holds every combination (docs/app.md, "The server on the phone"). */
 object CoreRule {
     /** The port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
@@ -84,6 +93,19 @@ object CoreRule {
 
     /** wantService says whether the foreground service is to run: in [CoreMode.PERMANENT] alone. */
     fun wantService(mode: CoreMode): Boolean = mode == CoreMode.PERMANENT
+
+    /**
+     * startPlan is what the service does at a start command, given whether the command is the notification's
+     * "Switch off" ([off]), the kept [mode] and whether this build has the core ([built]): it stays for [CoreMode.PERMANENT]
+     * alone, and does not hold the Wi-Fi lock or the notification until it knows that. Where it does not stay it still calls
+     * `startForeground`, as Android's rule for a service started as a foreground one asks, and takes the state back.
+     */
+    fun startPlan(off: Boolean, mode: CoreMode, built: Boolean): StartPlan = when {
+        !built -> StartPlan(foreground = true, keep = false, switchOff = false)
+        off -> StartPlan(foreground = true, keep = false, switchOff = true)
+        mode == CoreMode.PERMANENT -> StartPlan(foreground = true, keep = true, switchOff = false)
+        else -> StartPlan(foreground = true, keep = false, switchOff = false)
+    }
 
     /** wantLan says whether the core is to listen beyond the loopback: where it runs and the switch is on. */
     fun wantLan(settings: CoreSettings): Boolean = settings.mode != CoreMode.OFF && settings.lan

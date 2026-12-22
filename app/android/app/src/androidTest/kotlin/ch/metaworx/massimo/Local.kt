@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
@@ -267,6 +268,14 @@ object Local {
         val found = Rig.device.wait(Until.findObject(button), SETTLE_MS)
         if (found == null) fail("no \"$label\" in the notification shade; the system shows: ${Prompt.systemTexts()}")
         found.click()
+    }
+
+    /**
+     * sendSwitchOff sends the notification's "Switch off" command to the service as the button's own PendingIntent does, with
+     * no shade: the second of a double tap, which reaches a service that is no more and starts a new one.
+     */
+    fun sendSwitchOff() {
+        Rig.app.startService(Intent(Rig.app, CoreService::class.java).setAction(CoreService.ACTION_OFF))
     }
 
     /**

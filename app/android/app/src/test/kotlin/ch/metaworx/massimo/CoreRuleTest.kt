@@ -34,6 +34,29 @@ class CoreRuleTest {
         assertEquals(true, CoreRule.wantService(CoreMode.PERMANENT))
     }
 
+    // What the service does at a start command, as a table written out: it stays for Always alone, calls startForeground in every
+    // row (the promise of startForegroundService), and sets the mode off for the notification's "Switch off" alone.
+    @Test
+    fun theServiceFollowsItsStartCommand() {
+        // "Switch off" command, kept mode, the build has the core -> startForeground, stays, sets the mode off
+        val table = listOf(
+            listOf(false, CoreMode.OFF, true, true, false, false),
+            listOf(false, CoreMode.FOREGROUND, true, true, false, false),
+            listOf(false, CoreMode.PERMANENT, true, true, true, false),
+            listOf(true, CoreMode.OFF, true, true, false, true),
+            listOf(true, CoreMode.FOREGROUND, true, true, false, true),
+            listOf(true, CoreMode.PERMANENT, true, true, false, true),
+            listOf(false, CoreMode.OFF, false, true, false, false),
+            listOf(false, CoreMode.FOREGROUND, false, true, false, false),
+            listOf(false, CoreMode.PERMANENT, false, true, false, false),
+            listOf(true, CoreMode.PERMANENT, false, true, false, false),
+        )
+        for (row in table) {
+            val plan = CoreRule.startPlan(row[0] as Boolean, row[1] as CoreMode, row[2] as Boolean)
+            assertEquals("$row", StartPlan(foreground = row[3] as Boolean, keep = row[4] as Boolean, switchOff = row[5] as Boolean), plan)
+        }
+    }
+
     // The two switches are kept in every mode, and count where the mode runs the core: the LAN in both that run it, the boot in Always alone.
     @Test
     fun theSwitchesCountWhereTheirModeRuns() {

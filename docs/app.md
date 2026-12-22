@@ -2682,9 +2682,20 @@ and the page learns the rest from the `core` event.
   and the manifest does not hold it
   (`ManifestTest.kt` keeps the list of permissions exact).
   Whether the phone leaves the app out is `battery` in the status.
-- After a start with the phone or any start by Android (a process that came back),
-  `serviceStarted` has the core follow;
-  the service of a mode that is not `permanent` is stopped at once.
+- What the service does at a start command is `CoreRule.startPlan`'s,
+  a table (`CoreRuleTest.kt`).
+  It stays, with its Wi-Fi lock, its listener and its notification, for `permanent` alone,
+  and `serviceStarted` then has the core follow
+  (after a start with the phone or any start by Android, a process that came back).
+  Every other command holds nothing:
+  a notification's **Switch off** that finds the service gone (a double tap),
+  a stale start after the user chose another mode, a build without the core.
+  The service calls `startForeground` first all the same,
+  because a service started with `startForegroundService` that stops without it
+  ends the app (Android's "Troubleshoot foreground services" names the exception,
+  and documents no earlier stop that is safe),
+  and then takes the foreground state and its notification back and stops itself.
+  **Switch off** sets the mode to `off` before that.
   An app update stops the service with the process,
   and `permanent` runs again only once the app is opened.
 

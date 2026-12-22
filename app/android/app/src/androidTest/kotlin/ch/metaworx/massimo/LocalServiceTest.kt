@@ -58,6 +58,37 @@ class LocalServiceTest : LocalTest() {
         Local.closeShade()
     }
 
+    // A double tap on "Switch off": the first command ends the service, the second finds none and starts a new one, which the
+    // controller does not count. That one must stop itself and hold nothing (a notification, a Wi-Fi lock), and the mode stays off.
+    @Test
+    fun aSecondSwitchOffToAStoppedServiceLeavesNothingRunning() {
+        Local.grantNotifications()
+        Local.exemptApp()
+        launch()
+        core("setMode", "permanent")
+        Wait.until("the service runs as a foreground service of the type connectedDevice") { Local.serviceForeground() }
+        served()
+        Local.switchOff()
+        closed("the port closed after the first Switch off")
+        Wait.until("the service ended") { !Local.serviceUp() }
+        Wait.until("the notification gone") { !Local.notified() }
+        Wait.until("the Wi-Fi lock let go") { !Local.wifiLocked() }
+        Local.closeShade()
+
+        Local.sendSwitchOff()
+        SystemClock.sleep(Local.NOTHING_MS)
+        assertFalse("the second Switch off left a service running", Local.serviceUp())
+        assertFalse("the second Switch off left a notification", Local.notified())
+        assertFalse("the second Switch off left the Wi-Fi lock held", Local.wifiLocked())
+        assertFalse("the server listens", Local.listening())
+        assertEquals("the mode stays off", CoreMode.OFF, Local.kept().mode)
+        assertFalse("the core runs", Local.status().running)
+        // and the service can be switched on again: the second command left nothing behind that stands in the way
+        assertEquals("permanent", core("setMode", "permanent").getString("mode"))
+        Wait.until("the service runs again") { Local.serviceForeground() }
+        served()
+    }
+
     @Test
     fun alwaysGivesWayToWhileTheAppIsOpenAndToOffThroughTheBridge() {
         Local.grantNotifications()

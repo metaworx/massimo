@@ -25,7 +25,8 @@ import androidx.core.app.ServiceCompat
  * It starts and stops nothing of the core: [CoreController] does, and starts and
  * stops this service with the mode. Sticky, so that Android starts it again with
  * the process after it was ended; the controller then brings the core up.
- * Not exported: only the app starts it.
+ * What it does at a start command is [CoreRule.startPlan]'s: it stays for the
+ * mode Always alone. Not exported: only the app starts it.
  */
 class CoreService : Service() {
     private var lock: WifiManager.WifiLock? = null
@@ -42,17 +43,32 @@ class CoreService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val core = (application as MassimoApp).core
-        // The notification first and always: a service started as a foreground one that does not show it within
-        // seconds ends the app.
-        channel()
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION,
-            notification(core?.status()),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
-        )
-        if (core == null) {
-            stopSelf() // a build without the core, which nothing starts this service in
+        // What to do is [CoreRule.startPlan]'s, from the command, the kept mode and whether this build has the core; nothing
+        // is held, and nothing posted by listener, before it is known that the service stays.
+        val plan = CoreRule.startPlan(intent?.action == ACTION_OFF, core?.settings()?.mode ?: CoreMode.OFF, core != null)
+        // The notification first and always, also where the service is to stop at once: a service started with
+        // startForegroundService promises to call startForeground within seconds, and one that stops without keeping the
+        // promise ends the app (Android's "Troubleshoot foreground services" names the exception). So the service keeps it
+        // and then takes the foreground state back, notification included.
+        if (plan.foreground) {
+            channel()
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION,
+                notification(core?.status()),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
+            )
+        }
+        if (plan.switchOff) {
+            // the user's word from the notification: off, kept as the page's own call keeps it
+            runCatching { core?.setMode(CoreMode.OFF) }
+        }
+        if (!plan.keep || core == null) {
+            // no service wanted: a "Switch off" that reached a service the controller does not count (a second tap, a new
+            // process), a stale start after the user chose another mode, a build without the core
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            release()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         synchronized(gate) { alive = true }
@@ -62,12 +78,7 @@ class CoreService : Service() {
             }
         }
         hold()
-        if (intent?.action == ACTION_OFF) {
-            // the user's word from the notification: off, kept as the page's own call keeps it
-            runCatching { core.setMode(CoreMode.OFF) }
-        } else {
-            core.serviceStarted()
-        }
+        core.serviceStarted()
         return START_STICKY
     }
 
