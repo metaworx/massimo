@@ -184,7 +184,8 @@ def test_end_others_is_on_again_after_a_hand_close(new_context, case, watch, gua
         page.locator("#me-password summary").click()
         assert wait_until(page, "!document.getElementById('me-password').open", 5), "closed by hand"
         open_fold(page, "#me-password")
-        assert page.locator("#me-end-others").is_checked(), "ticked again at the next opening"
+        # the fold's toggle event, which does the reset, comes a task after the fold's change: waited for, not read at once
+        assert wait_until(page, "document.getElementById('me-end-others').checked", 5), "ticked again at the next opening"
     finally:
         after_pages(lambda: remove_user(name))
 

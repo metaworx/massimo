@@ -185,7 +185,7 @@ function PasswordForm({ who }: { who: User }) {
     }));
   };
   return (
-    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; if (o) setEndOthers(true); }} summary={summary} summaryProps={{ id: "me-password-title" }}>
+    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; if (!o) setEndOthers(true); }} summary={summary} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
