@@ -267,7 +267,7 @@ def test_an_older_answer_replaces_nothing(page, case, watch):
 
 def refused_with(page, code):
     """GET /api/v1/me refused 401 with code, for as long as the route stands:
-    the box's answer to a session its exchange took to another browser
+    the box's answer to a session its exchange took over at the home address
     (session_moved) or to one that merely ended (token_wrong). The tokens it
     saw, as a list of the Authorization headers."""
     seen = []
@@ -286,7 +286,7 @@ def asked_again(page):
 
 
 def test_a_moved_session_says_so_once(new_context, case, watch, guard):
-    """The old page, whose session another browser took to the home address
+    """The old page, whose session an exchange took over at the home address
     (the box answers its token 401 session_moved), drops the token and opens
     the sign-in with the words that say so, in the page's language, under
     the card's providers' line; the card opened again says nothing of it,
@@ -340,4 +340,43 @@ def test_an_ended_session_says_nothing_of_a_move(new_context, case, watch, guard
     page.evaluate("() => { apiRequest('GET', 'api/v1/me', undefined, { token: 'an-earlier-token' }).catch((e) => { window.__earlier = e.sentWith; }); }")
     assert wait_until(page, "window.__earlier === 'an-earlier-token'", 5), "refused"
     assert page.evaluate("state.token") == now and not page.locator("#login-dialog[open]").count(), "the page keeps its session and shows no card"
+    page.unroute(ME)
+
+
+@pytest.mark.parametrize("way", ["read", "raw read", "write"])
+def test_a_moved_session_says_so_by_every_request(new_context, case, watch, guard, way):
+    """The words are said once however the refused request was made: a read
+    by api(), a read by apiRaw() (a file's download), and a write, which is
+    not sent again and fails as not sent (notSent) with the card opened."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    pattern, call = {
+        "read": (ME, "api('GET', 'api/v1/me')"),
+        "raw read": (ME, "apiRaw('GET', 'api/v1/me')"),
+        "write": (ISSUE, "api('POST', 'api/v1/me/handover', {})"),
+    }[way]
+    watch.expected.append((pattern.replace("**", ""), 401))
+    watch.expected.append(("/api/v1/me", 401))  # the plain refusal that follows
+    seen = []
+
+    def answer(route):
+        seen.append(route.request.headers.get("authorization"))
+        route.fulfill(status=401, content_type="application/json", body='{"error": "wrong", "code": "session_moved"}')
+    held = page.evaluate("state.token")
+    safe_route(page, pattern, answer)
+    page.evaluate("() => { " + call + ".catch(() => {}); }")
+    page.locator("#login-dialog[open]").wait_for()
+    page.locator(SAID).wait_for()
+    assert page.locator(SAID).inner_text() == page.evaluate("t('err.session_moved')"), "said on the card"
+    assert page.evaluate("state.token") is None, "the token dropped"
+    assert seen and set(seen) == {"Bearer " + held}, "the refusal was of the page's own token"
+    # said once: a card dismissed and opened again says nothing
+    page.evaluate("document.getElementById('login-dialog').close()")
+    page.locator("#login-dialog[open]").wait_for(state="hidden")
+    page.unroute(pattern)
+    refused_with(page, "token_wrong")
+    asked_again(page)
+    page.locator("#login-dialog[open]").wait_for()
+    assert page.locator(SAID).is_hidden(), "nothing said again"
     page.unroute(ME)

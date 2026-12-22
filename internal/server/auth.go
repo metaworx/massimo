@@ -1234,6 +1234,13 @@ var errEndedToken = fmt.Errorf("%w: ended", errBadToken)
 // is told: nobody's guess hits its hash.
 var errMovedToken = fmt.Errorf("%w: moved", errEndedToken)
 
+// movedError is errMovedToken with the id of the session it ended, for the
+// log line of its use again: it is errMovedToken to errors.Is.
+type movedError struct{ id int64 }
+
+func (e movedError) Error() string { return errMovedToken.Error() }
+func (e movedError) Unwrap() error { return errMovedToken }
+
 // guessed reports whether a token's refusal is a guess, which counts
 // toward the lockout: a token nobody holds, and not one that ended.
 func guessed(why error) bool {
@@ -1311,14 +1318,14 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 // errBadToken. A store that cannot tell is logged, and the token counts
 // as a guess, so that an error never lifts the lockout.
 func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) error {
-	end, err := s.opts.Store.TokenEnding(ctx, hash, now)
+	end, id, err := s.opts.Store.TokenEnding(ctx, hash, now)
 	if err != nil {
 		logFailed(ctx, s.log, slog.LevelError, "api: ended tokens not read", err)
 		return errBadToken
 	}
 	switch end {
 	case store.Moved:
-		return errMovedToken
+		return movedError{id: id}
 	case store.Ended:
 		return errEndedToken
 	}
@@ -1619,7 +1626,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		case errors.Is(why, errMovedToken) && !guess:
 			// a session an exchange ended, its own token sent again: the
 			// same status as token_wrong, so that a client that reads the
-			// status alone ends its session as before; counts nothing
+			// status alone ends its session as before; counts nothing. The
+			// owner may trace a relay: the address and the session's id,
+			// never a token.
+			var moved movedError
+			if errors.As(why, &moved) {
+				s.log.InfoContext(ctx, "api: a session taken over at the home address is used again", "remote", ip, "token", moved.id)
+			}
 			writeRefusal(w, refuse(http.StatusUnauthorized, codeSessionMoved))
 		default:
 			if guess && s.limiter.fail(ctx, key) {

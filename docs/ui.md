@@ -2666,8 +2666,12 @@ the page is then signed in, a session it had before is ended,
 and the page it came from is signed out at its next request,
 which the server answers `401` `session_moved` in place of `token_wrong`:
 the page drops its token as at any 401 and opens the sign-in, and says once, on the
-card, that another browser at the home address took the session over and that the
-user should change the password if that was not them.
+card, that the session was taken over at the home address, and that, if that was
+not the user, they should revoke the other sessions under **Sessions and keys** in
+My profile and change the password.
+The line is said at that card's opening alone: a card that is open already
+keeps what it shows, and the words are dropped, as are they where a provider's
+refusal takes the line.
 A session that merely expired gets no such line.
 The name only words the question:
 an answer of another user ends the new session.

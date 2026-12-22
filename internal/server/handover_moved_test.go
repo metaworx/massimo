@@ -4,12 +4,15 @@
 package server
 
 import (
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // The session an exchange of its handover token ended answers 401
@@ -151,5 +154,121 @@ func TestSessionMovedOnlyAfterAnExchange(t *testing.T) {
 	// a password change ends the new session too, as an ordinary end
 	if code, text := callAPI(t, h.ts, "GET", "/api/v1/me", made, ""); code != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the new session after a password change: %d %s", code, text)
+	}
+}
+
+// guessesToLock sends requests from one address until it is locked out,
+// 429, and says how many it took, none counted after 40. sent makes the
+// i-th request and answers its status and body; the first 429 ends it.
+func guessesToLock(t *testing.T, sent func(i int) (int, string)) int {
+	t.Helper()
+	for i := 1; i <= 40; i++ {
+		if code, text := sent(i); code == http.StatusTooManyRequests {
+			if answerCode(text) != "address_locked_out" {
+				t.Fatalf("request %d: 429 %s", i, text)
+			}
+			return i
+		}
+	}
+	t.Fatal("the address is never locked out")
+	return 0
+}
+
+// A moved token counts nothing, lifts nothing and resets nothing: guesses
+// with it between them lock the address out at the same guess as guesses
+// alone, and a locked address answers it 429, as it answers any token.
+func TestSessionMovedAndTheLockout(t *testing.T) {
+	t.Parallel()
+	alone := newHandoverServer(t)
+	base := guessesToLock(t, func(i int) (int, string) {
+		return callAPI(t, alone.ts, "GET", "/api/v1/me", "guess-"+strconv.Itoa(i), "")
+	})
+
+	h := newHandoverServer(t)
+	taken(t, h.exchange(h.token(t, h.session), homePeer, homeURL, nil))
+	guesses := 0
+	guessesToLock(t, func(i int) (int, string) {
+		// a moved token before each guess
+		if code, text := callAPI(t, h.ts, "GET", "/api/v1/me", h.session, ""); code == http.StatusTooManyRequests {
+			return code, text
+		} else if code != 401 || answerCode(text) != "session_moved" {
+			t.Fatalf("the moved token, before guess %d: %d %s", i, code, text)
+		}
+		guesses++
+		return callAPI(t, h.ts, "GET", "/api/v1/me", "guess-"+strconv.Itoa(i), "")
+	})
+	// the request that finds the address locked is no guess: base-1 were
+	if guesses != base-1 {
+		t.Errorf("locked after %d guesses with a moved token between them, %d alone", guesses, base-1)
+	}
+	// locked: the moved token is answered as every token is
+	if code, text := callAPI(t, h.ts, "GET", "/api/v1/me", h.session, ""); code != http.StatusTooManyRequests || answerCode(text) != "address_locked_out" {
+		t.Errorf("the moved token from a locked address: %d %s", code, text)
+	}
+}
+
+// A moved Bearer token beside a guess on the event stream, a wrong ticket
+// or a guessed ?token=, is token_wrong, and counts as the guess it is.
+func TestSessionMovedBesideAStreamGuess(t *testing.T) {
+	t.Parallel()
+	alone := newHandoverServer(t)
+	base := guessesToLock(t, func(i int) (int, string) {
+		return callAPI(t, alone.ts, "GET", "/api/v1/me", "guess-"+strconv.Itoa(i), "")
+	})
+	for name, query := range map[string]string{"ticket": "ticket=wrong-", "token": "token=guess-"} {
+		h := newHandoverServer(t)
+		taken(t, h.exchange(h.token(t, h.session), homePeer, homeURL, nil))
+		first := true
+		n := guessesToLock(t, func(i int) (int, string) {
+			code, text := callAPI(t, h.ts, "GET", "/api/v1/cubes/NEQ0000001/events?"+query+strconv.Itoa(i), h.session, "")
+			if first && (code != 401 || answerCode(text) != "token_wrong") {
+				t.Errorf("%s: %d %s", name, code, text)
+			}
+			first = false
+			return code, text
+		})
+		if n != base {
+			t.Errorf("%s: locked after %d requests, %d guesses alone", name, n, base)
+		}
+	}
+}
+
+// A moved token coming back is logged at info with the address and the
+// session's id, never a token; a token that merely ended, and a guess, are
+// not.
+func TestSessionMovedIsLogged(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	old, ok, err := h.st.TokenByHash(t.Context(), store.HashToken(h.session))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	made := taken(t, h.exchange(h.token(t, h.session), homePeer, homeURL, nil))
+	const line = "api: a session taken over at the home address is used again"
+	mark := h.log.Mark()
+	callAPI(t, h.ts, "GET", "/api/v1/me", "guess-1", "")
+	callAPI(t, h.ts, "POST", "/api/v1/logout", made, "")
+	callAPI(t, h.ts, "GET", "/api/v1/me", made, "") // ended, not moved
+	if n := h.log.Count(mark, func(r testkit.Record) bool { return r.Msg == line }); n != 0 {
+		t.Errorf("%d lines for tokens that are not moved", n)
+	}
+	for range 2 {
+		callAPI(t, h.ts, "GET", "/api/v1/me", h.session, "")
+	}
+	if n := h.log.Count(mark, func(r testkit.Record) bool { return r.Msg == line }); n != 2 {
+		t.Fatalf("%d lines, want 2", n)
+	}
+	for _, r := range h.log.Since(mark, nil) {
+		if r.Msg != line {
+			continue
+		}
+		if r.Level != slog.LevelInfo || !strings.Contains(r.Line, "token="+strconv.FormatInt(old.ID, 10)) || !strings.Contains(r.Line, "remote=") {
+			t.Errorf("the line: %s", r.Line)
+		}
+		for _, secret := range []string{h.session, made} {
+			if strings.Contains(r.Line, secret) {
+				t.Errorf("the line holds a token: %s", r.Line)
+			}
+		}
 	}
 }

@@ -285,13 +285,15 @@ function pageBase() {
 let oidcError = null;
 
 // movedSaid is the words of a refusal session_moved, for the sign-in's card
-// to say once: the session that was dropped was taken to another browser
-// by an exchange of its handover token (app.js dropRefused; AP ServerTrust,
-// Block 17, D63-A). askLogin takes it, and so says it at one opening only.
+// to say once: the session that was dropped was taken over at the home
+// address by an exchange of its handover token (app.js dropRefused; AP
+// ServerTrust, Block 17, D63-A). askLogin takes it, and so says it at one opening only.
 let movedSaid = "";
 
-// noteMoved keeps text for the card that opens next, unless a card is open
-// already: it stays as it is.
+// noteMoved keeps text for the card that opens next. A card that is open
+// already stays as it is and the words are dropped; they are dropped too
+// where a provider's refusal takes the card's line at that opening
+// (askLogin).
 function noteMoved(text) {
   movedSaid = loginPromise ? "" : text;
 }

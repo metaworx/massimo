@@ -266,7 +266,7 @@
   "err.handover_refused": "alleen de sessie van een aanmelding kan naar het thuisadres worden meegenomen",
   "err.handover_gone": "De overname werkt niet meer. Meld je aan.",
   "err.handover_not_home": "Een sessie wordt alleen vanaf het thuisnetwerk overgenomen, op een van de thuisadressen van de server, rechtstreeks naar de server en zonder proxy ertussen. Meld je aan.",
-  "err.session_moved": "Deze sessie is overgenomen door een andere browser op het thuisadres. Als jij dat niet was, wijzig dan je wachtwoord. Meld je opnieuw aan.",
+  "err.session_moved": "Deze sessie is overgenomen op het thuisadres. Meld je opnieuw aan. Als jij dat niet was, trek de andere sessies in onder Sessies en sleutels in Mijn profiel en wijzig je wachtwoord.",
   "err.login_no_store": "deze server houdt geen gebruikers bij: meld je aan met zijn API-sleutel",
   "err.login_no_users": "deze server heeft nog geen gebruikers: maak de eerste eigenaar aan",
   "err.login_not_started": "de aanmelding is niet gestart of duurde te lang: meld je opnieuw aan",

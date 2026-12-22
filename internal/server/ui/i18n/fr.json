@@ -267,7 +267,7 @@
   "err.handover_refused": "seule la session d’une connexion peut être reprise à l’adresse locale",
   "err.handover_gone": "La reprise de session ne fonctionne plus. Connectez-vous.",
   "err.handover_not_home": "Une session n’est reprise que depuis le réseau local, à l’une des adresses locales du serveur, directement vers le serveur et sans proxy entre les deux. Connectez-vous.",
-  "err.session_moved": "Cette session a été reprise par un autre navigateur à l’adresse locale. Si ce n’est pas vous, changez votre mot de passe. Reconnectez-vous.",
+  "err.session_moved": "Cette session a été reprise à l’adresse locale. Reconnectez-vous. Si ce n’est pas vous, révoquez les autres sessions sous Sessions et clés dans Mon profil, et changez votre mot de passe.",
   "err.login_no_store": "ce serveur ne gère pas d'utilisateurs : connectez-vous avec sa clé API",
   "err.login_no_users": "ce serveur n'a pas encore d'utilisateurs : créez le premier propriétaire",
   "err.login_not_started": "la connexion n'a pas été commencée ou a pris trop de temps : reconnectez-vous",

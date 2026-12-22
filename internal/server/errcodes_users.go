@@ -86,7 +86,7 @@ var (
 	codeHandoverRefused = errorCode("handover_refused", "only the session of a sign-in is taken to the home address")
 	codeHandoverGone    = errorCode("handover_gone", "the handover no longer works; sign in")
 	codeHandoverNotHome = errorCode("handover_not_home", "a session is taken over from the home network only, at one of the box's home addresses, straight to the box, with no proxy between")
-	codeSessionMoved    = errorCode("session_moved", "this session was taken over by another browser at the home address; if that was not you, change your password; sign in again")
+	codeSessionMoved    = errorCode("session_moved", "this session was taken over at the home address; sign in again; if that was not you, revoke your other sessions under Sessions and keys in My profile, and change your password")
 )
 
 // The second factor after a password (second_api.go; AP SecondFactor,

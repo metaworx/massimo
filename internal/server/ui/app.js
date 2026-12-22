@@ -665,7 +665,7 @@ function dropToken(sentWith) {
 }
 
 // dropRefused is dropToken for a 401 whose answer code says why: a session
-// that an exchange of its handover token took to another browser is
+// that an exchange of its handover token took over at the home address is
 // session_moved, which the sign-in's card says once (noteMoved, login.js,
 // AP ServerTrust, Block 17, D63-A). A 401 of a token the page no longer
 // holds says nothing, as it drops nothing. text is the page's own words of

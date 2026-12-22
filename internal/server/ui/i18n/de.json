@@ -265,7 +265,7 @@
   "err.handover_refused": "nur die Sitzung einer Anmeldung lässt sich an die Heimadresse übernehmen",
   "err.handover_gone": "Die Übernahme funktioniert nicht mehr. Melde dich an.",
   "err.handover_not_home": "Eine Sitzung wird nur aus dem Heimnetz übernommen, an einer der Heimadressen des Servers, direkt zum Server und ohne Proxy dazwischen. Melde dich an.",
-  "err.session_moved": "Diese Sitzung wurde von einem anderen Browser an der Heimadresse übernommen. Falls du das nicht warst, ändere dein Passwort. Melde dich neu an.",
+  "err.session_moved": "Diese Sitzung wurde an der Heimadresse übernommen. Melde dich neu an. Falls du das nicht warst, widerrufe die anderen Sitzungen unter Sitzungen und Schlüssel in Mein Profil und ändere dein Passwort.",
   "err.login_no_store": "dieser Server führt keine Benutzer: mit seinem API-Schlüssel anmelden",
   "err.login_no_users": "dieser Server hat noch keine Benutzer: den ersten Eigentümer anlegen",
   "err.login_not_started": "die Anmeldung wurde nicht begonnen oder hat zu lange gedauert: erneut anmelden",
