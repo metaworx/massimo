@@ -271,7 +271,7 @@
   "err.login_integration_key": "kluczem integracji nie można się zalogować",
   "err.handover_refused": "tylko sesję z logowania można przenieść pod adres domowy",
   "err.handover_gone": "Przejęcie sesji już nie działa. Zaloguj się.",
-  "err.handover_not_home": "Sesję można przejąć tylko pod adresem domowym, bezpośrednio, a nie przez proxy. Zaloguj się.",
+  "err.handover_not_home": "Sesję można przejąć tylko z sieci domowej, bezpośrednio na serwer i bez proxy pośrodku. Zaloguj się.",
   "err.login_no_store": "ten serwer nie prowadzi użytkowników: zaloguj się jego kluczem API",
   "err.login_no_users": "ten serwer nie ma jeszcze użytkowników: utwórz pierwszego właściciela",
   "err.login_not_started": "logowanie nie zostało rozpoczęte lub trwało zbyt długo: zaloguj się ponownie",

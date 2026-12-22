@@ -66,7 +66,8 @@ type handoverRequest struct {
 // Host's. A forwarder that passes the TCP connection through unread adds no
 // header: one routing by a public name is told by the SNI, another is not
 // told apart, nor is a container's port publishing that rewrites the source
-// address (docs/reverse-proxy.md).
+// address (docs/reverse-proxy.md). A handshake that negotiated no protocol
+// (no ALPN) is refused too, being what a proxy that ends TLS may send.
 func (s *Server) atHome(r *http.Request) bool {
 	if r.TLS == nil || proxyHeader(r) || !sniNames(r.TLS.ServerName, r.Host) {
 		return false
@@ -77,7 +78,20 @@ func (s *Server) atHome(r *http.Request) bool {
 		return false
 	}
 	reach, link := s.appLink()
-	return link.Node != "" && applink.AtHome(reach, r.Host)
+	if link.Node == "" || !applink.AtHome(reach, r.Host) {
+		return false
+	}
+	// A net for a proxy that ends TLS and sends no ALPN (nginx and Apache
+	// at their defaults): every browser offers h2 or http/1.1, and the
+	// listener offers both (certs.Config). A proxy that offers ALPN and a
+	// TCP forwarder pass, so a refusal proves a proxy no more than a pass
+	// proves a browser (D61-B; docs/api-v1.md). The last test, so that the
+	// line names the one refusal nothing else explains.
+	if r.TLS.NegotiatedProtocol == "" {
+		s.log.Warn("api: handover refused, no ALPN in the TLS handshake (a proxy that ends TLS may send none)", "peer", peer, "host", r.Host)
+		return false
+	}
+	return true
 }
 
 // sniNames reports whether the name a TLS client sent (SNI) is the host of

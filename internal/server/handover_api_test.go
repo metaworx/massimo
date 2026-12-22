@@ -102,6 +102,7 @@ func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Reque
 	r.RemoteAddr = peer
 	if r.TLS != nil {
 		r.TLS.ServerName = r.URL.Hostname() // httptest keeps the port in it, which SNI has not
+		r.TLS.NegotiatedProtocol = "h2"     // as a browser's handshake ends; atHome refuses none
 	}
 	r.Header.Set("Content-Type", "application/json")
 	if edit != nil {
@@ -263,6 +264,65 @@ func TestHandoverNotHome(t *testing.T) {
 		func(r *http.Request) { r.TLS.ServerName = "" }))
 	if made == "" {
 		t.Error("no session")
+	}
+}
+
+// A handshake that negotiated no protocol is refused as not home, with a log
+// line that names it and the peer, whatever the request is: a proxy that ends
+// TLS may send no ALPN, a browser sends h2 or http/1.1 (the listener offers
+// both, certs.TestConfigNegotiatesALPN). It covers the discard route too, and
+// the other refusals are as they were: a trusted proxy and a request with no
+// TLS get no such line.
+func TestHandoverNoALPN(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	noALPN := func(r *http.Request) { r.TLS.NegotiatedProtocol = "" }
+	mark := h.log.Mark()
+	logged := func() int {
+		return h.log.Count(mark, func(r testkit.Record) bool {
+			return r.Level == slog.LevelWarn && strings.Contains(r.Msg, "no ALPN") && r.Attrs["peer"] == "10.0.0.5"
+		})
+	}
+	for name, url := range map[string]string{"the exchange": homeURL, "the discard route": discardURL} {
+		before := logged()
+		if rec := h.exchange(token, homePeer, url, noALPN); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s with no ALPN: %d %s", name, rec.Code, rec.Body.String())
+		}
+		if logged() != before+1 {
+			t.Errorf("%s: no line that names no ALPN and the peer: %v", name, h.log.Since(mark, nil))
+		}
+	}
+	// the refusals that came first say nothing of ALPN
+	before := logged()
+	for name, c := range map[string]struct {
+		peer string
+		edit func(*http.Request)
+	}{
+		"a trusted proxy": {peer: proxyPeer, edit: noALPN},
+		"no TLS":          {peer: homePeer, edit: func(r *http.Request) { r.TLS = nil }},
+		"a public peer":   {peer: "203.0.113.5:40000", edit: noALPN},
+	} {
+		if rec := h.exchange(token, c.peer, homeURL, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if logged() != before {
+		t.Errorf("a refusal that is not the ALPN's names it: %v", h.log.Since(mark, nil))
+	}
+	// the token was used up by none; h2, http/1.1 and the discard pass
+	for _, proto := range []string{"h2", "http/1.1"} {
+		made := taken(t, h.exchange(h.token(t, signedIn(t, h.st, "anna")), homePeer, homeURL,
+			func(r *http.Request) { r.TLS.NegotiatedProtocol = proto }))
+		if made == "" {
+			t.Errorf("%s: no session", proto)
+		}
+	}
+	if rec := h.exchange(token, homePeer, discardURL, func(r *http.Request) { r.TLS.NegotiatedProtocol = "http/1.1" }); rec.Code != 204 {
+		t.Errorf("discard with http/1.1: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
+		t.Errorf("the token, discarded, then exchanged: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

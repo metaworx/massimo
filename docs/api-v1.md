@@ -1254,7 +1254,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
 | `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
 | `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
-| `handover_not_home` | 403 | – | a handover token is exchanged at the box's home address alone, directly, not through a proxy ("A session taken to the home address") |
+| `handover_not_home` | 403 | – | a handover token is exchanged from the home network only, straight to the box, with no proxy between ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -2219,7 +2219,11 @@ The exchange is taken at home alone; anything else is `403`
   as a browser's is; it sends none for an IP address;
 - it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
   `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
-- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
+- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`;
+- its TLS handshake offered an ALPN protocol, which the box negotiated
+  (`h2` or `http/1.1`); a handshake with none is refused,
+  and the box logs `api: handover refused, no ALPN in the TLS handshake`
+  with the peer's address.
 
 The rule's width: every address of the network of an interface that is up
 and no tunnel counts, so a box with a wide public IPv6 prefix on such an
@@ -2238,6 +2242,15 @@ is not told apart from a browser at home,
 and nor is a container's port publishing that rewrites the source address;
 so is a proxy that ends TLS and sends no `X-Forwarded-For`,
 unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
+The ALPN test is a net for such a proxy, no proof:
+it catches one whose TLS greeting offers no ALPN (nginx and Apache at their
+defaults, from memory and not run here), and a browser that offers none;
+it does not catch a proxy that offers ALPN (Caddy, Traefik, Envoy, Go)
+or a TCP forwarder, which pass.
+"Refused" proves no proxy, and "not refused" no browser.
+Browsers are expected to offer `h2` and `http/1.1`;
+that is not yet verified in Chrome, Firefox and Safari.
+The discard route has the same test.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
