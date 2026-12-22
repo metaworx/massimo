@@ -5,9 +5,11 @@
 // massimo binary includes into internal/credits/credits.json, which the
 // binary embeds (internal/credits): Massimo itself, Go's runtime and
 // standard library, the Go modules that go list -deps finds for
-// ./cmd/massimo on every platform the Makefile's cross builds, each
-// directory of third_party/ and each file of internal/server/ui/vendor/,
-// each with every licence file it has. Go's entry and the modules' carry
+// ./cmd/massimo on every platform the Makefile's cross builds and for the
+// core, ./app/core, on every platform the Makefile binds it for (the apps
+// carry it), each directory of third_party/ and each file of
+// internal/server/ui/vendor/, each with every licence file it has. Go's
+// entry and the modules' carry
 // no version: the binary fills in those it was built with, so that a
 // module's update needs no new list unless it adds or removes a module,
 // a module it requires in turn too, or changes a licence's text. go list

@@ -41,8 +41,17 @@ In this order, each with every licence file it has (`LICENSE*`, `LICENCE*`,
 
 The modules are those `go list -deps ./cmd/massimo` finds,
 without cgo, for each platform the Makefile's `cross` builds,
-their union by path (`TestTargetsAreTheMakefiles` holds the two to each other,
-and fails on a line with `$(CROSS)` it does not read).
+and those of the core the apps carry (AP MobileApp, `docs/app.md`, "The core"):
+`go list -deps ./app/core` with cgo for Android and for iOS,
+the platforms the Makefile's `app-core-android` and `app-core-ios` bind it for,
+with the package of gomobile's that its binding links
+(`golang.org/x/mobile/bind/java` and `bind/objc`),
+which makes `golang.org/x/mobile` an entry the `massimo` binary does not link.
+All are joined by path
+(`TestTargetsAreTheMakefiles` holds the first to the Makefile,
+and fails on a line with `$(CROSS)` it does not read;
+`TestCoreTargetsAreTheMakefiles` the others,
+and fails on a bind for a system it does not know).
 go list reads the modules from the module cache,
 and downloads one missing there where `GOPROXY` allows;
 with `GOPROXY=off` a module that only darwin or windows links,

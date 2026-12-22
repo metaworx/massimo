@@ -2502,24 +2502,30 @@ and the modification time of an `ar` member inside the Mach-O
 differs by two bytes between builds;
 Block 9 has to give both a fixed time.
 
-Two costs of the build, for Block 7, which ships the `.aar` in the APK, to settle:
+The credits of the core are the server's, with the versions the link hands over.
+With the build information blanked,
+`debug.ReadBuildInfo()` reports none inside the core,
+and the credits page (`internal/credits/credits.go` reads it)
+would show no module versions.
+So both binds pass `-X=go.metaworx.ch/massimo/internal/credits.coreModules=`
+and the modules the core links, as `path@version` pairs separated by commas,
+which `go list -deps` finds for `app/core` and for the package of gomobile's
+that the binding imports (`bind/java` for Android, `bind/objc` for iOS):
+a module that `go.mod`'s replace gives a release of another module has the replacement's version,
+and one it gives a directory (`third_party/bytemare-ksf/`, `third_party/rsc-qr/`)
+the version `go.mod` requires, as a binary's own build information says them.
+No path is in them, so the `.aar` is the same bytes at any path with them too.
+`golang.org/x/mobile` (BSD-3-Clause), whose packages the binding links into the library,
+has its entry in `internal/credits/credits.json`:
+`tools/credits` walks the core on the platforms the Makefile binds it for
+beside `./cmd/massimo` on those it builds,
+and the `massimo` binary, which does not link the module, shows it with no version.
 
-- **The credits.**
-  `-X=runtime.modinfo=` blanks the build information,
-  so inside the core `debug.ReadBuildInfo()` reports none
-  and the server's credits page (`internal/credits/credits.go` reads it)
-  shows no module versions.
-  And `internal/credits/credits.json` does not list `golang.org/x/mobile`
-  (BSD-3-Clause), whose packages are linked into the `.aar`:
-  `tools/credits` walks only `./cmd/massimo`'s dependencies
-  on the platforms the Makefile's cross builds,
-  and Android and iOS are not among them.
-  A way back to the versions without paths
-  is a `-X` of a credits variable, set from `go list -m`.
-- **The NDK.**
-  CI builds with the NDK of the runner image, which changes with the image,
-  where `app/README.md` names NDK 27.2 for a build at hand:
-  to reproduce a tag's `.aar` elsewhere needs the same NDK.
+One cost of the build is left, to settle with the release of the app:
+**the NDK.**
+CI builds with the NDK of the runner image, which changes with the image,
+where `app/README.md` names NDK 27.2 for a build at hand:
+to reproduce a tag's `.aar` elsewhere needs the same NDK.
 
 ## The server on the phone
 
@@ -2662,11 +2668,6 @@ of `lan`, of the app's being in front or of the service.
 - **No `ca_fingerprint` and no `link`** in the status.
   Another phone adds this one by the address of the server's own page,
   as it adds any server, and the app's link (`appLink`) is the way for its CA.
-- **The credits are not settled.**
-  `golang.org/x/mobile` is not in `internal/credits/credits.json`,
-  and `-X=runtime.modinfo=` blanks the module versions in the core
-  ("The core", above): both are the server's credits and the Makefile's,
-  which Block 7 leaves as they are.
 - **The Play Console** has to declare the foreground service type
   `connectedDevice` for a release there; F-Droid needs nothing.
 - **Phone makers** that kill a foreground service in the background
