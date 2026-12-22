@@ -420,8 +420,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     `permanent`, whose text says that the server then asks for a first owner
     as a server on the LAN does, speaks TLS with this phone's own certificate
     authority and is added on another phone by its link, which the server's
-    own page gives (`appLink`: its entry in the list, its settings, Info);
-    the status has no `ca_fingerprint` and no `link` for it;
+    own page gives (`appLink`: its entry in the list, its settings, Info, once
+    the app holds a session there); the status has no `ca_fingerprint` and no
+    `link` for it;
   - the notice that the Cube takes one connection at a time, which the phone
     holds while the server runs, and, under `foreground` and `permanent`, that
     every app on the phone can reach the server at `127.0.0.1`, that until it
@@ -938,8 +939,9 @@ and the event `core`'s `status`:
 | `battery` | the app is exempt from battery optimisation |
 
 The status has no `ca_fingerprint` and no `link`: another phone adds this
-server by its address, as it adds any server, and the link that carries its
-certificate authority comes from the server's own page (`appLink`).
+server by its link, which comes from the server's own page (`appLink`),
+or by the search or an address, as it adds any server ("The server on the phone",
+Limits).
 `address` and `url` are `""` unless the core runs. The adapter gives every
 field, always; the page still treats a field it does not find as unknown, not
 as `false`, so that `notifications` and `battery` give a hint where they are
@@ -2479,9 +2481,10 @@ The core is the Massimo server as a library, the Go package `app/core`
 what `massimo serve` runs, started and stopped by a few calls,
 so that an app can carry it.
 The page does not call it; the shell does, and the page asks the shell
-(`core.start()`, `core.stop()` and `core.status()`, above, Block 7).
+(`core.status()`, `core.setMode()`, `core.setLan()`
+and `core.setBoot()`, above).
 This is the core's own API and how it is built;
-what the app does with it comes with Block 7.
+what the app does with it is in "The server on the phone", below.
 
 ```text
 Start(dataDir, listen, optionsJSON string) error
@@ -2497,7 +2500,7 @@ SetEvents(Events)
   The loopback is the phone's, not the app's:
   every app on the same phone can reach the port,
   so a store that has no owner yet can be claimed by any of them,
-  and Block 7's `CoreService` has to treat the port so.
+  and the adapter treats the port so ("The server on the phone", Limits).
   There is one server at a time: a second `Start` is an error.
   `Stop` returns once the server has stopped and the store is closed,
   or with an error after 30 seconds,
@@ -2618,7 +2621,7 @@ never in the core's store:
 | --- | --- | --- |
 | `off` (the default) | never; its library is not even loaded | none |
 | `foreground` ("While the app is open") | while the app is in front: it starts when the app comes in front and stops when it leaves | none |
-| `permanent` ("Always") | all the time | `CoreService`, a foreground service |
+| `permanent` ("Always, in the background") | all the time | `CoreService`, a foreground service |
 
 - **`foreground`** is `ProcessLifecycleOwner`'s STARTED:
   the core goes with the app's being in front,
@@ -2629,13 +2632,14 @@ never in the core's store:
   which Android keeps while the phone runs,
   then the core.
   The app being in front changes nothing.
-- **`lan`**, "Other devices", counts in both modes that run the core.
+- **`lan`**, "Other devices may connect",
+  counts in both modes that run the core.
   Off, the core listens on `127.0.0.1:8099` and the page of the app is its only user,
   on: on every address, port 8099,
   announced on the LAN under the phone's model name (`Build.MODEL`),
   with the TLS the core's port speaks beyond the loopback.
   A change restarts a running core.
-- **`boot`**, "Start with the phone", counts in `permanent` alone:
+- **`boot`**, "Start when the phone starts", counts in `permanent` alone:
   a receiver for `BOOT_COMPLETED` starts the service,
   which starts the core, with no app opened.
   It starts nothing in another mode.
@@ -2692,8 +2696,10 @@ and the page learns the rest from the `core` event.
   and the backup and the device-transfer rules exclude every domain besides
   (`ManifestTest.kt`).
   A lost phone, an uninstalled app and "Clear storage" lose it with the rest,
-  and nothing restores it: the server on a new phone starts empty
-  and has to meet its Cubes anew.
+  and Android restores none of it: the server on a new phone starts empty
+  and has to meet its Cubes anew, unless the user took a backup of the server
+  in the server's own pages (Maintenance) and kept it elsewhere,
+  which the card says too; the app itself makes and restores none.
 - A store that has no owner is claimed by whoever opens it first.
   On the phone the first page that opens is the app's,
   and `auth.keep_open` (FirstOwner, D18-A) lets it in without a sign-in:
@@ -2739,9 +2745,37 @@ of `lan`, of the app's being in front or of the service.
   (AP ServerTrust, D26-A), the loopback too:
   the sign-in there is the password's, and the "Over plain HTTP" notices apply.
   A change to `Origins`, `ServerApi` or the probe would be ServerTrust's.
-- **No `ca_fingerprint` and no `link`** in the status.
-  Another phone adds this one by the address of the server's own page,
-  as it adds any server, and the app's link (`appLink`) is the way for its CA.
+- **How another phone adds this server.**
+  The status has no `ca_fingerprint` and no `link`:
+  the page asks the server for its link as it does of any server (`appLink`,
+  `GET /api/v1/app-link`, with the session the app holds),
+  and the card says that the link is where another phone starts.
+  By the code as it reads, the call works at the phone's own entry,
+  `http://127.0.0.1:8099/`:
+  the bridge lets a plain address in the private ranges,
+  the loopback included, through (`Bridge.kt`, `proofAt`),
+  `ServerApi` refuses a plain address only to a server that has a CA,
+  which this entry has none of (`exchange`), the server answers a caller on
+  the loopback in plain HTTP (`plain.go`, `plainAllowed`),
+  and the entry's Info, "Add to the Android app",
+  is drawn where the app holds a session there,
+  so once the first owner has signed in.
+  With `lan` off the server listens on the loopback alone and names no address
+  another phone could reach, so the answer has no link,
+  and Info says so in the words of a box.
+  With `lan` on the link holds the node, the key of the server's CA and the
+  addresses the server finds:
+  its announced name, `massimo-<id>.local`, at port 8099,
+  and those of the phone's interfaces, which Android may not let the core read;
+  that is not known from here.
+  None of it has been tried on a phone.
+  Without the link another phone finds the server by its search ("On this network"),
+  which the announcement of `lan` serves,
+  or by its address typed in the Add card,
+  `https://` and the phone's address at port 8099;
+  both go through the app's own
+  check of the certificate and ask the user to trust it,
+  where the link names the CA and asks for nothing of the kind.
 - **The Play Console** has to declare the foreground service type
   `connectedDevice` for a release there; F-Droid needs nothing.
 - **Phone makers** that kill a foreground service in the background
@@ -2754,12 +2788,9 @@ of `lan`, of the app's being in front or of the service.
 else `src/noCore/`, whose `CoreLib.factory` is `null`,
 so that the bridge has no `core` object and no class of `core.*` is linked.
 The manifest is the same either way.
-Lint's `Aligned16KB` refuses a native library with 4 KB pages
-in an app that targets Android 15 and later,
-so `make app-core-android` binds the `.aar` with
-`-extldflags=-Wl,-z,max-page-size=16384` among gomobile's `-ldflags`
-("The core", above):
-without it `lintFossDebug` fails with the core built in.
+The `.aar` is linked with 16 KB pages ("The core", above),
+which lint's `Aligned16KB` asks of an app that targets Android 15 and later:
+one linked with 4 KB pages fails `lintFossDebug` with the core built in.
 Where the core is built in, an APK carries the library for the four ABIs;
 `app/README.md` has the sizes.
 The JVM tests (`CoreRuleTest`, `BootTest`, `CoreSettingsTest`, `KeepOpenTest`,

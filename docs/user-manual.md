@@ -267,7 +267,9 @@ It then asks for a first owner as a server on the LAN does,
 and speaks TLS with this phone's own certificate authority:
 another phone adds it by its link,
 which is under **Info** in the settings of this phone's entry in the list
-(**Add to the Android app**).
+(**Add to the Android app**), once you have signed in to the server there.
+Another phone's app can also find the server in its list under **On this network**,
+or take its address in the Add form, and then asks to trust the certificate.
 
 What to know:
 
