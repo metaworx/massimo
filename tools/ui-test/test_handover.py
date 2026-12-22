@@ -279,6 +279,15 @@ def refused_with(page, code):
     return seen
 
 
+def card_dismissed(page):
+    """Waits until the page has met the card's closing: the dialog's close
+    event comes a frame after its close, and until the page hears it the
+    sign-in stands as asked (login.js, askLogin returns the promise of the
+    one running), so that a read refused before then opens no card. The
+    dismissal takes the class signed-out off the body."""
+    assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page met the card's closing"
+
+
 def asked_again(page):
     """A read of who is in, which is refused and so opens the sign-in; its
     refusal is the page's to meet, not the test's."""
@@ -310,6 +319,7 @@ def test_a_moved_session_says_so_once(new_context, case, watch, guard):
     # said once: the card dismissed and opened anew, by a plain 401, says nothing
     page.evaluate("document.getElementById('login-dialog').close()")
     page.locator("#login-dialog[open]").wait_for(state="hidden")
+    card_dismissed(page)
     page.unroute(ME)
     refused_with(page, "token_wrong")
     asked_again(page)
@@ -374,6 +384,7 @@ def test_a_moved_session_says_so_by_every_request(new_context, case, watch, guar
     # said once: a card dismissed and opened again says nothing
     page.evaluate("document.getElementById('login-dialog').close()")
     page.locator("#login-dialog[open]").wait_for(state="hidden")
+    card_dismissed(page)
     page.unroute(pattern)
     refused_with(page, "token_wrong")
     asked_again(page)
