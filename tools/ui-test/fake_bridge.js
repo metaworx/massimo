@@ -75,7 +75,10 @@
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
-//            test sees the page while a change is sent. status() answers the state as
+//            test sees the page while a change is sent; answerCore(status) answers
+//            with that status instead of the state as it stands, as the adapter's
+//            answer is the state of the moment it was taken, which an event posted
+//            since may have left behind. status() answers the state as
 //            it was when it was asked, and window.__fakeBridge.coreAnswered counts its
 //            answers. The fake's default
 //            contract stays 12 (below); a bridge with core has it whatever the
@@ -877,7 +880,7 @@
       apply();
       if (!cfg.holdCore) return later(st, 20);
       return new Promise((resolve) => {
-        rec.answerCore = () => resolve(copy(st));
+        rec.answerCore = (status) => resolve(copy(status || st));
       });
     };
     window.massimo.core = {

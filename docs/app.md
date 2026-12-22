@@ -452,6 +452,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   change meanwhile is drawn back and sends nothing, and a call that fails says
   so in the toast, in the adapter's words, the card showing the state as it
   was.
+  The answer is drawn only if no event and no reading drew the card since the
+  call was made: the adapter takes the answer's status on its own thread and
+  posts it later, and the event it posts as the core moves may come first, so
+  that an answer of "starting" would otherwise stand over a "running" that
+  came before it; the card then shows the event's state.
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
