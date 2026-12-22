@@ -1,4 +1,4 @@
-# AP ServerTrust v1.5: One key, one CA
+# AP ServerTrust v1.6: One key, one CA
 
 ## TL;DR
 
@@ -15,7 +15,10 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 - at home: the public URL, dialled at the LAN by a proxy in the app;
   a browser takes its session (moved, D52-A)
 - first contact: also a link; a stolen key: a command, apps follow
-- built: Blocks 1 to 10, 12 to 15; 11 moved to AP AppPages; next 16, 17
+- own password change: ends the other sessions and API keys on request
+  (`end_others`), a box ticked in My profile (D70-A)
+- built: Blocks 1 to 10, 12 to 18; 11 moved to AP AppPages; 16, 17 merged;
+  18 in its pull request
 - retirement waits: the owner's word, the release, his phone checks
 
 ### Blocks
@@ -38,6 +41,7 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 15. The review of the whole design: fixes
 16. The review's small answers
 17. `session_moved`: a session ended by a handover says so
+18. A password change that ends the other sessions and API keys
 
 ## Discussion
 
@@ -57,7 +61,7 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13 to 2026-12-22; the next is D70.
+The owner's, on 2026-12-13 to 2026-12-22; the next is D71.
 D54 is open and D56 withdrawn (below).
 
 Taken:
@@ -502,6 +506,22 @@ Taken:
   Not taken: A, keep the link's `ca` and refuse a learned key whose hash
   differs; B, as A, and on a match save the link's other addresses beside the
   public one, with no box way.
+- **D70-A.**
+  A user's own password change can end the user's other sessions and API keys,
+  as the second factor's setup already can (D23-A, `end_others`):
+  `PUT /api/v1/users/{name}` takes `end_others` on the user's own new password
+  or record alone and is `400` on any other request;
+  My profile's Change password has a box for it, ticked by default;
+  and the words of `session_moved` (Block 17) say to tick it.
+  The owner's "Yes, D70-A" of 2026-12-22.
+  Why: the words of `session_moved` tell a user whose session was taken over at
+  the home address to revoke the other sessions and change the password,
+  and a password change ended no session.
+  Built in Block 18.
+  Not taken: B, sessions only, without API keys: an integration or a script run
+  under the user's name would survive the change;
+  C, leave as it is: the words would send the user to a change that ends
+  nothing.
 
 The other letters of D40 were weighed and are not taken, by the owner's wish;
 none is reused:
@@ -2302,6 +2322,51 @@ The owner ranks them; none is decided here.
 - The handover dialog says "no longer works" where the plan says the token is
   used.
 
+### As built: Block 18
+
+Where the code differed from what the block's first brief assumed:
+
+- **A caller who may not set the password is `403` before `400`.**
+  `targetUser` refuses a principal that may neither manage the user nor set its
+  password before `putUser` reads the body, so `end_others` on another user's
+  password is `400` for whoever may reach that user (an owner, a holder of
+  `passwords` that outranks it) and the usual `403` for anyone else.
+  Neither writes anything.
+- **`end_others` on one's own password removed is `400`.**
+  An empty `password` removes the password, which is no new one;
+  the test is `password` not empty or a `record`, not `setsPassword`.
+- **An API key keeps itself.**
+  The second factor's setup keeps `p.token.ID`, whatever its kind
+  (`confirmSecondFactor`); the block copies it:
+  a key that changes its own user's password ends the sessions and the other
+  keys and stays.
+- **The registration endpoints store nothing.**
+  `opaque_api.go` answers the first half of a registration and stores no
+  password (`mayRegister` only judges who may ask); the record is stored by the
+  `PUT`, so the OPAQUE path is the `PUT`'s `record`, and there was nothing to add
+  there.
+- **The second factor's tests had no seam for a failed ending.**
+  `factorStored`'s `end_failed` had no test.
+  The block adds an unexported test hook, `Options.ownPasswordStored`, as
+  `keyOnlyChecked` is one, called between the stored password and the ending;
+  the test revokes the calling token there, so that the store knows no token to
+  keep and ends nothing.
+  `factorStored` now calls the shared `endOthers`; its answers are unchanged and
+  its tests passed unchanged.
+- **The page's six languages are de, en, fr, it, nl, pl.**
+  Not es or pt.
+- **The users list's own panel has no box.**
+  One's own user panel under System settings → Users also changes one's own
+  password (`saveUser`), by the same `PUT`;
+  the block adds the box to My profile alone, where the `session_moved` words
+  send the user, and says so in `docs/ui.md`.
+  The server's field is open to that panel too, should it be wanted.
+- **The Android app** has no password change of its own and sends no `PUT` to a
+  user: no change there.
+- **Not run:** the page in a real browser by hand, the app's WebView, and a
+  second node.
+  The UI test ran in Chromium at 390 and 1100 pixels, English and German.
+
 ## Implementation Plan
 
 From v1.1 on a session of its own runs the blocks,
@@ -2325,8 +2390,11 @@ its NOTEs, its revisions and its retirement.
   this plan's design, check value and attacker's review stay as recorded
   (D4-B, D16-A), and the plan no longer waits for it.
 - Block 15, the review of the whole design's fixes, is merged (#849, #852).
-- Block 16, the review's small answers, and Block 17, `session_moved`, are not
-  built; each is a pull request into `main`.
+- Block 16, the review's small answers (#857), and Block 17, `session_moved`
+  (#858), are merged.
+- Block 18, the password change that ends the other sessions and API keys
+  (D70-A), is built in a pull request of its own into `main`, after the second
+  Opus review that plays the attacker (D16-A).
 - Open for the owner: D54 and the ranking of the eight findings of his tests;
   N2, N3 and the app host's steps are open points too.
   The findings still open are in "As built: Blocks 1 to 10 and 12 to 15";
@@ -2342,7 +2410,7 @@ The owner merges; CI is watched with `gh run watch`.
 The review process (D16-A):
 
 - Each revision of this plan was reviewed by an Opus sub-agent before its gate.
-- Blocks 2, 4, 6, 7, 8, 10, 12, 13, 14 and 17, and Block 16's refusal, get a
+- Blocks 2, 4, 6, 7, 8, 10, 12, 13, 14, 17 and 18, and Block 16's refusal, get a
   second Opus review that plays
   the attacker, against the three attackers of the analysis' section 1, and,
   for Blocks 2 and 12,
@@ -2373,14 +2441,15 @@ Order, the owner's, as it went:
 Block 10's app side and Block 13's first step, then Block 12, then the rest of
 Block 13, then Block 9, Block 14 after Block 13, the review of the whole,
 Block 15.
-Blocks 16 and 17 follow Block 15 and need nothing of each other.
+Blocks 16 and 17 follow Block 15 and need nothing of each other;
+Block 18 follows Block 17, whose words it changes.
 Every block starts from `origin/main`.
 
 Block 2 may land alone.
 Blocks 4 to 10, 12 and 13 land in one release (D41-A, as the owner took it),
 and Block 15 is on `main` for 0.19 with them.
-Blocks 16 and 17 go into 0.19 if they are merged before the cut, else into the
-next release; they do not hold the cut.
+Blocks 16, 17 and 18 go into 0.19 if they are merged before the cut, else into
+the next release; they do not hold the cut.
 Block 14 is not tied to the release (D52-A).
 Block 11 is no longer this plan's.
 A release with plain HTTP off and without the app's pin on the CA would
@@ -3289,7 +3358,7 @@ Findings 7 to 12 are notes, and the owner's answers to them are Blocks 16 and
 ### Block 16: The review's small answers
 
 D59-A, D60-A, D61-B, D62-A, D65-A, D66-A, D67-A, D68-A.
-Not built.
+Merged: #857.
 One pull request into `main`, one commit for each change (D60-A and D61-B
 are one commit, both being the handover's refusal; D65-A has none, its row is
 in the TESTS document),
@@ -3385,7 +3454,7 @@ discard route and a request whose `r.TLS` is nil.
 ### Block 17: `session_moved`: a session ended by a handover says so
 
 D63-A, D52-A.
-Not built.
+Merged: #858.
 A pull request of its own into `main`, after Block 14's code (merged) and
 independent of Block 16.
 Read first: `internal/store/handover.go` (`ExchangeHandover`, `SetHandover`),
@@ -3410,7 +3479,8 @@ does on a 401), `ServerApiBoundTest.kt` and the app's other readers of a 401.
   in place of `token_wrong`, counting nothing against the address, as
   `errEndedToken` does; it says nothing of who moved the session.
 - **The page** says once that this session was moved to the home address, and
-  that the user should change the password if they did not do it, and then
+  that the user should change the password if they did not do it
+  (since Block 18, with the box "End my other sessions and API keys" ticked), and then
   shows the sign-in card.
   The code, its six strings, `docs/api-v1.md` and the OpenAPI file.
 - **What the block verifies first,** before it writes a line:
@@ -3434,6 +3504,95 @@ the exchange marks the old row and a later request with its token answers
 token still answers `token_wrong`; the page shows its text once, in the six
 languages, and the sign-in card after it; a restore or a new key leaves no
 mark that reads as live; the readers named above are covered.
+
+### Block 18: A password change that ends the other sessions and API keys
+
+D70-A, D23-A (`end_others` of the second factor), D63-A (the words it changes).
+Built, in a pull request of its own into `main`, after Block 17 (merged, #858).
+Read first: `internal/server/users_api.go` (`putUser`, `userRequest`,
+`targetUser`), `internal/server/second_api.go` (`factorStored`,
+`confirmSecondFactor`), `internal/store/tokens.go` (`RevokeOtherTokens`),
+`internal/server/opaque_api.go` (`mayRegister`),
+`internal/server/ui/src/profile/Profile.tsx` and `send.ts`,
+`internal/server/ui/i18n/<lang>.json`, `docs/api-v1.md` ("Users"),
+`docs/api-v1-openapi.yaml`, `docs/ui.md` ("My profile").
+
+- **The rule.**
+  `PUT /api/v1/users/{name}` takes `"end_others": true` on the user's own new
+  `password` or `record` (`a.self` and a password that is not empty, or a
+  record), and nowhere else:
+  another user's password, one's own password removed, a request that sets
+  none, and `POST /api/v1/users` answer `400` with a plain message, before
+  anything of the request is written, never ignored.
+  `false` and an absent field end nothing.
+- **When, and what stays.**
+  After the new password is stored and the proofs the change asks for (the
+  current password, the code, the ask) have passed:
+  `RevokeOtherTokens(ctx, userID, keep)` with `keep` the calling token,
+  a session or an API key, as the second factor's setup keeps it
+  (a session made from a key keeps the key, the settings file's key stays, the
+  keys the ended ones made end with them); the ended sessions forget their
+  marks (`forgetMarks`).
+  The code shared with `factorStored` is one function, `endOthers`.
+- **The answer and the log.**
+  The user's view with `ended` (the ids, `[]` for none) or `end_failed` true,
+  as the second factor's answer has them.
+  A failed ending is `end_failed` with status 200: the password stays stored,
+  and the user revokes the others in the list.
+  One info line, `own password set, other sessions and keys ended`, with the
+  user, the count and the address, never a token;
+  a failure is the same error line the second factor's has.
+- **The paths.**
+  The plain `password` and the OPAQUE `record` are one route, `PUT`;
+  the registration endpoints of `opaque_api.go` store nothing (the record goes
+  with the `PUT`), so there is nothing to add to them.
+  The second factor's code beside `current_password` is checked before any
+  write, so a refused change ends nothing.
+  Not handled: the password step of a sign-in by a one-time code
+  (`POST /api/v1/login/second`), where no session of the user exists to keep;
+  the asks (`asks.go`) are unchanged.
+- **The page.**
+  Change password has a switch, **End my other sessions and API keys**, on at
+  every opening, and a line saying that the other devices are signed out and
+  that the API keys stop working; it sends `end_others` and, taken, reads the
+  sessions and keys again; where the server says `end_failed` the message says
+  the password is changed and the others are to be revoked in the list.
+  **Set a password** has no switch.
+  Six languages: `me.endOthers`, `me.endOthersHint`, `me.passwordEndFailed`.
+  The `err.session_moved` words (six languages) and the server's English text of
+  `session_moved` now tell the user to change the password in My profile and
+  tick the box.
+- **The app.**
+  The Android app has no password change of its own and sends no
+  `PUT /api/v1/users/{name}`: it shows the page.
+  Nothing changes there.
+- **The documents:** `docs/api-v1.md`, `docs/api-v1-openapi.yaml` (and
+  `internal/server/ui/src/api.d.ts` by `make api-types`), `docs/ui.md`,
+  `docs/store.md`, a CHANGELOG fragment, and the fragment of Block 17's words.
+
+The block changes a path that ends sessions, and asks for the user's own
+password, so it gets the second Opus review that plays the attacker (D16-A):
+a bearer who holds one session and no password (the change asks it),
+a stolen session that ends the owner's others, an API key used directly,
+`end_others` on another user's password, and a failed ending.
+
+**Verification:**
+the Go tests (`internal/server/users_endothers_test.go`): an own change with
+`end_others` ends the other session and key and keeps the calling session;
+without it, and with it false, nothing ends; `end_others` on another user's
+password, on a request that sets none, on one's own password removed and on
+`POST` is `400` with nothing written; a call by an API key keeps that key;
+a failed ending (the store's seam `ownPasswordStored`, which revokes the calling
+token between the two steps) leaves the password stored and answers
+`end_failed`; a user with a second factor is refused without the code and ends
+the others with it; the OPAQUE record takes it; the log line is one, at info,
+with no secret;
+the UI test (`tools/ui-test/test_password_date.py`): the switch is on at every
+opening, its line names the API keys, saved on the change carries
+`end_others` and the other session and key end while the page's stays, saved off
+it carries none;
+the six languages' keys (`TestUITranslations`), `make ui-check`, the OpenAPI
+file and its types (`go test ./tools/apitypes`).
 
 ### The review of the whole
 
@@ -3466,7 +3625,7 @@ Block 11 gets the attacker's review of its own, as AP AppPages' Block 31.
 ### Before the retirement
 
 The plan retires only on the owner's word, and not before a build of `main`
-that carries Blocks 4 to 10, 12 to 15 and 16 and 17 where they are merged (an
+that carries Blocks 4 to 10, 12 to 15 and 16 to 18 where they are merged (an
 alpha or a CI build) has passed the owner's phone checks of D57-B and D69-C.
 The shared rule retires a plan before its release is cut, so the retirement
 may come before the cut with those builds' checks; the gate that offers it
@@ -3496,7 +3655,11 @@ before the retirement is offered (fix, carry to another plan, or drop):
   host and HTTPS enforced, the SHA-256 fingerprint of Play's app signing key,
   the F-Droid key, and running the host repository's publish workflow
   (the host's files are built; the workflow was not run).
-- **Blocks 16 and 17**, built and merged, or dropped by the owner.
+- **Blocks 16 and 17**, merged (#857, #858); **Block 18** is built and joins
+  them: merged before the cut or not holding it, or dropped by the owner.
+- **The owner's check of Block 18:** the page with a second session open;
+  Change password with the box ticked signs the other session out and an API key
+  stops working, unticked it does not, the app's WebView included.
 - **The owner's phone checks:** of D57-B and D69-C (the protocol's rows B12 to
   B16) and of Block 16's D65-A (B17), and, as v1.4 listed them, of Blocks 7,
   10 and 12, of which this revision records none as done.
@@ -3518,7 +3681,8 @@ before the retirement is offered (fix, carry to another plan, or drop):
 - Revision v1.2: `chore(aps): +ServerTrust v1.2`, committed
 - Revision v1.3: `chore(aps): +ServerTrust v1.3`, committed
 - Revision v1.4: `chore(aps): +ServerTrust v1.4`, committed
-- This revision: `chore(aps): +ServerTrust v1.5`
+- Revision v1.5: `chore(aps): +ServerTrust v1.5`, committed
+- This revision: `docs(plan/servertrust): AP ServerTrust v1.6, Block 18 and D70-A`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -3548,7 +3712,8 @@ before the retirement is offered (fix, carry to another plan, or drop):
   statements and no certificate in /healthz`, merged (#849), and
   `feat(app/link): A link's CA hash confirms the key of its public address and
   pins it`, with its fixes, merged (#852)
-- Block 16, one commit for each change (D60-A and D61-B are one, D65-A none):
+- Block 16, merged (#857), one commit for each change (D60-A and D61-B are one,
+  D65-A none):
   - `docs(server/handover): The IPv6 home rule's width and its one-subnet limit
     are stated`
   - `fix(server/handover): The refusal says what the exchange checks, and a
@@ -3561,7 +3726,12 @@ before the retirement is offered (fix, carry to another plan, or drop):
     remove it`
   - `docs(app): The name limit protects nothing inside the app`
 - Block 17: `feat(server/handover): A session ended by a handover answers
-  session_moved, and the page says so`
+  session_moved, and the page says so`, merged (#858)
+- Block 18, two commits:
+  - `feat(server/users): An own password change ends the other sessions and API
+    keys on request`
+  - `feat(ui/profile): Change password has a box that ends the other sessions
+    and API keys`
 
 Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`;
 the review's: `merge(ServerTrust/review): <headline>`.
@@ -3696,3 +3866,13 @@ the review's: `merge(ServerTrust/review): <headline>`.
   LAN addresses",
   "NOTE ServerTrust v1.4: D53-A, no relay, and Block 9 as built" and
   "NOTE ServerTrust v1.4: Blocks 13 and 14, where they differ from the plan".
+- v1.6 (2026-12-22): by `PLAN++`, on the owner's "Yes, D70-A" of 2026-12-22.
+  D70-A recorded as taken (B and C not taken); the next decision is D71.
+  New: Block 18, a user's own password change that ends the user's other
+  sessions and API keys, built with this revision.
+  Recorded as merged: Block 16 (#857) and Block 17 (#858), whose "Not built"
+  lines and the TL;DR's built line are updated; Block 17's words are changed by
+  Block 18.
+  The block changes a path that ends sessions, so it gets the second Opus
+  review that plays the attacker (D16-A), and "Before the retirement" names it.
+  Nothing else is folded; no NOTE.
