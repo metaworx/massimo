@@ -1012,6 +1012,60 @@ def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case,
     assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
 
 
+def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
+    """A Sign out or a Save that fails says so on its section's line while
+    that section is the one shown, and in a toast that names the server
+    where the user switched to another tab meanwhile: the line of a tab
+    not shown is not written (AP AppPages v2.2, Block 32, D48-A)."""
+    page = failure_page(new_context, guard, watch, case, holdSignOut=True, signOutError="boom shown", holdSave=True, saveError="no room shown")
+    home = row(page, "Home")
+    home.locator(".server-cog").click()
+    panel = home.locator(".server-panel")
+    panel.wait_for()
+    login, connection = ".server-login .server-msg", ".server-connection .server-msg"
+
+    # the section stays shown: its line, no toast
+    open_section(panel, "login").locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3), "the sign-out is under way"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    line = panel.locator(login)
+    line.wait_for(state="visible")
+    assert "boom shown" in line.inner_text(), f"on the section's line: {line.inner_text()!r}"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and not in the toast"
+    page.evaluate(f"() => {{ document.querySelector({login!r}).textContent = ''; }}")
+
+    # Sign out started on Login, Connection shown meanwhile: the toast, and the hidden line stays empty
+    page.evaluate("() => { window.__fakeBridgeConfig.signOutError = 'boom hidden'; window.__keptLine = document.querySelector('.server-login .server-msg'); }")
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3)
+    open_section(panel, "connection")
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Home", error="boom hidden"), bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "the line of the tab not shown is not written"
+    assert panel.locator(connection).inner_text() == "", "nor is the one shown"
+    close_toast(page)
+
+    # a Save from Connection, Login shown meanwhile: the same
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 1", 3), "the save is under way"
+    open_section(panel, "login")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, page_text(page, "connect.saveFailedOf", name="Home", error="no room shown"), bad=True)
+    assert panel.locator(connection).inner_text() == "", "the line of Connection, not shown, is not written"
+    assert panel.locator(".server-section[data-section='login']").is_visible(), "the tab shown stays"
+    close_toast(page)
+
+    # and where Connection stays shown, its line says it
+    open_section(panel, "connection")
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerSave()")
+    line = panel.locator(connection)
+    line.wait_for(state="visible")
+    assert "no room shown" in line.inner_text(), f"on Connection's line: {line.inner_text()!r}"
+    assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and not in the toast"
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

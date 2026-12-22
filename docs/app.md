@@ -121,7 +121,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     a Save, Remove, Sign out or Turn off that fails says so on its section's
     line (Connection's for Save and Remove, Login's for Sign out and Turn off)
     while the panel it was started from stays open,
-    else in a toast naming the server;
+    else in a toast naming the server,
+    and so where that section is not the one shown,
+    the user having switched to another tab meanwhile;
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Turn off** where one is
