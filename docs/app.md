@@ -276,6 +276,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       CA signed, the fingerprint of the CA's key, with its copy icon, and,
       where the probe saw the CA, what it may sign for: its name limit, and
       what that leaves out;
+      the name limit describes the CA, not a limit the app keeps:
+      the app, where it pinned the CA, takes any certificate this CA's key
+      signed, whatever its name, since `CaTrust` and `PinningTrustManager`
+      check signature and dates and no name there (AP ServerTrust, D2-D),
+      so that the limit is for browsers and protects nothing inside the app;
       each fingerprint, also the old and the new one of a changed
       certificate and the pinned one, with a copy icon beside it that copies
       it with its colons;
