@@ -878,6 +878,9 @@ def test_connect_sign_out_works_leaves_a_later_message_on_the_line(new_context, 
     line_has(page, "boom save")
 
 
+BAD_URL = {"en": "An address is a URL", "de": "Eine Adresse ist eine URL"}
+
+
 def test_connect_sign_out_works_leaves_another_message_on_the_line(new_context, case, watch, guard):
     """A message the line was given outside a failure, Save's own check of
     a bad address, stays when a Sign out that failed before works (AP
@@ -889,11 +892,11 @@ def test_connect_sign_out_works_leaves_another_message_on_the_line(new_context, 
     line_has(page, "boom out")
     home.locator(".server-panel input[inputmode=url]").first.fill("not an address")
     home.locator(".server-panel button[type=submit]").click()
-    line_has(page, "An address is a URL")
+    line_has(page, BAD_URL[case.lang])
     config_is(page, signOutError=None)
     home.locator(".server-sign-out").click()
     wait_toast(page, "Home")
-    line_has(page, "An address is a URL")
+    line_has(page, BAD_URL[case.lang])
 
 
 def test_connect_failed_turn_off_line_goes_when_forget_all_works(new_context, case, watch, guard):
