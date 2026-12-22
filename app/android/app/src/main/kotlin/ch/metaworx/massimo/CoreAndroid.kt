@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -42,6 +43,21 @@ internal class CoreServiceAndroid(private val context: Context) : CoreServiceCon
     override fun stop() {
         context.stopService(Intent(context, CoreService::class.java))
     }
+}
+
+/**
+ * CoreOnPhone is where the app decides that it has the server on the phone: the build carries the core ([CoreLib]) and this phone can run
+ * it ([CoreRule.phoneCanRun]). Everything that depends on having it asks here and nowhere else: the controller ([MassimoApp.core], whose
+ * absence takes the card and the page's `core` object away, answers the calls `err_no_core` and makes the service stop at once), the
+ * observer of the app's being in front and the receivers of the phone's start and update. Where it is null the core's library is never
+ * loaded.
+ */
+internal object CoreOnPhone {
+    /** of is [carried], the build's host factory, where a phone with [is64Bit] and [sdkInt] can run the core, and null where it cannot. */
+    fun of(carried: (() -> CoreHost)?, is64Bit: Boolean, sdkInt: Int): (() -> CoreHost)? = carried?.takeIf { CoreRule.phoneCanRun(is64Bit, sdkInt) }
+
+    /** factory is the host factory of the core on this phone, or null where the app has no server on the phone. */
+    val factory: (() -> CoreHost)? by lazy { of(CoreLib.factory, Process.is64Bit(), Build.VERSION.SDK_INT) }
 }
 
 /** CoreFiles are where the app keeps what is the server's: the adapter's choices, and the core's own data. */
@@ -80,7 +96,7 @@ object Boot {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        Boot.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreLib.factory != null) { CoreServiceAndroid(app).start() }
+        Boot.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null) { CoreServiceAndroid(app).start() }
     }
 }
 
@@ -105,7 +121,7 @@ object Updated {
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        Updated.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreLib.factory != null) {
+        Updated.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null) {
             if (!CoreServiceAndroid(app).start()) Log.w("Massimo", "core: Android would not start the service after the app's update")
         }
     }

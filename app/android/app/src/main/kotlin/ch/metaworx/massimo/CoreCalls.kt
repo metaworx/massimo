@@ -28,7 +28,7 @@ class CoreCalls(private val core: CoreController) {
 object BridgeScript {
     /**
      * build is [source], `res/raw/bridge.js`, called with the page's [kind] and whether the connect page's `core` is defined
-     * ([core]): the app has the server on the phone built in ([CoreLib]).
+     * ([core]): the app has the server on the phone ([CoreOnPhone]).
      */
     fun build(source: String, kind: String, core: Boolean): String = source + "(" + org.json.JSONObject.quote(kind) + ", " + core + ");"
 }

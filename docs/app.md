@@ -2832,8 +2832,25 @@ which lint's `Aligned16KB` asks of an app that targets Android 15 and later:
 one linked with 4 KB pages fails `lintFossDebug` with the core built in.
 Where the core is built in, an APK carries the library for the four ABIs;
 `app/README.md` has the sizes.
-The JVM tests (`CoreRuleTest`, `BootTest`, `CoreSettingsTest`, `KeepOpenTest`,
-`CoreControllerTest`, `CoreCallsTest`, `ManifestTest`)
+
+A phone whose process is 32-bit and whose Android is older than 11 has no server on the phone,
+whatever the build carries:
+the core's SQLite library makes the system calls `statx` and `clock_gettime64` at every start on 32-bit ARM and x86,
+and Android's seccomp policy for apps allows them from Android 11 only,
+so that on Android 8 to 10 the app would be ended by `SIGSYS` at the first start;
+64-bit ARM is fine on 8 to 15.
+`CoreRule.phoneCanRun` is that condition,
+and `CoreOnPhone` is the one place that decides whether the app has the core:
+where it does not, `MassimoApp.core` is `null`,
+so that the page gets no `core` object and shows no card,
+the controller is never made, the library is never loaded,
+the service ends at once if anything starts it,
+and neither the phone's start nor an update starts anything,
+whatever mode the file keeps.
+It is from a reading of the policy files and an strace of the 32-bit build under QEMU,
+and has not been seen on a phone.
+The JVM tests (`CoreRuleTest`, `CoreOnPhoneTest`, `BootTest`, `UpdatedTest`,
+`CoreSettingsTest`, `KeepOpenTest`, `CoreControllerTest`, `CoreCallsTest`, `ManifestTest`)
 need neither phone nor `.aar`:
 the core is a fake of `CoreHost`, and `KeepOpen` meets `FakeServer`.
 What no test here can see is the phone's:

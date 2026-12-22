@@ -53,11 +53,11 @@ class MassimoApp : Application() {
 
     /**
      * core is the server on the phone (AP MobileApp v2.0, Block 7), the process's: its service and the page's calls
-     * reach the one controller, which an activity made anew does not lose. Null where this build has no core
-     * ([CoreLib]); made at the first ask, which loads no library: the core's own is loaded at its first start alone.
+     * reach the one controller, which an activity made anew does not lose. Null where this build has no core, or the phone cannot run it
+     * ([CoreOnPhone]); made at the first ask, which loads no library: the core's own is loaded at its first start alone.
      */
     val core: CoreController? by lazy {
-        CoreLib.factory?.let { factory ->
+        CoreOnPhone.factory?.let { factory ->
             CoreController(
                 factory = factory,
                 store = CoreSettingsStore(CoreFiles.settings(this)),
@@ -97,7 +97,7 @@ class MassimoApp : Application() {
         runCatching { keeper.leaveForgotten(servers, logins) }
         // the app in front, by the process's lifecycle (STARTED, which it keeps for ~700 ms after the last activity stops,
         // the screen going off included): the core of the mode "While the app is open" follows it
-        if (CoreLib.factory != null) {
+        if (CoreOnPhone.factory != null) {
             ProcessLifecycleOwner.get().lifecycle.addObserver(
                 LifecycleEventObserver { _, event ->
                     when (event) {

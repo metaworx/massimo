@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import android.os.Build
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -90,6 +91,16 @@ object CoreRule {
     /** wantRunning says whether the core is to run: always in [CoreMode.PERMANENT], with the app in front in [CoreMode.FOREGROUND], never in [CoreMode.OFF]. */
     fun wantRunning(mode: CoreMode, appInForeground: Boolean): Boolean =
         mode == CoreMode.PERMANENT || (mode == CoreMode.FOREGROUND && appInForeground)
+
+    /**
+     * phoneCanRun says whether this phone can run the core at all: its process is 64-bit ([is64Bit]), or Android is 11 ([sdkInt] at
+     * `Build.VERSION_CODES.R`) or later. The core's SQLite library (`modernc.org/libc`) makes the system calls `statx` and
+     * `clock_gettime64` at every Start on 32-bit ARM and x86, which Android's seccomp policy for apps allows from Android 11 only:
+     * on Android 8 to 10 the app would be ended by SIGSYS at the first start. (From a reading of the policy files and an strace of
+     * the 32-bit build under QEMU, not seen on a phone; 64-bit ARM is fine on 8 to 15.) Where it cannot, the app has no server on the
+     * phone: no card, no `core` object, no controller, no library loaded ([CoreOnPhone]).
+     */
+    fun phoneCanRun(is64Bit: Boolean, sdkInt: Int): Boolean = is64Bit || sdkInt >= Build.VERSION_CODES.R
 
     /** wantService says whether the foreground service is to run: in [CoreMode.PERMANENT] alone. */
     fun wantService(mode: CoreMode): Boolean = mode == CoreMode.PERMANENT

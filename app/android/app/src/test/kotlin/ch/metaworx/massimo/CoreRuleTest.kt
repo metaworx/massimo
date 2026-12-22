@@ -46,6 +46,23 @@ class CoreRuleTest {
         for (row in table) assertEquals("$row", row[3], CoreRule.mayRun(row[0] as CoreMode, row[1] as Boolean, row[2] as Boolean))
     }
 
+    // The core's SQLite makes statx and clock_gettime64 at every Start on 32-bit ARM and x86, which Android's seccomp policy for apps
+    // allows from Android 11 only: a 64-bit process runs it on every Android, a 32-bit one from API 30.
+    @Test
+    fun thePhoneCanRunTheCoreIn64BitOrFromAndroid11() {
+        // 64-bit process, API level -> the phone can run the core
+        val table = listOf(
+            Triple(true, 26, true),
+            Triple(true, 30, true),
+            Triple(true, 36, true),
+            Triple(false, 26, false),
+            Triple(false, 29, false),
+            Triple(false, 30, true),
+            Triple(false, 36, true),
+        )
+        for ((is64Bit, sdkInt, can) in table) assertEquals("64-bit $is64Bit, API $sdkInt", can, CoreRule.phoneCanRun(is64Bit, sdkInt))
+    }
+
     @Test
     fun theServiceRunsInThePermanentModeAlone() {
         assertEquals(false, CoreRule.wantService(CoreMode.OFF))

@@ -49,7 +49,10 @@ abstract class LocalTest {
 
     @Before
     fun start() {
-        assumeTrue("this build has no server on the phone: app/android/core/core.aar was not there when it was made (make app-core-android)", Local.built)
+        assumeTrue(
+            "this app has no server on the phone here: app/android/core/core.aar was not there when it was made (make app-core-android), or the phone is 32-bit and below Android 11",
+            Local.built,
+        )
         Rig.quiet()
         // the app as installed anew: the mode off, and nothing that listens or runs
         assertEquals("the choices of the app installed anew", CoreSettings(), Local.kept())

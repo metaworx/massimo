@@ -62,11 +62,11 @@ object Local {
     /** app is the app's process object, which the tests share with the app. */
     val app: MassimoApp get() = Rig.app.applicationContext as MassimoApp
 
-    /** built reports whether this APK carries the core: `core.aar` was there when it was made. */
-    val built: Boolean get() = CoreLib.factory != null
+    /** built reports whether the app has the server on the phone here: this APK carries the core (`core.aar` was there when it was made) and the phone can run it. */
+    val built: Boolean get() = CoreOnPhone.factory != null
 
     /** controller is the app's one controller of the server on the phone. */
-    val controller: CoreController get() = app.core ?: throw AssertionError("this build has no core: app/android/core/core.aar was not there when it was made")
+    val controller: CoreController get() = app.core ?: throw AssertionError("this app has no core here: app/android/core/core.aar was not there when it was made, or the phone cannot run it")
 
     /** status is the controller's status, as the bridge's `core.status()` gives it. */
     fun status(): CoreStatus = controller.status()
