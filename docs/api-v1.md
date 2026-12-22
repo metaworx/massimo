@@ -8031,7 +8031,8 @@ System Info then says that SHA-1 is used all the same, for what and why
 else the zone's abbreviation, as on Windows.
 `clock_synced` says whether a time service, such as NTP,
 keeps that clock synchronised, as the Linux kernel reports it (`adjtimex`);
-it is absent on other systems, and where the system refuses to say,
+it is absent on other systems, on Android (the filter an app runs under ends
+a program that asks), and where the system refuses to say,
 as a container may.
 `fqdn` is the host's full name as `hostname -f` gives it, `/etc/hosts` first,
 `hostname` where there is none.

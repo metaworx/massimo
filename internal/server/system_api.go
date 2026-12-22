@@ -56,7 +56,7 @@ type systemView struct {
 	Now      time.Time `json:"now"`
 	TimeZone string    `json:"time_zone,omitempty"`
 	// ClockSynced says whether a time service keeps the clock, on Linux
-	// (clockSynced); absent where that is not known.
+	// but Android (clockSynced); absent where that is not known.
 	ClockSynced *bool `json:"clock_synced,omitempty"`
 	// FQDN is the host's full name, as hostname -f gives it (fullName).
 	FQDN string `json:"fqdn,omitempty"`
