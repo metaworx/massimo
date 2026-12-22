@@ -2639,7 +2639,8 @@ never in the core's store:
   The app being in front changes nothing.
 - **`lan`**, "Other devices may connect",
   counts in both modes that run the core.
-  Off, the core listens on `127.0.0.1:8099` and the page of the app is its only user,
+  Off, the core listens on `127.0.0.1:8099` alone: no other device reaches it,
+  but every app on the phone does (Limits);
   on: on every address, port 8099,
   announced on the LAN under the phone's model name (`Build.MODEL`),
   with the TLS the core's port speaks beyond the loopback.
