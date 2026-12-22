@@ -3369,7 +3369,7 @@
   "connect.coreNoBattery": "Android może zatrzymać serwer w tle, by oszczędzać baterię. Wyłącz tę aplikację z oszczędzania baterii w ustawieniach telefonu.",
   "connect.coreLan": "Inne urządzenia mogą się łączyć",
   "connect.coreLanHint": "Serwer prosi wtedy o pierwszego właściciela, jak serwer w sieci lokalnej. Mówi TLS z własnym urzędem certyfikacji tego telefonu; inny telefon dodaje go jego linkiem (wpis tego telefonu na liście, jego ustawienia, Informacje).",
-  "connect.coreLoopback": "Dopóki serwer nie ma właściciela, każda aplikacja na tym telefonie może go osiągnąć pod adresem 127.0.0.1 i z niego korzystać.",
+  "connect.coreLoopback": "Każda aplikacja na tym telefonie może połączyć się z serwerem pod adresem 127.0.0.1. Dopóki nie ma właściciela, każda z nich może go przejąć; potem chroni go tylko jego logowanie.",
   "connect.coreLost": "Dane serwera zostają na tym telefonie, a kopia zapasowa Androida ich nie obejmuje. Zgubiony telefon traci serwer, jego użytkowników i klucz, chyba że zrobisz jego kopię zapasową: zrób ją na stronach samego serwera, w Konserwacji, i trzymaj gdzie indziej.",
   "connect.coreStarting": "Uruchamianie…",
   "connect.coreStopped": "Nie działa.",

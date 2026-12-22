@@ -3250,7 +3250,7 @@
   "connect.coreNoBattery": "Android may stop the server in the background to save battery. Leave this app out of battery saving in the phone's settings.",
   "connect.coreLan": "Other devices may connect",
   "connect.coreLanHint": "The server then asks for a first owner, as a server on the LAN does. It speaks TLS with this phone's own certificate authority; another phone adds it by its link (this phone's entry in the list, its settings, Info).",
-  "connect.coreLoopback": "Until the server has an owner, any app on this phone can reach it at 127.0.0.1 and use it.",
+  "connect.coreLoopback": "Every app on this phone can reach the server at 127.0.0.1. Until it has an owner, any of them can claim it; after that, only its sign-in protects it.",
   "connect.coreLost": "The server's data stays on this phone, and Android's backup leaves it out. A lost phone loses the server, its users and its key, unless you took a backup of it: make one in the server's own pages, under Maintenance, and keep it elsewhere.",
   "connect.coreStarting": "Starting…",
   "connect.coreStopped": "Not running.",

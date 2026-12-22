@@ -3252,7 +3252,7 @@
   "connect.coreNoBattery": "Android peut arrêter le serveur en arrière-plan pour économiser la batterie. Laissez cette app hors de l'économie de batterie dans les réglages du téléphone.",
   "connect.coreLan": "D'autres appareils peuvent se connecter",
   "connect.coreLanHint": "Le serveur demande alors un premier propriétaire, comme un serveur sur le réseau local. Il parle TLS avec l'autorité de certification propre à ce téléphone ; un autre téléphone l'ajoute par son lien (l'entrée de ce téléphone dans la liste, ses réglages, Infos).",
-  "connect.coreLoopback": "Tant que le serveur n'a pas de propriétaire, toute app de ce téléphone peut l'atteindre à 127.0.0.1 et l'utiliser.",
+  "connect.coreLoopback": "Toute app de ce téléphone peut atteindre le serveur à 127.0.0.1. Tant qu'il n'a pas de propriétaire, n'importe laquelle peut s'en emparer ; ensuite, seule sa connexion le protège.",
   "connect.coreLost": "Les données du serveur restent sur ce téléphone, et la sauvegarde d'Android les laisse de côté. Un téléphone perdu perd le serveur, ses utilisateurs et sa clé, sauf si vous en avez fait une sauvegarde : faites-en une dans les pages du serveur, sous Maintenance, et gardez-la ailleurs.",
   "connect.coreStarting": "Démarrage…",
   "connect.coreStopped": "Arrêté.",

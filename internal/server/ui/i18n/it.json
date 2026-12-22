@@ -3252,7 +3252,7 @@
   "connect.coreNoBattery": "Android può fermare il server in background per risparmiare batteria. Escludi questa app dal risparmio batteria nelle impostazioni del telefono.",
   "connect.coreLan": "Altri dispositivi possono connettersi",
   "connect.coreLanHint": "Il server chiede allora un primo proprietario, come un server sulla rete locale. Parla TLS con l'autorità di certificazione propria di questo telefono; un altro telefono lo aggiunge con il suo link (la voce di questo telefono nell'elenco, le sue impostazioni, Info).",
-  "connect.coreLoopback": "Finché il server non ha un proprietario, qualsiasi app su questo telefono può raggiungerlo a 127.0.0.1 e usarlo.",
+  "connect.coreLoopback": "Ogni app su questo telefono può raggiungere il server a 127.0.0.1. Finché non ha un proprietario, una qualsiasi può prenderlo in carico; dopo, lo protegge solo il suo accesso.",
   "connect.coreLost": "I dati del server restano su questo telefono, e il backup di Android li esclude. Un telefono perso perde il server, i suoi utenti e la sua chiave, a meno che tu ne abbia fatto un backup: fanne uno nelle pagine del server, sotto Manutenzione, e conservalo altrove.",
   "connect.coreStarting": "Avvio…",
   "connect.coreStopped": "Non in esecuzione.",

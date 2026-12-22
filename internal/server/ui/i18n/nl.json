@@ -3251,7 +3251,7 @@
   "connect.coreNoBattery": "Android kan de server op de achtergrond stoppen om accu te sparen. Houd deze app in de instellingen van de telefoon buiten het accubesparen.",
   "connect.coreLan": "Andere apparaten mogen verbinding maken",
   "connect.coreLanHint": "De server vraagt dan om een eerste eigenaar, zoals een server op het lokale netwerk. Hij spreekt TLS met de eigen certificeringsinstantie van deze telefoon; een andere telefoon voegt hem toe met zijn link (het item van deze telefoon in de lijst, zijn instellingen, Info).",
-  "connect.coreLoopback": "Zolang de server geen eigenaar heeft, kan elke app op deze telefoon hem bereiken op 127.0.0.1 en gebruiken.",
+  "connect.coreLoopback": "Elke app op deze telefoon kan de server bereiken op 127.0.0.1. Zolang hij geen eigenaar heeft, kan elke app hem overnemen; daarna beschermt alleen zijn aanmelding hem.",
   "connect.coreLost": "De gegevens van de server blijven op deze telefoon, en de back-up van Android laat ze weg. Een verloren telefoon verliest de server, zijn gebruikers en zijn sleutel, tenzij je er een back-up van maakte: maak er een op de eigen pagina's van de server, onder Onderhoud, en bewaar hem elders.",
   "connect.coreStarting": "Starten…",
   "connect.coreStopped": "Draait niet.",
