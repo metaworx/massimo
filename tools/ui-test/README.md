@@ -1098,6 +1098,22 @@ hence `failed_checks_forgotten`.
   as the bridge's version 5 keeps one, shows in its server's settings,
   Sign out without an answer leaves one,
   Remove signs out first and warns of one left and names it;
+  a slow Save or Remove closes only its own server's settings,
+  and another server's opened meanwhile stay open;
+  the found list holds one row to an address and one to a server,
+  and its Add adds what the row shows;
+  a server's sign-out runs once at a time and Sign out of all excludes it,
+  the Sign out drawn meanwhile busy;
+  a failed Save, Remove, Sign out or Turn off is said on the settings' line
+  while that panel is open and the line's tab is shown,
+  else (a panel closed, or a settings tab not shown, the hidden line staying empty)
+  in a toast naming the server;
+  a failed Store login, held in the bridge,
+  is said where its panel has closed, the closed line empty,
+  its refusal in plain words after the server's name (D48-A);
+  and a failure line goes once the same Sign out, Turn off or Store login works,
+  or Sign out of all or Forget all does, while it still says the failure,
+  a tab not shown included (D49-A);
   a browser without the bridge sees the line saying the page is the app's;
   and the server's page in the app takes its token from the bridge,
   keeps none in the browser, and hands a sign-in and a sign-out to the bridge;
@@ -1122,12 +1138,6 @@ hence `failed_checks_forgotten`.
   by `login.status()`'s `key_id`,
   and reads its keys once the sign-in's revoke is done,
   a key it revoked not marked but named in a toast;
-  a Save, Remove, Sign out or Turn off that fails on a settings tab
-  that is not shown goes to the toast naming the server,
-  the hidden line staying empty,
-  and a failed Store login, held in the bridge,
-  is said where its panel has closed, the closed line empty,
-  its refusal in plain words after the server's name (D48-A);
   a server's settings name the kept login's key by its id. axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.

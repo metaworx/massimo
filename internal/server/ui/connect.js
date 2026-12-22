@@ -84,6 +84,7 @@ const conn = {
   toastServer: null, // the id of the server the toast says does not answer (say)
   signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
   signingOutAll: false, // Sign out of all runs, and waits for those running (signOutAll)
+  lineFailures: new Map(), // by a settings line (its element): the failure failed wrote there, {id, action, text} (AP AppPages v2.2, Block 32, D49-A)
 };
 
 // BACK_READY_MS is how long after the page's load the page waits before
@@ -922,8 +923,19 @@ function fillRemove(panel, s) {
 // a toast that names the server, whose text has the key `ofKey`. The line
 // is the panel's own for as long as it is open: no redraw replaces it. A
 // null `key` writes the error as it is, a text already worded (D48-A).
-function failed(msg, s, key, ofKey, error) {
-  if (lineSeen(msg)) return showResult(msg, key ? t(key, { error }) : error, false);
+//
+// What it writes on a line is recorded, per line, with the server, the action
+// ("save", "remove", "signOut", "turnOff" or "storeLogin") and the text, so
+// that a later success of the same action for the same server takes the line
+// back (failureGone) while the line still says it (D49-A). What it says in a
+// toast is not recorded.
+function failed(msg, s, action, key, ofKey, error) {
+  if (lineSeen(msg)) {
+    const text = key ? t(key, { error }) : error;
+    showResult(msg, text, false);
+    conn.lineFailures.set(msg, { id: s ? s.id : "", action, text });
+    return;
+  }
   const now = (s && serverById(s.id)) || s; // as the list holds it now: a rename saved meanwhile shows
   const name = now ? now.name || hostOf(now.lan || now.remote) : "";
   say(t(ofKey, { name, error }), { bad: true });
@@ -935,6 +947,24 @@ function lineSeen(msg) {
   if (!msg || !conn.panel || !conn.panel.contains(msg)) return false;
   const sec = msg.closest(".server-section");
   return !(sec && sec.classList.contains("hidden"));
+}
+
+// failureGone takes back the failure line the open settings show of the
+// action ("signOut", "turnOff" or "storeLogin") that has worked now, for the
+// server id (any server where id is not given: Sign out of all, Forget all),
+// but only while the line still says what failed wrote there: a message the
+// line was given since stays. A line of a section not shown is taken back
+// too (AP AppPages v2.2, Block 32, D49-A).
+function failureGone(action, id) {
+  for (const [msg, f] of conn.lineFailures) {
+    if (!conn.panel || !conn.panel.contains(msg)) {
+      conn.lineFailures.delete(msg); // a line of settings that are gone
+      continue;
+    }
+    if (f.action !== action || (id && f.id !== id)) continue;
+    conn.lineFailures.delete(msg);
+    if (msg.textContent === f.text) showResult(msg, "", false);
+  }
 }
 
 async function saveSettings(id, form, f) {
@@ -961,7 +991,7 @@ async function saveSettings(id, form, f) {
       if (want.start && !s.start) await loadServers();
     });
   } catch (e) {
-    return failed(f.msg, s, "connect.saveFailed", "connect.saveFailedOf", e.message);
+    return failed(f.msg, s, "save", "connect.saveFailed", "connect.saveFailedOf", e.message);
   }
   // Only the settings this save was made for close: those of another server
   // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
@@ -1184,15 +1214,17 @@ async function storeLogin(id, btn, msg) {
   } catch (e) {
     // a text already worded (e.said) is the line's as it stands, and the
     // toast's after the server's name; any other error has login.keepError
-    if (e.said) failed(msg, s, null, "connect.keepSaidOf", e.said);
-    else failed(msg, s, "login.keepError", "connect.keepFailedOf", e.message);
+    if (e.said) failed(msg, s, "storeLogin", null, "connect.keepSaidOf", e.said);
+    else failed(msg, s, "storeLogin", "login.keepError", "connect.keepFailedOf", e.message);
     return;
   }
   if (kept === undefined) return; // a second tap while the first runs
   await loadServers();
   renderServers();
-  if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
-  else say(t("login.keepFailed"), { bad: true });
+  if (kept === true) {
+    failureGone("storeLogin", id);
+    say(t("connect.storeLoginDone", { name: shownName(s) }));
+  } else say(t("login.keepFailed"), { bad: true });
 }
 
 // --- the password asked again (AP MobileApp, D162-A) ----------------------
@@ -1380,13 +1412,14 @@ async function signOutRun(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.signOut(id, url));
   } catch (e) {
-    failed(msg, s, "connect.signOutFailed", "connect.signOutFailedOf", e.message);
+    failed(msg, s, "signOut", "connect.signOutFailed", "connect.signOutFailedOf", e.message);
     return;
   }
   const name = s ? s.name : "";
   if (s) s.session = null;
   await loadServers();
   renderServers();
+  failureGone("signOut", id); // whatever the server answered, the app holds the session no more
   if (res && res.ended) say(t("connect.signedOut", { name }));
   else if (res && res.pending === true) say(t("connect.signedOutPending", { name }));
   else say(t("connect.signedOutLocal", { name }));
@@ -1412,6 +1445,7 @@ async function signOutAll() {
     for (const s of conn.servers) s.session = null;
     await loadServers();
     renderServers();
+    failureGone("signOut");
     say(t("connect.signedOutAll"));
   } finally {
     conn.signingOutAll = false;
@@ -1525,11 +1559,12 @@ async function turnOff(id, btn, msg) {
   try {
     res = await whileBusy(btn, () => conn.bridge.forget(id, url));
   } catch (e) {
-    failed(msg, s, "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
+    failed(msg, s, "turnOff", "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
     return;
   }
   await loadServers();
   renderServers();
+  failureGone("turnOff", id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
@@ -1600,6 +1635,7 @@ function forgetAll() {
     }
     await loadServers();
     renderServers();
+    failureGone("turnOff");
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));
       return;
@@ -1635,7 +1671,7 @@ async function removeServer(id, msg) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    failed(msg, s, "connect.removeFailed", "connect.removeFailedOf", e.message);
+    failed(msg, s, "remove", "connect.removeFailed", "connect.removeFailedOf", e.message);
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
