@@ -27,6 +27,25 @@ class CoreRuleTest {
         for ((mode, front, want) in table) assertEquals("$mode, app in front: $front", want, CoreRule.wantRunning(mode, front))
     }
 
+    // The core may run where it is wanted and, in Always, the service is on: a core with no service to keep its process is not started.
+    @Test
+    fun theCoreMayRunInAlwaysOnlyWhileTheServiceIsOn() {
+        // mode, app in front, the service is on -> the core may run
+        val table = listOf(
+            listOf(CoreMode.OFF, false, false, false),
+            listOf(CoreMode.OFF, true, true, false),
+            listOf(CoreMode.FOREGROUND, false, false, false),
+            listOf(CoreMode.FOREGROUND, false, true, false),
+            listOf(CoreMode.FOREGROUND, true, false, true),
+            listOf(CoreMode.FOREGROUND, true, true, true),
+            listOf(CoreMode.PERMANENT, false, false, false),
+            listOf(CoreMode.PERMANENT, true, false, false),
+            listOf(CoreMode.PERMANENT, false, true, true),
+            listOf(CoreMode.PERMANENT, true, true, true),
+        )
+        for (row in table) assertEquals("$row", row[3], CoreRule.mayRun(row[0] as CoreMode, row[1] as Boolean, row[2] as Boolean))
+    }
+
     @Test
     fun theServiceRunsInThePermanentModeAlone() {
         assertEquals(false, CoreRule.wantService(CoreMode.OFF))

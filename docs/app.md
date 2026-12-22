@@ -2669,6 +2669,14 @@ and the page learns the rest from the `core` event.
   says what the core is: starting, running on this phone only at its address,
   running with other devices allowed on the port, not running, or the error;
   a tap opens the app, and **Switch off** sets the mode to `off`.
+- In `permanent` the core runs only while the service is on (`CoreRule.mayRun`):
+  a core in a process that nothing keeps may be frozen
+  with the Cube's connection held and nobody served.
+  Where Android would not start the service
+  (a start from the background that the phone refuses),
+  the core is not started, and one that runs is stopped,
+  the status's `error` says so (the app's words, `core_err_service`),
+  and the next change of the mode or of the app's being in front tries the service again.
 - Android 13 and later asks for `POST_NOTIFICATIONS`;
   the app asks once, when the user chooses `permanent`.
   A refusal does not stop the service,

@@ -73,7 +73,8 @@ data class CoreStatus(
  * change: the core started or stopped, the foreground service started or
  * stopped, and the core restarted where the LAN switch changed. The service is
  * only the container that keeps the process alive (notification, Wi-Fi lock);
- * it never starts or stops the core itself.
+ * it never starts or stops the core itself, and in [CoreMode.PERMANENT] the core
+ * runs only while the service is on ([CoreRule.mayRun]).
  *
  * Start and Stop can take long (Stop up to 30 s) and run one at a time on
  * [worker], never on a caller's thread; each change posts a pass that brings the
@@ -251,9 +252,13 @@ class CoreController(
         // a new try forgets what the last one said; the service's own word, below, is a new one
         if (reaches) synchronized(lock) { error = "" }
         syncService(CoreRule.wantService(s.mode))
+        // The core runs only where it may: in Always, only while the service is on. A service Android would not start (a
+        // start from the background that the phone refuses) leaves the core stopped, and says so; the next change, or the
+        // app's coming to the front, tries the service again.
+        val may = CoreRule.mayRun(s.mode, front, synchronized(lock) { serviceOn })
         when {
-            reaches -> reach(lan)
-            !CoreRule.wantRunning(s.mode, front) && isUp -> stopCore()
+            may && (!isUp || isLan != lan) -> reach(lan)
+            !may && isUp -> stopCore()
         }
     }
 

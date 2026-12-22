@@ -95,6 +95,14 @@ object CoreRule {
     fun wantService(mode: CoreMode): Boolean = mode == CoreMode.PERMANENT
 
     /**
+     * mayRun says whether the core may run now ([wantRunning], and in [CoreMode.PERMANENT] only while the service is on, [serviceOn]):
+     * a core run without its foreground service sits in a process that Android may freeze once the app leaves the front, the
+     * Cube's connection still held and nobody served.
+     */
+    fun mayRun(mode: CoreMode, appInForeground: Boolean, serviceOn: Boolean): Boolean =
+        wantRunning(mode, appInForeground) && (!wantService(mode) || serviceOn)
+
+    /**
      * startPlan is what the service does at a start command, given whether the command is the notification's
      * "Switch off" ([off]), the kept [mode] and whether this build has the core ([built]): it stays for [CoreMode.PERMANENT]
      * alone, and does not hold the Wi-Fi lock or the notification until it knows that. Where it does not stay it still calls

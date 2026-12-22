@@ -342,13 +342,47 @@ class CoreControllerTest {
         assertEquals("", r.controller.status().error)
     }
 
+    // Always where Android would not start the service (a start from the background, say): the core is not started in a process
+    // that nothing keeps, the status says so in the app's words, and the next try (the app coming to the front) starts both.
     @Test
-    fun aPhoneThatRefusesTheServiceIsToldAndTheCoreStillRuns() {
+    fun aPhoneThatRefusesTheServiceIsToldAndTheCoreIsNotStarted() {
         val r = rig()
         r.serviceStarts = false
-        r.controller.setMode(CoreMode.PERMANENT)
-        assertEquals(r.said(R.string.core_err_service), r.controller.status().error)
-        assertEquals(true, r.controller.status().running)
+        val c = r.controller
+        c.setMode(CoreMode.PERMANENT)
+        assertEquals(listOf("service start"), r.log)
+        val s = c.status()
+        assertEquals(r.said(R.string.core_err_service), s.error)
+        assertEquals(false, s.running)
+        assertEquals(false, s.starting)
+        assertEquals("the core was never made", 0, r.made)
+
+        // the phone takes the service now: both start, and the error is gone
+        r.serviceStarts = true
+        c.appForeground(true)
+        assertEquals(listOf("service start", "service start", start(false), "keep_open true"), r.log)
+        assertEquals("", c.status().error)
+        assertEquals(true, c.status().running)
+    }
+
+    // A core that runs when the service of Always is refused (While the app is open -> Always) is stopped: it may not run without it.
+    @Test
+    fun aRunningCoreStopsWhereTheServiceOfAlwaysIsRefused() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val c = r.controller
+        c.appForeground(true)
+        r.log.clear()
+        r.serviceStarts = false
+        c.setMode(CoreMode.PERMANENT)
+        assertEquals(listOf("service start", "stop"), r.log)
+        assertEquals(false, c.status().running)
+        assertEquals(r.said(R.string.core_err_service), c.status().error)
+        // back to the mode that needs no service: it runs again with the app in front
+        r.log.clear()
+        c.setMode(CoreMode.FOREGROUND)
+        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals("", c.status().error)
+        assertEquals(true, c.status().running)
     }
 
     @Test
