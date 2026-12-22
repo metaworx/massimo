@@ -1,4 +1,4 @@
-# AP ServerTrust v1.4: One key, one CA
+# AP ServerTrust v1.5: One key, one CA
 
 ## TL;DR
 
@@ -9,15 +9,14 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 - key files: two → `identity.key`; backups hold none unless an option says
 - certificate: self-signed → signed by the box's CA, name-limited
 - listener: TLS always; plain for loopback and trusted proxies
-- app: pins the CA; renewals and moves ask nothing;
-  a server with a CA gets no question
-- public or proxied address: node id alone → a signed answer
-- a key learned at a public address only narrows
+- app: pins the CA; renewals and moves ask nothing
+- public or proxied address: node id alone → a signed answer;
+  a key learned there only narrows, a link's `ca` confirms it (D69-C)
 - at home: the public URL, dialled at the LAN by a proxy in the app;
-  a learned key also needs a relay on the box; a browser takes its session
+  a browser takes its session (moved, D52-A)
 - first contact: also a link; a stolen key: a command, apps follow
-- open: D52
-- state: Blocks 1 to 8 and 10's app merged; 12 built; next 13, then 9
+- built: Blocks 1 to 10, 12 to 15; 11 moved to AP AppPages; next 16, 17
+- retirement waits: the owner's word, the release, his phone checks
 
 ### Blocks
 
@@ -32,9 +31,13 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 9. Browsers: the CA shown, downloaded and documented
 10. A link, and its code, that adds a server
 11. The password confirms the server at the first sign-in
+    (moved to AP AppPages v2.1, Block 31)
 12. A stolen key: the box takes a new one
 13. LAN through the proxy
 14. A browser takes its session to the home address
+15. The review of the whole design: fixes
+16. The review's small answers
+17. `session_moved`: a session ended by a handover says so
 
 ## Discussion
 
@@ -54,8 +57,8 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13 to 2026-12-16; the next is D53.
-D52 is open (below).
+The owner's, on 2026-12-13 to 2026-12-22; the next is D70.
+D54 is open and D56 withdrawn (below).
 
 Taken:
 
@@ -235,6 +238,7 @@ Taken:
   certificate confirmed.
   This changed the server's protocol after the plan's text;
   the signed answer was in no release.
+  (A link that carries `ca` is the one exception: D69-C.)
 - **D38-B.**
   An address that answered `cert` and then answers `origin` stays refused until
   the server is added again.
@@ -258,7 +262,9 @@ Taken:
   rule.
   It adopts D40-E only where the box already holds the public certificate
   itself (Block 5 serves it by name already, so for such a box only the app's
-  side is new) and adds the relay for the proxied case.
+  side is new) and adds the relay for the proxied case;
+  the relay was not built, and the app dials the proxy's LAN address instead
+  (D53-A).
   Its first step, how the WebView reaches the address, is done,
   and the owner's decision after it is D42-A.
 - **D41-A.**
@@ -340,10 +346,168 @@ Taken:
   checked on a real phone before the block's pull request.
   Not taken: a block of its own (B), dropped (C).
 
+- **D52-A.**
+  Block 14 is not tied to the release that carries Block 13:
+  it is a convenience.
+  The review of the whole took it, as it was built by then.
+  Not taken: B, it ships with that release and the release waits for it.
+  The owner's answer of 2026-12-16 came with two more points:
+  the handover moves the session, "session at home signs out the session in
+  the public browser", and does not copy it (Block 14);
+  and the box's addresses at home are announced from a setting in the
+  settings file, never from the store, so that no account can point an app or
+  a handover token at another host (Block 13).
+- **D53-A.**
+  Block 13 has no relay on the box.
+  The proxy inside the app dials the reverse proxy's LAN address,
+  announced from the settings file, under the public URL's name,
+  and on that route the public certificate's check alone counts,
+  as on the public route, for a learned-key server as for any.
+  `MASSIMO_RELAY_NAMES`, `MASSIMO_RELAY_PROXY` and what hangs on them are not
+  built.
+  Not taken: B, the relay built as well.
+- **D55-A.**
+  The link's public address comes from the proxy's certificate files
+  (`-proxy-certs`, `MASSIMO_PROXY_CERTS`)
+  where `MASSIMO_PUBLIC_URL` is not set
+  and the certificates name exactly one host that is no wildcard:
+  the link then holds `https://<host>/`, on port 443.
+  Several hosts, or wildcards alone, give no address and a reason,
+  `proxy_cert_several` or `proxy_cert_wildcard`,
+  which `GET /api/v1/app-link` carries as `why`.
+  A path prefix or another port still needs `MASSIMO_PUBLIC_URL`,
+  which always wins.
+  No value is taken from a proxied request.
+  Merged as #784.
+- **D57-B.**
+  A server added from discovery has no public address,
+  and the link told the app none (the test's B9 and B10).
+  After the first sign-in of such an entry
+  the app reads the link's `addresses` over the pinned route
+  and, where exactly one public `https://` address is listed,
+  asks once whether to use it away from home.
+  Yes saves it through the existing validated save;
+  No is remembered for that host, per server and node.
+  With several candidates, none, or a public address already, nothing is asked.
+  Built in Block 13; `docs/app.md`, "A public address for a server found on
+  the LAN", says which addresses count.
+  The owner took it in the phone test of 2026-12-21.
+- **D58-A.**
+  The browser handover's page keeps asking "Continue as `<name>`?"
+  also where the browser holds a session of its own,
+  and Continue replaces it.
+  As built in Block 14.
+- **D59-A.**
+  Finding 4, IPv6 at home, goes no further than its smallest fix
+  (Block 15: a peer inside the prefix of an interface of the box that is up
+  and no tunnel counts as home),
+  with its width and its limit stated in the docs:
+  every address of such an interface's network counts,
+  so a box with a wide public prefix on an interface takes its neighbours as
+  home, and one IPv6 subnet is all that works;
+  a routed IPv6 home, where the browser lies in another subnet than the box,
+  is refused, which fails closed (the user signs in once more),
+  while two private IPv4 subnets pass.
+  Not taken: B, also a file-only `MASSIMO_HOME_NETWORKS` (CIDRs, read as
+  `MASSIMO_TRUSTED_PROXIES` is) whose peers count as home: it fixes the routed
+  case and tunnels, widens only by an admin's word, and costs a start code,
+  docs, the OpenAPI file, six strings and tests; later, on demand.
+  C, global IPv6 left out of the home addresses: the `.local` name resolves to
+  the same addresses and an IPv6-only box would offer no home address.
+  Rejected too: a neighbour table or a hop limit for "same link",
+  which are tied to the platform.
+- **D60-A.**
+  The words of `handover_not_home` say what is checked:
+  the exchange is taken at the home network only, straight to the box,
+  with no proxy between.
+  They named a proxy as the cause where the cause was the browser's own
+  address or the box's host (the owner's test, one of the eight findings).
+  Not taken: B, leave the words.
+- **D61-B.**
+  Finding 5, a proxy that ends TLS in the home network, is not in
+  `MASSIMO_TRUSTED_PROXIES` and adds no forwarding header (nginx at its
+  defaults), takes the documents and a refusal as a net:
+  the box refuses the handover exchange where the TLS handshake offered no
+  ALPN (`r.TLS.NegotiatedProtocol` empty).
+  Its limits, which the documents state, so that "detected" never reads as
+  "safe":
+  it catches only a proxy whose hello offers no ALPN (nginx and Apache at
+  their defaults, from memory, not run here);
+  a proxy that offers one (Caddy, Traefik, Envoy, Go) and a TCP forwarder pass;
+  a proxy with `Host $host` is caught already, by the `Host`;
+  no SNI tells nothing, since a browser at an IP address sends none;
+  and a home client that offers no ALPN is refused, of which none is known,
+  the page being the only caller.
+  The realistic abuse is a handover link that leaked, used from the internet
+  through such a proxy; the home rule is a second fence, the token being
+  256 bits.
+  Not taken: A, the merged sentence alone; C, a fingerprint of the hello
+  (large, tied to browser releases).
+- **D62-A.**
+  Finding 6 stays words:
+  `MASSIMO_LAN_ADDRESSES` and `MASSIMO_PROXY_LAN_ADDRESS` take a public name or
+  address, and the words say what the start checks, no more.
+  The app proves every address by the signed answer and the CA before it uses
+  it, so a wrong value costs a failed way.
+  Not taken: B, also refuse a public IPv4 literal at the start: partial,
+  as it passes a global IPv6 literal (which finding 4 needs) and a name,
+  and it breaks a home with public IPv4 on its LAN.
+- **D63-A.**
+  The public page is told that its session was moved, by a code
+  `session_moved` of a block of its own (Block 17), said once by the page.
+  Not taken: B, the page alone remembers its click, which cannot tell a relay
+  from an expiry; C, leave, so that D52-A's "the user would see it" stays weak.
+- **D64-A.**
+  `POST /api/v1/login/handover/discard` stays unbounded:
+  it needs the home network, then one `UPDATE` by the hash on a partial unique
+  index, as every other unauthenticated route of a LAN client uses the store's
+  one connection, and the exchange counts unknown tokens in its lockout.
+  Not taken: B, a limit per address as the signed answer has (30 a minute).
+- **D65-A.**
+  The in-app proxy's unproven slots (eight; the oldest closes for a newer one)
+  stay as they are: a looping app that finds the random loopback port can only
+  cost the home way, the public way stays.
+  A case for it goes into the phone checks.
+  Not taken: B, evict a connection that sent no head first, which raises the
+  bar only.
+- **D66-A.**
+  The process's proxy `Authenticator` (`Dialer.kt`) gets a negative test now.
+  Not taken: B, leave.
+- **D67-A.**
+  `connect.knownNotChanged` names the saved address and says to remove it first
+  if it is not the user's server, so that a link that squats a real node id
+  can be seen and undone.
+  Not taken: B, compare the link's `ca` with the saved pinned CA (only where a
+  CA is pinned); C, leave as D39-D decided.
+- **D68-A.**
+  The documents say that the CA's name limit protects nothing inside the app:
+  the app takes any certificate this CA's key signed, whatever its name;
+  the limit is for browsers.
+  D2-D stands.
+  Not taken: B, the app checks the name, which reopens D2-D.
+- **D69-C.**
+  The owner's "F3-C" of the review's finding 3:
+  a link that carries `ca` confirms the key at its public address.
+  The app proves, at the link's public address and by the signed answer, that
+  the answer's key has the link's hash, pins that key as confirmed (`ca`) and
+  saves the link's other addresses, so that the box way works at home;
+  a mismatch, or an address that proves nothing, refuses the add.
+  The proof is asked only where `checkLinkCa` runs: for an `https://` address
+  written as a name (no IP literal) that answered over a certificate the
+  phone trusts, with no `fp`, and in a bridge that has `linkKey`;
+  otherwise the link is added as before and its `ca` is ignored.
+  This overrides D37-A's and D40-B's refusal of a link's word as a
+  confirmation, for a link that carries `ca` alone.
+  Built and merged as #852 (Block 15).
+  Not taken: A, keep the link's `ca` and refuse a learned key whose hash
+  differs; B, as A, and on a match save the link's other addresses beside the
+  public one, with no box way.
+
 The other letters of D40 were weighed and are not taken, by the owner's wish;
 none is reused:
 
 - **D40-B.** One sheet confirming the learned key.
+  (D69-C takes a link's word as a confirmation, for a link that carries `ca`.)
 - **D40-C.**
   Under a learned key, accept at the record's saved LAN address
   (a literal private IP or a `.local` name, `https` only)
@@ -384,12 +548,21 @@ Considered by the owner and not decided:
 
 Waiting for the owner:
 
-- **D52. Does Block 14 ship in the release that carries Block 13?**
-  - **A (recommended).**
-    It is not tied to that release: it is a convenience.
-    The review of the whole takes it where it is built by then;
-    else its own attacker review stands for it.
-  - **B.** It ships with that release, and the release waits for it.
+- **D54.**
+  Put to the owner on 2026-12-17, and not answered.
+  The text of the question is lost (it is in no tracked document), and this
+  revision does not guess it: the owner restates it or withdraws it.
+  The work goes on as B, as built.
+  It stays an open point (Before the retirement).
+
+Withdrawn:
+
+- **D56.**
+  Whether, with a changed box key and the public address reachable,
+  the app shows a dialog only or moves and tells (the test's B10).
+  Withdrawn on 2026-12-21 until B10 is run in a form that can hold:
+  a changed box key is never reached silently by the public name,
+  so the protocol's B10 row is corrected (the TESTS document).
 
 Planned as recommended, not yet confirmed by the owner
 (neither `PLAN+` of 2026-12-13 named them;
@@ -404,7 +577,7 @@ the run the owner started that day builds on them as planned):
   marked not private.
 - **D4-B.**
   The password confirms the server at the first sign-in,
-  which moves into the app's own page (Block 11).
+  which moves into the app's own page (Block 11, now AP AppPages' Block 31).
 - **D6-B.**
   Until then, a guard in 0.18.x and on `main` (Block 1).
 - **D14-A.**
@@ -417,25 +590,24 @@ the run the owner started that day builds on them as planned):
 - **D16-A.**
   The review process of the Implementation Plan.
 
-Names proposed in this revision, changed on the owner's word:
+Names proposed, built as written and still changed on the owner's word
+(Block 13's relay settings are not built, D53-A):
 
 - the start option `-key-in-backups`,
   in the settings file `MASSIMO_KEY_IN_BACKUPS=on`,
   and the restore's `-identity-key` (D20-D);
 - the command `massimo store new-key` (D21-D);
 - the repository `metaworx/massimo-app-host` and the source directory
-  `packaging/app-host/` (D24-A);
-- the two settings of Block 13's relay, `MASSIMO_RELAY_NAMES` and
-  `MASSIMO_RELAY_PROXY`.
+  `packaging/app-host/` (D24-A).
 
 ### Not this plan's
 
 - The one-time sign-in of a device by the scanned code (D5-D):
   a roadmap item of its own.
   The link's form leaves the room (Block 10).
-- The app's page in TSX (the roadmap's item 22).
-  Block 11 needs a sign-in form on the app's own page, and waits for that
-  item's plan or joins it.
+- The app's page in TSX (the roadmap's item 22), and Block 11, which needs a
+  sign-in form on the app's own page: AP AppPages v2.1 has Block 11 as its
+  Block 31.
 - The CA signing certificates for other hosts,
   UPnP and the rest of the roadmap's item 7.
 - A list of revoked CA keys that the app reads from the project's site (D21-B),
@@ -1383,7 +1555,7 @@ names, Private DNS, a VPN, IPv6 alone, Doze.
   and Blocks 13 and 14 change the same page (`app.js`, the server's sign,
   `ui/src/header/ServerSign.tsx`).
 - The bridge's contract version: Block 7 took 11 and Block 10 took 12 (#768);
-  Block 13 takes none, no call or field of the bridge changing;
+  Block 13 took none; Block 15 added `linkKey` within 12 (N3, below);
   the numbers go in merge order.
 - The roadmap's item 22 will rewrite `connect.js`.
   A block of this plan that lands after it is built on the TSX page.
@@ -1395,7 +1567,81 @@ names, Private DNS, a VPN, IPv6 alone, Doze.
   Its link's form and its word on the scheme `massimo:` differ ("The app's
   host").
 
-### As built: Blocks 1 to 8, 10 and 12
+### The review of the whole, and the answers to it (Blocks 15 to 17)
+
+The review (`GUIDELINES/wip/2026-12-21_23-45_ANALYSIS_ServerTrust_review_of_the_whole_design_before_the_release.md`)
+found no blocker, two points to fix before the release, four for later and six
+notes.
+Block 15 fixed both should-fix points and the four for later,
+each by its smallest fix;
+an evaluation of better fixes for findings 4 to 6 and of its notes 7 to 12
+(written on 2026-12-22, read from the code and the documents, nothing run but
+one small Go program) led to the owner's answers D59-A to D68-A.
+What those answers rest on:
+
+- **Finding 4, IPv6 at home.**
+  The exchange's rule (`atHome` in `internal/server/handover_api.go`) takes a
+  private or link-local peer, and since Block 15 a global IPv6 peer inside the
+  prefix of an interface of the box that is up and no tunnel, of 64 to 126
+  bits, never 6to4 or Teredo; never loopback, the box's own address or a
+  trusted proxy.
+  The addresses the page offers (`applink.Home`) are the box's global IPv6
+  addresses where it has no IPv4 address, and the announced `.local` name.
+  The prefix rule reads the interfaces at every call, so a rotated prefix
+  follows (the box's own addresses are cached for 30 seconds).
+  What it leaves, as D59-A states: a routed IPv6 home (box and browser in
+  different subnets) is refused, and every address of the interface's network
+  counts, so that a wide public prefix on an interface makes its neighbours
+  home; no Massimo box with one is known (not verified).
+- **Finding 5, a proxy that ends TLS.**
+  The listener (`internal/serve/port.go`) peeks the first byte and then runs
+  `tls.Server`, whose `GetConfigForClient` sees the whole client hello, and a
+  handler sees `r.TLS.ServerName`, `NegotiatedProtocol`, `Version`, `Host`,
+  the headers and the peer, but not the raw hello.
+
+  | Signal | Tells a proxy from a browser at home? |
+  |--------|---------------------------------------|
+  | no SNI | no: a browser at `https://192.0.2.7/` sends none |
+  | `Host` not the box's names | only `Host $host`, which is caught already |
+  | no ALPN | yes, where the proxy offers none: nginx and Apache at defaults (from memory, not run); not Caddy, Traefik, Envoy, Go |
+  | a fingerprint of the hello | needs the raw record, tied to browser releases |
+  | one connection, many clients | not cheaply readable |
+
+  A client that offers no ALPN got an empty `NegotiatedProtocol` in the Go
+  program that was run; nginx was not installed, and browsers' own offer (h2 and
+  http/1.1) is unverified.
+  An internet client cannot shape the proxy's hello: the weakness is coverage.
+- **Finding 6, the home addresses' values.**
+  `parseHost` refuses the loopback, the unspecified address, an IPv6
+  link-local address, `localhost`, `*.localhost` and malformed values.
+  It takes a public name, a public IP literal, an IPv4 link-local address and,
+  by reading, a multicast or broadcast address.
+  So the start does not ask that a value lie in the home network
+  (the NOTE's "stops the start" was stricter than the code),
+  and "of another computer" is not exact either.
+  The exchange's peer rule still holds for a public value,
+  and `Home` drops an entry equal to the public URL.
+- **Notes 7 to 12.**
+  The seam for note 7 exists:
+  `ExchangeHandover` revokes the old row and keeps the hash,
+  `resolve` already asks `TokenEnded` and answers `errEndedToken`
+  (401 `token_wrong`, no lockout count); the tokens' column `handed_over`
+  exists, and `SetHandover` and the exchange read it only as `= 0` on live rows
+  (whether `tokens` rows replicate between nodes by column: not checked).
+  Note 8: `discard` needs the home network, then one `UPDATE … WHERE
+  handover_hash = ?` on a partial unique index (not measured).
+  Note 9: `RouteProxy.kt` has `MAX_UNPROVEN = 8`, a head time of 2 seconds and
+  three attempts; the proxy cannot see which app connected.
+  Note 10: `Passwords` in `Dialer.kt` answers only `RequestorType.PROXY`, a known
+  port, a loopback host and the realm; `androidTest/RouteTest.kt` has the
+  positive path and a raw socket's refusal, not the `Authenticator`'s.
+  Note 11: `addLink` saves a node only where an address answers with that node,
+  so the stranger needs a server that claims the node id and a user who scanned
+  the stranger's code.
+  Note 12: `Prober.verifyHost` returns true for a pinned or CA-vouched
+  certificate and `CaTrust.opens` checks signature and dates, never a name.
+
+### As built: Blocks 1 to 10 and 12 to 15
 
 What the blocks left that later work, a reviewer or the owner needs.
 What each built and how it was proved is in its commits and the documents.
@@ -1853,6 +2099,22 @@ and no real reverse proxy, certificate authority or integration was tried.
   and the words of a page's proof that was not reached; no case is left for a
   load the WebView itself fails, every server of the rig having a CA.
 
+**Block 9** (merged, #772).
+
+- `GET /ca.crt` serves the CA certificate without a sign-in,
+  but not through a reverse proxy:
+  the certificate names the box, which D36-B keeps from the public side.
+  This is narrower than the block's text.
+- The download is offered on Windows, macOS, desktop Linux
+  and Safari on iOS 27 or newer, and elsewhere the page says why.
+- The page shows both fingerprints
+  and says to check the downloaded file's against `massimo tls show`.
+- `docs/ca.md` has the platforms' steps.
+  In the owner's test of 2026-12-21 the CA install wizard put the file in the
+  Intermediate store, where the browser still warned (an open finding, below);
+  no other installation is recorded as tried here,
+  and iOS may refuse the download over the box's own certificate.
+
 **Block 10** (D19-A, D22-B, D25-C; merged, #768).
 
 - Choices the plan had not settled: the route `GET /api/v1/app-link` and
@@ -1870,7 +2132,8 @@ and no real reverse proxy, certificate authority or integration was tried.
 - Found by the code review, the attacker review and CI, and fixed: Server info
   never showed the link, the bridge's script not defining `appLink`; the link
   could carry an address that a proxied request named, which any signed-in user
-  can set, so it takes `MASSIMO_PUBLIC_URL` only; following a link had no bound
+  can set, so it takes `MASSIMO_PUBLIC_URL` only (D55-A added the proxy's
+  certificate files, #784); following a link had no bound
   on the whole (now 15 seconds); an address of a link could be the phone's own,
   or hold other than printable ASCII; a name could pile up combining marks; a
   link that arrived while the list was read did not wait for it.
@@ -1878,35 +2141,170 @@ and no real reverse proxy, certificate authority or integration was tried.
   while a covered server page is shown may let the fingerprint prompt appear
   first; a link's host can, by a redirect, make the app send a blind `GET` to a
   private address whose certificate the phone trusts (left); at an address whose
-  certificate the phone trusts, the link's node id is enough and its `ca` is not
-  checked (left).
+  certificate the phone trusts, the link's node id was enough and its `ca` was
+  not checked: D69-C closed it for a link that carries `ca` (Block 15).
 
-**Block 12** (D21-D, D23-A; on its branch, no pull request yet).
+**Block 10's host** (merged: #775, #779, #781).
+`packaging/app-host/` holds the `/add` page, `privacy.html`, `CNAME`,
+`.nojekyll`, the home page and `build.sh`, which writes `assetlinks.json` from
+the app's signing certificates and refuses a missing, placeholder or upload-key
+fingerprint;
+the repository `metaworx/massimo-app-host` has its own publishing workflow, so
+no template is kept here (D43-C).
+Not tried: the page in a real browser and GitHub Pages serving `/add`.
+The owner's steps are open (Before the retirement).
+The link takes its public address from the proxy's certificate files (D55-A,
+#784).
+
+**Block 12** (D21-D, D23-A; merged, #771).
 
 - The command is `massimo store new-key [-yes]`, with the server stopped:
   the new key beside the old one, one transaction of the store that names it,
   the files last, `identity.key` the very last.
   A writable open finishes or drops a command that stopped.
-- Made anew: the OPAQUE keys (the password records removed, those of version 1
-  too), the sealing key, the CA key with the CA and server certificates and the
-  signed answer's, and the signing key, the old one recorded as replaced.
-  Sessions and outstanding one-time codes are ended; API keys and phones' key
-  proofs stay, and the recovery codes under the new sealing key.
 - Found by the code review and the attacker review, and fixed:
   the command run as root followed links that the service user can put into the
   data directory (as root, no new key on a store another user owns);
   a backup signed with a replaced signing key, the earlier `node.key` among
-  them, could still give a user back;
-  a restore cleared the note that the server had a way in;
-  the command now names the file that keeps the old key, and what else to
-  reissue.
-- CI is green on the branch as first built.
-  D47-B to D50-A, which replace the refusal of users and sign-in that it built,
-  are being built into it, as is the new push key.
+  them, could still give a user back; a restore cleared the note that the
+  server had a way in; the command names the file that keeps the old key, and
+  what else to reissue.
+- D47-B to D50-A went in as decided: a backup made before the new key gives
+  back accounts, roles and disabled providers alone, by an owner's
+  confirmation or on the command line with `-force` and the words typed at a
+  terminal; the box gets a new push key.
+- Limits that stay: a backup made to look like another box's still restores in
+  full, and so does an old backup on a box set up anew; an app that reaches
+  the box only at a public or proxied address, or holds only a learned key,
+  follows after it reaches the box on the LAN, or after the server is added
+  again (Block 15, finding 2, says so in the documents).
+
+**Block 13** (D40-J, D42-A, D44-A, D45-A, D51-A, with D52-A, D53-A, D55-A,
+D57-B; merged, #846).
+
+- The box's addresses at home are two settings of the settings file,
+  `MASSIMO_LAN_ADDRESSES` and `MASSIMO_PROXY_LAN_ADDRESS`,
+  listed by `GET /api/v1/app-link` as `lan` and `proxy_lan`.
+  The start refuses a value that `parseHost` refuses: the loopback, the
+  unspecified address, an IPv6 link-local address, `localhost`, and a host
+  name the app's URL parser finds no host in (an underscore, a label ending in
+  a hyphen, a last label that begins with a digit),
+  with `start_lan_address_bad`.
+  A public name or address is taken (D62-A).
+  The NOTE of this block said a value that is no address of the home network
+  stops the start, which the code never did.
+- Without a box CA the app opens a server as before,
+  with no route, except by the reverse proxy's address (D53-A):
+  v1.4 left a server with no box CA to the block.
+- The app keeps the box's addresses with the server,
+  read from the link over a session held at an `https://` address,
+  and probes them where the public address does not answer.
+  The plan left where it keeps them to the block.
+- "Open at home address" is in the list of the server's sign,
+  not in the page's warning after "Retry now".
+  The page reads the address at its start, at a sign-in
+  and where the server is back after it was gone, not at each poll,
+  never behind a sign-in card,
+  and offers the first `https://` address that is not the page's own.
+- A certificate refused on a way at home is told to the user
+  where no other way holds, and where the same way comes back,
+  and the page is loaded again by the way that does.
+  The plan kept the page and its warning that the server cannot be reached.
+- The reviews added what the plan has not:
+  a request is signed for the server it is for,
+  an address a server tells as at home is left out where another saved server
+  has it, and the next address is tried beside one that has not answered
+  in 250 ms.
+- D57-B: `docs/app.md`, "A public address for a server found on the LAN", has
+  which addresses count; the offer comes from the box over the pinned route,
+  binds to one address and node, and the saved address still has to prove the
+  pinned CA by the signed answer (the review of the whole's reading).
+- The owner's phone test of 2026-12-21 passed A1 to A3, B1 to B8 and B11;
+  B9 passed in a corrected run, after a setup that gave the entry no way it
+  needed; B10's expectation was wrong in the protocol (D56, withdrawn).
+
+**Block 14** (D46-B, D52-A, D58-A; merged, #847).
+
+- The exchange is refused also where the TLS name sent,
+  if one is sent, is not the `Host`'s,
+  and from any address of the box's own interfaces.
+  A browser on the computer that runs the box is therefore refused.
+- The exchange moves the session (D52-A): it ends the original session and
+  makes the new one in one transaction; the new one is an ordinary session of
+  the same user.
+- `POST /api/v1/login/handover/discard` is new:
+  the page at home ends a token unexchanged
+  where its question is left without an answer of the exchange,
+  so that a cancelled question's link no longer works.
+  The ended session keeps its hash, so that a second try after a lost answer
+  counts nothing against the address.
+- The page asks for the token where it reads the home address,
+  and the poll only renews it.
+  A tab keeps a token only if it ends later than the one it holds,
+  and a password the page sets drops it.
+- A store migration keeps the token's hash on the session's row;
+  every path that sets or removes a password empties it, as do a new key and a
+  restore.
+- The owner's browser test of 2026-12-21 passed C1 to C5 and C7 to C10 on the
+  phone's browser; C3's first run was void, the browser running on the
+  computer that runs the box, which the box refuses by design;
+  C6 is covered by a UI test, the link leaving the address bar once read.
+
+**Block 15** (the review's fixes; merged, #849 and #852).
+
+- #849: `GET /api/v1/key-statements` answers an empty list and `/healthz`
+  leaves out `tls` to a request through a reverse proxy (finding 1, D36-B);
+  the documents say that a phone that holds only a learned key never follows a
+  new key (finding 2) and that a proxy which ends TLS and adds no forwarding
+  header defeats the home rule (finding 5).
+- #852: a link that carries `ca` confirms the key (D69-C, finding 3):
+  `connect.js` `addLink` asks, by the bridge's `linkKey` (within contract
+  version 12), the signed answer of an address that answered over a certificate
+  the phone trusts, compares the key's hash with the link's, and on a match
+  saves all of the link's addresses and passes `link_ca` to `save`, which pins
+  it as `ca`;
+  no match says `connect.link.caOther`, an address that proves nothing
+  `connect.link.unproven`, and nothing is saved.
+  An address the app does not ask (plain, an IP literal) and an adapter with no
+  `linkKey` add the server as before.
+  A global IPv6 peer inside the prefix of an interface that is up and no
+  tunnel counts as home (finding 4);
+  the words of `start_lan_address_bad` say what the start checks (finding 6).
+- The attacker's review of #852's code: R1, a save with no `id` could make a
+  second record of a node a server without a CA already has (`ServerStore.saveLinked`
+  now takes a `link_ca` only for a node no record has, with the check, the save
+  and the pin under one lock); R2, the prefix rule took a prefix of any length
+  and any interface, 6to4 and Teredo among them (now 64 to 126 bits, no 6to4 or
+  Teredo, no interface that is down or point-to-point); R3, the bridge's guards
+  were untested (`TrustTest` runs both);
+  all three fixed.
+  R4, a `ca` link needs the signed answer reachable at its public address, is
+  in `docs/app.md`; N1, `Proven.linked` never emptied, is met by using the
+  proof up after the pin.
+  N2 and N3 stay open.
+- The review's notes 7 to 12 stand as the owner's answers D63-A to D68-A have
+  them (Blocks 16 and 17).
+
+**The owner's tests of 2026-12-21, findings left open.**
+The owner ranks them; none is decided here.
+
+- A black screen of about 8 seconds on opening the app, with no spinner.
+- An entry with no LAN address and no internet says "Unable to resolve the
+  host" when opened and "not reachable" in the list.
+- The handover's refusal card keeps the question's title, and a link that is
+  refused asks first.
+- The sign-in card's self-signed CA line stays after the CA is installed.
+- The handover's refusal text names a proxy where the cause was the box's own
+  host (D60-A rewords the text).
+- The CA install wizard put the file in the Intermediate store,
+  where the browser still warned.
+- A refused handover leaves no line in the box log.
+- The handover dialog says "no longer works" where the plan says the token is
+  used.
 
 ## Implementation Plan
 
-From this revision on a session of its own runs the blocks,
+From v1.1 on a session of its own runs the blocks,
 by the owner's `EXEC` of 2026-12-13.
 It coordinates and verifies, and the plan is its from there:
 its NOTEs, its revisions and its retirement.
@@ -1916,18 +2314,22 @@ its NOTEs, its revisions and its retirement.
 - Blocks 1 to 8 are merged: Block 1 on `maint/0.18` and, by the upward merge,
   on `main`; Block 3 is done (its table is in "The CA and its name limit");
   Block 8 by #764, on 2026-12-16.
-- Block 10's app side is merged (#768), on 2026-12-16.
-  Its rest, the app host's pages and repository, is offered as a session of its
-  own, and waits for the owner's steps.
-- Block 12 is built on its branch, reviewed, its findings fixed;
-  D47-B to D50-A are being built into it; no pull request yet.
-- Blocks 9 and 11 are not started, as their sections have them.
-  Block 11 still waits for the roadmap's item 22.
-- Block 13: two trials are done (the route, D42-A; one page over two routes,
-  D51-A); nothing is built.
-- Block 14 is not started; whether it ships with the release is D52.
-- Open for the owner: D52.
-  The findings still open are in "As built: Blocks 1 to 8, 10 and 12";
+- Block 9 is merged (#772), Block 12 (#771), Block 13 (#846) and
+  Block 14 (#847).
+- Block 10 is merged: the app's side (#768), the app host's files (#775,
+  #779, #781) and the link's public address from the proxy's certificate
+  files (D55-A, #784).
+  The owner's steps of the app host are open (Before the retirement).
+- Block 11 is moved to AP AppPages v2.1, Block 31,
+  at that session's request, accepted:
+  this plan's design, check value and attacker's review stay as recorded
+  (D4-B, D16-A), and the plan no longer waits for it.
+- Block 15, the review of the whole design's fixes, is merged (#849, #852).
+- Block 16, the review's small answers, and Block 17, `session_moved`, are not
+  built; each is a pull request into `main`.
+- Open for the owner: D54 and the ranking of the eight findings of his tests;
+  N2, N3 and the app host's steps are open points too.
+  The findings still open are in "As built: Blocks 1 to 10 and 12 to 15";
   those marked the owner's wait for his word, none gates a block.
 
 Each block: a Sonnet sub-agent builds it on a branch of its own,
@@ -1940,11 +2342,13 @@ The owner merges; CI is watched with `gh run watch`.
 The review process (D16-A):
 
 - Each revision of this plan was reviewed by an Opus sub-agent before its gate.
-- Blocks 2, 4, 6, 7, 8, 10, 12, 13 and 14 get a second Opus review that plays
+- Blocks 2, 4, 6, 7, 8, 10, 12, 13, 14 and 17, and Block 16's refusal, get a
+  second Opus review that plays
   the attacker, against the three attackers of the analysis' section 1, and,
   for Blocks 2 and 12,
   a thief of the key file with and without a copy of the store;
   its brief names the threat, not this plan's reasoning.
+  Block 15's code (#852) had one too (its R1 to R3 are in "As built").
 - Every derivation is fixed by a known-answer test:
   a fixed key file gives fixed public keys, in one vector file that the Go
   tests and the Kotlin tests both read.
@@ -1953,7 +2357,7 @@ The review process (D16-A):
 - Block 3 is a check on real browsers and phones,
   before any CA certificate is written.
 - After Blocks 10, 12 and 13, one Opus review of the whole design as built
-  ("The review of the whole").
+  ("The review of the whole"): done, 2026-12-21.
 - These are reviews by a model, not an audit by a cryptographer.
 
 Local tests are focused, at `nice -n 10`, with `MASSIMO_ENV_FILE=/dev/null`;
@@ -1965,21 +2369,20 @@ No build runs `./gradlew --stop`.
 No secret, real serial, device name or real address goes into code,
 a test or a document: `KEQ0000000`, `example.invalid`.
 
-Order, the owner's:
-Block 10's app side and Block 13's first step first, both done;
-then Block 12, then the rest of Block 13, then Block 9.
-Block 10's host in a session of its own (D43-C).
-Block 11 comes when item 22 allows.
-Block 9 follows Block 4; Block 12 follows Blocks 4 and 7;
-Block 13 follows Blocks 5, 7, 8 and 10; Block 14 follows Block 13.
-Every block starts from `origin/main`;
-Block 10 started from Block 8's branch, merged since.
+Order, the owner's, as it went:
+Block 10's app side and Block 13's first step, then Block 12, then the rest of
+Block 13, then Block 9, Block 14 after Block 13, the review of the whole,
+Block 15.
+Blocks 16 and 17 follow Block 15 and need nothing of each other.
+Every block starts from `origin/main`.
 
 Block 2 may land alone.
-Blocks 4 to 10, Blocks 12 and 13 and the review of the whole land in one release
-(D41-A):
-in 0.19 if they are done before it is cut, else all in the next.
-Block 14's release is D52.
+Blocks 4 to 10, 12 and 13 land in one release (D41-A, as the owner took it),
+and Block 15 is on `main` for 0.19 with them.
+Blocks 16 and 17 go into 0.19 if they are merged before the cut, else into the
+next release; they do not hold the cut.
+Block 14 is not tied to the release (D52-A).
+Block 11 is no longer this plan's.
 A release with plain HTTP off and without the app's pin on the CA would
 leave every app asking at each renewal, with no way back to plain.
 
@@ -2267,9 +2670,14 @@ and one that presents a system-trusted certificate without the answer.
 
 ### Block 9: Browsers: the CA shown, downloaded and documented
 
+Merged (#772); where it differs from the text below is in "As built":
+no certificate through a reverse proxy, the download offered where the limit
+was seen applied, both fingerprints shown.
+
 - The web page's system information: the CA's fingerprint, its name limit,
   a download of the CA certificate.
-- The CA certificate is served without a sign-in.
+- The CA certificate is served without a sign-in, but not through a reverse
+  proxy.
 - A document for each platform Block 3 tried: installing the CA,
   what the limit means, the exception as the other way.
 - The documents say plainly what an installed CA can do:
@@ -2296,8 +2704,11 @@ the download's bytes are the CA certificate.
 
 D5-B, D19-A, D22-B, D24-A, D25-C.
 The server's link, the app's side and their documents are merged (#768)
-(the form and the rules in the Analysis, the choices in "As built").
-What is left is the app's host.
+(the form and the rules in the Analysis, the choices in "As built"),
+and so are the app host's files (#775, #779, #781).
+What is left is the owner's: the host's repository run, DNS and HTTPS, the
+fingerprint of Play's app signing key, and, from the "Android app" session,
+the F-Droid key (the steps below).
 Read first: `packaging/site/` and its `privacy.html`;
 `.github/workflows/site.yml`; `app/android/signing/README.md`.
 
@@ -2327,7 +2738,10 @@ phone, and the code scanned with its camera.
 ### Block 11: The password confirms the server at the first sign-in
 
 D4-B.
-Waits for the plan of the roadmap's item 22, and may move into it.
+Moved to AP AppPages v2.1, Block 31, at that session's request (the owner's
+`PLAN++` of 2026-12-20 on that plan), accepted.
+The design, the check value and the attacker's review stay as recorded here
+(D4-B, D16-A); this plan no longer waits for the block.
 
 - The server gives a check value keyed from the OPAQUE session key over
   the node id and the CA key (`internal/store/opaque.go`), in an exchange
@@ -2349,8 +2763,7 @@ Read first: Block 2's code as merged; `internal/store/secret.go` (how
 `secret.key` was retired and the secrets sealed again); the ways a forgotten
 password is set today (`cmd/massimo`, the users' and the sign-in's routes);
 what else reads the key file.
-Built on its branch ("As built");
-D47-B to D50-A are being built into it, and the pull request comes after.
+Merged (#771), with D47-B to D50-A built in ("As built").
 
 - First the list of what is keyed from the file, in the pull request:
   each made anew by the command, or shown not to depend on it.
@@ -2425,7 +2838,11 @@ and an app that meets another CA without a statement asks.
 
 ### Block 13: LAN through the proxy
 
-D40-J, D37-A, D41-A, D42-A, D44-A, D45-A, D51-A.
+D40-J, D37-A, D41-A, D42-A, D44-A, D45-A, D51-A, D52-A, D53-A, D55-A, D57-B.
+Merged (#846).
+It was built as this section says, except that the relay on the box was not
+built (D53-A): where the text names the relay it is marked, and "As built" has
+what differs.
 Read first: `internal/serve/serve.go` and `tls.go` (Block 5's listener, which
 tells TLS from plain HTTP by the first byte on one port, and the certificate
 chosen by name); `internal/server/auth.go` (trusted proxies, allowed hosts)
@@ -2467,7 +2884,9 @@ The public address is the saved remote one, over `https://`.
   The app's own requests dial the LAN address as today, without the proxy,
   where `verifyHost` compares no name for a certificate under the pinned CA.
 - **With a learned key alone:** the LAN address needs the public certificate for
-  the public name, by the relay, or by the box where it holds that certificate
+  the public name: by the reverse proxy's LAN address, announced from the
+  settings file, which the proxy inside the app dials under the public name
+  (D53-A; no relay on the box), or by the box where it holds that certificate
   itself (D40-E).
   The app's own requests go to the public URL through the proxy
   (`openConnection(Proxy)`), so that every origin they name stays the public
@@ -2484,10 +2903,10 @@ The public address is the saved remote one, over `https://`.
 **The app side**, on a WebView with `PROXY_OVERRIDE`:
 
 - **The routes** of one public URL: the public address, and the LAN one,
-  the saved `lan` address or one learned (D45-A).
-  The order, this revision's reading and not a decision:
-  the saved LAN address where it passes its checks, else the public address,
-  else a learned one (D45-A).
+  the saved `lan` address or one learned (D45-A), and the reverse proxy's LAN
+  address (D53-A).
+  The order (D53-A): the box's LAN address where its pinned-CA check passes,
+  else the proxy's LAN address, else the public address.
   `open`, `Addresses.pick` and the server opened at start, given a LAN address,
   load the public URL with the LAN route on.
   An app signed in at the LAN origin likely asks for one new sign-in at its
@@ -2558,7 +2977,7 @@ The public address is the saved remote one, over `https://`.
   "Open at home address", in the page's warning that the server cannot be
   reached, after AP AppPages' "Retry now"
   (the app's own two buttons never show in a browser).
-  It opens in a new tab (this revision's reading), without an opener,
+  It opens in a new tab, without an opener,
   and the old page stays.
   The page learns the address while it is connected, from the same answer;
   where the box names none, there is no link.
@@ -2580,91 +2999,57 @@ The public address is the saved remote one, over `https://`.
   A typed one is saved as today, since saving asks nothing of an address and the
   phone may be away, and is used only where the routed probe passes.
 
-**When a learned-key server's LAN route is on.**
-There is no setting in the app and nothing is announced:
-the app finds a relaying box by trying.
-Where the routed probe passes, the LAN address works.
-Where it does not, the box does not relay, or is not the one reached,
-and the app shows what it shows today: D40-A's error (`connect.caLearned`)
-for a certificate that is not vouched for,
+**When a learned-key server's LAN route is on (D53-A).**
+Where the box announces the reverse proxy's LAN address, and the routed probe
+passes (the node, the system's check for the public name and the signed answer
+at the public origin), that route works, with no question.
+Without an announced address the app behaves as before: D40-A's error
+(`connect.caLearned`) for a certificate that is not vouched for,
 and that the server does not answer where nothing does.
 
 **Open, for the block to settle:**
 whether a saved plain LAN address, asked for its redirect alone as today,
 gives the route the `https://` address it redirects to.
+The NOTE of the block's build records no answer; the code and `docs/app.md`
+hold it.
 
 **The option without the app: DNS** (route 3).
-On the LAN the public name resolves to the box, which serves it or relays it:
-the same relay, and no change of the app.
+On the LAN the public name resolves to the box, which serves it where it holds
+the public certificate, or to the reverse proxy: no change of the app.
 As seen in the first step, it needs the box on the public URL's port,
 and Android's Private DNS set to a named provider bypasses it.
 `docs/server.md` says so.
 
-**The server side,** for the learned-key servers.
+**The server side (D52-A, D53-A).**
+The box has no relay (`MASSIMO_RELAY_NAMES` and `MASSIMO_RELAY_PROXY` are not
+built): the relay's first design, in Block 5's listener ahead of the
+handshake, forwarding a hello for a configured public name to the proxy, is
+dropped with its own questions: the relay's reach by the hello's name, the
+loop, the client addresses seen as the box's own, the uplink, `cert_at` of a
+relayed address and Encrypted Client Hello.
+The box announces its home addresses instead:
 
-- The relay belongs in Block 5's listener, ahead of the handshake: the first
-  byte already tells TLS from plain HTTP on one port, so no port of its own is
-  needed.
-  It reads the unencrypted ClientHello's server name (SNI), with a size cap,
-  within the one-minute handshake bound.
-  It puts the hello together before it reads the name:
-  WebView 145 sends about 1.8 KB in two or three reads,
-  and a hello may be split over several records.
-  Where the name is a configured public name, it forwards the bytes unchanged,
-  neither inspecting nor altering them, to the proxy, which ends the TLS with
-  the public certificate and passes the request to the same instance as any
-  proxied request.
+- Two settings of the settings file, never of the store, so that no account can
+  point an app or a handover token at another host:
+  `MASSIMO_LAN_ADDRESSES`, the box's own addresses at home, and
+  `MASSIMO_PROXY_LAN_ADDRESS`, the reverse proxy's;
+  `GET /api/v1/app-link` lists them as `lan` and `proxy_lan` to a signed-in
+  user, beside the certificate's host and the public URL in `addresses`.
+  It helps where the box sees a wrong address, as in a container, and where it
+  listens on loopback behind a proxy.
+- A value is a host name or IP address of another computer, with a port,
+  or an `https://` URL of a bare host:
+  the start refuses the loopback, the unspecified address, an IPv6 link-local
+  address, `localhost` and names under it, a text of digits and dots that is
+  no address, and what no host or port can be read from
+  (`start_lan_address_bad`).
+  It does not ask that the value lie in the home network, and a public name or
+  address is taken: the app proves every address by the signed answer and the
+  CA before it uses one, and the exchange's peer rule does not depend on it
+  (D62-A).
 - Where the box itself holds the public certificate (its own files or
-  Let's Encrypt, Block 5), it serves it for that name and relays nothing:
-  D40-E, adopted only there.
-  A hello of `acme-tls/1` for a name the box manages itself is never relayed.
-- A name that is none, one not configured, and a hello with no name are served
-  as today.
-- Two settings, in the settings file like Block 5's switch and
-  `MASSIMO_PROXY_CERTS`, never in the store: which public names are relayed
-  (`MASSIMO_RELAY_NAMES`) and the proxy's address with its port
-  (`MASSIMO_RELAY_PROXY`); both names proposed.
-- A relayed request meets the server's cross-origin protection and host check.
-  Block 7 took the protection to let the signed answer's request pass from its
-  carrying no `Origin` and no `Sec-Fetch-Site` header, with no real reverse
-  proxy tried; this block depends on it, and a covered name stays one of the
-  server's names for the host check (D35-E).
-
-The block settles or records:
-
-- **The relay's reach is the hello's name, and no more than that.**
-  After the handshake the proxy usually picks its virtual host by the HTTP
-  `Host` header, so a LAN client can send the public name in its hello and
-  another host in its request, from the box's address, which can pass an IP
-  allow-list for internal hosts.
-  Either the proxy must refuse a request whose `Host` differs from the TLS
-  name (nginx: compare `$ssl_server_name` with `$host`), and the block tests
-  it, or this is recorded as an accepted residual and added to the attacker
-  review.
-  The block settles which, and says so in the documents either way.
-- **No loop.**
-  If the proxy's upstream to the box is HTTPS with the public name as its TLS
-  name, the box would relay back to the proxy: it never relays a connection
-  from a trusted proxy's address or from loopback; tested.
-- **Client addresses.**
-  Through the relay every LAN client is the box's own address to the proxy,
-  and so to the server: the signed answer's bound (30 a minute per address)
-  is shared by the whole LAN, `allowed_from` sees the box, and the audit and
-  the logs see the box.
-  The block names the PROXY protocol v2 option, or accepts the cost and says
-  so; and a relayed request is never "the machine itself" (Block 5).
-  It also settles how `X-Forwarded-For` is handled.
-- **The uplink.**
-  With a proxy on the internet, the LAN address works only while the box
-  reaches that proxy: an internet outage locks the LAN out, which is close to
-  why D40-I was rejected.
-  Recorded; it does not apply where the box holds the certificate itself.
-- **D38-B.**
-  An address recorded as `cert` (`cert_at`) that later gets an `origin` answer
-  through the proxy stays refused until the server is added again.
-  `cert_at` of a relayed connection is keyed by the public origin,
-  not the LAN address, with a test.
-- Encrypted Client Hello would hide the name from the relay; it is not used.
+  Let's Encrypt, Block 5), it serves it for that name by itself: D40-E,
+  adopted only there.
 - What the block misses: a LAN-only box with no public name never gets a
   learned key, so Block 13 changes nothing for it; it keeps the box CA and its
   first-time sheet.
@@ -2675,16 +3060,10 @@ and that an open server must name its public host),
 `docs/api-v1.md`, whose D40-A limit text this block's replaces;
 a `CHANGELOG.d` fragment; every new text in the six languages.
 
-**Verification:**
-tests of the relay with a fake proxy: a hello for a configured public name is
-forwarded byte for byte and nothing of the stream is altered, also when the
-hello comes in several pieces; a name that is not configured and a hello with no
-name are served by the box and reach no proxy; a hello over the size cap is
-refused; the box's own public certificate is served where it holds one;
-a connection from a trusted proxy's address or loopback is never relayed;
-the request that comes back through the proxy is that of a proxied request,
-with the client address as settled, and a request whose `Host` differs from the
-TLS name as settled;
+**Verification** (the relay's tests are dropped with the relay, D53-A):
+the box's own public certificate is served where it holds one; the announced
+addresses are listed by `GET /api/v1/app-link` and a value the start refuses
+stops it;
 tests of the app's proxy: it listens on 127.0.0.1 alone, each route at a port of
 its own, and the override names it; another name, another port and a request
 that is no `CONNECT` are refused, so is one without the password or with a wrong
@@ -2702,7 +3081,7 @@ sent nothing before its checks pass;
 on the app: the Kotlin tests with the Go server's vectors, for a learned-key
 server at its LAN address: a certificate the system vouches for the public name,
 one for another name, one that is the box's own (refused), the signed answer,
-and `cert_at` for a relayed address; `open`, `pick` and the open at start load
+and the reverse proxy's route; `open`, `pick` and the open at start load
 the public URL; an announced address moves at once only where the routed probe
 passes, and a typed one is used only then; no route without `PROXY_OVERRIDE`,
 and nothing loaded before the override's listener has run;
@@ -2713,12 +3092,13 @@ authorities alone, and a check shows that the release build's merged config
 holds no override;
 how a run supplies the CA, a plain debug build having none, is the block's;
 the emulator on CI: a server with a box CA behind a reverse proxy, and a
-learned-key server behind a relaying box, open at their LAN addresses with no
+learned-key server behind a reverse proxy whose LAN address is announced, open
+at their LAN addresses with no
 question, at the public URL's origin, the event stream on the route; opened
 again after a new process; switching the network keeps the page; HSTS received
 over the public route leaves the LAN route working, also after a restart;
-an app that holds only a learned key and meets a box that does not relay still
-gets D40-A's error;
+an app that holds only a learned key and meets a box that announces no proxy
+address still gets D40-A's error;
 and the DNS option, with a DNS stand-in for the public name, opens the public
 address at the box with no route;
 before the block's pull request, a check on a real phone (D51-A) of what the
@@ -2728,15 +3108,15 @@ alone, HSTS from the public route and a preloaded HSTS name;
 and Android below 14.
 The second Opus review plays the attacker: a hostile Wi-Fi in front of the
 LAN address, one that holds a publicly trusted certificate for the public name
-only at the first asking, a client on the LAN that sends the public name in its
-hello and another host in its request, a relay used to reach the proxy's
-other hosts or to loop back, the loopback proxy: another app that uses it,
+only at the first asking, the loopback proxy: another app that uses it,
 and whoever asks for its password, a host at a saved or learned LAN address,
 and a decision to proceed or a cache that outlives a switch.
 
 ### Block 14: A browser takes its session to the home address
 
-D46-B, D45-A, D44-A.
+D46-B, D45-A, D44-A, D52-A, D58-A.
+Merged (#847): built as this section says, with the session moved and not
+copied (D52-A), and "As built" holds what differs.
 For the browser alone; the app switches its route by itself (Block 13).
 Read first: `internal/server/ui/app.js` (the session in `localStorage`,
 `readToken`, what the page does with the URL's `#`; `es.onerror`) and
@@ -2758,7 +3138,7 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
   a session open at the upgrade gets one when its page next connects.
   One endpoint gives it and renews it, and refuses every other bearer.
 - **The token** is good once and lives four hours
-  (this revision's proposal), renewed while the page is connected.
+  renewed while the page is connected.
   The box stores its hash alone, on the session's row,
   so that every way the session ends covers it,
   and no restore brings it back.
@@ -2771,14 +3151,20 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
   the server gives it a new token and the old one ends.
 - **Where it is exchanged:** at the home address alone, the LAN address D45-A
   tells the page. The server refuses unless all of this holds:
-  - the TCP peer is a private or link-local address,
-    not loopback and not a trusted proxy;
+  - the TCP peer is a private or link-local address or, since Block 15, a
+    global IPv6 address inside the prefix of an interface of the box that is up
+    and no tunnel (D59-A), not loopback, none of the box's own addresses and
+    not a trusted proxy;
   - the request has no header of forwarding: `X-Forwarded-*`, `X-Real-IP`,
     `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP`, `Via`
-    (`forwarded` checks three of them today);
-  - its `Host` is one of the LAN addresses that the app-link lists.
+    (all of them are checked);
+  - its `Host` is one of the LAN addresses that the app-link lists, and the
+    TLS name it sent, if it sent one, is the `Host`'s.
 
-  A proxy that passes TCP through defeats this, and the documents say so.
+  A proxy that passes TCP through defeats this, and so does one that ends TLS
+  in the home network, is not in `MASSIMO_TRUSTED_PROXIES` and adds no
+  forwarding header; the documents say so, and Block 16's refusal of a
+  handshake with no ALPN catches only a part of them (D61-B).
 - **The exchange** consumes the hash, checks the original session again and
   inserts the new one in one transaction, so that of two at once one succeeds.
   The token comes in the body of a `POST`, with no CORS.
@@ -2786,16 +3172,16 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
   An audit entry names both sessions and the address, never the token,
   and no log holds it.
   The new session's label says where it came from.
-- **The new session lives only while the original does:**
-  a `handed_from` link, joined in `alive` as `parent_id` is,
-  so that whatever ends the original ends it.
-  Its end is never past the original's.
-  This is the revision's choice: that its use moved the original's end, as a
-  key session's use counts for its key, would let a relayed session keep both
-  alive.
-  So a session used at home alone ends when the original does,
-  30 days after the original's last use.
-  "End the others" from the new session spares the original.
+- **The session is moved, not copied (D52-A).**
+  The exchange ends the original session in the same transaction that makes
+  the new one.
+  The new one is an ordinary session of the same user, with no `handed_from`
+  link and an end like any session's;
+  it gets no handover token of its own, and "End the others" and a revoke
+  treat it as any session.
+  Were a token relayed by another host, the user would be signed out on the
+  public page and see it; that page shows the sign-in card as after any expiry
+  today, and Block 17 makes it say so.
 - **It has no more rights.**
   The second-factor column alone is copied, read at the exchange.
   It gets no password mark and no code mark, so that its first change that
@@ -2803,8 +3189,8 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
 - **The click.**
   The token and the user's name go after the `#` of the URL,
   on the user's click alone.
-  "Open at home address" (Block 13) opens in a new tab (this revision's
-  reading): where the home address times out, the old page is still there.
+  "Open at home address" (Block 13) opens in a new tab:
+  where the home address times out, the old page is still there.
   It cannot learn what happened across origins, its policy forbidding a request
   there (`default-src 'self'`), and could not renew the token, the server being
   unreachable.
@@ -2812,13 +3198,18 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
   and no page loaded. So it is good for another try.
 - **The new page** reads the fragment and removes it from the address bar
   before the router or anything else starts.
-  It then asks "Continue as <name>?", also where it has a session already,
+  It then asks "Continue as <name>?", also where it has a session already
+  (D58-A; Continue replaces it),
   and exchanges only on a yes; the name from the fragment is shown and decides
   nothing.
+  Where the question is left without an answer of the exchange, the page ends
+  the token unexchanged by `POST /api/v1/login/handover/discard`, from home
+  alone, so that a cancelled question's link no longer works; the ended
+  session keeps its hash, so that a second try after a lost answer counts
+  nothing against the address (the route is unbounded, D64-A).
   Where the answer names another user, the page revokes the new session.
   Where the token was just replaced, was used or has ended, the page says that
-  the handover no longer works and shows the sign-in
-  (this revision's choice).
+  the handover no longer works and shows the sign-in.
 - **What it does not protect.**
   Whoever answers at the home address after the user clicks past a certificate
   warning can relay the token and get that session;
@@ -2826,7 +3217,7 @@ password; `internal/server/login_api.go` (`openSessionFrom`), `users_api.go`,
   With the box's CA installed they cannot.
   The documents say so.
 
-A store migration for the hash and `handed_from`; `docs/ui.md`,
+A store migration for the hash and the mark `handed_over`; `docs/ui.md`,
 `docs/api-v1.md`, the manual, the six languages, a `CHANGELOG.d` fragment.
 
 **Verification:**
@@ -2838,9 +3229,10 @@ refused after four hours, a second time, from loopback, from a public address,
 from a trusted proxy, with each forwarding header and with another `Host`;
 the token ends with a password change, one's own and another's, by every path
 that writes a password;
-the new session ends on the original's sign-out, its revoke from the list, a new
-key, a rename, a factor reset and the user's removal, and does not outlive the
-original's end date; "end the others" from it keeps the original;
+the exchange ends the original session, and the new one ends as any session
+does: by its own sign-out, its revoke from the list, a new key, a rename, a
+factor reset and the user's removal; "end the others" from it treats it as any
+session;
 it has the original's rights and second-factor column alone, and its first
 access-giving change answers `password_needed`;
 the box holds the hash alone, the audit entry names both sessions and the
@@ -2854,14 +3246,203 @@ usable.
 The second Opus review plays the attacker: a host at the home address behind a
 certificate warning, a link sent by another, a token read from the history or
 the browser's storage, a proxy the server was not told of, TCP passed through,
-and a handed-over session that would outlive its original.
+and a token that outlives the session it came from.
+
+### Block 15: The review of the whole design: fixes
+
+D16-A (the review of the whole), D69-C.
+Merged: #849 and #852.
+Read first: the review
+(`GUIDELINES/wip/2026-12-21_23-45_ANALYSIS_ServerTrust_review_of_the_whole_design_before_the_release.md`).
+
+What it fixed, each by its smallest fix:
+
+- **Finding 1 (#849, D36-B).**
+  `GET /api/v1/key-statements` answers an empty list, and `/healthz` leaves out
+  `tls`, to a request through a reverse proxy, as `GET /ca.crt` does;
+  `TestKeyStatementsAndHealthzNotThroughAProxy`.
+  The app follows statements only on a connection that shows the box's own
+  certificate, so no app path depends on the answer through a proxy.
+- **Finding 2 (#849).**
+  `docs/server.md`, `docs/store.md`: a phone that holds only a learned key
+  never follows a new key and must remove the server and add it again.
+- **Finding 5 (#849).**
+  `docs/reverse-proxy.md`, `docs/api-v1.md`: a proxy that ends TLS and adds no
+  forwarding header defeats the handover's home check.
+- **Finding 3 (#852, D69-C).**
+  A link that carries `ca` confirms the key at its public address (the
+  decision and "As built").
+- **Finding 4 (#852).**
+  A global IPv6 peer inside the 64-to-126-bit prefix of an interface that is up
+  and no tunnel is at home; 6to4 and Teredo never are.
+- **Finding 6 (#852).**
+  The words of `start_lan_address_bad` and `applink.HostError` say what the
+  start checks; behaviour unchanged.
+- **The review as an analysis** in `GUIDELINES/wip/`, and the attacker's
+  review of #852's code, whose R1 to R3 were fixed ("As built").
+
+Findings 7 to 12 are notes, and the owner's answers to them are Blocks 16 and
+17 and the decisions D63-A to D68-A.
+
+**Verification:** as the pull requests' tests and CI.
+
+### Block 16: The review's small answers
+
+D59-A, D60-A, D61-B, D62-A, D65-A, D66-A, D67-A, D68-A.
+Not built.
+One pull request into `main`, one commit for each change (D60-A and D61-B
+are one commit, both being the handover's refusal; D65-A has none, its row is
+in the TESTS document),
+its own `CHANGELOG.d` fragment only where `changelog.sh check` asks for one
+(the handover and the home addresses are unreleased).
+Read first: `internal/server/handover_api.go` (`atHome`, `inOwnIPv6Prefix`),
+`internal/server/errcodes_users.go`, `internal/server/errcodes_restart_checks.go`,
+`internal/applink/applink.go` (`HostError`), `cmd/massimo/reload_test.go` and
+`cmd/massimo/startchecks_test.go` (the asserted English), `Dialer.kt` and
+`RouteProxy.kt` of `app/android/app/src/main/kotlin/ch/metaworx/massimo/`,
+`internal/server/ui/connect.js` (`addLink`, `connect.knownNotChanged`),
+`docs/api-v1.md`, `docs/reverse-proxy.md`, `docs/app.md`, `docs/server.md`.
+
+- **D59-A, the documents.**
+  `docs/api-v1.md` (the home rule's text of the exchange) and
+  `docs/reverse-proxy.md` state the rule's width and its limit as the code of
+  Block 15 has them: every address of the network of an interface that is up
+  and no tunnel counts, so that a wide public prefix on such an interface
+  makes its neighbours home;
+  one IPv6 subnet is what works, and a routed IPv6 home, with the browser in
+  another subnet than the box's interface, is refused, which fails closed;
+  two private IPv4 subnets pass.
+  No setting is built (D59-A, B not taken).
+- **D60-A, the words.**
+  `handover_not_home` says what the exchange checks: at the home network only,
+  straight to the box, with no proxy between.
+  `internal/server/errcodes_users.go`, the six
+  `internal/server/ui/i18n/<lang>.json`, `docs/api-v1.md`,
+  `docs/api-v1-openapi.yaml`, and the tests that assert the English.
+- **D61-B, a refusal as a net.**
+  `atHome` refuses a request whose handshake negotiated no protocol
+  (`r.TLS.NegotiatedProtocol` empty).
+  The check sits in `atHome`, after its refusals of a missing `r.TLS` and of
+  a trusted proxy's address, which come first already, so that it covers the
+  exchange and the discard route alike: a client with no ALPN cannot discard
+  either, and its token lives out its four hours.
+  The answer is `handover_not_home`, with a log line that names "no ALPN" and
+  the peer address, which also answers a finding of the owner's tests (a
+  refused handover leaves no line in the box log).
+  The documents name it as a net for a proxy that offers no ALPN, with the
+  limits of D61-B: a proxy that offers one and a TCP forwarder pass, and
+  "refused" is no proof of a proxy, "not refused" none of a browser.
+  Tests: the existing exchange tests build `r.TLS` by hand and need the
+  field set; one case refuses an empty one, one the discard route.
+  Verified first: the field's value on the listener of Block 5, with a client
+  that offers no ALPN and one that offers http/1.1 (the evaluation ran a plain
+  Go server only; nginx's own hello was not run).
+  Real browsers' ALPN is unverified, and a false refusal would break the
+  handover for everyone: C1 to C3 are rerun in Chrome, Firefox and Safari on
+  a build with this block (the TESTS document, C12, and C13 for the refusal
+  itself).
+- **D62-A, the words.**
+  `start_lan_address_bad` and `applink.HostError` say "is no usable host name or
+  IP address" in place of "of another computer", which is not exact
+  (multicast, broadcast and IPv4 link-local values are taken);
+  the six languages, `docs/api-v1.md`, the asserted text of `reload_test.go`
+  and `startchecks_test.go`.
+  The documents list what is refused and say that a public name or address is
+  taken as it is.
+  The code is not changed.
+- **D65-A, a phone check.**
+  A case of the owner's protocol (the TESTS document, row B17): with a
+  program that opens connections to the in-app proxy's loopback port in a loop,
+  the page still opens by the public way.
+  The code of `RouteProxy.kt` is not changed.
+- **D66-A, a test.**
+  A JVM unit test of `Dialer`'s process-wide `Authenticator`: it builds a
+  `Dialer`, calls `take` and `open` once, which registers the proxy, and asks
+  `Authenticator.requestPasswordAuthentication`: the right port and realm get
+  the password; another host, another realm, another port and
+  `RequestorType.SERVER` each get none.
+  If the JDK's static call does not reach `Passwords` in a unit test,
+  the test goes to `androidTest` and says why.
+- **D67-A, the message.**
+  `connect.knownNotChanged` names the saved address and says to remove the
+  entry first if it is not the user's server; the six languages and the
+  emulator test that reads the message (`androidTest/AddLinkTest.kt`).
+- **D68-A, the documents.**
+  `docs/app.md`, at the row that shows the CA's name limit, and
+  `docs/server.md`, "A stolen key": the app takes any certificate this CA's key
+  signed, whatever its name; the limit is for browsers.
+
+**Verification:**
+the Go tests of the exchange (the home rule's cases of Block 15 unchanged, the
+empty-ALPN refusal new), the words asserted in English and checked in the six
+languages, the JVM test of the `Authenticator`, the message's emulator test,
+the documents' checks; the phone-check row B17 and the browser rows C12 and C13 wait
+for the owner.
+The second Opus review plays the attacker for the refusal alone:
+a home client that offers no ALPN, a proxy that does, a trusted proxy, the
+discard route and a request whose `r.TLS` is nil.
+
+### Block 17: `session_moved`: a session ended by a handover says so
+
+D63-A, D52-A.
+Not built.
+A pull request of its own into `main`, after Block 14's code (merged) and
+independent of Block 16.
+Read first: `internal/store/handover.go` (`ExchangeHandover`, `SetHandover`),
+`internal/store/tokens.go` (`TokenEnded`, which returns a bool today, and
+`alive`),
+`internal/store/migrations/0204_session_handover.sql`,
+`internal/server/auth.go` (`resolve`, `errEndedToken`, the 401 `token_wrong`),
+`internal/server/errcodes_*.go`, `internal/server/ui/app.js` (what the page
+does on a 401), `ServerApiBoundTest.kt` and the app's other readers of a 401.
+
+- **The mark.**
+  `ExchangeHandover` marks the old row `handed_over = 2` in the exchange's
+  transaction (it revokes that row already).
+  The column exists (migration 0204: 1 marks the session an exchange made),
+  and `SetHandover` and the exchange read it only as `= 0` on live rows.
+  No migration.
+- **`TokenEnded`** has to tell the mark from any other end: it changes its
+  answer (a second return value or a second query), and the block names which.
+  No store code deletes a token row (a test does), so the mark lasts.
+- **The answer.**
+  Where `TokenEnded` finds the mark, `resolve` answers 401 `session_moved`
+  in place of `token_wrong`, counting nothing against the address, as
+  `errEndedToken` does; it says nothing of who moved the session.
+- **The page** says once that this session was moved to the home address, and
+  that the user should change the password if they did not do it, and then
+  shows the sign-in card.
+  The code, its six strings, `docs/api-v1.md` and the OpenAPI file.
+- **What the block verifies first,** before it writes a line:
+  - whether the `tokens` rows replicate between nodes by column, or by a list
+    or a version that a value 2 would meet (the evaluation did not check it);
+    where a row's `handed_over` of 2 could be read as live, or could stop a
+    row from travelling, the mark is another one and the block says why;
+  - every reader of `handed_over` in the store, the server and the restore,
+    for a test of `= 0`, `!= 0` or `= 1` that a value 2 meets;
+  - the readers of a 401 `token_wrong` in the app (`ServerApiBoundTest` looks
+    at the status alone; other clients, such as the integrations' and an
+    older app, are not read yet): a new code on the same status must still end
+    their session as before.
+
+The block changes `resolve`, a sign-in path, so it gets the second Opus
+review that plays the attacker (D16-A).
+
+**Verification:**
+the exchange marks the old row and a later request with its token answers
+`session_moved` once and nothing against the address; an expired or revoked
+token still answers `token_wrong`; the page shows its text once, in the six
+languages, and the sign-in card after it; a restore or a new key leaves no
+mark that reads as live; the readers named above are covered.
 
 ### The review of the whole
 
-After Blocks 10, 12 and 13, before the release that carries
-Blocks 4 to 10, 12 and 13:
-one Opus review of the design as built, from the code and the documents,
-asked by name about
+Done on 2026-12-21, after Blocks 10, 12 and 13, on `main` at the merge of
+#845, by one Opus review of the design as built, from the code and the
+documents; its result is the analysis
+(`GUIDELINES/wip/2026-12-21_23-45_ANALYSIS_ServerTrust_review_of_the_whole_design_before_the_release.md`)
+and Block 15 fixed its findings.
+It was asked by name about
 
 - the key file's bytes used as they are and as the derivations' input;
 - the signing certificate of the answer, and that no TLS key signs it (D36-B);
@@ -2871,33 +3452,64 @@ asked by name about
 - every redirect the app follows;
 - the link, and what a stranger's link can reach;
 - every path by which the app sends something it holds;
-- the relay of Block 13: what it forwards, to whom,
-  that a name that is not configured reaches nobody, a request whose `Host`
-  differs from the TLS name as the block settled it, and the loop;
+- the relay of Block 13 (not built, D53-A, and so not read);
 - the loopback proxy inside the app: who can use it, and what it dials;
 - one page over two routes, and the addresses learned from the app-link;
 - the handover token of Block 14, a new way in;
 - what a restore gives back after a new key (D47-B, D49-A, D50-A).
 
-Its findings are fixed, or put to the owner, before the release.
-Block 11 gets the attacker's review of its own.
+It did not read Block 12's restore rules in the code, Block 5's listener and
+Block 6's reading of the proxy's certificate beyond a spot read, the name
+limit's encoding, parts of the app and the web page's TSX; and it ran nothing.
+Block 11 gets the attacker's review of its own, as AP AppPages' Block 31.
 
 ### Before the retirement
 
+The plan retires only on the owner's word, and not before a build of `main`
+that carries Blocks 4 to 10, 12 to 15 and 16 and 17 where they are merged (an
+alpha or a CI build) has passed the owner's phone checks of D57-B and D69-C.
+The shared rule retires a plan before its release is cut, so the retirement
+may come before the cut with those builds' checks; the gate that offers it
+names the conflict if the checks need the release itself.
+Open points, each named; none is carried silently, and the owner decides each
+before the retirement is offered (fix, carry to another plan, or drop):
+
+- **The owner's ranking of the eight findings of his tests**
+  ("As built"): the black screen of about 8 seconds with no spinner;
+  the error text for an entry with no LAN address and no internet;
+  the refused handover card that keeps the question's title, and a refused
+  link that asks first; the sign-in card's self-signed CA line after the CA is
+  installed; the handover refusal text that names a proxy where the box's own
+  host was the cause (D60-A, Block 16, touches this one); the CA install wizard
+  putting the file in the Intermediate store; a refused handover that leaves no
+  line in the box log; "no longer works" against the plan's "token used".
+- **D54**, open: the text of the question is lost; the owner restates it or
+  withdraws it; the work goes on as B, as built.
+- **N2.** A link's pin is not bound to the address that proved it:
+  `saveNow` pins the key for the node and the hash whatever addresses the save
+  carries; under a pinned CA an address that is not the box's gets nothing, so
+  it is consistent with the design, and the bridge holding the proven origin
+  itself is not a one-line fix.
+- **N3.** A future iOS adapter must add `linkKey` before it claims bridge
+  contract version 12; without it a link's `ca` stays unused silently.
+- **The owner's steps of Block 10's app host:** the DNS record of the app's
+  host and HTTPS enforced, the SHA-256 fingerprint of Play's app signing key,
+  the F-Droid key, and running the host repository's publish workflow
+  (the host's files are built; the workflow was not run).
+- **Blocks 16 and 17**, built and merged, or dropped by the owner.
+- **The owner's phone checks:** of D57-B and D69-C (the protocol's rows B12 to
+  B16) and of Block 16's D65-A (B17), and, as v1.4 listed them, of Blocks 7,
+  10 and 12, of which this revision records none as done.
 - The roadmap: item 21 is done by Blocks 6 and 7;
   item 22's open point on a plain LAN address is settled by Blocks 1 and 8;
   item 7's local CA is Block 4's, for the box itself.
-- The roadmap gains: `opaque.key` and `node.key` retired in the release
+  The roadmap gains: `opaque.key` and `node.key` retired in the release
   after the one that carries Block 2, with the rule for a downgrade;
   and, told to the "Android app" session,
   the finding on API 37 and `ACCESS_LOCAL_NETWORK` ("Not this plan's").
-- The owner's steps of Block 10:
-  the repository and the DNS record of the app's host,
-  and its `assetlinks.json` checked.
 - AP Apartments' session told, through the owner, of the host as built,
   of the link's form and of the scheme `massimo:`.
-- The owner's phone checks of Blocks 7, 10, 12 and 13.
-- The analysis goes with the plan: kept or removed, decided at the retirement.
+- The analyses go with the plan: kept or removed, decided at the retirement.
 
 ## Proposed commit messages
 
@@ -2905,7 +3517,8 @@ Block 11 gets the attacker's review of its own.
 - Revision v1.1: `chore(aps): +ServerTrust v1.1`, committed
 - Revision v1.2: `chore(aps): +ServerTrust v1.2`, committed
 - Revision v1.3: `chore(aps): +ServerTrust v1.3`, committed
-- This revision: `chore(aps): +ServerTrust v1.4`
+- Revision v1.4: `chore(aps): +ServerTrust v1.4`, committed
+- This revision: `chore(aps): +ServerTrust v1.5`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -2917,19 +3530,41 @@ Block 11 gets the attacker's review of its own.
 - Block 8:
   `feat(app): A server that has shown its CA is never reached with less`
 - Block 9:
-  `feat(ui): The system information shows the CA and offers its certificate`
+  `feat(ui): The system information shows the CA and offers its certificate`,
+  merged (#772)
 - Block 10: `feat(app): A link, and its code, adds a server without a
-  fingerprint to compare`, merged (#768);
-  its rest: `feat(app): The app's host serves the page of the link and names
-  the app`
-- Block 11: `feat(app): The password confirms the server at the first sign-in`
+  fingerprint to compare`, merged (#768); its host's files and the link's
+  public address, merged (#775, #779, #781, #784)
+- Block 11: moved to AP AppPages v2.1, Block 31
 - Block 12:
-  `feat(store): A command gives the box a new key, and the apps follow it`
+  `feat(store): A command gives the box a new key, and the apps follow it`,
+  merged (#771)
 - Block 13:
-  `feat(app): One page at home and away, through a proxy inside the app`
-- Block 14: `feat(api): A browser takes its session to the home address`
+  `feat(app): One page at home and away, through a proxy inside the app`,
+  merged (#846)
+- Block 14: `feat(api): A browser takes its session to the home address`,
+  merged (#847)
+- Block 15: `fix(server/trust): A request through a reverse proxy gets no key
+  statements and no certificate in /healthz`, merged (#849), and
+  `feat(app/link): A link's CA hash confirms the key of its public address and
+  pins it`, with its fixes, merged (#852)
+- Block 16, one commit for each change (D60-A and D61-B are one, D65-A none):
+  - `docs(server/handover): The IPv6 home rule's width and its one-subnet limit
+    are stated`
+  - `fix(server/handover): The refusal says what the exchange checks, and a
+    handshake with no ALPN is refused`
+  - `fix(server/start): The refusal of a home address says it is no usable host
+    name or IP address`
+  - `test(app/dialer): The process's proxy Authenticator answers the in-app
+    proxy alone`
+  - `fix(app/link): "Known, not changed" names the saved address and how to
+    remove it`
+  - `docs(app): The name limit protects nothing inside the app`
+- Block 17: `feat(server/handover): A session ended by a handover answers
+  session_moved, and the page says so`
 
-Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
+Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`;
+the review's: `merge(ServerTrust/review): <headline>`.
 
 ## Change History
 
@@ -3030,3 +3665,34 @@ Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
   who gets a handover token, its own life, what ties the new session to the
   original, what the exchange refuses and records, and the question before it.
   No NOTE to fold in.
+- v1.5 (2026-12-22): by `PLAN++`, on the owner's answers of 2026-12-22 to the
+  gate of the review's evaluation.
+  D52-A, D53-A, D55-A, D57-B, D58-A, D59-A, D60-A, D61-B, D62-A, D63-A, D64-A,
+  D65-A, D66-A, D67-A, D68-A and D69-C recorded as taken; D54 kept open, the
+  work having gone on with B; D56 recorded as withdrawn; the next is D70.
+  Recorded as merged: Block 9 (#772), Block 10's host (#775, #779, #781) and the
+  link from the proxy's certificate (#784), Block 12 (#771), Block 13 (#846),
+  Block 14 (#847) and the new Block 15, the review of the whole design's fixes
+  (#849, #852).
+  Block 13 loses the relay on the box (D53-A) and gains the announced home
+  addresses (D52-A); Block 14 moves the session (D52-A); Block 11 moves to AP
+  AppPages v2.1, Block 31, and the plan no longer waits for it.
+  New: Block 16, the review's small answers, and Block 17, `session_moved`,
+  both not built; a new Analysis section holds what their answers rest on, and
+  "As built" the blocks' deviations, the review's attacker findings and the
+  eight findings of the owner's tests.
+  The record of the home addresses' values follows the code (the start refuses
+  what `parseHost` refuses and takes a public name), not the NOTE's "no address
+  of the home network".
+  The release rule D41-A stays; "Before the retirement" names each open point.
+  The test protocol is revised in a commit of its own.
+  Reviewed by an Opus sub-agent, and its findings worked in: D69-C's reach
+  (`checkLinkCa` asks only an `https://` name with no `fp`, else the link is
+  added as before), Blocks 16 and 17 not holding the release's cut, D54's
+  question lost and not guessed, D61-B's answer and log line and its browser
+  rerun, the files the asserted words are in, and the retirement order.
+  The NOTEs it folds in, removed with it:
+  "NOTE ServerTrust v1.4: D52-A, the handover moves the session, and announced
+  LAN addresses",
+  "NOTE ServerTrust v1.4: D53-A, no relay, and Block 9 as built" and
+  "NOTE ServerTrust v1.4: Blocks 13 and 14, where they differ from the plan".

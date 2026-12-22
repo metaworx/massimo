@@ -613,8 +613,10 @@ paths:
       x-capability: none
       security: []
       description: |
-        At the box's home address alone (docs/api-v1.md, "A session taken
-        to the home address"): over TLS, from a private or link-local
+        From the home network only, at one of the box's home addresses,
+        straight to the box (docs/api-v1.md,
+        "A session taken to the home address"): over TLS that negotiated
+        an ALPN protocol, from a private or link-local
         address that is no loopback, address of the box's own or trusted
         proxy, without a header a proxy adds, with a Host that is one of
         the app-link's lan addresses and an SNI, where sent, that is the
@@ -659,7 +661,9 @@ paths:
       x-capability: none
       security: []
       description: |
-        Taken at the box's home address alone, as the exchange is. It ends
+        Taken from the home network only, at one of the box's home addresses,
+        straight to the box, with an ALPN
+        protocol negotiated, as the exchange is. It ends
         the token and nothing else, and answers the same for a token the
         box does not know.
       requestBody:

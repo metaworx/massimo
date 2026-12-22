@@ -241,6 +241,11 @@ func TestParseHosts(t *testing.T) {
 		"Proxy.Example.invalid":          {{Name: "proxy.example.invalid"}},
 		"https://192.0.2.9:8443/":        {{Name: "192.0.2.9", Port: "8443"}},
 		"box.example.invalid.,192.0.2.1": {{Name: "box.example.invalid."}, {Name: "192.0.2.1"}},
+		// what the start checks is "usable", not "of another computer":
+		// a public name or address, an IPv4 link-local, a multicast and
+		// the broadcast value are taken as they are (docs/api-v1.md)
+		"203.0.113.9,public.example.invalid":    {{Name: "203.0.113.9"}, {Name: "public.example.invalid"}},
+		"169.254.1.1,224.0.0.1,255.255.255.255": {{Name: "169.254.1.1"}, {Name: "224.0.0.1"}, {Name: "255.255.255.255"}},
 	} {
 		got, err := ParseHosts(in)
 		if err != nil || !slices.Equal(got, want) {

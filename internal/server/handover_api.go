@@ -28,6 +28,10 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
+// noALPNLogEvery is how long a handover refused for no ALPN is not logged at
+// warn again for the same address.
+const noALPNLogEvery = 5 * time.Minute
+
 // postMyHandover handles POST /api/v1/me/handover: a handover token for the
 // session that calls, in the place of any it holds. It is given to a session
 // of a sign-in alone: an API key, a session made from a key, a call of an
@@ -66,7 +70,8 @@ type handoverRequest struct {
 // Host's. A forwarder that passes the TCP connection through unread adds no
 // header: one routing by a public name is told by the SNI, another is not
 // told apart, nor is a container's port publishing that rewrites the source
-// address (docs/reverse-proxy.md).
+// address (docs/reverse-proxy.md). A handshake that negotiated no protocol
+// (no ALPN) is refused too, being what a proxy that ends TLS may send.
 func (s *Server) atHome(r *http.Request) bool {
 	if r.TLS == nil || proxyHeader(r) || !sniNames(r.TLS.ServerName, r.Host) {
 		return false
@@ -77,7 +82,29 @@ func (s *Server) atHome(r *http.Request) bool {
 		return false
 	}
 	reach, link := s.appLink()
-	return link.Node != "" && applink.AtHome(reach, r.Host)
+	if link.Node == "" || !applink.AtHome(reach, r.Host) {
+		return false
+	}
+	// A net for a proxy that ends TLS and sends no ALPN: every browser
+	// offers h2 or http/1.1 (from memory, not verified), and the listener
+	// offers both (certs.Config). Which proxies send none is from memory
+	// too and unverified (nginx's default is the one the browser checks
+	// run). A proxy that offers ALPN and a TCP forwarder pass, so a refusal
+	// proves a proxy no more than a pass proves a browser (D61-B;
+	// docs/api-v1.md). The last test, so that the
+	// line names the one refusal nothing else explains. The request needs
+	// no sign-in, so the line is a warning once for an address in
+	// noALPNLogEvery and a debug line for the rest.
+	if r.TLS.NegotiatedProtocol == "" {
+		const msg = "api: handover refused, no ALPN in the TLS handshake (a proxy that ends TLS may send none)"
+		if s.noALPNRefusals.due(peer, time.Now()) {
+			s.log.Warn(msg, "peer", peer, "host", r.Host)
+		} else {
+			s.log.Debug(msg, "peer", peer, "host", r.Host)
+		}
+		return false
+	}
+	return true
 }
 
 // sniNames reports whether the name a TLS client sent (SNI) is the host of

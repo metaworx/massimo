@@ -1254,7 +1254,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
 | `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
 | `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
-| `handover_not_home` | 403 | – | a handover token is exchanged at the box's home address alone, directly, not through a proxy ("A session taken to the home address") |
+| `handover_not_home` | 403 | – | a handover token is exchanged from the home network only, at one of the box's home addresses, straight to the box, with no proxy between ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -1468,7 +1468,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
-| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no host name or IP address of another computer |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no usable host name or IP address: malformed, the loopback, the unspecified address, an IPv6 link-local address or `localhost` ("GET /api/v1/app-link") |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -2219,7 +2219,22 @@ The exchange is taken at home alone; anything else is `403`
   as a browser's is; it sends none for an IP address;
 - it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
   `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
-- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
+- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`;
+- its TLS handshake offered an ALPN protocol, which the box negotiated
+  (`h2` or `http/1.1`); a handshake with none is refused,
+  and the box logs `api: handover refused, no ALPN in the TLS handshake`
+  with the peer's address.
+
+The rule's width, for global IPv6 addresses: every address of a network of
+64 to 126 bits of an interface that is up and no tunnel counts, so a box with
+a public IPv6 prefix of that length on such an interface (a hosting
+provider's network, say) takes the other hosts of that prefix for home.
+One IPv6 subnet is what works: a browser with a global IPv6 address in
+another subnet than the box's interface, as in a routed IPv6 home, is refused,
+which fails closed (the user signs in once more).
+A unique local IPv6 address (`fc00::/7`) counts as private, as a private IPv4
+address does, from any subnet, and so do two private IPv4 subnets.
+No setting widens the rule.
 
 A forwarder that passes the TCP connection through unread adds no header:
 one that routes by a public name is refused by the SNI,
@@ -2228,6 +2243,21 @@ is not told apart from a browser at home,
 and nor is a container's port publishing that rewrites the source address;
 so is a proxy that ends TLS and sends no `X-Forwarded-For`,
 unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
+The ALPN test is a net for such a proxy, no proof:
+it catches one whose TLS greeting offers no ALPN, and a browser that offers
+none; it does not catch a proxy that offers ALPN, or a TCP forwarder, which
+pass.
+Which proxies send no ALPN is from memory and not run here:
+nginx at its default is thought to send none, and the project's browser
+checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
+a Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+The box logs a refusal for no ALPN at warn once in five minutes for an
+address, and at debug otherwise.
+"Refused" proves no proxy, and "not refused" no browser.
+Browsers are expected to offer `h2` and `http/1.1`;
+that is not yet verified in Chrome, Firefox and Safari.
+The discard route has the same test.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
@@ -7938,11 +7968,13 @@ does not see, in a container say:
 host names or IP addresses, each with a port or none,
 or `https://` URLs without a path, separated by commas.
 `MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
-The start refuses what no other computer reaches:
+The start refuses what is no usable address:
 the loopback, the unspecified address, an IPv6 link-local address and `localhost`,
 and a text that is no host name, IP address or `https://` URL of those forms.
-It does not check that a value lies in the home network:
-a public name is taken as it is.
+It checks no more: a value is not checked to lie in the home network,
+so that a public name or address, an IPv4 link-local address
+and a multicast or broadcast value are taken as they are;
+the app proves every address by the server's signed answer before it uses it.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,

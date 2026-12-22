@@ -698,6 +698,12 @@ function shownName(s) {
   return s.name || hostOf(s.lan || s.remote);
 }
 
+// savedAt names the addresses a saved server is kept at, the public one
+// first, as "known, not changed" says them (AP ServerTrust, Block 16, D67-A).
+function savedAt(s) {
+  return [s.remote, s.lan].filter(Boolean).join(", ");
+}
+
 // byName are the servers in the order the list shows them (AP MobileApp,
 // D95-A): by the name shown, in the collation of the page's language, case
 // and accents ignored and numbers by their value, "server 9" before
@@ -2588,7 +2594,7 @@ async function addLink(link, turn) {
     return false;
   }
   const known = () => conn.servers.find((s) => s.node === link.node);
-  const knownSaid = () => say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
+  const knownSaid = () => say(t("connect.knownNotChanged", { name: shownName(known()), address: savedAt(known()) }), { kind: "error" });
   if (known()) {
     if (turn) turn();
     knownSaid();
@@ -2723,7 +2729,7 @@ async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls }) {
   try {
     if (known) {
       if (keep || !(await fillsKnown(known, where, url))) {
-        say(t("connect.knownNotChanged", { name: known.name }), { kind: "error" });
+        say(t("connect.knownNotChanged", { name: known.name, address: savedAt(known) }), { kind: "error" });
         return false;
       }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));

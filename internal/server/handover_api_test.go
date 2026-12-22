@@ -102,6 +102,7 @@ func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Reque
 	r.RemoteAddr = peer
 	if r.TLS != nil {
 		r.TLS.ServerName = r.URL.Hostname() // httptest keeps the port in it, which SNI has not
+		r.TLS.NegotiatedProtocol = "h2"     // as a browser's handshake ends; atHome refuses none
 	}
 	r.Header.Set("Content-Type", "application/json")
 	if edit != nil {
@@ -263,6 +264,109 @@ func TestHandoverNotHome(t *testing.T) {
 		func(r *http.Request) { r.TLS.ServerName = "" }))
 	if made == "" {
 		t.Error("no session")
+	}
+}
+
+// A handshake that negotiated no protocol is refused as not home, with a log
+// line that names it and the peer, whatever the request is: a proxy that ends
+// TLS may send no ALPN, a browser sends h2 or http/1.1 (the listener offers
+// both, certs.TestConfigNegotiatesALPN). It covers the discard route too, and
+// the other refusals are as they were: a trusted proxy and a request with no
+// TLS get no such line.
+func TestHandoverNoALPN(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	noALPN := func(r *http.Request) { r.TLS.NegotiatedProtocol = "" }
+	mark := h.log.Mark()
+	// said counts the lines that name no ALPN, of any peer and level;
+	// warned those at warn, of the peer given
+	said := func() int {
+		return h.log.Count(mark, func(r testkit.Record) bool { return strings.Contains(r.Msg, "no ALPN") })
+	}
+	warned := func(peer string) int {
+		return h.log.Count(mark, func(r testkit.Record) bool {
+			return r.Level == slog.LevelWarn && strings.Contains(r.Msg, "no ALPN") && r.Attrs["peer"] == peer
+		})
+	}
+	// both routes refuse it; the line is a warning for the first request of
+	// an address, a debug line for the later ones within five minutes, and
+	// another address gets its own warning
+	for i, c := range []struct{ name, peer, url string }{
+		{"the exchange", homePeer, homeURL},
+		{"the discard route", homePeer, discardURL},
+		{"the exchange again", homePeer, homeURL},
+		{"another address, the discard route", "10.0.0.6:40000", discardURL},
+	} {
+		if rec := h.exchange(token, c.peer, c.url, noALPN); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s with no ALPN: %d %s", c.name, rec.Code, rec.Body.String())
+		}
+		if said() != i+1 {
+			t.Errorf("%s: no line that names no ALPN: %v", c.name, h.log.Since(mark, nil))
+		}
+	}
+	if warned("10.0.0.5") != 1 || warned("10.0.0.6") != 1 {
+		t.Errorf("one warning for each address, the rest at debug: %v", h.log.Since(mark, nil))
+	}
+	if n := h.log.Count(mark, func(r testkit.Record) bool {
+		return strings.Contains(r.Msg, "no ALPN") && r.Level == slog.LevelDebug && r.Attrs["peer"] == "10.0.0.5"
+	}); n != 2 {
+		t.Errorf("%d debug lines of the first address, want 2: %v", n, h.log.Since(mark, nil))
+	}
+	// the refusals that came first say nothing of ALPN, whichever the peer
+	before := said()
+	for name, c := range map[string]struct {
+		peer string
+		edit func(*http.Request)
+	}{
+		"a trusted proxy": {peer: proxyPeer, edit: noALPN},
+		"no TLS":          {peer: homePeer, edit: func(r *http.Request) { r.TLS = nil }},
+		"a public peer":   {peer: "203.0.113.5:40000", edit: noALPN},
+	} {
+		if rec := h.exchange(token, c.peer, homeURL, c.edit); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if said() != before {
+		t.Errorf("a refusal that is not the ALPN's names it: %v", h.log.Since(mark, nil))
+	}
+	// the token was used up by none; h2, http/1.1 and the discard pass
+	for _, proto := range []string{"h2", "http/1.1"} {
+		made := taken(t, h.exchange(h.token(t, signedIn(t, h.st, "anna")), homePeer, homeURL,
+			func(r *http.Request) { r.TLS.NegotiatedProtocol = proto }))
+		if made == "" {
+			t.Errorf("%s: no session", proto)
+		}
+	}
+	if rec := h.exchange(token, homePeer, discardURL, func(r *http.Request) { r.TLS.NegotiatedProtocol = "http/1.1" }); rec.Code != 204 {
+		t.Errorf("discard with http/1.1: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
+		t.Errorf("the token, discarded, then exchanged: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A refusal for no ALPN is said at warn once for an address in five minutes,
+// and at most maxTracked addresses are kept, so that no one fills the log or
+// the memory without a sign-in.
+func TestNoALPNRefusalsAreSaidSeldom(t *testing.T) {
+	t.Parallel()
+	p := plainRefusals{every: noALPNLogEvery}
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	if !p.due("10.0.0.5", at) || p.due("10.0.0.5", at.Add(noALPNLogEvery-time.Second)) {
+		t.Error("an address is said once in the time")
+	}
+	if !p.due("10.0.0.6", at.Add(time.Second)) {
+		t.Error("another address has its own")
+	}
+	if !p.due("10.0.0.5", at.Add(noALPNLogEvery)) {
+		t.Error("said again after the time")
+	}
+	for i := range 2 * maxTracked {
+		p.due("192.0.2."+strconv.Itoa(i), at.Add(time.Hour))
+	}
+	if len(p.at) > maxTracked {
+		t.Errorf("%d addresses kept, at most %d", len(p.at), maxTracked)
 	}
 }
 
