@@ -331,16 +331,12 @@ class Bridge(
                 val url = string(args, 0)
                 val node = string(args, 1)
                 val ca = string(args, 2)
-                if (url.length > MAX_TOKEN || node.length > ServerStore.MAX_TEXT || !ca.startsWith("SHA256:") || ca.length > MAX_TOKEN) throw bad()
-                if (!url.startsWith("https://") || Origins.numbered(url) || node.isEmpty()) {
+                val linkKey = LinkKey(api::linkKey, proven)
+                if (!linkKey.valid(url, node, ca)) throw bad()
+                if (!linkKey.asked(url, node)) {
                     answer.ok(null)
                 } else {
-                    relay(answer) {
-                        val key = api.linkKey(url, node)
-                        val match = CaTrust.fingerprintOf(key) == ca
-                        if (match) proven.linked(node, ca, key)
-                        JSONObject().put("match", match)
-                    }
+                    relay(answer) { JSONObject().put("match", linkKey.ask(url, node, ca)) }
                 }
             }
             "takeLink" -> {
@@ -755,15 +751,14 @@ class Bridge(
 
     // saveNow is save's work, on a worker thread: the server as the connect page sees it once kept.
     private fun saveNow(input: JSONObject): JSONObject {
+        // a new server added by a link whose `ca` the app proved (linkKey): the key is pinned as one the user confirmed; the
+        // link's other addresses go with it, so that a `link_ca` the app did not prove, or for an id or a node a record has,
+        // saves nothing (ServerStore.saveLinked)
+        val linkCa = ServerStore.str(input, "link_ca")
+        if (linkCa.isNotEmpty()) return kept(null, servers.saveLinked(input, linkCa, proven))
         val id = ServerStore.str(input, "id")
         val old = if (id.isEmpty()) null else servers.get(id)
-        // a new server added by a link whose `ca` the app proved (linkKey): the key is pinned as one the user confirmed; the
-        // link's other addresses go with it, so that a `link_ca` the app did not prove saves nothing
-        val linkCa = ServerStore.str(input, "link_ca")
-        if (linkCa.isNotEmpty() && (old != null || proven.linkedKey(ServerStore.str(input, "node").trim(), linkCa) == null)) throw bad()
-        var saved = servers.save(input)
-        if (linkCa.isNotEmpty()) saved = servers.pinLinked(saved, linkCa, proven)
-        return kept(old, saved)
+        return kept(old, servers.save(input))
     }
 
     // kept is what follows a server's being kept as [saved], [old] being what it was, null for a new one: its removed

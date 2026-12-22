@@ -86,6 +86,11 @@ class Proven {
     /** linkedKey is the CA key [linked] kept for [node] and [fingerprint], null for none. */
     fun linkedKey(node: String, fingerprint: String): String? = linkedCas[node to fingerprint]
 
+    /** unlink drops what [linked] kept for [node] and [fingerprint], once the server it was proved for is saved. */
+    fun unlink(node: String, fingerprint: String) {
+        linkedCas.remove(node to fingerprint)
+    }
+
     /** pass is what proved [origin] for [pin], null for nothing yet. */
     fun pass(pin: Pin, origin: String): Pass? = passes[At(pin.signer, pin.node, origin)]
 

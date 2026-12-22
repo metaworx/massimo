@@ -486,6 +486,32 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         return if (confirm(saved.id, saved.node, key)) get(saved.id) ?: saved else saved
     }
 
+    /**
+     * saveLinked saves a new server added by a link whose `ca` has the
+     * fingerprint [linkCa], and pins the key [proven] kept for its node and
+     * that fingerprint, as one step of the store: the check, the save and the
+     * pin cannot be separated by another save. [input] must name no `id`,
+     * must have a node that no record has (a node is one record's, D39-D),
+     * and the app must have proved the key (`linkKey`); anything else throws
+     * [BridgeException] `err_bad_call` and saves nothing, as does a record
+     * that cannot take the key, which is then not left behind.
+     */
+    @Synchronized
+    fun saveLinked(input: JSONObject, linkCa: String, proven: Proven): Server {
+        val node = str(input, "node").trim().take(MAX_TEXT)
+        if (str(input, "id").isNotEmpty() || node.isEmpty() || servers.any { it.node == node } || proven.linkedKey(node, linkCa) == null) {
+            throw BridgeException(R.string.err_bad_call)
+        }
+        val saved = save(input)
+        val pinned = pinLinked(saved, linkCa, proven)
+        if (pinned.ca.isEmpty()) {
+            remove(saved.id)
+            throw BridgeException(R.string.err_bad_call)
+        }
+        proven.unlink(node, linkCa)
+        return pinned
+    }
+
     @Synchronized
     override fun learned(id: String, node: String, base: String, ca: String): Boolean {
         // compared and set in one step: the record may have been changed while the address was asked

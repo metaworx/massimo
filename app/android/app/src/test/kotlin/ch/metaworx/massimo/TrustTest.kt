@@ -1294,6 +1294,82 @@ class TrustTest {
         assertEquals(box.ca, store.get(saved.id)!!.ca)
     }
 
+    private fun badCall(block: () -> Unit) {
+        val e = assertThrows(BridgeException::class.java) { block() }
+        assertEquals(R.string.err_bad_call, e.text)
+    }
+
+    @Test
+    fun theBridgesLinkKeyAsksWhatItIsGivenAndKeepsOnlyAMatch() {
+        val site = publicSite()
+        site.answers()
+        val elsewhere = publicSite()
+        elsewhere.answers(by = TestCerts.proofCert(other), key = other.ca)
+        val hash = CaTrust.fingerprintOf(box.ca)
+        val proven = Proven()
+        val linkKey = LinkKey(api()::linkKey, proven)
+        assertTrue(linkKey.valid(site.base, NODE, hash))
+        assertFalse("a hash is SHA256:", linkKey.valid(site.base, NODE, hash.removePrefix("SHA256:")))
+        assertFalse(linkKey.valid(site.base, "n".repeat(ServerStore.MAX_TEXT + 1), hash))
+        assertFalse(linkKey.valid("https://" + "a".repeat(5000), NODE, hash))
+        assertTrue(linkKey.asked(site.base, NODE))
+        assertFalse("plain", linkKey.asked("http://localhost:1/", NODE))
+        assertFalse("a number", linkKey.asked("https://192.0.2.1/", NODE))
+        assertFalse("no node", linkKey.asked(site.base, ""))
+        // a key of another fingerprint than the link's: no match, and nothing kept for the save
+        assertFalse(linkKey.ask(elsewhere.base, NODE, hash))
+        assertNull(proven.linkedKey(NODE, hash))
+        assertNull(proven.linkedKey(NODE, CaTrust.fingerprintOf(other.ca)))
+        // an address that proves nothing throws
+        val unvouched = publicSite(vouch = false)
+        unvouched.answers()
+        unproven { linkKey.ask(unvouched.base, NODE, hash) }
+        assertNull(proven.linkedKey(NODE, hash))
+        // the match is kept for that node and hash alone
+        assertTrue(linkKey.ask(site.base, NODE, hash))
+        assertEquals(box.ca, proven.linkedKey(NODE, hash))
+        assertNull(proven.linkedKey("another", hash))
+        assertNull(proven.linkedKey(NODE, CaTrust.fingerprintOf(other.ca)))
+    }
+
+    @Test
+    fun aLinkedSaveTakesOnlyANewNodeTheAppProvedTheKeyFor() {
+        val hash = CaTrust.fingerprintOf(box.ca)
+        val otherHash = CaTrust.fingerprintOf(other.ca)
+        val input = { node: String -> JSONObject().put("name", "Cabin").put("node", node).put("lan", "https://192.0.2.10:62910/").put("remote", "https://cabin.example.invalid/") }
+        val store = ServerStore(File(tmp.root, "saved-linked.json"))
+        val held = store.save(JSONObject().put("name", "Held").put("node", "$NODE-held").put("remote", "https://held.example.invalid/"))
+        val before = store.list()
+        val proven = Proven()
+        proven.linked(NODE, hash, box.ca)
+        proven.linked("$NODE-held", hash, box.ca)
+        proven.linked("$NODE-other", otherHash, other.ca)
+        // an id, even of a record, and a `link_ca` for a node nobody proved the key for, another hash or no node
+        badCall { store.saveLinked(input(NODE).put("id", held.id), hash, proven) }
+        badCall { store.saveLinked(input(NODE).put("id", "gone"), hash, proven) }
+        badCall { store.saveLinked(input("$NODE-none"), hash, proven) }
+        badCall { store.saveLinked(input("$NODE-other"), hash, proven) }
+        badCall { store.saveLinked(input(NODE), otherHash, proven) }
+        badCall { store.saveLinked(input(NODE), hash, Proven()) }
+        badCall { store.saveLinked(input(""), hash, proven) }
+        // a node another record has, whatever that record holds (D39-D): no second record, no pin
+        badCall { store.saveLinked(input("$NODE-held"), hash, proven) }
+        assertEquals("nothing was saved or changed", before, store.list())
+        // a new node whose key the app proved: saved and pinned in one step, the proof used up
+        val saved = store.saveLinked(input(NODE), hash, proven)
+        assertEquals(box.ca to "", saved.ca to saved.learnedCa)
+        assertEquals("https://192.0.2.10:62910/" to "https://cabin.example.invalid/", saved.lan to saved.remote)
+        assertEquals(saved, store.get(saved.id))
+        assertEquals(2, store.list().size)
+        assertNull(proven.linkedKey(NODE, hash))
+        badCall { store.saveLinked(input(NODE), hash, proven) }
+        assertEquals(2, store.list().size)
+        // a node a record with a CA has is as well refused
+        proven.linked(NODE, hash, box.ca)
+        badCall { store.saveLinked(input(NODE), hash, proven) }
+        assertEquals(2, store.list().size)
+    }
+
     @Test
     fun aKeyLearnedBeforeALinkConfirmsItIsReplacedByTheConfirmedOne() {
         val store = ServerStore(File(tmp.root, "learned-link.json"))
