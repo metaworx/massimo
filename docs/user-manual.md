@@ -249,7 +249,7 @@ The card **Run the server on this phone**, under the list, chooses how it runs:
   so that the Cube is free again.
   Nothing stays on the phone: no notification, no service.
 - **Always, in the background**:
-  the server runs all the time, the screen off too,
+  the server runs all the time, in the background,
   with a notification that stays.
   The card asks you first, and Android may then ask you to allow notifications
   and to leave the app out of battery saving.
@@ -291,6 +291,9 @@ What to know:
   and keep it somewhere else.
 - A phone may stop a server that runs in the background to save battery:
   the app asks to be left out of it for **Always**, and the card says where it was not.
+  With the screen off for a long time, whether the Cube's connection holds
+  is not yet checked on a phone: it relies on that exemption.
+  A connection lost with the screen off is a known open point of this version.
 
 ## The login by fingerprint in the app
 

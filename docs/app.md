@@ -2669,8 +2669,20 @@ and the page learns the rest from the `core` event.
   It is not exported and has no intent filter.
 - It holds a Wi-Fi lock (`massimo:core`) while it runs,
   `WIFI_MODE_FULL_LOW_LATENCY` from Android 14 and `WIFI_MODE_FULL_HIGH_PERF` before,
-  so that the Cube connections and the LAN listener survive the screen being off.
-  Whether the lock does that on a phone is not known from here (a phone check).
+  which asks Android to keep the Wi-Fi radio from saving power while the lock is held.
+  From Android 14 `WIFI_MODE_FULL_HIGH_PERF` is deprecated and Android replaces it
+  with `WIFI_MODE_FULL_LOW_LATENCY`, which has restrictions of its own
+  (Android's documentation of that lock),
+  and whether the lock keeps the Wi-Fi connection of the Cubes and the LAN
+  listener up while the screen is off, on Android 14 and later, is not established.
+  What the connection is meant to survive the screen being off on is the
+  exemption from battery optimisation below (the Doze exemption),
+  and the lock is an aid beside it.
+  Neither is checked on a phone yet: the phone check is an hour with the screen off,
+  the app left out of battery saving and the server running as `permanent`.
+  If it shows the Cube's connection lost, a CPU wake lock
+  (a partial wake lock, `WAKE_LOCK` being in the manifest already)
+  is the next step, and whether to take it is the owner's decision.
 - Its notification (channel "Server on this phone", low importance, ongoing)
   says what the core is: starting, running on this phone only at its address,
   running with other devices allowed on the port, not running, or the error;
