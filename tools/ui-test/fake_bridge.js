@@ -55,7 +55,31 @@
 //   holdProbe true: probe() answers only once the test calls
 //            window.__fakeBridge.releaseProbes(), all it holds together
 //   found    the services a search finds, sent as found events
-//   core     the server on the phone's status, for a bridge with core
+//   core     the server on the phone's status, for a bridge with core (contract
+//            version 13; AP MobileApp v2.0, Block 7): {mode, lan, boot, running,
+//            starting, address, url, version, error, notifications, battery},
+//            what the test gives over these defaults: off, nothing on, not
+//            running, notifications and battery granted. core.status(),
+//            setMode(mode), setLan(on) and setBoot(on) answer the status as
+//            window.__fakeBridge.core holds it, which a test may set at any
+//            time, and send the event `core` with the new status only where
+//            the test calls window.__fakeBridge.coreEvent(), as the adapter
+//            does when the state moves by itself (a user's answer to a
+//            permission, a core that stopped). setMode takes "off", "foreground"
+//            and "permanent", any other rejects with the code err_bad_call; the
+//            core runs for foreground and permanent, at 127.0.0.1:8099 (the page
+//            is open, so the app is in front), and permanent leaves
+//            notifications and battery as they are, the user's answers to the
+//            phone's dialogs being the test's to set. setLan and setBoot take a
+//            boolean alone. coreFails {status, setMode, setLan, setBoot}: the message the
+//            call rejects with, read at each call, also for status; holdCore true: the next
+//            setMode, setLan or setBoot answers only once the test calls
+//            window.__fakeBridge.answerCore(), the state set at once, so that a
+//            test sees the page while a change is sent. status() answers the state as
+//            it was when it was asked, and window.__fakeBridge.coreAnswered counts its
+//            answers. The fake's default
+//            contract stays 12 (below); a bridge with core has it whatever the
+//            number
 //   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
 //            {open: {error, code}}: what open rejects with, as the app's check of a server with a CA does
 //   owed     by server id, true for a session held there that is owed a trade
@@ -838,21 +862,58 @@
   }
   if (cfg.push) window.massimo.push = {};
   if (cfg.core) {
-    const st = copy(cfg.core);
+    // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7), as docs/app.md says the adapter answers
+    const st = Object.assign({ mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
+    rec.core = st;
+    rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: copy(st) } }));
+    const MODES = ["off", "foreground", "permanent"];
+    // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, or the test's failure), the state
+    // set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
+    const change = (name, bad, apply) => {
+      const e = bad ? Object.assign(new Error("The page asked the app for something it does not know."), { code: "err_bad_call" }) : null;
+      if (e) return new Promise((_, reject) => setTimeout(() => reject(e), 20));
+      const fail = (cfg.coreFails || {})[name];
+      if (fail) return answerOf("error:" + fail, 20);
+      apply();
+      if (!cfg.holdCore) return later(st, 20);
+      return new Promise((resolve) => {
+        rec.answerCore = () => resolve(copy(st));
+      });
+    };
     window.massimo.core = {
       status() {
         call("core.status");
-        return later(st);
+        const fail = (cfg.coreFails || {}).status;
+        if (fail) return answerOf("error:" + fail, 20);
+        // the state as it is when the app is asked, answered a moment later; coreAnswered counts the answers, for a test that
+        // waits for one that an event overtook
+        return later(copy(st), 20).then((v) => {
+          rec.coreAnswered = (rec.coreAnswered || 0) + 1;
+          return v;
+        });
       },
-      start() {
-        call("core.start");
-        st.running = true;
-        return later(st, 50);
+      setMode(mode) {
+        call("core.setMode", mode);
+        return change("setMode", !MODES.includes(mode), () => {
+          st.mode = mode;
+          st.error = "";
+          st.running = mode !== "off";
+          st.starting = false;
+          st.address = st.running ? "127.0.0.1:8099" : "";
+          st.url = st.running ? "http://127.0.0.1:8099/" : "";
+        });
       },
-      stop() {
-        call("core.stop");
-        st.running = false;
-        return later(st, 50);
+      setLan(on) {
+        call("core.setLan", on);
+        return change("setLan", typeof on !== "boolean", () => {
+          st.lan = on;
+        });
+      },
+      setBoot(on) {
+        call("core.setBoot", on);
+        return change("setBoot", typeof on !== "boolean", () => {
+          st.boot = on;
+        });
       },
     };
   }

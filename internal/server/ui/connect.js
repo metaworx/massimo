@@ -89,6 +89,12 @@ const conn = {
   linking: false, // a link an intent carried is being asked about (takeLinks)
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
+  core: null, // the server on the phone's status as the app last gave it (core.status(), the event core), null before it did
+  coreFailed: "", // why the app did not give it, where its status could not be read
+  coreSeq: 0, // counts the statuses the card was drawn from, so that a reading that was overtaken is dropped (readCore)
+  coreOwn: {}, // the one value of the card a call is saving, shown meanwhile: {mode}, {boot} or {lan}
+  coreBusy: false, // a change of the card is being sent (coreSet)
+  coreAsking: false, // "always" is being asked about (onCoreMode)
 };
 
 // back is what the page last told the app (backOpen, contract version 10;
@@ -2851,40 +2857,183 @@ function renderFound() {
   setBusy($("search-btn"), conn.searching);
 }
 
-// --- the server on the phone (Block 7 of AP MobileApp) -----------------
+// --- the server on the phone (AP MobileApp v2.0, Block 7) ---------------
 
-function renderCore(st) {
-  const s = st || {};
-  let text = t("connect.coreStopped");
-  if (s.running) text = t("connect.coreRunning", { address: hostOf(s.address || "") });
-  else if (s.error) text = t("connect.coreError", { error: s.error });
-  plainState($("core-status"), text);
-  setOff($("core-start"), !!s.running);
-  setOff($("core-stop"), !s.running);
+// CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
+// "The server on the phone's status"): off, the app a client only; foreground,
+// while the app is open; permanent, always, in the background.
+const CORE_MODES = ["off", "foreground", "permanent"];
+
+// coreModeOf is the mode a status names, off for a status without one.
+function coreModeOf(s) {
+  return s && CORE_MODES.includes(s.mode) ? s.mode : "off";
 }
 
-async function coreDo(btn, fn) {
+// renderCore draws the card from the status the app last gave (a call's
+// answer, a `core` event), or from the last one where none is given: the
+// mode chosen, each mode's switches and hints, the status line, and the way
+// to the server's page where it runs. A control a call is saving shows the
+// value chosen meanwhile (conn.coreOwn), as every setting saved at once does.
+// st null is a status the app did not give (failed: the words), which leaves
+// the card's controls off, since the app's state is not known.
+function renderCore(st, failed) {
+  if (st !== undefined) {
+    conn.core = st && typeof st === "object" ? st : null;
+    conn.coreFailed = conn.core ? "" : failed || "";
+    conn.coreSeq++;
+  }
+  const read = !!conn.core;
+  const s = conn.core || {};
+  const mode = coreModeOf(s);
+  const own = conn.coreOwn;
+  const shown = own.mode || mode;
+  for (const r of $("core-modes").querySelectorAll("input")) {
+    r.checked = r.value === shown;
+    r.disabled = !read;
+  }
+  $("core-boot").checked = (own.boot === undefined ? s.boot : own.boot) === true;
+  $("core-boot").disabled = !read;
+  $("core-lan").checked = (own.lan === undefined ? s.lan : own.lan) === true;
+  $("core-lan").disabled = !read;
+  $("core-card").setAttribute("aria-busy", conn.coreBusy ? "true" : "false");
+  const permanent = mode === "permanent";
+  $("core-boot-row").classList.toggle("hidden", !permanent);
+  $("core-hint-notify").classList.toggle("hidden", !(permanent && s.notifications === false));
+  $("core-hint-battery").classList.toggle("hidden", !(permanent && s.battery === false));
+  $("core-lan-row").classList.toggle("hidden", mode === "off");
+  $("core-loopback").classList.toggle("hidden", mode === "off");
+  $("core-lost").classList.toggle("hidden", mode === "off");
+  $("core-open").classList.toggle("hidden", !(s.running === true && s.url));
+  let text;
+  if (!read) text = conn.coreFailed ? t("connect.coreUnread", { error: conn.coreFailed }) : "";
+  else if (s.starting === true) text = t("connect.coreStarting");
+  else if (s.running === true) text = t("connect.coreRunning", { address: hostOf(s.url || s.address || "") });
+  else if (s.error) text = t("connect.coreError", { error: s.error });
+  else text = t("connect.coreStopped");
+  plainState($("core-status"), text);
+}
+
+// coreSet sends one change of the card to the app, `field` the mode, boot or
+// lan, and draws the status it answers; the control shows the value chosen
+// until then, and a change of the card while one is sent is drawn back,
+// as a setting saved at once does. A call that fails says so in a message,
+// the app's words, and the card shows the state as it was. It resolves
+// whether the app took it.
+async function coreSet(field, value) {
+  if (conn.coreBusy) {
+    renderCore();
+    return false;
+  }
+  const core = conn.bridge.core;
+  conn.coreBusy = true;
+  conn.coreOwn = { [field]: value };
+  renderCore();
+  let ok = false;
   try {
-    const st = await whileBusy(btn, fn);
-    if (st) renderCore(st);
+    let st;
+    if (field === "mode") st = await core.setMode(value);
+    else if (field === "boot") st = await core.setBoot(value);
+    else st = await core.setLan(value);
+    ok = true;
+    conn.coreBusy = false;
+    conn.coreOwn = {};
+    renderCore(st && typeof st === "object" ? st : conn.core);
   } catch (e) {
-    renderCore({ running: false, error: e.message });
+    conn.coreBusy = false;
+    conn.coreOwn = {};
+    renderCore();
+    say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
+  }
+  return ok;
+}
+
+// onCoreMode takes a mode chosen: the one already held changes nothing,
+// "always" asks first, in the shared floating box, and calls setMode only
+// at Yes (a notification stays, Android is asked for what the mode needs,
+// the Cube accepts one client); another mode is sent at once. Cancel, Escape
+// and a click outside leave the mode as it was.
+function onCoreMode(ev) {
+  const mode = ev.target.value;
+  if (conn.coreBusy || conn.coreAsking || mode === coreModeOf(conn.core)) {
+    renderCore();
+    return;
+  }
+  if (mode !== "permanent") {
+    coreSet("mode", mode);
+    return;
+  }
+  conn.coreAsking = true;
+  conn.coreOwn = { mode };
+  renderCore();
+  window.MassimoParts.confirm(ev.target, {
+    text: t("connect.coreAlwaysQuestion"),
+    yes: t("connect.coreAlwaysYes"),
+    onYes: async () => {
+      conn.coreAsking = false;
+      await coreSet("mode", mode);
+    },
+    onNo: () => {
+      conn.coreAsking = false;
+      conn.coreOwn = {};
+      renderCore();
+      // the focus on the mode that stands, unless the user has gone elsewhere (a click on another control)
+      const at = document.activeElement;
+      const r = $("core-mode-" + coreModeOf(conn.core));
+      if (r && (!at || at === document.body || at === ev.target)) r.focus();
+    },
+  });
+}
+
+// openCore opens the phone's own server in the app: the saved server whose
+// address is the one the core gave, else the server added at it first, as
+// the Add card adds an address typed, named "This phone"; then opened as a
+// tap in the list opens it. Nothing here the list's own path does not do.
+async function openCore() {
+  const url = conn.core && conn.core.url;
+  if (!url) return;
+  let s = conn.servers.find((x) => x.lan === url || x.remote === url);
+  if (!s) {
+    if (!(await addServer([url], { name: t("connect.coreName") }))) return;
+    s = conn.servers.find((x) => x.lan === url || x.remote === url);
+  }
+  if (!s) return;
+  await probed(s.id);
+  await openServer(s.id);
+}
+
+// readCore reads the server on the phone's status and draws it, unless the
+// card was drawn from a newer one meanwhile (a call's answer, an event): that
+// one stands. A read that fails is said in the card where it is the first,
+// and else leaves the card as it is, the next event or reading bringing it up
+// to date.
+async function readCore(first) {
+  const seq = conn.coreSeq;
+  try {
+    const st = await conn.bridge.core.status();
+    if (seq === conn.coreSeq) renderCore(st);
+  } catch (e) {
+    if (first && seq === conn.coreSeq) renderCore(null, e.message);
   }
 }
 
 // initCore shows the card of the server on the phone where the app has
-// it built in.
+// it built in, with its state as the app gives it, and keeps it to date:
+// the event core, and a reading each time the page is shown again, since the
+// app stops the core while it is out of sight in the mode "while the app is
+// open", and an event sent to a page that is not shown may not reach it.
 async function initCore() {
   const core = conn.bridge.core;
   if (!core || typeof core.status !== "function") return;
   $("core-card").classList.remove("hidden");
-  $("core-start").addEventListener("click", (ev) => coreDo(ev.currentTarget, () => core.start()));
-  $("core-stop").addEventListener("click", (ev) => coreDo(ev.currentTarget, () => core.stop()));
-  try {
-    renderCore(await core.status());
-  } catch (e) {
-    renderCore({ running: false, error: e.message });
-  }
+  for (const r of $("core-modes").querySelectorAll("input")) r.addEventListener("change", onCoreMode);
+  $("core-boot").addEventListener("change", (ev) => coreSet("boot", ev.target.checked));
+  $("core-lan").addEventListener("change", (ev) => coreSet("lan", ev.target.checked));
+  $("core-open").addEventListener("click", (ev) => whileBusy(ev.currentTarget, openCore));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !conn.coreBusy) readCore(false);
+  });
+  renderCore(null, "");
+  await readCore(true);
 }
 
 // unreachableFromAddress takes the fragment #unreachable=<id> from the
@@ -2937,7 +3086,7 @@ function onBridgeEvent(ev) {
   if (d.type === "found") onFound(d.service);
   else if (d.type === "network") probeAll();
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
-  else if (d.type === "core") renderCore(d.status);
+  else if (d.type === "core" && d.status && typeof d.status === "object") renderCore(d.status);
   else if (d.type === "back") onBack();
   // one before the list is read waits for init's own takeLinks: a saved node would not be known
   else if (d.type === "link" && conn.listed) takeLinks();

@@ -205,7 +205,8 @@ def test_the_apps_page_skips_no_level(new_context, case, watch, guard):
     config = {"servers": [{"id": "s1", "name": "Home", "node": "11111111-1111-4111-8111-111111111111", "lan": "http://192.0.2.10:8099/", "remote": "",
                            "fp": "", "login": "", "login_key": 0, "ask": "start", "push": False, "start": False, "session": None, "trusted_at": "",
                            "unrevoked": [], "unended": []}],
-              "core": {"running": False, "address": "http://127.0.0.1:8099/", "version": "v0.0.0-test"}}
+              "core": {"mode": "permanent", "running": True, "address": "127.0.0.1:8099", "url": "http://127.0.0.1:8099/", "battery": False,
+                       "notifications": False, "lan": True, "boot": True}}
     page = own_page(new_context, guard, watch, bridge=config)
     page.goto(URL + "ui/connect.html")
     page.locator("#servers-body").wait_for(state="visible")
