@@ -1002,8 +1002,8 @@ An unknown `type` is ignored by the page.
     as the link gives them, as text, and says that such a link comes
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
-    and says so, without a question, as does an address that turns out
-    to answer with a saved server's node;
+    and says so, naming the address it is saved at, without a question,
+    as does an address that turns out to answer with a saved server's node;
   - after **Add**, the addresses are probed;
     no fingerprint is compared where one answers with the link's node id,
     over a certificate the phone trusts
@@ -1165,8 +1165,10 @@ An unknown `type` is ignored by the page.
   after **Use it**, while its `lan`, `fp` and `node` are unchanged.
   Add, for an address that answers with a saved server's `node`,
   changes nothing of that server, neither an address nor its `fp`:
-  the toast names the server and says to change its addresses
-  under Connection in its settings,
+  the toast names the server and the address or addresses it is saved at,
+  says to remove it first and add the link again if it is not the user's
+  server (a link that squats a real node id is seen and undone so),
+  and says to change its addresses under Connection in its settings,
   and, for a server without a CA, to trust a changed certificate by a tap on its row.
   The one exception fills an empty address of a server with an `fp`:
   an `https://` address that a probe with that `fp` and the server's `id`

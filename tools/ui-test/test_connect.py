@@ -931,7 +931,10 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     add_typed(page, impostor)
     dlg.wait_for(state="visible")
     page.locator("#fp-trust").click()
-    assert "Home" in wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True), "the message names the saved server"
+    said = wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert "Home" in said, "the message names the saved server"
+    assert HOME_REMOTE in said, "and the address it is saved at, so that a server that squats a node can be seen and removed (D67-A)"
+    assert impostor not in said, "not the address the user asked for"
     assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a certificate trusted on the sheet goes to no saved server"
     close_toasts(page)
 

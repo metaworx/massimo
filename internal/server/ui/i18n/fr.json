@@ -3120,7 +3120,7 @@
   "connect.notTrusted": "Non ajouté : le certificat n'a pas été approuvé.",
   "connect.added": "{name} ajouté.",
   "connect.known": "{name} est déjà dans la liste ; son adresse est mise à jour.",
-  "connect.knownNotChanged": "{name} est déjà dans la liste, et Ajouter n'y change rien. Modifiez ses adresses dans ses Paramètres, sous Connexion ; si son certificat a changé, touchez le serveur pour comparer le nouveau et lui faire confiance.",
+  "connect.knownNotChanged": "{name} est déjà dans la liste, et Ajouter n'y change rien. Il est enregistré à l'adresse {address} : si ce n'est pas votre serveur, supprimez-le d'abord, puis ajoutez de nouveau le lien. Modifiez ses adresses dans ses Paramètres, sous Connexion ; si son certificat a changé, touchez le serveur pour comparer le nouveau et lui faire confiance.",
   "connect.link.title": "Ajouter ce serveur ?",
   "connect.link.addresses": "Ses adresses, telles que le lien les donne :",
   "connect.link.text": "Un tel lien vient de votre propre Massimo : sa page web, son application ou sa ligne de commande. Ne l’ajoutez que si vous l’avez demandé.",

@@ -3120,7 +3120,7 @@
   "connect.notTrusted": "Non aggiunto: il certificato non è stato accettato.",
   "connect.added": "{name} aggiunto.",
   "connect.known": "{name} è già nell'elenco; il suo indirizzo è aggiornato.",
-  "connect.knownNotChanged": "{name} è già nell'elenco, e Aggiungi non ne cambia nulla. Cambia i suoi indirizzi nelle sue Impostazioni, sotto Connessione; se il suo certificato è cambiato, tocca il server per confrontare il nuovo e fidarti di esso.",
+  "connect.knownNotChanged": "{name} è già nell'elenco, e Aggiungi non ne cambia nulla. È salvato all'indirizzo {address}: se non è il tuo server, rimuovilo prima e aggiungi di nuovo il link. Cambia i suoi indirizzi nelle sue Impostazioni, sotto Connessione; se il suo certificato è cambiato, tocca il server per confrontare il nuovo e fidarti di esso.",
   "connect.link.title": "Aggiungere questo server?",
   "connect.link.addresses": "I suoi indirizzi, come li dà il link:",
   "connect.link.text": "Un link del genere viene dal tuo Massimo: la sua pagina web, la sua app o la sua riga di comando. Aggiungilo solo se l’hai chiesto tu.",

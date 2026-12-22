@@ -3119,7 +3119,7 @@
   "connect.notTrusted": "Niet toegevoegd: het certificaat werd niet vertrouwd.",
   "connect.added": "{name} toegevoegd.",
   "connect.known": "{name} staat al in de lijst; het adres is bijgewerkt.",
-  "connect.knownNotChanged": "{name} staat al in de lijst, en Toevoegen verandert er niets aan. Wijzig de adressen in de Instellingen onder Verbinding; is het certificaat veranderd, tik dan op de server om het nieuwe te vergelijken en te vertrouwen.",
+  "connect.knownNotChanged": "{name} staat al in de lijst, en Toevoegen verandert er niets aan. Het is opgeslagen op {address}: is dat niet jouw server, verwijder het dan eerst en voeg de link opnieuw toe. Wijzig de adressen in de Instellingen onder Verbinding; is het certificaat veranderd, tik dan op de server om het nieuwe te vergelijken en te vertrouwen.",
   "connect.link.title": "Deze server toevoegen?",
   "connect.link.addresses": "De adressen, zoals de link ze geeft:",
   "connect.link.text": "Zo’n link komt van je eigen Massimo: de webpagina, de app of de opdrachtregel ervan. Voeg de server alleen toe als je er zelf om hebt gevraagd.",

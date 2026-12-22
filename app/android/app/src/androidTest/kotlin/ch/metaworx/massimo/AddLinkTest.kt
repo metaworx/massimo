@@ -59,7 +59,7 @@ class AddLinkTest : EmulatorTest() {
 
         // at another address of the server than the one saved
         open(link(t, nodeOf(t), caOf(t)))
-        toast("connect.knownNotChanged")
+        toast("connect.knownNotChanged", JSONObject(before).getString("lan"))
         assertEquals("no question", "false", page.eval("document.getElementById('link-dialog').open", "the link's question"))
         assertEquals(1, servers().length())
         assertEquals("nothing of the server changed", JSONObject(before).getString("lan"), server(id).getString("lan"))
@@ -130,8 +130,9 @@ class AddLinkTest : EmulatorTest() {
         assertEquals(at(t), page.text("#link-addresses li"))
     }
 
-    private fun toast(key: String) {
-        page.waitFor(page.message("t(${q(key)}, { name: ${q(A)} })"), "the toast of $key")
+    // toast waits for the message of [key], with the saved server's name and the address it is saved at
+    private fun toast(key: String, address: String = "") {
+        page.waitFor(page.message("t(${q(key)}, { name: ${q(A)}, address: ${q(address)} })"), "the toast of $key")
     }
 
     private companion object {
