@@ -1231,18 +1231,14 @@ def test_connect_failed_turn_off_line_goes_when_turn_off_works(new_context, case
 
 def test_connect_sign_out_works_leaves_a_later_message_on_the_line(new_context, case, watch, guard):
     """Login's line is shared by Sign out, Turn off and Store login: a failed
-    Store login written on it after a failed Sign out stays when Sign out
-    then works (AP AppPages v2.2, Block 32, D49-A)."""
-    page = store_login_page(new_context, guard, watch, case, signOutError="boom out", storeLogin=["error:boom keep"])
-    panel = settings_of(page, "Home", "login")
-    panel.locator(".server-sign-out").click()
-    line_has(page, LINES["signOut"], "boom out")
-    panel.locator(".server-store-login").click()
-    line_has(page, LINES["signOut"], "boom keep")
-    config_is(page, signOutError=None)
+    Turn off written on it after a failed Sign out stays when Sign out then
+    works (AP AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case, forgetError="boom off")
+    panel.locator(".server-login-off").click()
+    line_has(page, LINES["forget"], "boom off")
     panel.locator(".server-sign-out").click()
     wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
-    line_has(page, LINES["signOut"], "boom keep")
+    line_has(page, LINES["forget"], "boom off")
 
 
 BAD_URL = {"en": "An address is a URL", "de": "Eine Adresse ist eine URL"}
