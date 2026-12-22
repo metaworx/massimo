@@ -31,6 +31,13 @@ class CoreService : Service() {
     private var lock: WifiManager.WifiLock? = null
     private var unlisten: (() -> Unit)? = null
 
+    // alive says that the service may still post its notification, and gate makes the post and the end exclude one
+    // another: the controller's worker tells its listeners on its own thread, and a status told as the service ends
+    // (the system takes the foreground notification away when the service is stopped, before onDestroy runs) must not
+    // post it again, as an ongoing notification of a service that is gone, whose "Switch off" then starts a new one.
+    private val gate = Any()
+    private var alive = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -48,7 +55,12 @@ class CoreService : Service() {
             stopSelf() // a build without the core, which nothing starts this service in
             return START_NOT_STICKY
         }
-        if (unlisten == null) unlisten = core.listen { status -> getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(status)) }
+        synchronized(gate) { alive = true }
+        if (unlisten == null) {
+            unlisten = core.listen { status ->
+                synchronized(gate) { if (alive) getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification(status)) }
+            }
+        }
         hold()
         if (intent?.action == ACTION_OFF) {
             // the user's word from the notification: off, kept as the page's own call keeps it
@@ -60,11 +72,21 @@ class CoreService : Service() {
     }
 
     override fun onDestroy() {
+        release()
+        super.onDestroy()
+    }
+
+    // release ends what the service keeps: its notification, which nothing posts again once it is cancelled (the gate), the
+    // controller's listener and the Wi-Fi lock. Safe to call twice.
+    private fun release() {
+        synchronized(gate) {
+            alive = false
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION)
+        }
         unlisten?.invoke()
         unlisten = null
         lock?.takeIf { it.isHeld }?.release()
         lock = null
-        super.onDestroy()
     }
 
     // hold keeps the Wi-Fi from sleeping while the service runs: the Cube's one connection lives on it.
