@@ -3118,7 +3118,7 @@
   "connect.notTrusted": "Nicht hinzugefügt: dem Zertifikat wurde nicht vertraut.",
   "connect.added": "{name} hinzugefügt.",
   "connect.known": "{name} ist schon in der Liste; seine Adresse ist nachgeführt.",
-  "connect.knownNotChanged": "{name} ist schon in der Liste, und Hinzufügen ändert nichts daran. Gespeichert ist es unter {address}: Ist das nicht dein Server, entferne ihn zuerst und füge den Link erneut hinzu. Seine Adressen änderst du in seinen Einstellungen unter Verbindung; hat sich sein Zertifikat geändert, tippe auf den Server, um das neue zu vergleichen und ihm zu vertrauen.",
+  "connect.knownNotChanged": "{name} ist schon in der Liste, und Hinzufügen ändert nichts daran. Gespeichert ist er unter {address}: Ist das nicht dein Server, entferne ihn zuerst und füge den Link erneut hinzu. Seine Adressen änderst du in seinen Einstellungen unter Verbindung; hat sich sein Zertifikat geändert, tippe auf den Server, um das neue zu vergleichen und ihm zu vertrauen.",
   "connect.link.title": "Diesen Server hinzufügen?",
   "connect.link.addresses": "Seine Adressen, wie der Link sie angibt:",
   "connect.link.text": "Ein solcher Link kommt von deinem eigenen Massimo: von seiner Webseite, seiner App oder seiner Befehlszeile. Füge den Server nur hinzu, wenn du den Link selbst verlangt hast.",
