@@ -223,3 +223,75 @@ func TestTheScanSeesAdjtimexOnLinux(t *testing.T) {
 		t.Errorf("the scan of the core for linux/arm64 found %q, and not unix.Adjtimex in internal/server/clock_linux.go", found)
 	}
 }
+
+// linkedSymbols are the symbols of the program that go build makes of
+// pkg, a package of testdata/, for Android on arm64 without cgo (the
+// Go code of the core is the same with cgo, which adds the C runtime's
+// own and no program start), as the linker kept them: one that no
+// reachable code calls is not there.
+func linkedSymbols(t *testing.T, pkg string) map[string]bool {
+	t.Helper()
+	goTool, root := goCommand(t), repoRoot(t)
+	exe := filepath.Join(t.TempDir(), pkg)
+	build := exec.Command(goTool, "build", "-o", exe, "./app/core/seccomp/testdata/"+pkg)
+	build.Dir = root
+	build.Env = append(os.Environ(), "GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0", "GOFLAGS=")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build %s for android/arm64: %v\n%s", pkg, err, out)
+	}
+	out, err := exec.Command(goTool, "tool", "nm", exe).Output()
+	if err != nil {
+		t.Fatalf("go tool nm %s: %v", pkg, err)
+	}
+	symbols := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(line); len(f) >= 3 {
+			symbols[f[2]] = true
+		}
+	}
+	if len(symbols) < 5000 || !symbols["go.metaworx.ch/massimo/internal/serve.Open"] {
+		t.Fatalf("go tool nm found %d symbols in %s, and not serve.Open, which the core starts the server by: it found too little", len(symbols), pkg)
+	}
+	return symbols
+}
+
+// startsNoProgram are the symbols by which a Go program starts another, or
+// looks a process up by its id: os.StartProcess and what it calls, which
+// probe pidfd_send_signal first, and os/exec over it, and adjtimex. On
+// Android 8 to 11 the filter does not allow pidfd_send_signal, and Go's
+// start of a program has the SIGSYS that follows ended only by a handler
+// that a library built for an app does not install (golang/go issue
+// 70508), so the first program the core started would end the app. The
+// filter leaves them to be: a call does not return an error, it ends the
+// process.
+var startsNoProgram = []string{
+	"os.StartProcess", "os.startProcess", "os.findProcess", "os.ensurePidfd", "os.pidfdFind",
+	"os.(*Process).signal", "os.(*Process).wait", "os/exec.(*Cmd).Start", "syscall.forkExec",
+	"golang.org/x/sys/unix.Adjtimex",
+}
+
+// The core as it is linked for Android starts no program and looks no
+// process up: nothing it runs reaches os.StartProcess, os/exec or the
+// pidfd probe, which the filter of Android 8 to 11 ends the app on. The
+// DNS-01 hook of a certificate (internal/certs, hook_android.go) was the
+// one that did; the update's and the installer's starts are in packages the
+// server links but never calls. A test links the core, as linkedSymbols
+// says, and finds none of the symbols; a second program that starts a
+// program itself has all of them, which shows the names are those of this
+// Go. It fails with hook_android.go's constraints taken out, where the hook
+// is run again.
+func TestTheCoreLinksNoProgramStartForAndroid(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("links the core for Android: the full run")
+	}
+	core, control := linkedSymbols(t, "linkcore"), linkedSymbols(t, "linkcontrol")
+	for _, name := range startsNoProgram {
+		if !control[name] {
+			t.Errorf("a program that starts a program links no %s: the test's name for it is not this Go's", name)
+		}
+		if core[name] {
+			t.Errorf("the core linked for android/arm64 holds %s: a program start or adjtimex is reachable in it", name)
+		}
+	}
+}
