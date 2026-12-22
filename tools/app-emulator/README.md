@@ -98,7 +98,10 @@ The first run on a machine also fetches the test libraries.
    its serial `emulator-<port>` (below, "The ports");
    the kernel's messages in its log (`-show-kernel`),
    and the device's log kept from the moment `adb` sees it,
-   so that a boot that stalls leaves both.
+   so that a boot that stalls leaves both;
+   SELinux is permissive (`-selinux permissive`) until the boot has ended,
+   which `su 0 setenforce 1` then ends
+   (below, "The core and Android's seccomp filter").
 3. While it boots, the two servers and the app's debug and test APKs built,
    the Go builds, the servers' start and Gradle's build one after the other.
    The run logs how long each part took (`app-emulator: <part> took <n> s`:
@@ -404,6 +407,43 @@ the steal the guest's own count of the time its CPUs waited for the host's.
   some 1,000 to 2,600 a run,
   are 1 to 3 per cent of the device's log of 80,000 to 140,000 lines.
 
+## The core and Android's seccomp filter
+
+The Android app can carry the server as a native library, the core,
+which runs inside the app's own process
+(AP MobileApp v2.0, Block 7; `docs/app.md`, "The server on the phone").
+On the emulator's x86_64 image the first start of the core killed the app:
+`Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 6`,
+in the thread that called `Start`.
+System call 6 on x86_64 is `lstat`.
+Android's seccomp filter for apps does not allow it,
+and the core's SQLite (`modernc.org/libc`, `Xlstat` in `libc_linux_amd64.go`)
+calls it directly on linux/amd64,
+where Go's own `os.Lstat` uses `fstatat`.
+On arm64, the phones' architecture,
+the same function calls `fstatat`, which bionic uses itself:
+that is read from the source and has not been seen on a phone.
+
+Zygote installs the filter in every app it forks,
+unless SELinux is permissive when zygote itself starts
+(its log then says `seccomp disabled by setenforce 0`),
+and it reads the mode once.
+`setenforce 0` on a running emulator changes nothing for the filter,
+and a zygote started again costs a restart of the whole system.
+So the run starts the emulator permissive (`-selinux permissive`)
+and sets SELinux to enforcing as soon as the system has booted
+(`su 0 setenforce 1`, which the image allows, as `RouteTest` relies on):
+the apps forked from then on have no seccomp filter,
+and SELinux judges them as it does on a phone.
+The run stops where `getenforce` does not say Enforcing then.
+What the emulator cannot show of the core is Android's seccomp filter on a phone.
+
+The core's tests (`LocalModesTest`, `LocalServiceTest`) are skipped by an assumption
+where the app was built without the core
+(`app/android/core/core.aar`, `make app-core-android`; `docs/app.md`, "The build"),
+and a strict run, as CI's is, fails a test that was skipped:
+the job that runs them builds the core first.
+
 ## The fingerprint
 
 A test inside the emulator cannot reach the emulator's console,
@@ -479,6 +519,14 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 9, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
+| `LocalModesTest.offIsTheDefaultAndNothingRuns` | the app installed anew: mode `off`, nothing listens at 8099, no service, the core's library not loaded into the process, and the page's calls for servers still answer | v2.0, 7 |
+| `LocalModesTest.whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground` | mode `foreground`: with the app in front `GET /healthz` answers at the loopback, the server is open and kept open (`kept_open`), no service; after Home the port is closed (the Cube is freed), and open again, kept open, when the app returns | v2.0, 7 |
+| `LocalModesTest.whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff` | the same with the screen going off: the port closes, and opens again with the app | v2.0, 7 |
+| `LocalModesTest.otherDevicesMayConnectOnlyOnceTheOpenServerIsShut` | the switch for other devices after a run that left `auth.keep_open` on: the server asks for its first owner at the loopback too, answers over TLS at the phone's own address, and is kept open again with the switch off | v2.0, 7 |
+| `LocalServiceTest.alwaysRunsInTheBackgroundAndTheNotificationSwitchesItOff` | mode `permanent`: `CoreService` a foreground service of the type `connectedDevice`, its notification and Wi-Fi lock, the server answering with the app in the background; the notification's Switch off ends the port, the service, the notification and the lock, the mode kept off | v2.0, 7 |
+| `LocalServiceTest.alwaysGivesWayToWhileTheAppIsOpenAndToOffThroughTheBridge` | `permanent` to `foreground` ends the service, the notification and the lock and leaves the server up while the app is in front, which then follows the app; `off` ends everything | v2.0, 7 |
+| `LocalServiceTest.alwaysOpensTheBatteryListAndTheAppIsBackAfterBack` | `permanent` with the notification permission given opens the system's battery list (Settings), the server runs under it, and Back brings the app back with Settings gone | v2.0, 7 |
+| `LocalServiceTest.alwaysAskedForTheNotificationsAndRefusedStillRuns` | `permanent` asks for the notification permission in the system's dialog once; refused, the service and the server run, no notification is posted, and the status says so | v2.0, 7 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -522,6 +570,8 @@ Still written by hand:
 - **A sleep before "nothing came"**,
   where nothing ends the time the thing would take:
   `ListTest`'s 2 s for a toast that must not show,
+  `Local.NOTHING_MS`, 3 s, for a core that must not start, a service that must not run,
+  and a server that must stay up (`LocalModesTest`, `LocalServiceTest`),
   `HeldTest`'s 65 s for the audit's row of refused requests,
   written once its minute is over;
   and `Prompt.none`'s 4 s for a prompt that must not come.
@@ -538,6 +588,15 @@ Nor does it cover what discovery finds (an emulator hears no `serve` on the host
 though a case starts and stops a search),
 push, a server over plain HTTP outside the home network, or Android 8 to 10,
 whose prompt takes no PIN.
+
+What the core's tests do not cover:
+the start with the phone
+(a `BOOT_COMPLETED` starts a new process, which a test inside the app's process cannot),
+what a phone maker does to a foreground service and to the Wi-Fi lock with the screen off,
+another device reaching the LAN listener
+(`LocalModesTest` reaches the phone's own address from inside the emulator;
+the host cannot reach it),
+Android's seccomp filter on a phone (above), and arm64.
 
 ## The results
 
