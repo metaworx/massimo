@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.File
 
@@ -80,5 +81,32 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
         Boot.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreLib.factory != null) { CoreServiceAndroid(app).start() }
+    }
+}
+
+/**
+ * Updated is what the app's own update does: the update ends the process and the service with it, and [CoreService] starts
+ * again for [CoreMode.PERMANENT], whatever the boot switch says (an update is no boot), and for no other choice. A function of its own,
+ * as [Boot] is, so that a table of cases holds it.
+ */
+object Updated {
+    /** receive starts the service through [start] for the system's `MY_PACKAGE_REPLACED`, where this build has the core and [settings] want it. */
+    fun receive(action: String?, settings: CoreSettings, built: Boolean, start: () -> Unit) {
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED && built && CoreRule.startsAfterUpdate(settings)) start()
+    }
+}
+
+/**
+ * UpdatedReceiver is the app's update, `MY_PACKAGE_REPLACED`, which only the system sends (a protected broadcast), so that it is
+ * not exported. Android lists a receiver of this action among those that may start a foreground service from the background
+ * ("Restrictions on starting a foreground service from the background"); a phone that refuses it all the same leaves the
+ * service unstarted and the log says so, and the app opened starts it (no phone has been tried, docs/app.md).
+ */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        Updated.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreLib.factory != null) {
+            if (!CoreServiceAndroid(app).start()) Log.w("Massimo", "core: Android would not start the service after the app's update")
+        }
     }
 }

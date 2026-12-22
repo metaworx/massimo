@@ -121,6 +121,12 @@ object CoreRule {
     /** startsAtBoot says whether the phone's start starts the service: in [CoreMode.PERMANENT] with the switch on, and in no other. */
     fun startsAtBoot(settings: CoreSettings): Boolean = settings.mode == CoreMode.PERMANENT && settings.boot
 
+    /**
+     * startsAfterUpdate says whether the app's update starts the service: in [CoreMode.PERMANENT], whatever the boot switch says,
+     * since an update is no boot, and in no other mode. An update ends the app's process and its service with it.
+     */
+    fun startsAfterUpdate(settings: CoreSettings): Boolean = settings.mode == CoreMode.PERMANENT
+
     /** listen is the address the core serves on: the loopback, or every interface where the LAN is open. */
     fun listen(lan: Boolean): String = if (lan) ":$PORT" else "127.0.0.1:$PORT"
 

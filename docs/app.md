@@ -2704,8 +2704,18 @@ and the page learns the rest from the `core` event.
   and documents no earlier stop that is safe),
   and then takes the foreground state and its notification back and stops itself.
   **Switch off** sets the mode to `off` before that.
-  An app update stops the service with the process,
-  and `permanent` runs again only once the app is opened.
+  An app update ends the process and the service with it,
+  and a receiver for `MY_PACKAGE_REPLACED` (not exported, the system's action alone)
+  starts the service again for `permanent`, the boot switch aside,
+  since an update is no boot, and the core follows:
+  an F-Droid auto-update does not leave Always stopped until the app is opened.
+  Android's "Restrictions on starting a foreground service from the background"
+  lists a receiver of `ACTION_MY_PACKAGE_REPLACED` among the exemptions
+  (and `connectedDevice` is not one of the types Android 15 refuses a `BOOT_COMPLETED` receiver),
+  so the start is allowed by that page;
+  it has not been seen on a phone, a phone check,
+  and where Android refuses it all the same the start fails safe:
+  the log says so, nothing runs, and opening the app starts the service.
 
 ### The store, the data and `keep_open`
 

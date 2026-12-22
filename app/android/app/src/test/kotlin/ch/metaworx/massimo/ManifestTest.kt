@@ -103,6 +103,17 @@ class ManifestTest {
         assertEquals(listOf("androidx.profileinstaller.ProfileInstallReceiver"), exported)
     }
 
+    // The app's update: the system's action alone, a receiver that is not exported, and no other receiver of ours beside the boot's.
+    @Test
+    fun theUpdateReceiverTakesTheSystemsActionAlone() {
+        val receiver = merged().children("receiver").single { it.name() == "ch.metaworx.massimo.UpdatedReceiver" }
+        assertEquals("false", receiver.getAttributeNS(android, "exported"))
+        val actions = receiver.children("intent-filter").flatMap { f -> f.children("action").map { it.name() } }
+        assertEquals(listOf("android.intent.action.MY_PACKAGE_REPLACED"), actions)
+        val ours = merged().children("receiver").map { it.name() }.filter { it.startsWith("ch.metaworx.massimo.") }
+        assertEquals(setOf("ch.metaworx.massimo.BootReceiver", "ch.metaworx.massimo.UpdatedReceiver"), ours.toSet())
+    }
+
     // The permissions the server on the phone asks for, and no other beyond the libraries' (the biometric prompt's two and
     // the one androidx.core adds for the app's own dynamic receivers): the battery exemption's is not among them, and it
     // stays so, since Google Play lets an app ask for it only where its core function needs it.
