@@ -281,6 +281,13 @@ The box does that only for a request that came to it straight
 from the home network, under one of the addresses it names:
 a request with a header a proxy adds, or from `-trusted-proxies`,
 is refused, and the user signs in as before.
+A request counts as from the home network where its address is private or
+link-local, or a global IPv6 one inside the network of an interface of the box
+that is up and no tunnel: the whole network counts, so a wide public IPv6
+prefix on such an interface makes its neighbours home.
+One IPv6 subnet is what works; a browser in another IPv6 subnet than the box's
+(a routed IPv6 home) is refused, which fails closed, the user signing in once
+more, while two private IPv4 subnets pass.
 A proxy or forwarder that passes the TCP or TLS connection through unread
 adds no header.
 One that routes by the public name is refused,

@@ -2221,6 +2221,16 @@ The exchange is taken at home alone; anything else is `403`
   `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
 - its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
 
+The rule's width: every address of the network of an interface that is up
+and no tunnel counts, so a box with a wide public IPv6 prefix on such an
+interface (a hosting provider's network, say) takes the other hosts of that
+prefix for home.
+One IPv6 subnet is what works: a browser in another IPv6 subnet than the
+box's interface, as in a routed IPv6 home, is refused,
+which fails closed (the user signs in once more).
+Two private IPv4 subnets pass.
+No setting widens the rule.
+
 A forwarder that passes the TCP connection through unread adds no header:
 one that routes by a public name is refused by the SNI,
 another, from an address of the home network not named as a trusted proxy,
