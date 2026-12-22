@@ -30,6 +30,32 @@
 //            saveSettingsError where that is set
 //   holdSettings true: settings() answers only once the test calls
 //            window.__fakeBridge.answerSettings()
+//   holdSave true: save() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerSave() (the last held call), as
+//            holdSettings does
+//            (AP AppPages v2.2, Block 32)
+//   holdSignOut true: signOut() and signOutAll() answer only once the test
+//            calls window.__fakeBridge.answerSignOut() or answerSignOutAll()
+//            (the last held call of each); the session goes with the
+//            answer, not at the call: signOut() and signOutAll() apply the
+//            sign-out when they answer, 30 ms after the call without a hold
+//   signOutError a message: signOut() and signOutAll() reject with it
+//            where they answer, and the session stays
+//   holdRemove true: remove() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerRemove() (the last held call)
+//            (AP AppPages v2.2, Block 32)
+//   removeError a message: remove() rejects with it where it answers
+//            (held with holdRemove) and removes nothing; whether it fails is
+//            decided at the call, so set it before the call (AP AppPages
+//            v2.2, Block 32)
+//   holdForget true: forget() (Turn off) applies at once but answers only
+//            once the test calls window.__fakeBridge.answerForget() (the
+//            last held call) (AP AppPages v2.2, Block 32)
+//   forgetError a message: forget() rejects with it where it answers
+//            (held with holdForget) and changes nothing; decided at the call,
+//            so set it before the call (AP AppPages v2.2, Block 32)
+//   saveError a message: save() rejects with it where it answers (held
+//            with holdSave) and applies nothing (AP AppPages v2.2, Block 32)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -102,15 +128,15 @@
 // and a server's unrevoked as it was; trust notes trusted_at; open takes
 // a server's lan or remote, alone or with #profile?key=<id>, and refuses
 // any other URL; forget (Turn off) and signOut end the server's session;
-// signOut answers {ended} true where it was given an address; open
+// signOut answers {ended, pending}, ended true where it was given an address, pending where it was not and a revoke code is kept; open
 // with {signIn: true} opens at once, without a prompt. Turning a
 // login off, as Turn off, Forget all and Remove do, as the app's Revoker
 // does: the key revoked where the server answers (an address given, or
 // one of its addresses in answers, as the app looks for one) and is not
 // unrevokable; else, with a key id from keys, left once in the server's
 // unrevoked; else forgotten on the phone alone. forget answers
-// {revoked, left, refused}, forgetAll {revoked, left, local, refused} by server id, remove
-// {revoked, keys, refused, refusedUnknown, sessions, local} with keys and sessions the ids of the
+// {revoked, left, refused, pending}, forgetAll {revoked, left, local, refused} by server id, remove
+// {revoked, keys, refused, refusedUnknown, sessions, local, pending} with keys and sessions the ids of the
 // keys and the sessions still valid there, and refused the ids of the keys
 // the server refused (D139-A), which an entry of unrevoked with refused: true is. A session the app forgets
 // without reaching the server (Sign out without an address, Turn off,
@@ -308,6 +334,26 @@
   };
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
+  // signingOut answers a sign-out and applies it when it answers: 30 ms after the call or, with holdSignOut, when the test
+  // says; with signOutError it rejects and the session stays
+  const signingOut = (hold, apply) => {
+    const answer = () => {
+      if (cfg.signOutError) return Promise.reject(new Error(cfg.signOutError));
+      return Promise.resolve(copy(apply()));
+    };
+    if (!cfg.holdSignOut) return later(null, 30).then(answer);
+    return new Promise((resolve, reject) => hold(() => answer().then(resolve, reject)));
+  };
+  // answering answers a call after 30 ms or, held, when the test calls rec[name]; answer says what it resolves or rejects with
+  const answering = (hold, name, answer, ms = 30) => {
+    if (!hold) return later(null, ms).then(answer);
+    return new Promise((resolve, reject) => {
+      rec[name] = () => answer().then(resolve, reject);
+    });
+  };
+  // saved answers a save at once or, with holdSave, when the test says; with saveError it rejects
+  const saved = (s) =>
+    answering(cfg.holdSave, "answerSave", () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s))), 0);
   window.massimo = {
     version: cfg.contract || 7,
     servers() {
@@ -317,6 +363,7 @@
     save(input) {
       call("save", input);
       const s = copy(input);
+      if (cfg.saveError) return saved(null);
       const old = server(s.id);
       s.start = s.start === true || (!old && rec.servers.length === 0);
       if (s.start) for (const x of rec.servers) x.start = false;
@@ -329,7 +376,7 @@
         s.unrevoked = old.unrevoked || [];
         s.unended = old.unended || [];
         Object.assign(old, s);
-        return later(old);
+        return saved(old);
       }
       s.id = "new" + ++seq;
       s.fp = "";
@@ -340,10 +387,11 @@
       s.unrevoked = [];
       s.unended = [];
       rec.servers.push(s);
-      return later(s);
+      return saved(s);
     },
     remove(id, url) {
       call("remove", id, url);
+      if (cfg.removeError) return answering(cfg.holdRemove, "answerRemove", () => Promise.reject(new Error(cfg.removeError)));
       const s = server(id);
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
@@ -352,7 +400,8 @@
       const refused = s ? (s.unrevoked || []).filter((k) => k.refused === true).map((k) => k.id) : []; // D139-A
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
-      return later({ revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
+      const answer = { revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) };
+      return answering(cfg.holdRemove, "answerRemove", () => Promise.resolve(copy(answer)));
     },
     discover(ms) {
       call("discover", ms);
@@ -387,9 +436,11 @@
     },
     forget(id, url) {
       call("forget", id, url);
+      if (cfg.forgetError) return answering(cfg.holdForget, "answerForget", () => Promise.reject(new Error(cfg.forgetError)));
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
-      return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
+      const answer = { revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) };
+      return answering(cfg.holdForget, "answerForget", () => Promise.resolve(copy(answer)));
     },
     forgetAll() {
       call("forgetAll");
@@ -420,13 +471,17 @@
     signOut(id, url) {
       call("signOut", id, url);
       const s = server(id);
-      if (s) signedOut(s, !!url);
-      return later({ ended: !!url, pending: !url && pending(s) }, 30);
+      return signingOut((cb) => (rec.answerSignOut = cb), () => {
+        if (s) signedOut(s, !!url);
+        return { ended: !!url, pending: !url && pending(s) };
+      });
     },
     signOutAll() {
       call("signOutAll");
-      for (const s of rec.servers) signedOut(s, reached(s, ""));
-      return later(null, 30);
+      return signingOut((cb) => (rec.answerSignOutAll = cb), () => {
+        for (const s of rec.servers) signedOut(s, reached(s, ""));
+        return null;
+      });
     },
     settings() {
       call("settings");
