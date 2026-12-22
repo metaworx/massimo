@@ -2207,9 +2207,11 @@ The exchange is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
-  address, or a global IPv6 one inside the prefix of one of the box's own
-  interfaces (the browsers of an IPv6 home network have such addresses;
-  a public IPv4 prefix of the box does not count),
+  address, or a global IPv6 one inside a prefix of 64 bits or more of one of
+  the box's own interfaces that is up and no tunnel (the browsers of an IPv6
+  home network have such addresses; a public IPv4 prefix, an IPv6 prefix
+  shorter than 64 bits or of 127 bits or more, a tunnel and any address
+  of 6to4 (`2002::/16`) or Teredo (`2001::/32`) do not count),
   that is neither the loopback, one of the box's own interface
   addresses nor one of `MASSIMO_TRUSTED_PROXIES`
   (where the box cannot read its own addresses, it takes no exchange);
