@@ -281,8 +281,12 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   `core` for the page. Gradle looks for the file at each build and takes the
   source set `src/withCore/` or `src/noCore/` by it, so a build after
   `make app-core-android` needs nothing else, and `make distclean` takes the
-  file away. The `.aar` must have 16 KB pages (lint's `Aligned16KB`;
-  `docs/app.md`, "The server on the phone", "The build").
+  file away.
+  The target binds the `.aar` with 16 KB pages,
+  which lint's `Aligned16KB` asks of the app
+  (`docs/app.md`, "The server on the phone", "The build"), for the four ABIs.
+  `make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android`
+  makes the one an x86-64 emulator runs, a quarter of the size.
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
   SHA-256 in `gradle/wrapper/gradle-wrapper.properties`;
   the first build downloads it and the dependencies into `~/.gradle`,

@@ -2471,7 +2471,13 @@ SetEvents(Events)
 (`golang.org/x/mobile`, a `tool` of `go.mod`)
 into `app/android/core/core.aar`:
 the Java classes `core.Core` and `core.Events` and the library for the four ABIs,
-for `minSdk` 26.
+for `minSdk` 26, linked with 16 KB pages
+(`-extldflags=-Wl,-z,max-page-size=16384`, which Android 15 maps a library in
+and lint's `Aligned16KB` asks of an app that targets it; the iOS build has none).
+`APP_CORE_ANDROID_TARGETS` names the ABIs, gomobile's `-target`:
+`android`, the default, is the four and the `.aar` an APK ships (44 MB);
+`make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android`
+makes the one an x86-64 emulator runs (11 MB).
 It needs an Android NDK and an SDK platform under `ANDROID_HOME`
 (or `ANDROID_NDK_HOME` for the NDK) and a JDK 17,
 and says which of them it misses;
@@ -2675,8 +2681,9 @@ so that the bridge has no `core` object and no class of `core.*` is linked.
 The manifest is the same either way.
 Lint's `Aligned16KB` refuses a native library with 4 KB pages
 in an app that targets Android 15 and later,
-so the `.aar` has to be bound with
-`-extldflags=-Wl,-z,max-page-size=16384` among gomobile's `-ldflags`:
+so `make app-core-android` binds the `.aar` with
+`-extldflags=-Wl,-z,max-page-size=16384` among gomobile's `-ldflags`
+("The core", above):
 without it `lintFossDebug` fails with the core built in.
 Where the core is built in, an APK carries the library for the four ABIs;
 `app/README.md` has the sizes.

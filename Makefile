@@ -494,8 +494,9 @@ app-emulator-test: ui
 # The server as a library for the apps, app/core, bound by gomobile
 # (golang.org/x/mobile, a tool of go.mod; AP MobileApp v2.0, Block 1;
 # docs/app.md, "The core"): app-core-android makes the .aar for Android
-# (the four ABIs, API 26), app-core-ios the XCFramework for iOS (device and
-# simulator). Both depend on ui, since the server embeds the web UI's
+# (API 26, the four ABIs unless APP_CORE_ANDROID_TARGETS names fewer),
+# app-core-ios the XCFramework for iOS (device and simulator). Both depend
+# on ui, since the server embeds the web UI's
 # bundle, and both stop first, naming what is missing, where the machine
 # lacks the toolchain: the NDK, an SDK platform and a JDK for Android; macOS
 # and Xcode for iOS. gomobile and gobind are built from the module's own
@@ -515,12 +516,28 @@ app-emulator-test: ui
 # member inside the Mach-O differs by two bytes between builds; Block 9
 # has to give both a fixed time. The recipes use no feature of GNU Make 4
 # and no GNU-only tool, since the iOS one runs on macOS's make 3.81 and sh.
-# Nothing in the apps uses an output yet (Block 7 does).
+# The Android app carries the .aar when it is there (AP MobileApp v2.0,
+# Block 7, docs/app.md, "The server on the phone"); the iOS app does not
+# use the XCFramework yet.
+# Android 15 maps a native library in 16 KB pages, and lint's Aligned16KB
+# refuses an app that targets it with a library of 4 KB segments, which
+# the NDK's linker makes unless it is told: -extldflags passes
+# -z max-page-size=16384 to it, for the Android build alone (an iOS
+# framework has no use of the flag).
+# APP_CORE_ANDROID_TARGETS are the ABIs the Android bind builds, gomobile's
+# -target: android, the default, is the four ABIs, which is the .aar an APK
+# ships (44 MB); android/amd64 is the one an x86-64 emulator runs (11 MB,
+# about two thirds of the time on a warm cache); a comma lists several
+# (android/arm64,android/amd64). Set in the environment or on the command
+# line: make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android.
 APP_CORE_PKG   = ./app/core
 APP_CORE_TOOLS = $(OUT)/app-core-tools
 APP_CORE_AAR   = app/android/core/core.aar
 APP_CORE_XCF   = app/ios/Frameworks/Core.xcframework
-APP_CORE_BIND  = -trimpath -ldflags="-s -w -buildid= -X=runtime.modinfo="
+APP_CORE_LDFLAGS = -s -w -buildid= -X=runtime.modinfo=
+APP_CORE_BIND  = -trimpath -ldflags="$(APP_CORE_LDFLAGS)"
+APP_CORE_ANDROID_TARGETS ?= android
+APP_CORE_ANDROID_BIND = -trimpath -ldflags="$(APP_CORE_LDFLAGS) -extldflags=-Wl,-z,max-page-size=16384"
 APP_CORE_BUILD_TOOLS = GOOS= GOARCH= GOARM= go build -o $(APP_CORE_TOOLS)/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 # The Android SDK as gomobile finds it (internal/sdkpath in x/mobile):
 # ANDROID_HOME, else the default of the system, which is
@@ -546,7 +563,7 @@ app-core-android: ui
 	$(APP_CORE_BUILD_TOOLS)
 	@$(APP_CORE_SDK); \
 	ANDROID_HOME="$$sdk" PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
-		$(APP_CORE_TOOLS)/gomobile bind -target android -androidapi 26 $(APP_CORE_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
+		$(APP_CORE_TOOLS)/gomobile bind -target $(APP_CORE_ANDROID_TARGETS) -androidapi 26 $(APP_CORE_ANDROID_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
 
 app-core-ios: ui
 	@if [ "$$(uname -s)" != Darwin ]; then \
