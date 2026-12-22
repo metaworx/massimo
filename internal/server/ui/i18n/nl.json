@@ -485,7 +485,7 @@
   "err.start_dns_hook_not_executable": "{variable}: {value} is niet uitvoerbaar",
   "err.start_file_unusable": "{variable}: het bestand is niet te gebruiken: {reason}",
   "err.start_hsts_bad": "{variable}: „{value}” is geen aantal dagen; geef 0 of meer op",
-  "err.start_lan_address_bad": "{variable}: „{value}” is geen adres in het thuisnetwerk",
+  "err.start_lan_address_bad": "{variable}: „{value}” is geen hostnaam of IP-adres van een andere computer",
   "err.start_log_format_bad": "{variable}: „{value}” is geen logformaat; geef json of plain op",
   "err.start_log_keep_bad": "{variable}: „{value}” is geen aantal bestanden; geef 0 of meer op",
   "err.start_log_level_bad": "{variable}: „{value}” is geen logniveau; geef debug, info, warn of error op",

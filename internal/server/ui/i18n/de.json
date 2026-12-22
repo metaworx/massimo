@@ -484,7 +484,7 @@
   "err.start_dns_hook_not_executable": "{variable}: {value} ist nicht ausführbar",
   "err.start_file_unusable": "{variable}: die Datei lässt sich nicht verwenden: {reason}",
   "err.start_hsts_bad": "{variable}: „{value}“ ist keine Anzahl von Tagen; 0 oder mehr angeben",
-  "err.start_lan_address_bad": "{variable}: „{value}“ ist keine Adresse im Heimnetz",
+  "err.start_lan_address_bad": "{variable}: „{value}“ ist kein Hostname und keine IP-Adresse eines anderen Rechners",
   "err.start_log_format_bad": "{variable}: „{value}“ ist kein Protokollformat; json oder plain angeben",
   "err.start_log_keep_bad": "{variable}: „{value}“ ist keine Anzahl von Dateien; 0 oder mehr angeben",
   "err.start_log_level_bad": "{variable}: „{value}“ ist keine Protokollstufe; debug, info, warn oder error angeben",

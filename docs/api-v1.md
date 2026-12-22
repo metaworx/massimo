@@ -1468,7 +1468,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
-| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no address of the home network |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no host name or IP address of another computer |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -7925,6 +7925,11 @@ does not see, in a container say:
 host names or IP addresses, each with a port or none,
 or `https://` URLs without a path, separated by commas.
 `MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
+The start refuses what no other computer reaches:
+the loopback, the unspecified address, an IPv6 link-local address and `localhost`,
+and a text that is no host name, IP address or `https://` URL of those forms.
+It does not check that a value lies in the home network:
+a public name is taken as it is.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
