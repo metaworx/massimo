@@ -8,8 +8,11 @@ import core.Events
 
 /**
  * CoreLib is the server this build carries: the `.aar` of `make
- * app-core-android` was there when it was made, and it is the build that
- * ships. The sibling in `src/noCore` is the client alone.
+ * app-core-android` was there when it was made. It is the build with the
+ * core, which no release build is yet: `ci.yml` hands the `.aar` to its app
+ * jobs, while `build.yml`, `release.yml` and F-Droid do not run `make
+ * app-core-android` (the APK's packaging waits for the owner's decision). The
+ * sibling in `src/noCore` is the client alone.
  */
 internal object CoreLib {
     /** factory makes the server's host, which loads its library at its first call, and not before. */

@@ -3252,7 +3252,7 @@
   "connect.coreLan": "Andere apparaten mogen verbinding maken",
   "connect.coreLanHint": "De server vraagt dan om een eerste eigenaar, zoals een server op het lokale netwerk. Hij spreekt TLS met de eigen certificeringsinstantie van deze telefoon; een andere telefoon voegt hem toe met zijn link (het item van deze telefoon in de lijst, zijn instellingen, Info).",
   "connect.coreLoopback": "Elke app op deze telefoon kan de server bereiken op 127.0.0.1. Zolang hij geen eigenaar heeft, kan elke app hem overnemen; daarna beschermt alleen zijn aanmelding hem.",
-  "connect.coreLost": "De gegevens van de server blijven op deze telefoon, en de back-up van Android laat ze weg. Een verloren telefoon verliest de server, zijn gebruikers en zijn sleutel, tenzij je er een back-up van maakte: maak er een op de eigen pagina's van de server, onder Onderhoud, en bewaar hem elders.",
+  "connect.coreLost": "De gegevens van de server blijven op deze telefoon, en de back-up van Android laat ze weg: een verloren telefoon verliest de server, zijn gebruikers en zijn sleutel. De app kan nog geen back-upbestand opslaan, dus een back-up lukt alleen via een doel: voeg op de eigen pagina's van de server, onder Onderhoud → Serverback-ups, een sleutel en een doel van het soort SMB-share of S3-compatibele opslag toe. De gebruikers van de server en hun aanmeldingen zijn op een telefoon niet uit zo'n back-up te herstellen.",
   "connect.coreStarting": "Starten…",
   "connect.coreStopped": "Draait niet.",
   "connect.coreRunning": "Draait op {address}.",

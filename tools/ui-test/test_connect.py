@@ -1310,6 +1310,39 @@ def test_connect_core_card_one_change_at_a_time(new_context, case, watch, guard)
     assert core_view(page)["lanOn"]
 
 
+def test_connect_core_card_answer_behind_an_event(new_context, case, watch, guard):
+    """The answer to a change that an event came ahead of is not drawn: the app takes the answer's status on its own thread and
+    posts it later, and the core's event, posted meanwhile, is the newer state, which the card keeps (a mode's answer that says
+    starting over the event's running, a switch's answer that says off over the event's on), the card free again to the next
+    change."""
+    page = open_connect(new_context, guard, watch, dict(core_config(), holdCore=True))
+    core_says(page, "connect.coreStopped")
+    page.locator("#core-mode-foreground").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setMode')", 3)
+    # the core came up while the call was out: the event says running; the answer, taken before it, says starting
+    page.evaluate("window.__fakeBridge.coreEvent()")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', starting: true, running: false, address: '', url: '' })")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3), "the answer ended the change"
+    assert core_view(page)["status"] == page_text(page, "connect.coreRunning", address="127.0.0.1:8099"), "the event's state stands over the answer's"
+    assert core_view(page)["mode"] == ["foreground"] and core_view(page)["open"] is True
+    # a switch: the event says the LAN is on, the answer taken before it says off
+    page.locator("#core-lan-row .switch").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setLan')", 3)
+    page.evaluate("window.__fakeBridge.coreEvent()")
+    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', lan: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' })")
+    assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+    assert core_view(page)["lanOn"], "the switch shows the event's on, not the answer's off"
+    # nothing is stuck: the next change is sent, and its answer, no event ahead of it, is drawn
+    page.locator("#core-mode-off").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'core.setMode').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerCore()")
+    core_says(page, "connect.coreStopped")
+    assert core_view(page)["mode"] == ["off"]
+    assert core_calls(page) == [["core.status"], ["core.setMode", "foreground"], ["core.setLan", True], ["core.setMode", "off"]]
+    assert_axe(page, "the server on the phone, after an answer behind an event")
+
+
 def test_connect_core_card_reads_again_when_shown(new_context, case, watch, guard):
     """The app stops the core of "while the app is open" as the app leaves and starts it as the app returns, which a page that is
     not shown may not be told of by an event: shown again, the card reads the status anew, and a reading that a newer state

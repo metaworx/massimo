@@ -2916,15 +2916,21 @@ function renderCore(st, failed) {
 // coreSet sends one change of the card to the app, `field` the mode, boot or
 // lan, and draws the status it answers; the control shows the value chosen
 // until then, and a change of the card while one is sent is drawn back,
-// as a setting saved at once does. A call that fails says so in a message,
-// the app's words, and the card shows the state as it was. It resolves
-// whether the app took it.
+// as a setting saved at once does. The answer is drawn only if no event and
+// no reading drew the card since the call was made (coreSeq, as readCore
+// holds): the app takes the answer's status when the call runs and posts it
+// later, while its own events are posted as the core moves, so an answer
+// that left the app before such an event can arrive after it, and the older
+// state would stand over the newer; the card then shows the newer one. A call
+// that fails says so in a message, the app's words, and the card shows the
+// state as it was. It resolves whether the app took it.
 async function coreSet(field, value) {
   if (conn.coreBusy) {
     renderCore();
     return false;
   }
   const core = conn.bridge.core;
+  const seq = conn.coreSeq;
   conn.coreBusy = true;
   conn.coreOwn = { [field]: value };
   renderCore();
@@ -2937,7 +2943,8 @@ async function coreSet(field, value) {
     ok = true;
     conn.coreBusy = false;
     conn.coreOwn = {};
-    renderCore(st && typeof st === "object" ? st : conn.core);
+    if (seq === conn.coreSeq) renderCore(st && typeof st === "object" ? st : conn.core);
+    else renderCore();
   } catch (e) {
     conn.coreBusy = false;
     conn.coreOwn = {};

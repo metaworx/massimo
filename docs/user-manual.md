@@ -249,7 +249,7 @@ The card **Run the server on this phone**, under the list, chooses how it runs:
   so that the Cube is free again.
   Nothing stays on the phone: no notification, no service.
 - **Always, in the background**:
-  the server runs all the time, the screen off too,
+  the server runs all the time, in the background,
   with a notification that stays.
   The card asks you first, and Android may then ask you to allow notifications
   and to leave the app out of battery saving.
@@ -285,12 +285,32 @@ What to know:
   you sign in with your password, and the notices of plain HTTP apply.
 - **A lost phone loses the server.**
   Its data stays on the phone, and Android's backup leaves it out:
-  the server, its users and its key are gone with the phone,
-  unless you took a backup of the server.
-  Make one in the server's own pages, under **Maintenance**,
-  and keep it somewhere else.
+  the server, its users and its key are gone with the phone.
+  The app cannot save a backup file yet, so a backup works only through
+  a backup target, which you set up in the server's own pages:
+  open this phone's server, sign in as its owner,
+  and under **System settings** → **Maintenance** → **Server backups**
+  add a key (**Keys**) and a target (**Targets**)
+  of the kind **SMB share** or **S3-compatible storage**.
+  Without a key the server makes no backup.
+  It makes one each night while it runs,
+  so with **While the app is open** only if the app is open then;
+  **Back up now** makes one at once.
+  A target that is a directory of this phone is lost with it.
+  The server's users and their sign-ins cannot be restored from such a backup
+  on a phone.
+- **A file you choose takes the app out of the front.**
+  Uploading a backup or reading a key from a file opens the phone's file picker,
+  which is another app's screen.
+  With **While the app is open** the server then stops a moment later,
+  in the middle of what the file was for:
+  paste the key instead of reading it from a file,
+  and use **Always** for what needs a file.
 - A phone may stop a server that runs in the background to save battery:
   the app asks to be left out of it for **Always**, and the card says where it was not.
+  With the screen off for a long time, whether the Cube's connection holds
+  is not yet checked on a phone: it relies on that exemption.
+  A connection lost with the screen off is a known open point of this version.
 
 ## The login by fingerprint in the app
 

@@ -36,7 +36,9 @@ val appVersion: Pair<String, Int> =
 // passes its JVM tests as before: the bridge has no `core` then. A source set
 // that is chosen, and not a flavour or reflection, so that neither the variants
 // nor the app's code change with it, and a call of the core's is checked by
-// the compiler wherever the core is. The build that ships is the one with it.
+// the compiler wherever the core is. The build with it is the one that runs the
+// server; no release build has it yet: ci.yml's app jobs do, while build.yml,
+// release.yml and F-Droid do not run make app-core-android.
 val coreAar = rootProject.file("core/core.aar")
 
 android {

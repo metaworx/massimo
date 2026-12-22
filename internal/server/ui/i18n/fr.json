@@ -3253,7 +3253,7 @@
   "connect.coreLan": "D'autres appareils peuvent se connecter",
   "connect.coreLanHint": "Le serveur demande alors un premier propriétaire, comme un serveur sur le réseau local. Il parle TLS avec l'autorité de certification propre à ce téléphone ; un autre téléphone l'ajoute par son lien (l'entrée de ce téléphone dans la liste, ses réglages, Infos).",
   "connect.coreLoopback": "Toute app de ce téléphone peut atteindre le serveur à 127.0.0.1. Tant qu'il n'a pas de propriétaire, n'importe laquelle peut s'en emparer ; ensuite, seule sa connexion le protège.",
-  "connect.coreLost": "Les données du serveur restent sur ce téléphone, et la sauvegarde d'Android les laisse de côté. Un téléphone perdu perd le serveur, ses utilisateurs et sa clé, sauf si vous en avez fait une sauvegarde : faites-en une dans les pages du serveur, sous Maintenance, et gardez-la ailleurs.",
+  "connect.coreLost": "Les données du serveur restent sur ce téléphone, et la sauvegarde d'Android les laisse de côté : un téléphone perdu perd le serveur, ses utilisateurs et sa clé. L'application ne peut pas encore enregistrer de fichier de sauvegarde ; une sauvegarde ne réussit donc que par une cible : dans les pages du serveur, sous Maintenance → Sauvegardes du serveur, ajoutez une clé et une cible de type Partage SMB ou Stockage compatible S3. Les utilisateurs du serveur et leurs connexions ne peuvent pas être restaurés depuis une telle sauvegarde sur un téléphone.",
   "connect.coreStarting": "Démarrage…",
   "connect.coreStopped": "Arrêté.",
   "connect.coreRunning": "En marche à {address}.",

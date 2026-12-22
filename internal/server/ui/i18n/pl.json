@@ -3370,7 +3370,7 @@
   "connect.coreLan": "Inne urządzenia mogą się łączyć",
   "connect.coreLanHint": "Serwer prosi wtedy o pierwszego właściciela, jak serwer w sieci lokalnej. Mówi TLS z własnym urzędem certyfikacji tego telefonu; inny telefon dodaje go jego linkiem (wpis tego telefonu na liście, jego ustawienia, Informacje).",
   "connect.coreLoopback": "Każda aplikacja na tym telefonie może połączyć się z serwerem pod adresem 127.0.0.1. Dopóki nie ma właściciela, każda z nich może go przejąć; potem chroni go tylko jego logowanie.",
-  "connect.coreLost": "Dane serwera zostają na tym telefonie, a kopia zapasowa Androida ich nie obejmuje. Zgubiony telefon traci serwer, jego użytkowników i klucz, chyba że zrobisz jego kopię zapasową: zrób ją na stronach samego serwera, w Konserwacji, i trzymaj gdzie indziej.",
+  "connect.coreLost": "Dane serwera zostają na tym telefonie, a kopia zapasowa Androida ich nie obejmuje: zgubiony telefon traci serwer, jego użytkowników i klucz. Aplikacja nie potrafi jeszcze zapisać pliku kopii zapasowej, więc kopia powiedzie się tylko przez miejsce docelowe: na stronach samego serwera, w Konserwacja → Kopie zapasowe serwera, dodaj klucz i miejsce docelowe rodzaju Udział SMB lub Magazyn zgodny z S3. Użytkowników serwera i ich logowań nie da się na telefonie przywrócić z takiej kopii.",
   "connect.coreStarting": "Uruchamianie…",
   "connect.coreStopped": "Nie działa.",
   "connect.coreRunning": "Działa pod {address}.",
