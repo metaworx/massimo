@@ -84,6 +84,11 @@ data class CoreStatus(
  * again at the next change of the mode, of the LAN switch, of the app's being in
  * front or of the service, never by a loop.
  *
+ * What the controller believes of the core ([up]) is the worker's own doing, and it is read again from the core's own status
+ * at the start and at the end of each pass, after a Stop that gave up, and when the core's event comes: the event is a cue to
+ * read, never the fact, since events are delivered late and one may belong to a run that is over. Each Start begins a run
+ * ([epoch]); a reading that was begun before a Start is of the run before and changes nothing.
+ *
  * The core is not made before the first start ([factory]), so that in
  * [CoreMode.OFF] its library is never loaded. Its own error texts name the
  * command line's flags and go to [log]; the page gets the app's words.
@@ -107,10 +112,15 @@ class CoreController(
     private val lock = Any()
     private var settings = store.get()
     private var inForeground = false
+    @Volatile
     private var host: CoreHost? = null
     private var up = false
     private var upLan = false
     private var inStart = false
+
+    // epoch counts the runs the controller has started: it moves before each Start, so that an event read of the core
+    // before it, which may be of the run that was, is told from one of the run now
+    private var epoch = 0
     private var pending = 0
     private var serviceOn = false
     private var address = ""
@@ -235,11 +245,14 @@ class CoreController(
                 pending--
                 inStart = false
             }
+            // an event that came during the pass was not applied (the pass owns what it does): the core's status is read once more
+            settle()
             tell()
         }
     }
 
     private fun pass() {
+        settle() // a core that ended since the last pass, by itself or after a Stop that gave up, is not counted as up
         val s: CoreSettings
         val front: Boolean
         synchronized(lock) {
@@ -300,6 +313,7 @@ class CoreController(
             host = it
             it.setEvents(this)
         }
+        synchronized(lock) { epoch++ }
         try {
             h.start(dataDir.path, CoreRule.listen(lan), CoreRule.options(lan, phone.name(), phone.version()))
         } catch (e: Exception) {
@@ -322,15 +336,18 @@ class CoreController(
         return true
     }
 
-    // stopCore stops the core; false where it did not stop within the core's own limit, which still counts it as running.
+    // stopCore stops the core; false where it did not stop within the core's own limit and is still running, which counts it as
+    // up. A Stop that gave up may have ended just then: the core's own status says which.
     private fun stopCore(): Boolean {
         val h = host ?: return true
         try {
             h.stop()
         } catch (e: Exception) {
             log.warn("core: stop failed: ${e.message}")
-            synchronized(lock) { error = texts.get(R.string.core_err_stop) }
-            return false
+            if (readHost(h)?.optBoolean("running") != false) {
+                synchronized(lock) { error = texts.get(R.string.core_err_stop) }
+                return false
+            }
         }
         synchronized(lock) {
             up = false
@@ -354,27 +371,64 @@ class CoreController(
         if (keepOpen(CoreRule.PORT, true) == KeepOpen.Result.FAILED) log.warn("core: the server could not be kept open")
     }
 
-    /** onStatus is the core's own word (`Events.OnStatus`): where it ended by itself, the controller says so; a stop's end is its own. */
+    /**
+     * onStatus is the core's own word (`Events.OnStatus`): a cue to read its status, not the fact, since events are
+     * delivered late and one may belong to a run that is over. Where the core is not running and was counted as up, it ended,
+     * by itself or after a Stop that gave up, and the controller says so; where it runs, or a Start began since the reading
+     * ([epoch]), or the worker is in a start of its own (it reads at its end), the event changes nothing.
+     */
     override fun onStatus(json: String) {
-        val o = try {
-            JSONObject(json)
-        } catch (e: JSONException) {
-            return
+        val h = host ?: return
+        val seen = synchronized(lock) {
+            if (inStart) return
+            epoch
         }
-        val said = o.optString("error")
-        var ended = false
+        val st = readHost(h) ?: return
+        var said: String? = null
         synchronized(lock) {
-            if (!o.optBoolean("running") && said.isNotEmpty() && up && !inStart) {
-                up = false
-                upLan = false
-                address = ""
-                error = texts.get(R.string.core_err_ended)
-                ended = true
-            }
+            if (inStart || epoch != seen) return
+            said = down(st)
         }
-        if (!ended) return
-        log.warn("core: the server ended: $said")
-        tell()
+        said?.let {
+            if (it.isNotEmpty()) log.warn("core: the server ended: $it")
+            tell()
+        }
+    }
+
+    // settle takes `up` from the core's own status where the two differ, on the worker, between its own changes: the pass's
+    // first and last reading.
+    private fun settle() {
+        val h = host ?: return
+        if (!synchronized(lock) { up }) return
+        val st = readHost(h) ?: return
+        val said = synchronized(lock) { down(st) } ?: return
+        if (said.isNotEmpty()) log.warn("core: the server ended: $said")
+    }
+
+    // readHost is the core's own status, null where it cannot be read.
+    private fun readHost(h: CoreHost): JSONObject? = try {
+        JSONObject(h.status())
+    } catch (e: Exception) {
+        log.warn("core: the status could not be read: ${e.javaClass.simpleName}")
+        null
+    }
+
+    // down, with [lock] held, counts the core as not up where its status [st] says it does not run, and returns the core's own
+    // text for how it ended ("" for none), or null where nothing changed. A core that ended with a text ended by itself, and
+    // the status says so; one that ended after a Stop that gave up took that error back with it: it is "ended" where it is to
+    // run, so that the page says to turn it on, and no error where it is not.
+    private fun down(st: JSONObject): String? {
+        if (!up || st.optBoolean("running")) return null
+        up = false
+        upLan = false
+        address = ""
+        val said = st.optString("error")
+        if (said.isNotEmpty()) {
+            error = texts.get(R.string.core_err_ended)
+        } else if (error == texts.get(R.string.core_err_stop)) {
+            error = if (CoreRule.wantRunning(settings.mode, inForeground)) texts.get(R.string.core_err_ended) else ""
+        }
+        return said
     }
 
     private companion object {

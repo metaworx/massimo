@@ -39,6 +39,10 @@ class CoreRig(
     @Volatile
     var failStop: Exception? = null
 
+    /** failStopEnds makes a failing Stop end the core as it gives up: the server's goroutine ended just then, after the 30 s. */
+    @Volatile
+    var failStopEnds = false
+
     /** keepOpenAnswer is what a write of `auth.keep_open` came to, by the value written. */
     @Volatile
     var keepOpenAnswer: (Boolean) -> KeepOpen.Result = { KeepOpen.Result.WRITTEN }
@@ -63,21 +67,43 @@ class CoreRig(
 
     private val running = java.util.concurrent.atomic.AtomicBoolean()
 
+    // how the last run ended where it ended by itself, as the core's status gives it (`error`); a Start clears it
+    @Volatile
+    private var endedWith = ""
+
+    /**
+     * coreEnds ends the running core by itself, as its goroutine does, with [error] as how it ended ("" for a stop's end), and tells
+     * the controller as the core's dispatcher does, unless [told] is false: the event then comes late, and a test delivers it
+     * through [events] when it likes.
+     */
+    fun coreEnds(error: String = "", told: Boolean = true) {
+        running.set(false)
+        endedWith = error
+        if (told) events!!.onStatus(host.status())
+    }
+
     private val host = object : CoreHost {
         override fun start(dataDir: String, listen: String, optionsJson: String) {
             log += "start $listen $optionsJson"
             onStart()
             failStart?.let { throw it }
+            endedWith = ""
             running.set(true)
         }
 
         override fun stop() {
             log += "stop"
-            failStop?.let { throw it }
+            failStop?.let {
+                if (failStopEnds) running.set(false)
+                throw it
+            }
             running.set(false)
         }
 
-        override fun status(): String = """{"running":${running.get()},"address":"${if (running.get()) address else ""}","url":"","version":"massimo v0.20.0-test","cubes":[]}"""
+        override fun status(): String {
+            val error = if (endedWith.isEmpty()) "" else ""","error":"$endedWith""""
+            return """{"running":${running.get()},"address":"${if (running.get()) address else ""}","url":"","version":"massimo v0.20.0-test","cubes":[]$error}"""
+        }
 
         override fun setEvents(events: CoreEvents?) {
             this@CoreRig.events = events

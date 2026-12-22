@@ -306,7 +306,8 @@ class CoreControllerTest {
         assertEquals(false, r.controller.status().running)
     }
 
-    // A core that ended by itself says so, and is not started again by itself; a stop's own end is no news.
+    // A core that ended by itself says so, and is not started again by itself. An event is a cue to read the core's own status, not
+    // the fact: one that comes while the core still runs, whatever it says, changes nothing.
     @Test
     fun aCoreThatEndedByItselfIsSaidAndNotRestarted() {
         val r = rig(CoreSettings(CoreMode.PERMANENT))
@@ -316,9 +317,11 @@ class CoreControllerTest {
 
         assertNotNull(r.events)
         r.events!!.onStatus("""{"running":false,"address":"","url":"","version":"x","cubes":[]}""")
-        assertEquals("a stop's end carries no error and changes nothing", true, c.status().running)
-
         r.events!!.onStatus("""{"running":false,"address":"","url":"","version":"x","cubes":[],"error":"listener: accept failed"}""")
+        assertEquals("the core's own status says it runs, whatever an event says", true, c.status().running)
+        assertEquals("", c.status().error)
+
+        r.coreEnds("listener: accept failed")
         val s = c.status()
         assertEquals(false, s.running)
         assertEquals(r.said(R.string.core_err_ended), s.error)
@@ -329,6 +332,99 @@ class CoreControllerTest {
         assertEquals(emptyList<String>(), r.log)
         c.setMode(CoreMode.PERMANENT) // a mode change is
         assertEquals(listOf(start(false), "keep_open true"), r.log)
+    }
+
+    // A Stop that gave up (30 s) leaves the core counted as up, with the error; the core's goroutine then ends, and its event, which
+    // carries no error, takes the count back: the status stops showing a server that is gone, and the next try starts the core
+    // instead of finding it "running" for ever.
+    @Test
+    fun aCoreThatEndsAfterAStopThatGaveUpIsNoLongerCountedAsRunning() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val c = r.controller
+        c.appForeground(true)
+        r.failStop = IOException("core: the server did not stop within 30s")
+        c.appForeground(false)
+        assertEquals(true, c.status().running)
+        assertEquals(r.said(R.string.core_err_stop), c.status().error)
+
+        r.coreEnds() // the late end of the Stop, no error of its own
+        val s = c.status()
+        assertEquals(false, s.running)
+        assertEquals("", s.address)
+        assertEquals("the stop is done: its error goes", "", s.error)
+
+        // the app is in front again: the core is started, not taken for running (a core counted as up would be left as it is)
+        r.failStop = null
+        r.log.clear()
+        c.appForeground(true)
+        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(true, c.status().running)
+        assertEquals("", c.status().error)
+    }
+
+    // The same where the core is to run: the late end of a Stop that gave up (a restart for the LAN switch) says that it ended,
+    // and the next change starts it; the LAN pass after it finds no dead port to shut against.
+    @Test
+    fun aLateEndWhereTheCoreIsToRunIsSaidAndTheNextChangeStartsIt() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val c = r.controller
+        c.appForeground(true)
+        r.failStop = IOException("core: the server did not stop within 30s")
+        c.setLan(true) // shut, then Stop, which gives up
+        assertEquals(r.said(R.string.core_err_stop), c.status().error)
+        r.coreEnds()
+        assertEquals(false, c.status().running)
+        assertEquals(r.said(R.string.core_err_ended), c.status().error)
+
+        r.failStop = null
+        r.log.clear()
+        c.setLan(true)
+        assertEquals(listOf(start(false), "keep_open false", "stop", start(true)), r.log)
+        assertEquals(true, c.status().running)
+        assertEquals("", c.status().error)
+    }
+
+    // A Stop that gives up just as the core ends is read from the core's own status: the stop is done, with no error.
+    @Test
+    fun aStopThatGaveUpWhereTheCoreHadEndedIsAStop() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val c = r.controller
+        c.appForeground(true)
+        r.failStop = IOException("core: the server did not stop within 30s")
+        r.failStopEnds = true
+        c.appForeground(false)
+        assertEquals(false, c.status().running)
+        assertEquals("", c.status().error)
+        r.failStop = null
+        r.failStopEnds = false
+        r.log.clear()
+        c.appForeground(true)
+        assertEquals(listOf(start(false), "keep_open true"), r.log)
+    }
+
+    // An event of a run that is over: the core ended by itself, the user changed the LAN switch before the event came, a new run
+    // began, and the late event tells of the old one. It changes nothing: the new core is not marked ended, so that the mode
+    // Off still stops it (a core counted as ended is never stopped, and the Cube stays held with the mode off).
+    @Test
+    fun aLateEventOfARunThatIsOverDoesNotEndTheRunNow() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val c = r.controller
+        c.appForeground(true)
+        r.coreEnds("listener: accept failed", told = false) // ended by itself; its event is still on its way
+        r.log.clear()
+        c.setLan(true)
+        assertEquals("the pass read the core's own status and started a new run", listOf(start(false), "keep_open false", "stop", start(true)), r.log)
+        assertEquals(true, c.status().running)
+
+        // the late event of the run that ended, as the core queued it
+        r.events!!.onStatus("""{"running":false,"address":"","url":"","version":"x","cubes":[],"error":"listener: accept failed"}""")
+        val s = c.status()
+        assertEquals("the run now is not ended", true, s.running)
+        assertEquals("", s.error)
+        r.log.clear()
+        c.setMode(CoreMode.OFF)
+        assertEquals("the mode Off stops the run now", listOf("stop"), r.log)
+        assertEquals(false, c.status().running)
     }
 
     // Turning the server off forgets what went wrong: the page's error is not left over a client that has none.

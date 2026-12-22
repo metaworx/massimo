@@ -2748,8 +2748,14 @@ and the page learns the rest from the `core` event.
 The status's `error` is in the app's words and in the phone's language;
 the core's own text names the command line's flags and goes to the log (`Massimo`).
 A taken port 8099 says which, a start that failed says the log holds the reason,
-a stop that did not end in 30 s keeps the core counted as running,
+a stop that did not end in 30 s keeps the core counted as running
+until the core's own status says it has ended,
 and a core that ended by itself is said and not started again.
+The controller reads that status at the start and at the end of each pass,
+after a stop that gave up, and when the core's event comes:
+the event is only the cue, and one of a run that is over changes nothing,
+so that a core that ended late is not counted as running for ever
+and a new run is not marked ended by the old one's event.
 No failure starts a loop: the next try is the next change of the mode,
 of `lan`, of the app's being in front or of the service.
 
