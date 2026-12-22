@@ -6845,7 +6845,11 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Unauthorized:
-      description: Missing or wrong token
+      description: >-
+        Missing or wrong token (code token_wrong), or the token of a session
+        that another browser at the home address took over by an exchange of
+        its handover token (code session_moved, the same status; only the
+        request that presents that token is told).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}

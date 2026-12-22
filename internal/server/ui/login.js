@@ -284,6 +284,18 @@ function pageBase() {
 // the sign-in card to say; null for none.
 let oidcError = null;
 
+// movedSaid is the words of a refusal session_moved, for the sign-in's card
+// to say once: the session that was dropped was taken to another browser
+// by an exchange of its handover token (app.js dropRefused; AP ServerTrust,
+// Block 17, D63-A). askLogin takes it, and so says it at one opening only.
+let movedSaid = "";
+
+// noteMoved keeps text for the card that opens next, unless a card is open
+// already: it stays as it is.
+function noteMoved(text) {
+  movedSaid = loginPromise ? "" : text;
+}
+
 // oidcLinked is a link of the user's own account come back, for My
 // profile (loadProfile, ui/src/profile/send.ts), which sets it back to
 // null once taken: {confirm} its code, to show it before it is stored,
@@ -600,6 +612,8 @@ function askLogin(on) {
       said = t(key) === key ? t("login.oidcError.failed") : t(key);
       oidcError = null;
     }
+    if (!owner && !said) said = movedSaid;
+    movedSaid = ""; // said once: at this opening alone
     const done = (ok) => {
       if (ask.closed) return; // closed already: a late answer closes nothing of a later opening
       ask.closed = true;

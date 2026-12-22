@@ -1227,6 +1227,13 @@ var errBadToken = errors.New("missing or wrong token")
 // v1.4, D64-A).
 var errEndedToken = fmt.Errorf("%w: ended", errBadToken)
 
+// errMovedToken is a session that an exchange of its handover token ended
+// (store.TokenEnding, Moved; AP ServerTrust, Block 17, D63-A): an
+// errEndedToken in everything but the code it is refused with,
+// 401 session_moved, which only a request that presents that very token
+// is told: nobody's guess hits its hash.
+var errMovedToken = fmt.Errorf("%w: moved", errEndedToken)
+
 // guessed reports whether a token's refusal is a guess, which counts
 // toward the lockout: a token nobody holds, and not one that ended.
 func guessed(why error) bool {
@@ -1304,12 +1311,15 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 // errBadToken. A store that cannot tell is logged, and the token counts
 // as a guess, so that an error never lifts the lockout.
 func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) error {
-	ended, err := s.opts.Store.TokenEnded(ctx, hash, now)
+	end, err := s.opts.Store.TokenEnding(ctx, hash, now)
 	if err != nil {
 		logFailed(ctx, s.log, slog.LevelError, "api: ended tokens not read", err)
 		return errBadToken
 	}
-	if ended {
+	switch end {
+	case store.Moved:
+		return errMovedToken
+	case store.Ended:
 		return errEndedToken
 	}
 	return errBadToken
@@ -1606,6 +1616,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		case why != nil && !errors.Is(why, errBadToken):
 			logFailed(ctx, s.log, slog.LevelError, "api: token not resolved", why)
 			writeError(w, http.StatusInternalServerError, "authentication failed; see the log")
+		case errors.Is(why, errMovedToken) && !guess:
+			// a session an exchange ended, its own token sent again: the
+			// same status as token_wrong, so that a client that reads the
+			// status alone ends its session as before; counts nothing
+			writeRefusal(w, refuse(http.StatusUnauthorized, codeSessionMoved))
 		default:
 			if guess && s.limiter.fail(ctx, key) {
 				s.logLockout(ip, "tokens")

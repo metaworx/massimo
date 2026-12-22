@@ -165,8 +165,9 @@ export function providerStep(step: Step): void {
 
 /**
  * open takes an opening of askLogin: the way chosen, or "owner" for the
- * first owner's form, a provider's refusal to say (said, "" for none) and
- * the sign-in it answers; the card's lines cleared, a choice still waited
+ * first owner's form, a line to say under the providers' buttons (said, ""
+ * for none: a provider's refusal, or that the session was taken to another
+ * browser, session_moved) and the sign-in it answers; the card's lines cleared, a choice still waited
  * for dropped, and the fields emptied and the focus given with the
  * drawing that follows.
  */

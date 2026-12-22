@@ -18,7 +18,7 @@ import urllib.parse
 import pytest
 
 from conftest import URL, api_call, fresh_session, token_user
-from helpers import answered, own_page, safe_route, settled, show_view, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, answered, own_page, safe_route, settled, show_view, sign_in, wait_held, wait_until
 
 HOME = "https://box.example.invalid:62910/"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -26,6 +26,8 @@ ASK = "#handover-ask dialog[open]"
 EXCHANGE = "**/api/v1/login/handover"
 DISCARD = "**/api/v1/login/handover/discard"
 ISSUE = "**/api/v1/me/handover"
+ME = "**/api/v1/me"
+SAID = "#login-providers-error"
 LAN = {"link": "", "qr": "", "addresses": [], "lan": [HOME], "proxy_lan": []}
 TOKEN_KEPT = "JSON.parse(localStorage.getItem('massimo.handover') || 'null')"
 
@@ -261,3 +263,81 @@ def test_an_older_answer_replaces_nothing(page, case, watch):
         assert page.evaluate("readStored('massimo.handover')") is None or page.evaluate(TOKEN_KEPT + ".token") == "dd", "dropped"
     finally:
         page.unroute("**/api/v1/app-link")
+
+
+def refused_with(page, code):
+    """GET /api/v1/me refused 401 with code, for as long as the route stands:
+    the box's answer to a session its exchange took to another browser
+    (session_moved) or to one that merely ended (token_wrong). The tokens it
+    saw, as a list of the Authorization headers."""
+    seen = []
+
+    def answer(route):
+        seen.append(route.request.headers.get("authorization"))
+        route.fulfill(status=401, content_type="application/json", body=json.dumps({"error": "wrong", "code": code}))
+    safe_route(page, ME, answer)
+    return seen
+
+
+def asked_again(page):
+    """A read of who is in, which is refused and so opens the sign-in; its
+    refusal is the page's to meet, not the test's."""
+    page.evaluate("() => { api('GET', 'api/v1/me').catch(() => {}); }")
+
+
+def test_a_moved_session_says_so_once(new_context, case, watch, guard):
+    """The old page, whose session another browser took to the home address
+    (the box answers its token 401 session_moved), drops the token and opens
+    the sign-in with the words that say so, in the page's language, under
+    the card's providers' line; the card opened again says nothing of it,
+    and a refusal of a token the page no longer holds opens no second one
+    (AP ServerTrust, Block 17, D63-A)."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    held = page.evaluate("state.token")
+    watch.expected.append(("/api/v1/me", 401))
+    seen = refused_with(page, "session_moved")
+    asked_again(page)
+    page.locator("#login-dialog[open]").wait_for()
+    said = page.locator(SAID)
+    said.wait_for()
+    moved = page.evaluate("t('err.session_moved')")
+    assert moved and moved != "err.session_moved", "the page has the words"
+    assert said.inner_text() == moved, "said on the card"
+    assert page.evaluate("state.token") is None and page.evaluate("localStorage.getItem('massimo.token')") is None, "the token dropped"
+    assert seen == ["Bearer " + held], "the refusal was of the page's own token"
+    # said once: the card dismissed and opened anew, by a plain 401, says nothing
+    page.evaluate("document.getElementById('login-dialog').close()")
+    page.locator("#login-dialog[open]").wait_for(state="hidden")
+    page.unroute(ME)
+    refused_with(page, "token_wrong")
+    asked_again(page)
+    page.locator("#login-dialog[open]").wait_for()
+    assert page.locator(SAID).is_hidden() and page.locator(SAID).inner_text() == "", "nothing said again"
+    page.unroute(ME)
+
+
+def test_an_ended_session_says_nothing_of_a_move(new_context, case, watch, guard):
+    """A session that merely ended (the box answers token_wrong) opens the
+    sign-in as before, with no line about a handover; and a session_moved of
+    a request that carried another token than the page holds now drops
+    nothing and says nothing (it is an earlier sign-in's)."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    watch.expected.append(("/api/v1/me", 401))
+    refused_with(page, "token_wrong")
+    asked_again(page)
+    page.locator("#login-dialog[open]").wait_for()
+    assert page.locator(SAID).is_hidden() and page.locator(SAID).inner_text() == "", "no word of a move"
+    assert page.evaluate("state.token") is None, "the token dropped"
+    page.unroute(ME)
+    # a request sent with a token that is not the page's: its refusal is no sign-out
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    now = page.evaluate("state.token")
+    refused_with(page, "session_moved")
+    page.evaluate("() => { apiRequest('GET', 'api/v1/me', undefined, { token: 'an-earlier-token' }).catch((e) => { window.__earlier = e.sentWith; }); }")
+    assert wait_until(page, "window.__earlier === 'an-earlier-token'", 5), "refused"
+    assert page.evaluate("state.token") == now and not page.locator("#login-dialog[open]").count(), "the page keeps its session and shows no card"
+    page.unroute(ME)
