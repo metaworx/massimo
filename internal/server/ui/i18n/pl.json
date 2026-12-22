@@ -2825,6 +2825,8 @@
   "connect.removeSessionsLeft.other": "Sesje {ids} tego telefonu pozostają tam ważne do ich końca, 30 dni po ostatnim użyciu: najpierw odwołaj je w Moim profilu.",
   "connect.removeFailed": "Nie usunięto: {error}",
   "connect.removeFailedOf": "Nie usunięto {name}: {error}",
+  "connect.keepFailedOf": "Jesteś zalogowany do {name}, ale logowania odciskiem palca nie zachowano: {error}",
+  "connect.keepSaidOf": "{name}: {error}",
   "connect.removed": "Usunięto {name}.",
   "connect.removedRevoked": "Usunięto {name}; jego klucz jest odwołany na serwerze, a aplikacja tam wylogowana.",
   "connect.removedKeys.one": "Klucz {ids} tego telefonu jest tam nadal ważny: odwołaj go w Moim profilu.",

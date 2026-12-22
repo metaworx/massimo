@@ -144,6 +144,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
+    a Store login that fails says so on that line while these settings stay
+    open with Login shown, else in a toast naming the server,
+    as a failed Sign out does;
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,

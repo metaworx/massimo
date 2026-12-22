@@ -2740,6 +2740,8 @@
   "connect.removeSessionsLeft.other": "Sessions {ids} of this phone stay valid there until they end, 30 days after their last use: revoke them under My profile first.",
   "connect.removeFailed": "Not removed: {error}",
   "connect.removeFailedOf": "{name} not removed: {error}",
+  "connect.keepFailedOf": "You are signed in to {name}, but the login by fingerprint was not kept: {error}",
+  "connect.keepSaidOf": "{name}: {error}",
   "connect.removed": "{name} removed.",
   "connect.removedRevoked": "{name} removed; its key is revoked at the server, and the app signed out there.",
   "connect.removedKeys.one": "Key {ids} of this phone is still valid there: revoke it under My profile.",

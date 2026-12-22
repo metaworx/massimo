@@ -56,6 +56,13 @@
 //            so set it before the call (AP AppPages v2.2, Block 32)
 //   saveError a message: save() rejects with it where it answers (held
 //            with holdSave) and applies nothing (AP AppPages v2.2, Block 32)
+//   holdKeep true: keep() answers only once the test calls
+//            window.__fakeBridge.answerKeep() (the last held call); the
+//            login is applied at the answer, unlike holdSave, holdRemove
+//            and holdForget, which apply at the call; the refusals without
+//            a session or at an address that is not the server's, and a
+//            keep that asks for the password first, answer at once, the
+//            keep with its proof held (AP AppPages v2.2, Block 32, D48-A)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -519,11 +526,23 @@
           if (!proof) return refused("The server asks for the password again first.", "password_needed", a.asked, 30);
           a = true;
         }
-        if (a === true) {
-          s.login = s.session;
-          s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
+        const apply = () => {
+          if (a === true) {
+            s.login = s.session;
+            s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
+          }
+        };
+        if (!cfg.holdKeep) {
+          apply();
+          return answerOf(a, 30);
         }
-        return answerOf(a, 30);
+        // held: applied and answered when the test says, the last held call's
+        return new Promise((resolve, reject) => {
+          rec.answerKeep = () => {
+            apply();
+            answerOf(a, 0).then(resolve, reject);
+          };
+        });
       },
       // the proof's two messages (D162-A), carried to the page's own server
       proofStart(id, url, user, ke1) {

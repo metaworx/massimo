@@ -920,9 +920,10 @@ function fillRemove(panel, s) {
 // section the one shown, else (the cog, ✕ or Back closed the panel, other
 // settings opened meanwhile, or a switch to another tab hid the section) in
 // a toast that names the server, whose text has the key `ofKey`. The line
-// is the panel's own for as long as it is open: no redraw replaces it.
+// is the panel's own for as long as it is open: no redraw replaces it. A
+// null `key` writes the error as it is, a text already worded (D48-A).
 function failed(msg, s, key, ofKey, error) {
-  if (lineSeen(msg)) return showResult(msg, t(key, { error }), false);
+  if (lineSeen(msg)) return showResult(msg, key ? t(key, { error }) : error, false);
   const now = (s && serverById(s.id)) || s; // as the list holds it now: a rename saved meanwhile shows
   const name = now ? now.name || hostOf(now.lan || now.remote) : "";
   say(t(ofKey, { name, error }), { bad: true });
@@ -1156,7 +1157,8 @@ async function showInProfile(id, keyId, btn) {
 // dialog cannot answer at once, keep nothing, the refusal said in plain
 // words, as a server's page's askedAgain ends (app.js). The list read again
 // shows the login kept; the toast says how it went, and a failure is said
-// in the settings.
+// in the settings while they are open as they were, else in a toast naming
+// the server (AP AppPages v2.2, Block 32, D48-A).
 async function storeLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -1180,7 +1182,10 @@ async function storeLogin(id, btn, msg) {
       }
     });
   } catch (e) {
-    showResult(msg, e.said || t("login.keepError", { error: e.message }), false);
+    // a text already worded (e.said) is the line's as it stands, and the
+    // toast's after the server's name; any other error has login.keepError
+    if (e.said) failed(msg, s, null, "connect.keepSaidOf", e.said);
+    else failed(msg, s, "login.keepError", "connect.keepFailedOf", e.message);
     return;
   }
   if (kept === undefined) return; // a second tap while the first runs
