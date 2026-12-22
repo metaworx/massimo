@@ -73,6 +73,8 @@ on a document under `docs/` that is not).
   `massimo serve` behind a reverse proxy
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
+- [docs/known-issues.md](docs/known-issues.md):
+  what a release is known to do wrong, and the line that fixes it
 
 ### The API
 
