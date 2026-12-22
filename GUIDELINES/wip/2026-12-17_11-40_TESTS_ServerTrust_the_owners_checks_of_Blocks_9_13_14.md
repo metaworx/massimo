@@ -1,10 +1,18 @@
 # ServerTrust: the owner's checks of Blocks 9, 13 and 14
 
-Written 2026-12-17.
-Nothing here ran on a real phone, a real browser install or a real reverse proxy.
-CI ran the code, and Block 13's emulator ran its routes with a CA added by hand.
+Written 2026-12-17, revised 2026-12-22.
+The owner ran A1 to A3, B1 to B11 and C1 to C5 and C7 to C10 on 2026-12-21
+(C6 is covered by a UI test): B10's expected
+line was wrong and is corrected below, B9's first run was void for want of the
+entry it needs, and C3's first run was void because the browser ran on the box's
+own computer.
+The rows B12 to B17 and C11 to C13 are new, for what was built or decided since:
+the offer of a public address (D57-B), a link's `ca` (D69-C), a looping app on
+the loopback (D65-A), an IPv6 home network (the review's finding 4) and the
+refusal of a handshake with no ALPN (Block 16, C12 and C13).
+Nothing in the new rows has run on a real phone, a real browser install or a
+real reverse proxy; CI ran the code.
 Run these when a setup is at hand, and note each result in the table at the end.
-Block 13's pull request waits for part B (D51-A).
 
 Placeholders: `<box>` is the box's address in the home network,
 `<proxy>` the reverse proxy's address in the home network,
@@ -12,8 +20,8 @@ Placeholders: `<box>` is the box's address in the home network,
 
 ## Setup, once
 
-1. The box runs a build of `claude/servertrust-block-14`
-   (Block 14 holds Blocks 9, 12 and 13).
+1. The box runs a build of `main` that holds Blocks 9 and 12 to 15
+   (the merges #772, #771, #846, #847, #849 and #852).
    Plain `serve`, as at home, with the reverse proxy in front for `<public>`.
 2. In the box's settings file (docs/reverse-proxy.md, "the home network"):
 
@@ -44,7 +52,7 @@ the real names and the files are kept outside the repository.
 
 | Part | What it is | Where it is |
 |---|---|---|
-| The box | `massimo serve` of a build of `claude/servertrust-block-14`, on a temporary data directory, with no Cube and two test accounts | the Windows computer, `<box>:<port>` in the home network, so no NAT lies between it and the phone |
+| The box | `massimo serve` of a build of `main` (Blocks 9 and 12 to 15), on a temporary data directory, with no Cube and two test accounts | the Windows computer, `<box>:<port>` in the home network, so no NAT lies between it and the phone |
 | The reverse proxy in the home network | the Windows computer's nginx, a server for `<public>` on port 443 with the public name's certificate, passing to `127.0.0.1:<port>` | the same computer, so `<proxy>` is the box's own address (192.0.2.7 below) |
 | The public way | a public host, whose nginx passes `<public>` to a port on its loopback, `<tunnelport>`, which an ssh remote forward from the Windows computer leads to the box | the internet; the tunnel is made from the inside, so the router needs no forward |
 | The router's internet | the means to cut the way out | the router |
@@ -99,9 +107,9 @@ The box is in every row.
 
 | Rows | Windows nginx | Public host and tunnel | Router's internet cut |
 |---|---|---|---|
-| A1 to A3, D1 to D7, D9 | | | |
-| B1, B3, B10 | | o (the page at `<public>`) | |
-| B2, B6, B11 | | x (mobile data, a foreign network) | |
+| A1 to A3, C11, D1 to D7, D9 | | | |
+| B1, B3, B10, B12 to B14 | | o (the page at `<public>`) | |
+| B2, B6, B11, B15 to B17 | | x (mobile data, a foreign network, the public way) | |
 | B4 | x (the learned way) | x (the first sign-in at `<public>`) | |
 | B5 | x | | x |
 | B7 | x | x (it opens at `<public>`) | |
@@ -110,10 +118,11 @@ The box is in every row.
 | C1 to C7, C9 | | x (the page at `<public>` first) | x (C1; C4 puts it back) |
 | C8 | | x (the phone on mobile data) | |
 | C10 | | | |
+| C13 | o (a second nginx at its defaults in front of the box) | | |
 | D8 | o | o (either answers; `/ca.crt` is 404 at both) | |
 
 The rows that need the reverse proxy in the home network are B4, B5, B7 and B8;
-the rows that the public host alone serves are B2, B6 and B11.
+the rows that the public host alone serves are B2, B6, B11 and B15 to B17.
 At home, with the internet,
 `<public>` leads to the public host, not to the Windows nginx.
 The Windows nginx is reached only by the app's way at home,
@@ -169,40 +178,65 @@ and the tunnel taken down, and the public host's site given back, at the end.
 ## B. Block 13: the app (the phone)
 
 Each step says what the box's log and the reverse proxy's log show.
+Each row names the entry it needs, since a row run on another entry proves
+nothing (B9's first run was void so):
+
+- **E1** is the entry of B1: added by `<box>` at home, with the box CA compared
+  against `massimo tls show` and so pinned, and `<public>` added under
+  Connection, so that it has a public address.
+- **E2** is the entry of B4: added by `<public>` alone, which holds a learned
+  key and no pinned CA.
+- **E3** is an entry added from the app's discovery at home (Search the local
+  network): it has the box's address and no public address, and its link lists
+  `<public>` as exactly one public `https://` address.
 
 | # | Do | Expect |
 |---|---|---|
 | B1 | On the home Wi-Fi add the server by `<box>`; compare the box CA's fingerprint with `massimo tls show`; add `<public>` under Connection; sign in | the page is at `<public>`; the box's log shows the phone's home address as the peer; the proxy's log shows nothing for the page |
-| B2 | Turn Wi-Fi off | the same page, no reload, no new sign-in, no certificate dialog; a change (a room's temperature) works; the proxy's log shows the mobile address |
-| B3 | Turn Wi-Fi on | still the same page; the box's log shows the home address again |
+| B2 | On E1, turn Wi-Fi off | the same page, no reload, no new sign-in, no certificate dialog; a change (a room's temperature) works; the proxy's log shows the mobile address |
+| B3 | On E1, turn Wi-Fi on | still the same page; the box's log shows the home address again |
 | B4 | Remove the server; add it by `<public>` alone; sign in; go to the list; open it again | it opens; the proxy's log shows the phone's home address (the learned way) |
-| B5 | Cut the router's internet; close the app; reopen it | the server opens through the proxy's home address, no certificate question |
-| B6 | Internet back; lock the phone for 30 minutes or more; return | the page works, no new sign-in (within the session's life) |
-| B7 | Set `MASSIMO_PROXY_LAN_ADDRESS` to a wrong address; restart; open once with internet; open again | it opens at `<public>`; no long hang, no dialog |
-| B8 | Remove that setting; restart; open once with internet; cut the internet; reopen | the learned-key server of B4 is not reached or says it is not proven |
-| B9 | At home, with the internet cut and `<public>` unreachable, stop the box and start it on another data directory (another CA) | the app shows the "certificate changed" dialog, once; it never opens the page silently |
-| B10 | Same as B9 with `<public>` reachable | the page moves to `<public>` without a dialog |
-| B11 | On a foreign network (mobile hotspot of a friend, a café) open the server | it opens at `<public>`; nothing hangs; note how long it took |
+| B5 | On E2, cut the router's internet; close the app; reopen it | the server opens through the proxy's home address, no certificate question |
+| B6 | On E1 or E2, internet back; lock the phone for 30 minutes or more; return | the page works, no new sign-in (within the session's life) |
+| B7 | On E2, set `MASSIMO_PROXY_LAN_ADDRESS` to a wrong address; restart; open once with internet; open again | it opens at `<public>`; no long hang, no dialog |
+| B8 | On E2, remove that setting; restart; open once with internet; cut the internet; reopen | the learned-key server of B4 is not reached or says it is not proven |
+| B9 | First remove E2 and add E1 again as in B1. On E1 (it must pin the old CA, and have the box's address), at home, with the internet cut and `<public>` unreachable, stop the box and start it on another data directory (another CA) | the app shows the "certificate changed" dialog, once; it never opens the page silently |
+| B10 | On E1, same as B9 with `<public>` reachable | the app does not move the page to `<public>` silently: a changed box CA is proven at no way of the entry, so the app refuses with one error (another CA, not proven), as in B9, and opens nothing; it asks no Trust question (a server with a CA gets none, D39-D). Then put the box back on its old data directory. The case where only the way changed, not the key, is B2 |
+| B11 | On E1 or E2, on a foreign network (mobile hotspot of a friend, a café) open the server | it opens at `<public>`; nothing hangs; note how long it took |
+| B12 | On the home Wi-Fi remove E3 if it is there, find the box by Search the local network, add it as E3, and sign in | after the first sign-in the app asks once whether to use `<public>` away from home; nothing was asked before the sign-in |
+| B13 | In B12's question answer Yes. Then turn Wi-Fi off and open the entry | the entry's Connection holds `<public>`; the page opens at `<public>` with no second sign-in beyond the first one at that address; Remove E3 and repeat B12 with the answer No: the entry is saved without a public address; sign out and in again, close and open the app: the question does not come again for that host and node; another entry for another host is asked |
+| B14 | Needs a box with two public names. The link lists the public URL first, then the names of the box's own public certificate at the port it listens on (not where it listens on a loopback address alone): set `MASSIMO_PUBLIC_URL` to `https://<public>` and give the box a public certificate that also names `<public2>` (`-tls files` with `MASSIMO_TLS_CERT` and `_KEY`); read `GET /api/v1/app-link` to see that it lists both. A proxy's certificate alone gives one, and gives none where `MASSIMO_PUBLIC_URL` is set (D55-A). Remove E3, add the box by discovery again as an E3, and sign in | no question is asked; the same where the link lists none, and where the entry has a public address already. Where the link lists one address only, the row is not set up: say so in the results |
+| B15 | Remove every entry of the box (E1, E2, E3), so that no saved server has its node. On the phone on mobile data (away from home) scan the QR of the box's System information (the link carries `ca`) or open the link; sign in; then come home on the Wi-Fi and open the entry | the add succeeds at `<public>`; the entry holds the CA as confirmed (Server info shows its fingerprint, not "learned"), and the link's other addresses are saved; at home the box's own address opens the server and the proxy's log shows nothing for the page |
+| B16 | Remove every entry of the box again (B15's entry too). Make a link whose `ca` differs: the link of another box, or the same link with one character of the hash changed (or the box's `<public>` pointed at another box); scan it on mobile data | the add is refused, saying that the server shows a certificate authority other than the one in the link; nothing is saved; an address that gives no signed answer (a proxy that blocks `POST /api/v1/server-proof`) is refused saying the server did not prove that it is the one in the link, and saves nothing |
+| B17 | Needs the public way and E1 (add it again as in B1 after B16). With the entry opening, loop TCP connections to the in-app proxy's loopback port from another process on the phone: over `adb shell`, `while :; do echo | nc 127.0.0.1 <port>; done` with the phone's own `nc` (`ss -ltn` or `cat /proc/net/tcp` lists the loopback ports; the proxy's appear when the entry opens, one for each way); where the phone has no `nc`, the same loop in a Termux script; say in the results which was used. At home, then once with Wi-Fi off | the page still opens by the public way; at home the home way may fail while the loop runs and the page then comes by the public address (D65-A leaves the code as it is) |
 
 Note for B1 to B3: the page's address bar is not visible in the app.
 The box's log and the proxy's log are the proof.
 
 ## C. Block 14: a browser takes its session home
 
-On the desktop browser, on the home Wi-Fi, at `<public>`, signed in as `<user>`.
+On a desktop browser, on the home Wi-Fi, at `<public>`, signed in as `<user>`.
+The browser must run on another device than the box's own computer: the box
+refuses an address of its own (C3's first run was void so).
+Each repeat of a row starts from the whole state: sign in again at `<public>` in
+the first tab, and at `<box>` sign out in the tab there first, so that it holds
+no session of its own; a handover moves the session, and a token is good once.
 
 | # | Do | Expect |
 |---|---|---|
 | C1 | Cut the router's internet; wait for "server disconnected" | the status list offers **Open at home address** |
 | C2 | Choose it | a new tab opens at `<box>`; the dialog asks "Continue as `<user>`?" |
 | C3 | Continue | signed in as `<user>` at `<box>`; no password asked; with a second factor on the account the second factor still counts as given |
-| C4 | Internet back; look at the old tab | it is signed out (the session moved) |
+| C4 | Internet back; look at the old tab | it is signed out (the session moved); once the box says `session_moved` (Block 17), the page says so, and until then it shows the sign-in card as after any expiry |
 | C5 | Repeat C1 and C2; Cancel; open the same link again | the link is refused: the token was discarded |
 | C6 | Repeat C2; in the link change `user=` to another name; open | the page ends the new session and says so |
 | C7 | Repeat C2; change the password in the other tab first | the link no longer works, and the page says to sign in |
 | C8 | From the phone on mobile data run the exchange against `https://<public>/api/v1/login/handover` with any token (docs/api-v1.md) | refused as not at home |
-| C9 | Repeat C2 and Continue twice in two tabs | one tab is in, the other is told the token is used |
+| C9 | Repeat C2 and Continue twice in two tabs | one tab is in, the other is told the handover no longer works and shows the sign-in |
 | C10 | A browser that clicked through the certificate warning at `<box>` | works the same; the manual says why the CA is better |
+| C11 | An IPv6 home network, if one is at hand: the box and the browser on one global IPv6 /64, `<box>` an IPv6 address of the box or a name that resolves to it (set in `MASSIMO_LAN_ADDRESSES`); C1 to C3 | the exchange works from the browser's global address; the page does not say "not at home". Where no such network is at hand, say so in the results: the Go test `TestHandoverGlobalIPv6AtHome` holds the rule (a global peer inside the /64 or longer prefix of an interface that is up and no tunnel; 6to4 and Teredo never), and nothing else here covers it. Where a second IPv6 subnet is at hand, a browser in it is refused with `handover_not_home` by design (the width and the one-subnet limit, D59-A) |
+| C12 | Needs a build with Block 16. C1 to C3 again, directly at `<box>`, in Chrome, Firefox and Safari | the exchange works in each. A browser that offers no ALPN would be refused, and the box's log would say "no ALPN": stop and note it, since a false refusal breaks the handover for everyone |
+| C13 | A second nginx in the home network, not in `MASSIMO_TRUSTED_PROXIES`, with `proxy_pass https://<box>:<port>` and no `proxy_set_header`; open the handover link through it (`https://<proxy2>/`) and Continue | refused with the home-network words; the box's log names the missing ALPN and the peer; a proxy that offers ALPN (Caddy, Traefik) is not caught, which the documents say |
 
 ## D. Block 9: the CA in a browser
 
@@ -223,7 +257,8 @@ Each on the device named; the box's CA is fresh from `massimo tls show`.
 ## E. Remove what the tests left
 
 Remove the CA from each device that took it (D1 to D5),
-the test accounts and the nightly app,
+the test accounts, the entries E1 to E3, the looping test app of B17
+and the nightly app,
 and put the settings of the box back as they were.
 
 With the setup of the Windows box, the Windows nginx and a public host,
