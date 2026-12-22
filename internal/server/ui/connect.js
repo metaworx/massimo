@@ -68,6 +68,8 @@ const conn = {
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
   moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
+  remoteTried: new Set(), // the ids of the servers whose link was read for a public address this page load (askRemote)
+  remoteAsking: false, // the question of a public address shows or waits (askRemote)
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -290,8 +292,10 @@ function versionNote(p) {
 // url is what a tap opens, and send, where the calls go that take what
 // the app holds there, the same address; reveal is the password_reveal of
 // that address's own answer (AP AppPages v1.4, Block 18), which the password
-// dialog's eye follows (askPassword): never stored, only this probe's.
-function probeState(s, probed) {
+// dialog's eye follows (askPassword): never stored, only this probe's. asked
+// are the addresses the page had probed: a result at another is one of the
+// box's in the home network that the app learned of (AP ServerTrust, D45-A).
+function probeState(s, probed, asked) {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
   // moved_to: the address a redirect led to, which answered and is opened
@@ -299,7 +303,7 @@ function probeState(s, probed) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
+    return { state: r.url === s.lan || !asked.includes(r.url) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
       // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
       appMin: Number.isInteger(r.app_min) && r.app_min > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
   }
@@ -341,7 +345,7 @@ async function probeServer(s) {
     if (conn.probeSeq[s.id] !== seq) return;
   }
   // the record as it is now: the probe may have pinned the CA
-  const p = probeState(serverById(s.id) || s, results);
+  const p = probeState(serverById(s.id) || s, results, urls);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
   if (answers) takeBack(s.id);
@@ -381,6 +385,7 @@ async function checkSession(id, url, seq) {
     await loadServers();
     if (conn.probeSeq[id] !== seq) return;
     renderServers();
+    askRemote(id, url);
     return;
   }
   if ((s.session || null) === user) return;
@@ -455,22 +460,85 @@ function saveMove(s, url) {
     .catch(() => {});
 }
 
+// --- the sheets' queue (AP AppPages v2.2, Block 33) ---------------------------
+
+// The three sheets (fp-dialog, move-dialog, link-dialog) are asked one at a
+// time: a sheet asked while one is asked or open waits in this queue, in the
+// order asked, and opens when the open one has closed, whichever way, its
+// ask settling as it always did. Every ask's promise settles. The open sheet
+// shows what waits (paintSheets). The move sheet never queues: askMove does
+// not ask while a sheet is asked, open or waiting.
+const sheets = {
+  active: false, // a sheet is asked: from its turn until its promise settled
+  id: "", // the open sheet's dialog id
+  waiting: [], // {id, show, resolve, reject}, in the order asked
+  joined: 0, // the asks that had to wait, which the frames pulse for
+};
+
+// inSheets asks the sheet id, show being the function that draws it and
+// shows it, returning its promise; it is called at the sheet's turn, at once
+// where no sheet is asked. An error of show reaches the caller of inSheets.
+function inSheets(id, show) {
+  return new Promise((resolve, reject) => {
+    sheets.waiting.push({ id, show, resolve, reject });
+    nextSheet();
+    if (sheets.waiting.length) sheets.joined++; // it waits: the frames pulse
+    paintSheets();
+  });
+}
+
+// nextSheet opens the next sheet that waits, where none is asked.
+function nextSheet() {
+  if (sheets.active || !sheets.waiting.length) return;
+  const next = sheets.waiting.shift();
+  sheets.active = true;
+  sheets.id = next.id;
+  const done = (settle, v) => {
+    sheets.active = false;
+    sheets.id = "";
+    settle(v);
+    nextSheet();
+    paintSheets();
+    syncBack(); // what anyOpen held open while the sheets changed over is told as it is now
+  };
+  try {
+    next.show().then((v) => done(next.resolve, v), (e) => done(next.reject, e));
+  } catch (e) {
+    done(next.reject, e);
+  }
+}
+
+// paintSheets shows the open sheet how many wait behind it: the frames and
+// the line (MassimoParts.sheetWaiting), none on the others; the frames pulse
+// for each ask that joined the queue (sheets.joined), not for a sheet that
+// opens while others wait.
+function paintSheets() {
+  const parts = window.MassimoParts;
+  if (!parts || typeof parts.sheetWaiting !== "function") return;
+  const n = sheets.waiting.length;
+  for (const id of ["fp-dialog", "move-dialog", "link-dialog"]) {
+    const mine = id === sheets.id ? n : 0;
+    parts.sheetWaiting($(id.replace("-dialog", "-wait")), mine, mine ? tn("connect.sheetWaits", mine) : "", sheets.joined);
+  }
+}
+
 // askMove asks whether a server takes the LAN address discovery found it
 // at, which no pinned certificate proves its own, only the node it
 // answered with (the move sheet). One sheet at a time, and none
-// while another sheet shows: such a move is dropped, and asked at the
-// server's next probe (probeServer), as a network event, ↻ or a search
+// while another sheet is asked or shows, or waits (the sheets' queue): such
+// a move is dropped, and never queues (AP AppPages v2.2, Block 33), asked at
+// the server's next probe (probeServer), as a network event, ↻ or a search
 // brings it. Not now, Escape and Back change nothing, and the same
 // address is not asked again for the server until the page loads again;
 // Use it saves it, where the server, its LAN address, pin and node are
 // still as they were.
 async function askMove(s, url) {
   const key = s.id + " " + url;
-  if (conn.moveAsking || conn.moveNo.has(key) || document.querySelector("dialog[open]")) return;
+  if (conn.moveAsking || conn.moveNo.has(key) || sheets.active || sheets.waiting.length || document.querySelector("dialog[open]")) return;
   conn.moveAsking = true;
   let yes;
   try {
-    yes = await moveSheet(s, url);
+    yes = await inSheets("move-dialog", () => moveSheet(s, url));
   } finally {
     conn.moveAsking = false;
   }
@@ -486,30 +554,115 @@ async function askMove(s, url) {
 // moveSheet shows the move sheet for s and the address found, and
 // resolves true at Use it. While it shows, Back closes it as Not now
 // does (syncBack, closeTop).
-function moveSheet(s, url) {
-  const dlg = $("move-dialog");
-  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
-  $("move-text").textContent = s.lan
+async function moveSheet(s, url) {
+  const text = s.lan
     ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
     : t("connect.moveTextNone", { found: hostOf(url) });
+  return (await askSheet({ title: t("connect.moveTitle", { name: s.name }), text, yes: t("connect.moveYes"), no: t("connect.moveNo") })) === "yes";
+}
+
+// askSheet shows the move sheet, a title, a text and two buttons, [what]'s
+// {title, text, yes, no}, and resolves "yes" or "no" for the button pressed,
+// "" for Escape or Back, which close it as the No button does without an
+// answer; the buttons' words are the move sheet's again once it closed.
+function askSheet(what) {
+  const dlg = $("move-dialog");
+  $("move-title").textContent = what.title;
+  $("move-text").textContent = what.text;
+  $("move-yes").textContent = what.yes;
+  $("move-no").textContent = what.no;
   return new Promise((resolve) => {
-    let yes = false;
+    let answer = "";
     $("move-yes").onclick = () => {
-      yes = true;
+      answer = "yes";
       dlg.close();
     };
-    $("move-no").onclick = () => dlg.close();
+    $("move-no").onclick = () => {
+      answer = "no";
+      dlg.close();
+    };
     dlg.onclose = () => {
       $("move-yes").onclick = null;
       $("move-no").onclick = null;
       dlg.onclose = null;
-      resolve(yes);
+      $("move-yes").textContent = t("connect.moveYes");
+      $("move-no").textContent = t("connect.moveNo");
+      resolve(answer);
       syncBack();
     };
     dlg.showModal();
     $("move-no").focus();
-    syncBack(); // Back closes the sheet as its Not now does (closeTop)
+    syncBack(); // Back closes the sheet as its No does (closeTop)
   });
+}
+
+// askRemote asks the user once whether a server added from the LAN, which has no
+// public address, also takes the one its link lists, when away from home (AP
+// ServerTrust v1.4, Block 13, D57-B). The app reads the link over the session it
+// holds (remoteOffer) and offers the one public https address it lists, none
+// where the server has one, the link lists none or several, or the user said No
+// to it; the question names the host as the app dials it, and in its own
+// letters beside it where it has others. The address is used after Yes alone:
+// the app saves it as the server's remote address and learns its home
+// addresses (remoteAnswer), which it does for the address it offered alone; No
+// keeps that it was declined, so that it is not asked again; Escape and Back
+// answer nothing, and it is asked again when the page loads again. One link is
+// read for a server each page load. As the move sheet, the question never
+// queues: where a sheet is asked, open or waiting, or another dialog is open, or
+// another server's question shows, nothing is asked, and the server's turn
+// comes at a later check (remoteTried forgets it).
+async function askRemote(id, url) {
+  if (!can("remoteOffer") || !can("remoteAnswer") || conn.remoteTried.has(id) || sheetsBusy()) return;
+  const s = serverById(id);
+  if (!s || s.remote || !String(url).startsWith("https://")) return;
+  conn.remoteTried.add(id);
+  let offer;
+  try {
+    offer = await conn.bridge.remoteOffer(id, url);
+  } catch (e) {
+    conn.remoteTried.delete(id); // the next check reads the link again
+    return;
+  }
+  if (!offer || !offer.address || !offer.host) return;
+  const now = serverById(id);
+  if (!now || now.remote) return;
+  if (now.node !== s.node) {
+    conn.remoteTried.delete(id); // another node took the place: the new one is asked at a later check
+    return;
+  }
+  if (sheetsBusy()) {
+    conn.remoteTried.delete(id); // asked at a later check, once the question or the sheet shown is answered
+    return;
+  }
+  let text = t("connect.remoteText", { host: offer.host });
+  if (offer.unicode) text += " " + t("connect.remoteIdn", { host: offer.host, unicode: offer.unicode });
+  conn.remoteAsking = true;
+  let answer;
+  try {
+    answer = await inSheets("move-dialog", () => {
+      // at the sheet's turn the server must still be as it was offered for
+      const cur = serverById(id);
+      if (cur && !cur.remote && cur.node !== s.node) conn.remoteTried.delete(id); // asked at a later check, as the node it is now
+      if (!cur || cur.remote || cur.node !== s.node) return Promise.resolve("");
+      return askSheet({ title: t("connect.remoteTitle", { name: cur.name }), text, yes: t("connect.remoteYes"), no: t("connect.remoteNo") });
+    });
+  } finally {
+    conn.remoteAsking = false;
+  }
+  if (answer !== "yes" && answer !== "no") return;
+  try {
+    const saved = await conn.bridge.remoteAnswer(id, offer.address, answer === "yes", url);
+    if (saved) await probeServer(keepServer(saved));
+  } catch (e) {
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+  }
+}
+
+// sheetsBusy reports whether a question of a public address may not be put now: another server's is asked, from the moment its
+// link was read until it is answered (the links of two servers may be read at once, and the first to be read asks), a sheet is
+// asked or waits (the sheets' queue), or a dialog is open, as askMove asks it.
+function sheetsBusy() {
+  return conn.remoteAsking || sheets.active || sheets.waiting.length > 0 || !!document.querySelector("dialog[open]");
 }
 
 // rowBadge is a badge as the row's head takes it, data (MassimoParts.serverHead).
@@ -1429,7 +1582,6 @@ async function signOut(id, btn, msg) {
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 function signOutAll() {
-  hideToast();
   window.MassimoParts.confirm(menuButton(), {
     kind: "warning",
     text: t("connect.signOutAllQuestion"),
@@ -1738,7 +1890,6 @@ function fillCert(panel, s) {
 // toast.
 function turnOff(id, btn, msg, menu) {
   const s = serverById(id);
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu ? menu.button() : btn, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
@@ -1800,7 +1951,6 @@ function menuButton() {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
@@ -1848,7 +1998,6 @@ function askRemove(id, menu) {
   if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
   if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
   if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu.button(), { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
 }
 
@@ -2105,11 +2254,15 @@ function boxes() {
 }
 
 // anyOpen reports whether anything is open that Back closes: a box (the ☰
-// is one), a dialog (the fingerprint sheet, the move sheet; the password's is
-// a box of the shared parts), a panel, the settings' question among them, a
-// page other than the first.
+// is one), a dialog (the fingerprint sheet, the move sheet, the link's; the
+// password's is a box of the shared parts), a sheet asked or waiting (the
+// queue, AP AppPages v2.2, Block 33: one that closed leaves it open until the
+// next has opened, so that Back is never told nothing is open between two
+// sheets), a panel, the settings' question among them, a page other than
+// the first.
 function anyOpen() {
-  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || sheets.active || sheets.waiting.length > 0 || pageNow() !== firstPage() ||
+    conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -2135,9 +2288,12 @@ function onBack() {
   syncBack();
 }
 
-// closeTop closes what Back closes, the topmost first: the fingerprint
-// sheet, as its Cancel does (askTrust resolves false) and the move sheet as
-// its Not now does; then a floating box, among them the password's dialog
+// closeTop closes what Back closes, the topmost first: the sheet that is
+// open (one at a time, AP AppPages v2.2, Block 33), the fingerprint sheet as
+// its Cancel does (askTrust resolves false), the move sheet as its Not now
+// does, the link's as its Cancel does, the next that waits then opening;
+// while one closes and the next is not open yet, Back does nothing more; then
+// a floating box, among them the password's dialog
 // and the ☰, as Escape closes it (MassimoParts.closeTop; askPassword
 // resolves null), the focus going back to the button where it was in the box
 // or on the button, a held one staying, before the panel under it (D3-A,
@@ -2152,6 +2308,7 @@ function closeTop() {
       return;
     }
   }
+  if (sheets.active) return; // the hand-over: a sheet closed, the next not open yet
   if (boxes() > 0) {
     window.MassimoParts.closeTop();
     return;
@@ -2246,8 +2403,14 @@ function nameFingerprintSheet() {
 // the app then pins; from is the address a redirect led here from, which
 // the sheet names beside url; with trusted, a redirect's target whose
 // certificate the phone trusts, where the question is the address. While
-// it shows, Back closes it as Cancel does (syncBack, closeTop).
-function askTrust({ url, old, fresh, ca, from, trusted }) {
+// it shows, Back closes it as Cancel does (syncBack, closeTop). A sheet that
+// is asked while another is asked or open waits its turn (inSheets).
+function askTrust(ask) {
+  return inSheets("fp-dialog", () => trustSheet(ask));
+}
+
+// trustSheet draws and shows askTrust's sheet, at its turn in the queue.
+function trustSheet({ url, old, fresh, ca, from, trusted }) {
   const dlg = $("fp-dialog");
   const params = { address: hostOf(url) };
   $("fp-title").textContent = old ? t("connect.fpChangedTitle") : trusted ? t("connect.movedTitle") : t("connect.fpTitle");
@@ -2366,8 +2529,19 @@ function takes(x) {
 
 // askLink shows the server a link names, its name and addresses as the
 // link gives them, and resolves true when the user adds it; Back closes it
-// as Cancel does (syncBack, closeTop).
-function askLink(link) {
+// as Cancel does (syncBack, closeTop). A link that comes while another sheet
+// is asked or open waits its turn (inSheets). With skip, a function that
+// finds the link's server saved at its turn, the sheet is not shown, and the
+// answer is null; turn is called at the turn, before the sheet is drawn.
+function askLink(link, { skip, turn } = {}) {
+  return inSheets("link-dialog", () => {
+    if (turn) turn();
+    return skip && skip() ? Promise.resolve(null) : linkSheet(link);
+  });
+}
+
+// linkSheet draws and shows askLink's sheet, at its turn in the queue.
+function linkSheet(link) {
   const dlg = $("link-dialog");
   $("link-name").textContent = link.name || hostOf(link.addresses[0]);
   clear($("link-addresses"));
@@ -2398,19 +2572,39 @@ function askLink(link) {
 // before the user adds. No fingerprint is compared where an address answers
 // with the link's node and a CA of the link's fingerprint, or with the
 // link's node over a certificate the phone trusts; else the server is added
-// as at an address typed, its trust question asked. It resolves whether the
-// server was added.
-async function addLink(link) {
+// as at an address typed, its trust question asked. Where the link has a
+// `ca` and the address answered over a certificate the phone trusts, the key
+// of the address's signed answer must be the link's (checkLinkCa): a server
+// whose key is another's is not added, and one whose key is the link's takes
+// the link's other addresses and has the key pinned as confirmed. It resolves
+// whether the server was added. turn, where given, is called as the link's turn comes:
+// at its sheet's turn in the queue, or at once where no sheet is asked
+// (takeLinks shows the first page then, AP AppPages v2.2, Block 33). A link
+// that waited behind another asks again whether its node is in the list now.
+async function addLink(link, turn) {
   if (link.error) {
+    if (turn) turn();
     say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { kind: "error" });
     return false;
   }
   const known = () => conn.servers.find((s) => s.node === link.node);
+  const knownSaid = () => say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
   if (known()) {
-    say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
+    if (turn) turn();
+    knownSaid();
     return false;
   }
-  if (!(await askLink(link))) return false;
+  const asked = await askLink(link, { skip: known, turn });
+  if (asked === null) {
+    knownSaid();
+    return false;
+  }
+  if (!asked) return false;
+  // the sheet that was open before this one may have added the same server, its save still on its way as this one opened
+  if (known()) {
+    knownSaid();
+    return false;
+  }
   let results;
   try {
     results = (await conn.bridge.probe(link.addresses, "")) || [];
@@ -2435,11 +2629,43 @@ async function addLink(link) {
     if (!fp) fp = pinned;
   }
   if (!ours.length) return addServer(link.addresses, { name: "", node: "", keep: true });
+  // an address the phone trusts answered: the link's `ca` is compared with the key it proves (the app pins the key on a match)
+  let linkCa = "";
+  if (!fp && link.ca && conn.bridge.linkKey) {
+    const checked = await checkLinkCa(link, ours);
+    if (checked === false) return false;
+    if (checked) linkCa = link.ca;
+  }
   const where = (url) => (isPrivateHost(new URL(url).hostname) ? "lan" : "remote");
   const urls = { lan: "", remote: "" };
   // the addresses that answered first; then, where a CA is pinned, which alone can answer at them, the link's others
-  for (const u of fp ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
-  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, keep: true, urls });
+  for (const u of fp || linkCa ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
+  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, linkCa, keep: true, urls });
+}
+
+// checkLinkCa compares the link's `ca` with the key that the signed answer of
+// the first of urls the app asks proves (linkKey): true for a match, which
+// the app keeps for the save, false for no match or an address that did not
+// prove itself, said as such, nothing added, and null where no address is
+// asked (plain, or written as a number), so that the link's `ca` stays unused
+// as it was.
+async function checkLinkCa(link, urls) {
+  for (const url of urls) {
+    let r;
+    try {
+      r = await conn.bridge.linkKey(url, link.node, link.ca);
+    } catch (e) {
+      say(t("connect.link.unproven", { address: hostOf(url) }), { kind: "error" });
+      return false;
+    }
+    if (!r) continue;
+    if (!r.match) {
+      say(t("connect.link.caOther", { address: hostOf(url) }), { kind: "error" });
+      return false;
+    }
+    return true;
+  }
+  return null;
 }
 
 // takeLinks asks about the link an intent carried, and about those that
@@ -2455,8 +2681,7 @@ async function takeLinks() {
       conn.linkWaits = false;
       const link = await conn.bridge.takeLink();
       if (!link) continue;
-      showPage(null);
-      await addLink(link);
+      await addLink(link, () => showPage(null));
       conn.linkWaits = true; // the app keeps one link: another may have come
     }
   } catch (e) {
@@ -2490,7 +2715,7 @@ async function fillsKnown(known, where, url) {
 // never with keep), and says where its address and certificate are
 // changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
+async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
@@ -2504,7 +2729,7 @@ async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       const at = urls || { lan: where === "lan" ? url : "", remote: where === "remote" ? url : "" };
-      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0, ...(linkCa ? { link_ca: linkCa } : {}) });
       if (fp) await conn.bridge.trust(saved.id, fp, true);
       if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }

@@ -1079,6 +1079,8 @@ Escape and a press outside close the box and leave the pile as it is,
 the focus back on the button that opened it.
 The pile stays open after a clear and closes with the last card.
 The box is no `confirm-box`: the column does not step aside for it.
+The column is a live region, so the box says `aria-live="off"` (`quiet`),
+as the help's does, and the focus (on Cancel) gives a screen reader the box.
 A finger dragged on the box's foot or on a scroll arrow (`touch-action: none`)
 scrolls nothing behind it, and on the box's rows or its title it pans the box's
 body where that has more than it shows (a low window), the page behind
@@ -1135,7 +1137,7 @@ and is no card and no result line:
 no test that counts cards finds a sample of it.
 Nothing of it is drawn while it is closed.
 The column is a live region, so the box says `aria-live="off"` (`quiet`),
-and the focus gives a screen reader the text.
+as Clear all's does, and the focus gives a screen reader the text.
 The box follows the bar through every place it takes
 (a resize, the front card stepping in),
 shuts as the bar goes
@@ -1143,7 +1145,10 @@ shuts as the bar goes
 and shuts by the **?** again, by Escape, by a press outside
 and by the focus leaving it (Tab or Shift+Tab: the box is no modal,
 and no time runs while it is open, so it must not stay behind the focus;
-`Float`'s `leave`).
+`Float`'s `leave`);
+a Tab without Shift on the box's last control closes it as well,
+where that Tab goes on to the browser's own controls and no focus event
+reaches the page (`popup.ts`).
 Escape gives the focus back to the **?** (`popup.ts`), and so does Back
 in the app (`MassimoParts.closeTop()`, which closes the box as Escape does:
 the focus goes to the **?** where it was in the box);
@@ -1193,11 +1198,11 @@ is a new, pending one (the first was settled by the take-back).
 
 | Part | What it is |
 |---|---|
-| `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each; the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
+| `PileFront({ behind, card, bar })` | The wrapper of a card (`pilefront.tsx`): the card and its bar as two adjacent boxes of one width and left edge, 4 px apart; `behind` is at most two kind names, a frame with that kind's left mark for each (drawn by `PileFrames`, `pileframes.tsx`); the layer behind the card and the frames, which lets no click through; every cell of the column is one, only the front card's has frames and a bar |
 | `ToastBar` (`toastbar.tsx`) | The bar: 42 px high with a mouse (36 px buttons), 50 px with touch (44 px), a 4 px gray left edge; the help **?** at its left end; one count per kind with its sign, said in words to a screen reader, closer together and then each number under its sign where the width is short; "send the front message to the back" (`icon-basket-one`, off while nothing lies behind or the front card has just moved) while closed, "Clear all" (`icon-basket-clear`) while open, and at its right end the toggle (`icon-basket-open` to open, `icon-basket-pile` to close) |
 | `toastgesture.ts` | The taps, the keys and the swipe of the column: `mountGestures` (once, on `#toasts`), `swipeable` (each card) |
 | `toastscroll.ts` | The open column's scroll: the arrows, a page's move, the card that keeps its place as the pile opens, the bounce at its ends |
-| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button with a `Choices` in the check look |
+| `ClearBox` (`toastclear.tsx`) | The box of Clear all: a `Float` above its button, `quiet`, with a `Choices` in the check look |
 | `HelpBox` (`toasthelp.tsx`) | The box of the **?** in the bar: a `Float` above its button, left-aligned, `whole` under 240 px of room, `scrolls`, `quiet`, `leave`; where it takes the whole window, a **?** of its own in the pressed look in its foot, fixed where the bar's is (`placed`, `seat`), the bar's `inert` meanwhile; its sections, samples and numbers |
 | `ToastSign` (`toastsign.tsx`) | The sign of a kind, drawn as elements: octagon, circle, triangle, tick, rounded square |
 | `layout` (`toastlayout.ts`) | Where each card stands, one function with the direction as its parameter (only the foot is built) |
@@ -1240,9 +1245,10 @@ which takes it away (in the open pile it leaves the card marked "Resolved" until
 the pile closes), `done`, which resolves with why it went (closed, timed out,
 answered, cancelled or cleared), and `replace()`, declared and not built:
 it throws.
-`hideToast()`, before a question that would reach the window's foot,
-takes away the messages that have a time;
+`hideToast()` takes away the messages that have a time;
 `clearToasts()`, at a sign-out, every one.
+A question box takes none away: the column steps aside for it and drops
+nothing, on the app's connect page as on the server's (D107-A).
 
 ## Header
 
@@ -1356,7 +1362,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and **Current time** in the browser's time zone; they move on each second.
   While the server's sign offers something to do,
   that is the list's second item: **Software update** with the version,
-  or the reload for the server's new version.
+  the reload for the server's new version,
+  or **Open at home address** while the server cannot be reached.
   The second factor is listed first, under your name,
   as **Set up your second factor** or **Enter code**, which open its dialog
   (see "The second factor's warning and its dialog").
@@ -1510,6 +1517,18 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the page's other signs are greyed, their state not known,
   Cube read says how long ago the last update came,
   and the page tries again at every poll.
+  In a browser the list's second item is then **Open at home address**,
+  the box's address at home (the first `https://` one of `lan` of
+  `GET /api/v1/app-link` that is not the page's own,
+  read at the page's start, at a sign-in and once the server is back,
+  its host under the label),
+  in a new tab without a hold on this one, which stays;
+  none where the server names no address of another origin than the page's.
+  Where the page signed in with a password, a code or a provider,
+  the link carries the session's handover token and the user's name
+  after the `#`, on the click alone
+  (see "A session taken to the home address");
+  else the new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
   no setting being edited, no panel and none of the settings pages.
 - In expert mode a line under the first shows the chosen Cube's name,
@@ -2630,6 +2649,57 @@ an attempt made while the page runs shows at the next.
   and the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
+
+## A session taken to the home address
+
+A browser keeps each address's storage apart,
+so that the page at the box's home address has no session of its own
+(AP ServerTrust, Block 14, D46-B, D52-A).
+While the page is signed in by a sign-in of its own,
+not with an API key or the server's token,
+and knows an address at home,
+it holds a handover token for its session
+(`POST /api/v1/me/handover`): asked for at the start, at a sign-in
+and once the server is back,
+renewed at a poll once it is ten minutes old or a link has carried it,
+and kept in the browser's storage, `massimo.handover`, for every tab alike,
+with its end:
+a tab stores an answer only if it ends later than the one kept,
+so that it does not put back a token the box has replaced since.
+A password the page sets drops it, as the box empties its own,
+and the next poll asks anew.
+It goes nowhere until **Open at home address** is clicked:
+the new tab's address is the home address
+with `#handover=<token>&user=<name>`, and this page keeps both.
+The app's page does neither.
+
+The page opened so reads the two and removes them from the address bar
+before anything else (`boot.js`), and asks **Continue as <name>?**
+in a dialog, also where this browser has a session there already,
+saying that the page it came from is signed out.
+**Cancel** exchanges nothing and has the box discard the token
+(`POST /api/v1/login/handover/discard`);
+the page goes on as it was, or to the sign-in.
+**Continue** exchanges the token (`POST /api/v1/login/handover`):
+the page is then signed in, a session it had before is ended,
+and the page it came from is signed out at its next request.
+The name only words the question:
+an answer of another user ends the new session.
+Where the token no longer works
+(replaced, used, ended, or a password changed),
+or the box does not take it because the request did not come from home,
+the dialog says so, and its **Close** leads to the sign-in or the page.
+Where the exchange got no answer, the dialog says so and stays.
+The try may have gone through all the same, the answer alone lost:
+the next try then says that the handover no longer works,
+and the user signs in.
+
+The box's certificate is what protects the token on the way:
+whoever answers at the home address after a user clicked past
+the browser's certificate warning could pass the token on;
+with the box's CA installed they cannot.
+A browser may keep the opened address, the token in it, in its history:
+the token is good once and four hours at most.
 
 ## Personal settings
 
@@ -5202,7 +5272,7 @@ The page's own content is in one element, `div#page-root`:
 the header, the sections, the sign-in's card and the messages,
 all but the loading state (`#boot`)
 and the places the dialogs are drawn into
-(`#leaving`, `#password-ask`, `#unlock-ask`),
+(`#leaving`, `#password-ask`, `#unlock-ask`, `#handover-ask`),
 so that a dialog outside the browser's top layer can make it inert
 (`PageModal`, "The password asked again"); `connect.html` has one alike.
 A long page is a grid of section cards (`section.section-card`,
@@ -5268,7 +5338,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
 | My stays, and what Rooms says to a user a stay bounds | `stays/` | `#stays-sec`, `#stay-home` | `stays.follow` (app.js followScope) |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the second factor's warning, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot`, `#unlock-ask` (the dialog that unlocks a session or sets a factor up, `Unlock.tsx`), `#handover-ask` (the question of a session handed over, `Handover.tsx`) | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice`, `signIn.providerStep`, `askUnlock` (login.js, header.js), `askHandover` (login.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -5478,6 +5548,9 @@ in the order the page loads them:
   and shows only `#boot`, Massimo's mark in the middle of the window (`style.css`);
   no answer to the read of who is in in 15 s shows the error there, with Retry;
   a read that fails ends the state as it always did;
+  and the link of a session handed over, `#handover=…&user=…`,
+  read and removed from the address bar before any other script runs
+  (`handedOver`);
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
 - `components.js`, the builders the connect page, `login.js`,
@@ -5503,7 +5576,9 @@ in the order the page loads them:
 - `header.js`, what stays plain of the header:
   the chosen Cube's radio budget line, the server's clock and its last answer,
   a Cube's link's sign and word, the version check, the certificate's text,
-  the server's state; `home.js`, the home notice's place shown or hidden,
+  the server's state, the address at home and the session's handover token
+  (`loadHomeAddress`, `keepHandover`, `homeLink`);
+  `home.js`, the home notice's place shown or hidden,
   the Cubes a `cube_found` event adds and the way to them,
   and what a Cube's address outside the networks needs;
 - `rooms.js` and `tiles.js`,
@@ -5527,7 +5602,9 @@ in the order the page loads them:
   makes it once in an element it leaves to it and puts its two resets beside
   Cancel and Send;
 - `login.js`, the session: who is in, `askLogin` and what follows a sign-in,
-  the sign-in by OPAQUE and through a provider, the pushes,
+  the sign-in by OPAQUE and through a provider,
+  the question and the exchange of a session handed over (`takeHandover`),
+  the pushes,
   the settings that follow the user,
   the first owner asked for at a read of who is in (`askLogin("owner")`) and a
   running page held still behind the card the user opened (its poll stopped,
@@ -5653,7 +5730,14 @@ and so does a write that was not sent, which waited for the sign-in the read fol
 Any other result stays until its time or its × takes it away,
 or until the page's script takes it back by name,
 as a runner's empty text does, a field's next valid entry,
-a save of App settings that works and leaving them.
+a save of App settings that works and leaving them,
+and a failed save of the user's settings or of the log's marks
+(`prefs.saveFailed`, `log.markFailed`), which a later save of the same thing
+that works takes back:
+`showResult` and `showMessage` return what takes their text back, and it does
+so only while the line still says that text, so that another message the shared
+line has been given meanwhile stays, and a line closed by its × or its time is
+left alone.
 A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,
@@ -5933,9 +6017,9 @@ caption inside takes the caption's look.
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `onOpen` (told each time it opens, `Dropdown`'s: the Cube choice reads the apartments with it), `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
-| `usePopup`, `useFloating`, `float`, `across`, `modalOf`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box of the stack opens upward (`across`, its placing, is exported for the tooltip, which is placed above its button where there is room, centred on it, in the modal dialog the button is in: `modalOf`), but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `placed` of a `Floating` is told after every placing whether the box took the whole window over its button (`whole`), and with false when it is taken off where it did, so that its part draws a button of its own there; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close, placed })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
+| `usePopup`, `useFloating`, `float`, `across`, `modalOf`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it, and a Tab without Shift on its last control; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box of the stack opens upward (`across`, its placing, is exported for the tooltip, which is placed above its button where there is room, centred on it, in the modal dialog the button is in: `modalOf`), but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `placed` of a `Floating` is told after every placing whether the box took the whole window over its button (`whole`), and with false when it is taken off where it did, so that its part draws a button of its own there; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close, placed })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
 | `Tooltip`, `mountTooltip` | `tooltip.tsx` | the tooltip of every icon-only button (AP UiCleanup, Block 9; D83-B, D114-A), one box that shows an element's `data-tip` ("Menus and tips"), on hover 0.4 s after a real move of the mouse, at once on keyboard focus and after a hold of 0.5 s on a touch screen, above the button and under it where there is no room above, in the modal dialog the button is in; no part of the popup stack, so that it closes no menu and no Back; each page's entry point calls `mountTooltip` once (`index.ts`, `connect.tsx`), and it listens on the window, so that a button of the plain scripts is served as one of a part | none |
-| `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`, lined up with its button's right edge, or with `align="left"` the left one, and moved just far enough where the window lacks the room; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, and moves the focus back where one of its actions closes it. The focus moves into it as it opens by `focus`, a selector of what in it takes it, or by a layout effect of the component that draws `Float` (the parent's: one of its content would run before the box is placed). With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. With `above` it lies over a button at the window's foot; with `whole` (px) it takes the whole window, 16 px inside it, over its button where the room above the button is less than that; `leave` closes it where the focus moves out of it to anything but its button (the focus is not given back); `placed` is told after each placing whether it took the whole window, over its button; `scrolls` puts its body in the Tab order, for a text without a control of its own, which a keyboard could not scroll else; `quiet` sets `aria-live="off"`, so that a box that opens in a live region (the column of messages) is not read out as it comes. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `boxRef` (holds the box), `align` ("right" by default), `above`, `whole`, `open`, `onClose`, `held`, `keep`, `focus` (a selector), `leave`, `placed`, `scrolls`, `quiet`, `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
+| `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`, lined up with its button's right edge, or with `align="left"` the left one, and moved just far enough where the window lacks the room; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, and moves the focus back where one of its actions closes it. The focus moves into it as it opens by `focus`, a selector of what in it takes it, or by a layout effect of the component that draws `Float` (the parent's: one of its content would run before the box is placed). With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. With `above` it lies over a button at the window's foot; with `whole` (px) it takes the whole window, 16 px inside it, over its button where the room above the button is less than that; `leave` closes it where the focus moves out of it to anything but its button, and where Tab, without Shift, is pressed on its last control, which may leave the page for the browser's own controls (the focus is not given back); `placed` is told after each placing whether it took the whole window, over its button; `scrolls` puts its body in the Tab order, for a text without a control of its own, which a keyboard could not scroll else; `quiet` sets `aria-live="off"`, so that a box that opens in a live region (the column of messages) is not read out as it comes. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `boxRef` (holds the box), `align` ("right" by default), `above`, `whole`, `open`, `onClose`, `held`, `keep`, `focus` (a selector), `leave`, `placed`, `scrolls`, `quiet`, `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
 | `actionRunner` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok, state, from }`: `state` marks a state or a field's hint, no result, `from` is the control that caused it, or a function that finds it when the × is pressed, for one drawn after the line or in the place of the one that was pressed: the restore's refusal and its outcome) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws | `where()`, `set(res)`, `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, `fn`'s outcome knowing the control last used as the run started (`lastUsed`), and `say(text, ok, state)`; `set` |
 | `Icon` | `icon.tsx` | a symbol of the page (`iconEl`) | `symbol`, `cls`, `mark` (the symbol is a mark, which blinks where the style makes it), `useId` (its `use` element's id, where the page names it) |
 | `Sign` | `icon.tsx` | a kind of `SIGNS` in a state, its mark blinking; the connect page's "changed here" mark is one, drawn in its tab by `connection.tsx` | `kind`, `state` ("", ok, warn, bad, open), `cls`, `blink` (the mark's key), `label` (named for a screen reader, else hidden) |
@@ -5969,6 +6053,8 @@ caption inside takes the caption's look.
 | `TOAST_KINDS`, `kindOf`, `timesOut` | `toastkinds.ts` | the five kinds of message in their order; a name as a kind, info where none; whether a kind has a time | `kind` |
 | `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
 | `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
+| `PileFrames` | `pileframes.tsx` | the layer behind a front element and its two frames, a frame with a kind's left mark for each element hidden behind it (`.toast-shadow`, `.toast-strip`); `PileFront` and `SheetWait` draw it, and the layout (steps `--s1`, `--s2`, the layer's place) is the caller's CSS | `behind` |
+| `SheetWait` | `sheetwait.tsx` | what the connect page's open sheet shows while others wait behind it (AP AppPages v2.2, Block 33): `PileFrames` for each that waits, two at most, behind the sheet's opaque card (`.sheet-card`, in the dialog's flow), so that only their 6 and 12 px steps show, above it and to its right, in 12 px of the dialog's own padding that the dialog takes as a sheet joins (12 px wider where its maximum width allows, else the text column is 12 px narrower); they pulse once as an ask joins the queue and not where less motion is asked for; and a line that says how many, a polite status that is in the tree while it is empty; the page's script owns the queue and gives `MassimoParts.sheetWaiting(host, n, text, joined)` the count, the text and the number of asks that have joined | `n`, `text`, `joined` |
 | `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the help **?**, the counts per kind, "send to the back" or Clear all, and the toggle | – |
 | `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
 | `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |

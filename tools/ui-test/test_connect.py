@@ -27,13 +27,15 @@ page error, and on a console error on the connect page, which sends
 nothing to the server."""
 import json
 import re
+import struct
+import zlib
 
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -269,6 +271,20 @@ def test_connect_open_the_app_did_not_reach(new_context, case, watch, guard):
     row(page, "Home").locator(".server-open").click()
     wait_toast(page, page_text(page, "connect.openFailed", name="Home", error="did not show that it is the server"), bad=True)
     assert len(bridge_calls(page, "probe")) == probes, "nothing probed"
+
+
+def test_connect_home_address_the_app_learned(new_context, case, watch, guard):
+    """A server whose public address does not answer is at its box's address
+    in the home network where the app learned one (AP ServerTrust, D45-A):
+    the row says it is there, and a tap opens it by that address."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
+    home["ca_fingerprint"] = CA1
+    home["home"] = [HOME_TLS]
+    page = open_connect(new_context, guard, watch, {"servers": [home], "answers": {HOME_TLS: {"node": NODE1, "ca": CA1}}})
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    row(page, "Home").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "a tap opens the server"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_TLS]], "by the learned address, which the app takes on from there"
 
 
 def test_connect_add_by_address(new_context, case, watch, guard):
@@ -1556,6 +1572,365 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert page.locator("#add-address").input_value() == ""
 
 
+def saved_calls(page, count):
+    """The page's save calls once there are count of them (the page's calls are read after the wait on their number)."""
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === {count}", 5), f"{count} saves"
+    return bridge_calls(page, "save")
+
+
+def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, watch, guard):
+    """A link scanned away from home, where only the public address
+    answers over a certificate the phone trusts (AP ServerTrust, the link's
+    `ca`): the app proves the key of that address's signed answer is the
+    link's before anything is saved, and on a match the server is saved
+    with the link's LAN address too and has the key pinned as confirmed,
+    which no trust sheet asked."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA1}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert bridge_calls(page, "linkKey") == [], "nothing is asked before Add"
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["node"], saved["lan"], saved["remote"], saved["link_ca"]) == (NODE2, LINK_LAN, LINK_REMOTE, CA1), saved
+    assert bridge_calls(page, "linkKey") == [["linkKey", LINK_REMOTE, NODE2, CA1]], "the address that answered is asked"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted: the key is the link's word"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1, "pinned as confirmed"
+
+
+@pytest.mark.parametrize("keys, said", [
+    ({LINK_REMOTE: CA2}, "connect.link.caOther"),
+    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unproven"),
+], ids=["another-key", "not-proven"])
+def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context, case, watch, guard, keys, said):
+    """The signed answer at the public address carries another key than the
+    link's, or proves nothing: the server is not added and nothing of the
+    link is saved, its LAN address too, and the page says so in words of its
+    own, with the address."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": keys, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, page_text(page, said, address="cabin.example.org"), bad=True)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing is added"
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+def test_connect_link_away_from_home_without_a_ca_adds_as_before(new_context, case, watch, guard):
+    """A link with no `ca` asks nothing of the key and saves the public
+    address alone, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA2}, "links": {LINK: a_link(ca="")}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert bridge_calls(page, "linkKey") == [], "no `ca` in the link: no key is asked"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
+def test_connect_link_away_from_home_to_an_address_the_app_does_not_ask_adds_as_before(new_context, case, watch, guard):
+    """An address the app does not ask for its key (plain, or written as a
+    number) leaves the link's `ca` unused: the public address alone is
+    saved, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5), "the address is offered to the app, which asks none"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
+SELFSIGNED = "https://192.168.1.14:8443/"
+SELFSIGNED2 = "https://192.168.1.15:8443/"
+
+
+def sheet_queue_config():
+    """A page with a self-signed address (its trust sheet) and a link's box."""
+    return {"servers": [], "answers": {LINK_LAN: a_box(), SELFSIGNED: {"node": NODE3, "fingerprint": FP2, "self_signed": True}},
+            "links": {LINK: a_link(name="First")}}
+
+
+def waiting_frames(page, dialog="fp"):
+    """How many frames show behind the open sheet of that dialog."""
+    return page.evaluate(f"document.querySelectorAll('#{dialog}-wait .toast-strip.on').length")
+
+
+def pixel_at(page, x, y):
+    """The colour (r, g, b) the page paints at the point (x, y) of the window: a screenshot of that pixel."""
+    png = page.screenshot(clip={"x": round(x), "y": round(y), "width": 1, "height": 1})
+    pos, idat, ctype = 8, b"", 2
+    while pos < len(png):
+        (n,) = struct.unpack(">I", png[pos:pos + 4])
+        kind, data = png[pos + 4:pos + 8], png[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            ctype = data[9]
+        elif kind == b"IDAT":
+            idat += data
+        pos += 12 + n
+    assert ctype in (2, 6), f"an RGB or RGBA screenshot, not colour type {ctype}"
+    raw = zlib.decompress(idat)
+    return tuple(raw[1:4])  # the first pixel of a row is as it is whatever the row's filter
+
+
+def assert_frames_peek_out(page, dialog="fp"):
+    """The sheet's card, in the flow of the dialog, lies opaque over the
+    frames, which show only above it and to its right, in the dialog's
+    padding, and nothing of them is painted over the sheet's content: the
+    pixel at each block's height, where the frames' left marks would run, is
+    the card's colour."""
+    geo = page.evaluate(f"""() => {{
+        const r = (e) => {{ const b = e.getBoundingClientRect(); return {{l: b.left, t: b.top, r: b.right, b: b.bottom}}; }};
+        const card = document.querySelector('#{dialog}-dialog .sheet-card');
+        const dlg = document.getElementById('{dialog}-dialog');
+        const shown = (e) => e.offsetParent && e.getBoundingClientRect().height > 0;
+        return {{card: r(card), bg: getComputedStyle(card).backgroundColor, dlg: r(dlg), vh: innerHeight,
+                 strips: [...document.querySelectorAll('#{dialog}-wait .toast-strip.on')].map(r),
+                 blocks: [...card.querySelectorAll('h3, p, ul, .fp-row, .actions, .sheet-wait-line')].filter(shown).map(r)}};
+    }}""")
+    card = geo["card"]
+    assert re.fullmatch(r"rgb\(\d+, \d+, \d+\)", geo["bg"]), f"the card is opaque: {geo['bg']}"
+    colour = tuple(int(v) for v in re.findall(r"\d+", geo["bg"]))
+    assert geo["strips"], "a frame shows"
+    for st in geo["strips"]:
+        assert st["t"] < card["t"] and st["r"] > card["r"], f"the frame peeks out above and to the right: {st} {card}"
+        assert st["l"] >= card["l"] and st["b"] <= card["b"], f"nothing of it beside or under the card: {st} {card}"
+        assert st["t"] >= card["t"] - 13 and st["r"] <= card["r"] + 13, "no further out than the dialog's 12 px of room, which clips what lies outside it"
+    assert geo["blocks"], "the sheet has content"
+    for blk in geo["blocks"]:
+        assert blk["l"] >= card["l"] and blk["r"] <= card["r"] and blk["t"] >= card["t"] and blk["b"] <= card["b"], f"the content lies on the card: {blk} {card}"
+        mid = (blk["t"] + blk["b"]) / 2
+        if geo["dlg"]["t"] + 2 < mid < geo["dlg"]["b"] - 2 and 0 <= mid < geo["vh"]:  # what the dialog shows of a sheet that scrolls
+            for dx in (9, 15):  # the near and the far frame's left mark, were they painted over the card
+                assert pixel_at(page, card["l"] + dx, mid) == colour, f"the card's colour, no frame over the content, at {dx}, {mid}"
+
+
+def sheet_extent(page):
+    """The trust sheet's measures: the dialog's height, its content's (the card's blocks but the line's host), the line's block (margin and height) and a text line's height."""
+    return page.evaluate("""() => {
+        const card = document.querySelector('#fp-dialog .sheet-card');
+        const host = document.getElementById('fp-wait');
+        const line = host.querySelector('.sheet-wait-line');
+        const blocks = [...card.children].filter((e) => e !== host);
+        return {dialog: document.getElementById('fp-dialog').getBoundingClientRect().height,
+                content: blocks.reduce((h, e) => h + e.getBoundingClientRect().height, 0),
+                line: host.getBoundingClientRect().height + parseFloat(getComputedStyle(line).marginTop),
+                lineHeight: parseFloat(getComputedStyle(document.getElementById('fp-text')).lineHeight) || 24};
+    }""")
+
+
+def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch, guard):
+    """One sheet is open at a time (AP AppPages v2.2, Block 33): a link that
+    comes in while the trust sheet is open waits behind it, which shows a
+    frame, its steps outside the sheet's face, and a line that says so, a
+    polite status; the trust sheet's Cancel opens the link's sheet at once,
+    the line gone, and both flows settle: the trust one with its refusal,
+    the link's with Add."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    fp, link = page.locator("#fp-dialog"), page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    line = page.locator("#fp-wait .sheet-wait-line")
+    assert waiting_frames(page) == 0 and line.inner_text() == "", "nothing waits yet"
+    assert line.get_attribute("role") == "status", "the status is in the tree while it is empty"
+    before = sheet_extent(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5), "a frame behind the sheet"
+    assert line.inner_text() == page_text(page, "connect.sheetWaits.one"), line.inner_text()
+    assert page.locator("#fp-wait .toast-shadow").get_attribute("aria-hidden") == "true", "the frames are not read"
+    assert not link.is_visible() and not page.evaluate("document.getElementById('link-dialog').open"), "one sheet at a time"
+    assert page.evaluate("document.querySelectorAll('dialog[open]').length") == 1
+    assert_frames_peek_out(page)
+    after = sheet_extent(page)
+    assert after["dialog"] - before["dialog"] == pytest.approx(12 + after["line"] + after["content"] - before["content"], abs=2), \
+        f"the sheet grows by the frames' 12 px above, the line's block under the buttons and the change of its own text: {before} {after}"
+    assert 0 <= after["content"] - before["content"] <= 2 * after["lineHeight"] + 1, \
+        "the text takes at most two lines more: where the dialog cannot widen (a phone), its column is 12 px narrower"
+    assert_axe(page, "the sheet with another waiting")
+    page.locator("#fp-cancel").click()
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "Second"
+    assert not fp.is_visible()
+    assert waiting_frames(page) == 0 and line.inner_text() == "", "the line goes with what waited"
+    assert waiting_frames(page, "link") == 0, "nothing waits behind the link's sheet"
+    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)  # the trust flow settled: refused
+    page.locator("#link-add").click()  # the link's flow settles too
+    wait_toast(page, "Second")
+    assert bridge_calls(page, "save")[-1][1]["name"] == "Second"
+
+
+def test_connect_two_links_in_a_row_wait_in_order(new_context, case, watch, guard):
+    """A link typed and one an intent carries, the second coming while the
+    first's sheet is open: the second waits and shows its own name once the
+    first is answered, in the order asked; neither flow stays stuck, and the
+    page is shown the first page only at the second's turn."""
+    config = dict(sheet_queue_config(), servers=[server("s1", "Home", NODE1, lan=HOME_LAN)])
+    config["answers"][HOME_LAN] = {"node": NODE1}
+    page = open_connect(new_context, guard, watch, config)
+    link = page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, LINK)
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "First"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 1", 5), "a frame behind the first"
+    assert page.locator("#link-name").inner_text() == "First", "the open sheet keeps its name while one waits"
+    assert page.locator("#add").is_visible(), "the page stays as it is until the link's turn"
+    page.locator("#link-cancel").click()
+    assert wait_until(page, "document.getElementById('link-name').textContent === 'Second' && document.getElementById('link-dialog').open", 5), "the second opens"
+    assert waiting_frames(page, "link") == 0
+    assert page.locator("#add").is_hidden(), "the first page at the link's turn"
+    assert not probed_address(page, LINK_LAN), "the first, cancelled, sent nothing"
+    page.locator("#link-add").click()
+    wait_toast(page, "Second")
+    assert [c[1]["name"] for c in bridge_calls(page, "save")] == ["Second"]
+
+
+def test_connect_a_link_of_the_box_just_added_asks_nothing_more(new_context, case, watch, guard):
+    """A link of a box whose trust sheet was just answered waits behind it;
+    that sheet's Trust adds the box, and the link's sheet, which opened as
+    the trust sheet closed, answers Add with the message that the server is
+    in the list already: no probe of its addresses, no second trust sheet."""
+    config = sheet_queue_config()
+    config["links"] = {}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(node=NODE3, name='Same box'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    page.locator("#fp-trust").click()
+    wait_toast(page, page_text(page, "connect.added", name="").strip())
+    link = page.locator("#link-dialog")
+    link.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "Same box"
+    link.locator("#link-add").click()
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert not probed_address(page, LINK_LAN) and not probed_address(page, LINK_REMOTE), "the link's addresses are not asked"
+    assert not page.locator("#fp-dialog").is_visible(), "no second trust sheet"
+    assert len(bridge_calls(page, "save")) == 1
+
+
+def test_connect_a_sheet_that_fails_to_show_reaches_its_caller_and_the_queue_goes_on(new_context, case, watch, guard):
+    """A link whose sheet cannot be drawn (here: no addresses) fails as it
+    did before the queue, in the line the page says a failed save in; the
+    sheets asked after it are not stuck behind it."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.evaluate(f"window.__fakeBridge.link({json.dumps({'node': NODE3, 'ca': CA1, 'name': 'Broken'})})")
+    wait_toast(page, page_text(page, "connect.saveFailed", error="").strip(), bad=True)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='After'))})")
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "After"
+
+
+def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case, watch, guard):
+    """Back closes the sheet that is open as its Cancel does, the next that
+    waits opening, the app told that something is open until none is, and
+    never that nothing is between the two."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    fp, link = page.locator("#fp-dialog"), page.locator("#link-dialog")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    assert page.evaluate("document.querySelectorAll('dialog[open]').length") == 1, "one sheet open"
+    back_open(page)
+    pressed_back(page)
+    link.wait_for(state="visible")
+    assert not fp.is_visible() and page.locator("#link-name").inner_text() == "Second"
+    back_open(page)
+    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+    pressed_back(page)
+    link.wait_for(state="hidden")
+    back_open(page, False)
+    told = [c[1] for c in bridge_calls(page, "backOpen")]
+    assert told[told.index(True):] == [True, False], f"never nothing open between the two sheets: {told}"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "both closed as Cancel, nothing added"
+
+
+def test_connect_two_sheets_wait_behind_a_link(new_context, case, watch, guard):
+    """Two trust sheets whose probes answer while a link's sheet is open wait
+    behind it: two frames and the line with 2; one is left once the link's is
+    closed and the first trust sheet opens, and no pulse then (nothing
+    joined)."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = {"node": NODE4, "fingerprint": FP1, "self_signed": True}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link = page.locator("#link-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait: two frames"
+    assert page.locator("#link-wait .sheet-wait-line").inner_text() == page.evaluate("tn('connect.sheetWaits', 2)"), "the line says two"
+    assert_frames_peek_out(page, "link")
+    page.evaluate("window.__starts = []; document.addEventListener('animationstart', (e) => window.__starts.push(e.animationName), true)")
+    page.locator("#link-cancel").click()
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert waiting_frames(page) == 1, "one is left"
+    assert page.locator("#fp-wait .sheet-wait-line").inner_text() == page_text(page, "connect.sheetWaits.one")
+    assert "sheet-pulse" not in page.evaluate("window.__starts"), "no pulse as the next sheet opens: nothing joined"
+
+
+def test_connect_a_waiting_sheet_in_a_short_window_scrolls_with_its_card(new_context, case, watch, guard):
+    """In a short window (360 px high, a phone on its side) the open sheet scrolls, and its
+    card, in the flow, holds all of it: scrolled to the bottom, the buttons and
+    the line are on the card, not on the bare backdrop."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.set_viewport_size({"width": case.width, "height": 360})
+    page.emulate_media(reduced_motion="reduce")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    assert page.evaluate("document.getElementById('fp-dialog').scrollHeight > document.getElementById('fp-dialog').clientHeight"), "the sheet scrolls in this window"
+    page.evaluate("document.getElementById('fp-dialog').scrollTop = document.getElementById('fp-dialog').scrollHeight")
+    assert_frames_peek_out(page)
+    geo = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+        return {card: r('#fp-dialog .sheet-card'), actions: r('#fp-dialog .actions'), line: r('#fp-wait .sheet-wait-line')}; }""")
+    assert geo["card"]["bottom"] >= geo["line"]["bottom"] >= geo["actions"]["bottom"] > 0 and geo["card"]["bottom"] <= 360, f"the card holds the buttons and the line: {geo}"
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_connect_an_ask_that_joins_pulses_the_frames_once(new_context, case, watch, guard, motion):
+    """The frames pulse once as an ask joins the queue, and not at all where
+    less motion is asked for; no steady blink either way."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    page.emulate_media(reduced_motion=motion)
+    page.evaluate("window.__pulses = []; document.addEventListener('animationstart', (e) => window.__pulses.push(e.animationName), true);"
+                  "document.addEventListener('animationiteration', (e) => window.__pulses.push('again ' + e.animationName), true)")
+    open_add(page)
+    add_typed(page, SELFSIGNED)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Second'))})")
+    assert wait_until(page, "document.querySelectorAll('#fp-wait .toast-strip.on').length === 1", 5)
+    strip = page.locator("#fp-wait .toast-strip.on")
+    if motion == "reduce":
+        assert wait_until(page, "!!document.querySelector('#fp-wait .sheet-wait.pulse')", 3), "the pulse is asked for"
+        assert strip.evaluate("(e) => getComputedStyle(e).animationName") == "none", "no animation where less motion is asked for"
+        assert "sheet-pulse" not in page.evaluate("window.__pulses")
+    else:
+        assert wait_until(page, "window.__pulses.includes('sheet-pulse')", 3), "the frame pulses as one joins"
+        assert strip.evaluate("(e) => getComputedStyle(e).animationIterationCount") == "1", "once"
+        assert wait_until(page, "!document.querySelector('#fp-wait .sheet-wait.pulse')", 3), "it ends: no steady blink"
+        assert "again sheet-pulse" not in page.evaluate("window.__pulses"), "no second round"
+
+
 @pytest.mark.parametrize("answer", [a_box(ca=CA2), a_box(node=NODE3)], ids=["another-ca", "another-node"])
 def test_connect_link_of_another_ca_or_node_asks(new_context, case, watch, guard, answer):
     """A link whose CA or node id no address answers with leaves the usual
@@ -1717,6 +2092,154 @@ def test_connect_server_info_shows_the_link(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "info")
     panel.locator(".server-certificate").wait_for()
     assert panel.locator(".server-app-link-fold").count() == 0, "no session, no link"
+
+
+PUBLIC_BOX = "https://box.example.invalid/"
+PUBLIC_IDN = "https://xn--bcher-kva.example.invalid/"
+
+
+def an_offer(address=PUBLIC_BOX, host="box.example.invalid", unicode=""):
+    """What the app's remoteOffer answers (PublicOffer, AP ServerTrust v1.4, Block 13, D57-B)."""
+    offer = {"address": address, "host": host}
+    if unicode:
+        offer["unicode"] = unicode
+    return offer
+
+
+def test_connect_offers_the_public_address_once_signed_in(new_context, case, watch, guard):
+    """A server added from the LAN has no public address; once signed in, the
+    app reads its link and the page asks, in the move sheet, whether to use
+    the one public address it lists when away from home, naming the host as
+    the app dials it (D57-B). Nothing is saved before Yes; Yes has the app
+    save it as the server's remote address, and the sheet's buttons are the
+    move sheet's again afterwards; the link is read once for the page load."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": an_offer()}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    assert "Shed" in page.locator("#move-title").inner_text()
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.remoteText", host="box.example.invalid")
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.remoteYes")
+    assert page.locator("#move-no").inner_text() == page_text(page, "connect.remoteNo")
+    assert page.evaluate("document.activeElement.id") == "move-no", "No has the focus"
+    assert bridge_calls(page, "remoteOffer") == [["remoteOffer", "s1", LINK_LAN]], "the link is read over the address found"
+    assert bridge_calls(page, "remoteAnswer") == [] and bridge_calls(page, "save") == [], "nothing is used or saved before Yes"
+    assert page.evaluate("window.__fakeBridge.servers[0].remote") == ""
+    named_buttons(page, "the public address sheet")
+    assert_axe(page, "the public address sheet")
+    page.locator("#move-yes").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, f"window.__fakeBridge.servers[0].remote === {PUBLIC_BOX!r}", 5), "Yes saves the address as the remote one"
+    assert bridge_calls(page, "remoteAnswer") == [["remoteAnswer", "s1", PUBLIC_BOX, True, LINK_LAN]]
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.moveYes"), "the move sheet's words again"
+    assert page.locator("#move-no").inner_text() == page_text(page, "connect.moveNo")
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert len(bridge_calls(page, "remoteOffer")) == 1, "asked once for the page load, and not where the address is saved"
+    assert sheet.is_hidden()
+
+
+def test_connect_public_address_questions_come_one_at_a_time(new_context, case, watch, guard):
+    """Two servers with a public address to offer: one question shows, and
+    never a second over it or behind it (the move sheet's rule, AP AppPages
+    v2.2, Block 33); the other server is asked at a later check, once the
+    first is answered, and not again after its own answer."""
+    barn_lan = "https://192.168.1.61:62910/"
+    barn_box = "https://barn.example.invalid/"
+    config = {"servers": [server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator"),
+                          server("s2", "Barn", NODE3, lan=barn_lan, session="operator")],
+              "answers": {LINK_LAN: {"node": NODE2}, barn_lan: {"node": NODE3}},
+              "remoteOffers": {"s1": an_offer(), "s2": an_offer(barn_box, "barn.example.invalid")}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    first = "Shed" if "Shed" in page.locator("#move-title").inner_text() else "Barn"
+    other = "Barn" if first == "Shed" else "Shed"
+    assert page.locator("dialog[open]").count() == 1, "one question shows"
+    assert other not in page.locator("#move-title").inner_text()
+    assert page.evaluate("sheets.waiting.length") == 0, "the second does not wait behind the first"
+    page.locator("#move-yes").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "the first is answered"
+    page.locator("#probe-btn").click()  # the next check asks the other
+    sheet.wait_for(state="visible")
+    assert other in page.locator("#move-title").inner_text(), "the other server is asked once the first is answered"
+    page.locator("#move-no").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 2", 5), "the other is answered"
+    answers = {c[1]: c[3] for c in bridge_calls(page, "remoteAnswer")}
+    assert answers == {"s1" if first == "Shed" else "s2": True, "s2" if first == "Shed" else "s1": False}, f"each answered once: {answers}"
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert sheet.is_hidden() and len(bridge_calls(page, "remoteAnswer")) == 2, "nothing is asked again"
+
+
+def test_connect_declined_public_address_is_not_asked_again(new_context, case, watch, guard):
+    """No keeps the address declined: nothing saved, the sheet gone, and not
+    asked at the next check nor, the app having noted it, after the page
+    loads again. Escape and Back answer nothing: asked again when the page
+    loads again."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": an_offer()}}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    assert bridge_calls(page, "remoteAnswer") == [], "Escape answers nothing"
+    page.reload()
+    sheet.wait_for(state="visible")
+    page.locator("#move-no").click()
+    sheet.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteAnswer').length === 1", 5), "No is answered"
+    assert bridge_calls(page, "remoteAnswer") == [["remoteAnswer", "s1", PUBLIC_BOX, False, LINK_LAN]]
+    assert bridge_calls(page, "save") == [] and page.evaluate("window.__fakeBridge.servers[0].remote") == "", "No saves nothing"
+    page.locator("#probe-btn").click()
+    assert wait_until(page, ALL_PROBED, 5)
+    assert len(bridge_calls(page, "remoteOffer")) == 1, "not read again in this page load"
+    page.reload()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteOffer').length === 1", 5), "the link is read again"
+    wait_state(page, "Shed", STATE[case.lang]["lan"])
+    assert sheet.is_hidden(), "the address declined is not offered again"
+    assert bridge_calls(page, "remoteAnswer") == []
+
+
+def test_connect_no_question_without_a_public_candidate(new_context, case, watch, guard):
+    """No question where the server has a public address already, where the
+    app holds no session there, where the link has no address to offer (the
+    app answers none) or where reading it fails; the first two are not read
+    at all."""
+    config = {"servers": [server("s1", "Has", NODE1, lan=LINK_LAN, remote=HOME_REMOTE, session="operator"),
+                          server("s2", "Out", NODE2, lan="https://192.168.1.61:62910/", session=None),
+                          server("s3", "None", NODE3, lan="https://192.168.1.62:62910/", session="operator"),
+                          server("s4", "Fails", "44444444-4444-4444-8444-444444444444", lan="https://192.168.1.63:62910/", session="operator")],
+              "answers": {LINK_LAN: {"node": NODE1}, HOME_REMOTE: {"node": NODE1}, "https://192.168.1.61:62910/": {"node": NODE2},
+                          "https://192.168.1.62:62910/": {"node": NODE3}, "https://192.168.1.63:62910/": {"node": "44444444-4444-4444-8444-444444444444"}},
+              "remoteOffers": {"s1": an_offer(), "s2": an_offer(), "s4": "error:status 403"}}
+    page = open_connect(new_context, guard, watch, config)
+    for name in ("Has", "Out", "None", "Fails"):
+        wait_state(page, name, STATE[case.lang]["lan"])
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remoteOffer').length === 2", 5)
+    asked = sorted(c[1] for c in bridge_calls(page, "remoteOffer"))
+    assert asked == ["s3", "s4"], f"the link of a server with a public address, or without a session, is not read: {asked}"
+    assert page.locator("#move-dialog").is_hidden()
+    assert bridge_calls(page, "remoteAnswer") == [] and bridge_calls(page, "save") == []
+
+
+def test_connect_public_address_asked_by_its_ascii_name(new_context, case, watch, guard):
+    """The question names the host as the app dials it, and where that is a
+    name of other scripts in punycode, its own letters beside it."""
+    shed = server("s1", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    offer = an_offer(PUBLIC_IDN, "xn--bcher-kva.example.invalid", "bücher.example.invalid")
+    config = {"servers": [shed], "answers": {LINK_LAN: {"node": NODE2}}, "remoteOffers": {"s1": offer}}
+    page = open_connect(new_context, guard, watch, config)
+    page.locator("#move-dialog").wait_for(state="visible")
+    text = page.locator("#move-text").inner_text()
+    assert "xn--bcher-kva.example.invalid" in text and "bücher.example.invalid" in text, f"both forms: {text!r}"
+    assert text.startswith(page_text(page, "connect.remoteText", host="xn--bcher-kva.example.invalid")), "the question names the ASCII form first"
+    page.locator("#move-yes").click()
+    assert wait_until(page, f"window.__fakeBridge.servers[0].remote === {PUBLIC_IDN!r}", 5), "the address saved is the ASCII one"
 
 
 def test_connect_menu_and_add_card(new_context, case, watch, guard):
@@ -4899,6 +5422,31 @@ def test_connect_forget_login_question_goes_with_its_button(new_context, case, w
     pressed_back(page)
     panel.wait_for(state="detached")
     back_open(page, False)
+
+
+def test_connect_questions_leave_the_messages_alone(new_context, case, watch, guard):
+    """Each of the page's four questions in the shared box (Sign out of all, Forget all, Remove server, Forget login) has the column of
+    messages step aside and drops nothing (AP UiCleanup, D107-A, Block 14): a message that has a time is in the store while the box is open
+    and when it closes. The page's hideToast() before each question took such a message away."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    kept = "Kept while asked."
+    questions = (
+        lambda: menu_entry(page, "menu-sign-out-all").click(),
+        lambda: menu_entry(page, "menu-forget-all").click(),
+        lambda: remove_via_menu(row(page, "Home")),
+        lambda: settings_of(page, "Home", "login").locator(".server-login-off").click(),
+    )
+    with held_timers(page, "toast"):
+        show_toast(page, kept, kind="success")
+        for ask in questions:
+            ask()
+            asked(page)
+            toast_aside(page, kept)
+            page.keyboard.press("Escape")
+            page.locator(".float.confirm-box").wait_for(state="detached")
+            toast_aside(page, kept, aside=False)
 
 
 def test_connect_back_closes_a_question_and_leaves_the_settings(new_context, case, watch, guard):

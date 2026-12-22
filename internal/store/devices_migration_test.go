@@ -18,7 +18,7 @@ func TestAdditiveMigration0300Devices(t *testing.T) {
 	ctx := context.Background()
 	clock := fixedClock()
 	at := formatTime(clock())
-	dir := additiveMigration(t, 203, 300, "0300_devices", func(ctx context.Context, db *sql.DB) {
+	dir := additiveMigration(t, 204, 300, "0300_devices", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {

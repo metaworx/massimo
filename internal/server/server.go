@@ -60,6 +60,9 @@
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
+//	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
+//	POST /api/v1/login/handover/discard              at the home address, a handover token ended unexchanged (handover_api.go)
+//	POST /api/v1/me/handover                         a handover token for the session of a sign-in (handover_api.go)
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
@@ -112,6 +115,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/battery"
 	"go.metaworx.ch/massimo/internal/certs"
@@ -428,6 +432,9 @@ type Options struct {
 	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
 	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
 	AllowedHosts []string
+	// LAN and ProxyLAN are the box's and the reverse proxy's addresses in
+	// the home network, as the settings name them (applink.ParseHosts).
+	LAN, ProxyLAN []applink.Host
 	// KeyInBackups is whether this start puts the key file, identity.key,
 	// into the server's backups (serve -key-in-backups,
 	// MASSIMO_KEY_IN_BACKUPS; keyfile.go): the option of the start, never
@@ -1759,7 +1766,9 @@ func (s *Server) routes() {
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
 		}
-		if st, ok := s.shownTLS(r); ok {
+		// not through a reverse proxy: the certificate shown there is the hop's
+		// from the proxy to the box, and its names are the box's (D36-B)
+		if st, ok := s.shownTLS(r); ok && !s.behindProxy(r) {
 			h["tls"] = st
 		}
 		writeJSON(w, http.StatusOK, h)
@@ -1914,6 +1923,9 @@ func (s *Server) routes() {
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
 	apiSelf("POST /api/v1/login/key", "any", s.loginKey)
+	api("POST /api/v1/login/handover", "none", s.loginHandover)
+	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
+	api("POST /api/v1/me/handover", "read", s.postMyHandover)
 	apiSelf("POST /api/v1/logout", "any", s.logout)
 	apiSelf("DELETE /api/v1/me/token", "any", s.deleteMyToken)
 	apiSelf("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
@@ -2161,10 +2173,13 @@ func (s *Server) shownTLS(r *http.Request) (certs.Status, bool) {
 // keyStatements handles GET /api/v1/key-statements, without a sign-in:
 // the signed statements by which an app that pins an earlier certificate
 // or CA comes to pin the server's CA (certs.Statement), none where the
-// server's certificate source keeps none.
-func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+// server's certificate source keeps none, and none to a request through a
+// reverse proxy: a statement may carry an old self-signed certificate,
+// which names the box, and an app follows statements only on a connection
+// that shows the box's own certificate (D36-B, as GET /ca.crt).
+func (s *Server) keyStatements(w http.ResponseWriter, r *http.Request) error {
 	out := []certs.Statement{}
-	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok && !s.behindProxy(r) {
 		out = append(out, src.Statements()...)
 	}
 	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})

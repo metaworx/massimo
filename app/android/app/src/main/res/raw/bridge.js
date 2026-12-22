@@ -116,6 +116,11 @@
     api.takeLink = () => call("takeLink");
     // the link that adds this server to another phone, with its code, asked of the server with the session held (version 12)
     api.appLink = (id, url) => call("appLink", id, url);
+    // the public address of a server added from the LAN, offered once signed in, and the user's answer (within version 12, D57-B)
+    api.remoteOffer = (id, url) => call("remoteOffer", id, url);
+    // whether the signed answer at a link's address carries the CA key the link names (within version 12, AP ServerTrust)
+    api.linkKey = (url, node, ca) => call("linkKey", String(url), String(node), String(ca));
+    api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

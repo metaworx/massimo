@@ -51,6 +51,7 @@ class Proven {
     private val candidates = ConcurrentHashMap<String, Candidate>()
     private val firstProofs = ConcurrentHashMap<Triple<String, String, String>, Lazy<String?>>()
     private val learnedCas = ConcurrentHashMap<Pair<String, String>, String>()
+    private val linkedCas = ConcurrentHashMap<Pair<String, String>, String>()
 
     /**
      * firstProof runs [ask] for [pin]'s server at [base] once while the app
@@ -72,6 +73,22 @@ class Proven {
     /** learn keeps that [ca] was learned of [pin]'s server. */
     fun learn(pin: Pin, ca: String) {
         learnedCas[pin.id to pin.node] = ca
+    }
+
+    /**
+     * linked keeps that the signed answer of the server of [node] carried the CA key [ca], whose fingerprint is [fingerprint], the
+     * one a link named: what the app proved itself, which a save of that link's server takes (D37-A, the link's `ca`).
+     */
+    fun linked(node: String, fingerprint: String, ca: String) {
+        linkedCas[node to fingerprint] = ca
+    }
+
+    /** linkedKey is the CA key [linked] kept for [node] and [fingerprint], null for none. */
+    fun linkedKey(node: String, fingerprint: String): String? = linkedCas[node to fingerprint]
+
+    /** unlink drops what [linked] kept for [node] and [fingerprint], once the server it was proved for is saved. */
+    fun unlink(node: String, fingerprint: String) {
+        linkedCas.remove(node to fingerprint)
     }
 
     /** pass is what proved [origin] for [pin], null for nothing yet. */
@@ -142,7 +159,7 @@ interface Learnt {
  * certificate marked as the signed answer's own is refused.
  */
 @SuppressLint("CustomX509TrustManager") // checks nothing by design: what comes over it is verified against the certificate seen
-internal class LeafRecorder : X509TrustManager {
+internal class LeafRecorder(private val check: ((Array<X509Certificate>, String) -> Unit)? = null) : X509TrustManager {
     @Volatile var chain: Array<X509Certificate> = emptyArray()
         private set
     @Volatile var authType: String = ""
@@ -154,6 +171,7 @@ internal class LeafRecorder : X509TrustManager {
     override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("no certificate")
         if (CaTrust.isProofCertificate(leaf)) throw CertificateException("the signed answer's certificate")
+        check?.invoke(chain, authType.orEmpty())
         this.chain = chain
         this.authType = authType.orEmpty()
     }
@@ -181,6 +199,7 @@ class Asker(
     private val now: () -> Date = { Date() },
     // the whole of one asking: an answer that trickles in holds the requests that wait for it no longer
     private val deadlineMs: Long = 2L * timeoutMs,
+    private val dialer: Dialer = Dialer(),
 ) {
     private class Fetched(val code: Int, val text: String, val recorder: LeafRecorder, val named: Boolean)
 
@@ -188,12 +207,13 @@ class Asker(
      * answer proves [base], an `https://` address, for [pin] by the signed
      * answer, and keeps the pass for the certificate the answer's connection
      * showed. It throws [Unproven] where the address does not prove it, and
-     * an [IOException] where it is not reached.
+     * an [IOException] where it is not reached. [via] is where the address is
+     * dialled (Dialer).
      */
-    fun answer(base: String, pin: Pin): Proven.Pass {
+    fun answer(base: String, pin: Pin, via: String? = dialer.via(base)): Proven.Pass {
         val origin = Origins.of(base) ?: throw Unproven("address")
         if (pin.signer.isEmpty() || !origin.startsWith("https://")) throw Unproven("plain")
-        val pass = ask(base, origin, pin, learning = false).pass
+        val pass = ask(base, origin, pin, learning = false, via).pass
         // an address that named its certificate never falls back to naming itself
         if (pass.vouched == Vouched.ORIGIN && proven.answeredCert(pin, origin)) throw Unproven("cert before")
         keep(pin, origin, pass)
@@ -219,7 +239,7 @@ class Asker(
         if (base !in pin.saved || !origin.startsWith("https://") || Origins.numbered(base)) return ""
         return proven.firstProof(pin, base) {
             try {
-                val got = ask(base, origin, pin, learning = true)
+                val got = ask(base, origin, pin, learning = true, dialer.via(base))
                 if (!learnt.learned(pin.id, pin.node, base, got.ca)) {
                     ""
                 } else {
@@ -238,6 +258,21 @@ class Asker(
         }
     }
 
+    /**
+     * key is the CA key the signed answer at [base] carries for the server of
+     * [node], as [learn] reads it but for a record: asked of an `https://`
+     * address a system authority vouches for, taken under the key it carries
+     * with every check of a pinned CA's answer, and kept nowhere. A link's
+     * address is asked so, before the server is added, to compare the key with
+     * the link's `ca`. It throws [Unproven] where the address does not prove
+     * it, and an [IOException] where it is not reached.
+     */
+    fun key(base: String, node: String, via: String? = dialer.via(base)): String {
+        val origin = Origins.of(base) ?: throw Unproven("address")
+        if (node.isEmpty() || !origin.startsWith("https://") || Origins.numbered(base)) throw Unproven("plain")
+        return ask(base, origin, Pin(node = node), learning = true, via).ca
+    }
+
     // keep notes what an answer at [origin] proved for [pin].
     private fun keep(pin: Pin, origin: String, pass: Proven.Pass) {
         if (pass.vouched == Vouched.CERT) {
@@ -253,10 +288,10 @@ class Asker(
     // [pin], or with [learning] under the key it carries. Under a key nobody
     // confirmed it is taken only where a system authority vouched for the
     // certificate of the connection it came over.
-    private fun ask(base: String, origin: String, pin: Pin, learning: Boolean): Answered {
+    private fun ask(base: String, origin: String, pin: Pin, learning: Boolean, via: String?): Answered {
         val nonce = Base64.getEncoder().encodeToString(ByteArray(NONCE).also(random::nextBytes))
         val body = JSONObject().put("purpose", SignedAnswer.PURPOSE).put("nonce", nonce).put("origin", origin)
-        val got = fetch(base, "api/v1/server-proof", body)
+        val got = fetch(base, "api/v1/server-proof", body, via)
         if (got.code != HttpURLConnection.HTTP_OK) {
             throw Unproven("refused", later = got.code == HTTP_TOO_MANY || got.code >= HttpURLConnection.HTTP_INTERNAL_ERROR)
         }
@@ -279,10 +314,10 @@ class Asker(
      * statements reads [base]'s key statements and the certificate of the
      * connection they came over; null where the address gives none.
      */
-    fun statements(base: String): Pair<List<KeyStatement>, X509Certificate>? {
+    fun statements(base: String, via: String? = dialer.via(base)): Pair<List<KeyStatement>, X509Certificate>? {
         if (Origins.plain(base)) return null
         val got = try {
-            fetch(base, "api/v1/key-statements", null)
+            fetch(base, "api/v1/key-statements", null, via)
         } catch (e: IOException) {
             return null
         }
@@ -307,16 +342,21 @@ class Asker(
         }
     }
 
-    private fun fetch(base: String, path: String, body: JSONObject?): Fetched {
+    // fetch asks [path] of [base]. At the reverse proxy's address at home the system's check for the name is made in
+    // the handshake, so that nothing at all is sent to a host that does not pass it.
+    private fun fetch(base: String, path: String, body: JSONObject?, via: String?): Fetched {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
-        val conn = URL(target).openConnection() as? HttpsURLConnection ?: throw Unproven("plain")
-        val recorder = LeafRecorder()
+        val url = URL(target)
+        val dialled = dialer.open(url, via)
+        val conn = dialled.connection as? HttpsURLConnection ?: throw Unproven("plain")
+        val host = url.host.removePrefix("[").removeSuffix("]")
+        val recorder = LeafRecorder(if (dialled.publicOnly) { chain, authType -> systemTrust.check(chain, authType, host) } else null)
         // the platform calls the verifier where the name is not its own to decide: it says whether the name holds
         var named = true
         conn.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(recorder), null) }.socketFactory
         conn.hostnameVerifier = HostnameVerifier { name, session ->
             named = HttpsURLConnection.getDefaultHostnameVerifier().verify(name, session)
-            true
+            named || !dialled.publicOnly
         }
         conn.connectTimeout = timeoutMs
         conn.readTimeout = timeoutMs

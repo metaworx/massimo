@@ -911,6 +911,12 @@ or better give its certificate files in `MASSIMO_PROXY_CERTS`,
 which a proxy reached by an address by number needs
 (`-proxy-certs`, the certificate alone, never the proxy's key;
 [docs/reverse-proxy.md](docs/reverse-proxy.md), "The app behind the proxy").
+The box also tells signed-in apps and pages where it is reached at home,
+so that they get there while the public address is not:
+its own addresses, or those of `MASSIMO_LAN_ADDRESSES`
+where the server cannot see them
+(in a container, or behind a proxy while it listens on the loopback),
+and the proxy's of `MASSIMO_PROXY_LAN_ADDRESS`.
 `-log <file>` (or `MASSIMO_LOG`) appends the log,
 including every device state change, to a file as well,
 one JSON object a line, made 0640;
@@ -1451,7 +1457,9 @@ It reads the store and the settings `serve` runs with
 a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
 or, where it is not set, gives its certificate files in `MASSIMO_PROXY_CERTS`,
-which name exactly one host.
+which name exactly one host,
+and `MASSIMO_LAN_ADDRESSES` names the box's addresses
+where the server cannot see them.
 System info in the web UI and the app's Server info show the same.
 
 ```bash

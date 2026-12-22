@@ -558,7 +558,9 @@ CREATE TABLE tokens (
     deleted_at     TEXT,
     version        INTEGER NOT NULL DEFAULT 1,
     origin         TEXT    NOT NULL DEFAULT ''
-, parent_id INTEGER, revoke_hash TEXT, made_by INTEGER, idle_exempt INTEGER NOT NULL DEFAULT 0, secret_at TEXT, allowed_from TEXT, manages_users INTEGER NOT NULL DEFAULT 0, bind_key TEXT, refused_from TEXT, refused_at TEXT, factor INTEGER NOT NULL DEFAULT 0);
+, parent_id INTEGER, revoke_hash TEXT, made_by INTEGER, idle_exempt INTEGER NOT NULL DEFAULT 0, secret_at TEXT, allowed_from TEXT, manages_users INTEGER NOT NULL DEFAULT 0, bind_key TEXT, refused_from TEXT, refused_at TEXT, factor INTEGER NOT NULL DEFAULT 0, handover_hash TEXT, handover_expires_at TEXT, handed_over INTEGER NOT NULL DEFAULT 0);
+
+CREATE UNIQUE INDEX tokens_handover_hash ON tokens (handover_hash) WHERE handover_hash IS NOT NULL;
 
 CREATE INDEX tokens_made_by ON tokens (made_by) WHERE made_by IS NOT NULL;
 

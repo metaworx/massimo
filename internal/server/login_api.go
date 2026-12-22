@@ -725,20 +725,34 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	}
 	s.logSignInWith("login", u.Name, u.ID, ip, "", in.second)
 	labelsOf(ctx).refreshLanguage(u.ID) // the role is named in the signed-in user's language
-	// The scope of the user as the request's principal would carry it, read
-	// once for the answer (meBase takes it from the principal).
-	sp := &principal{mode: modeUsers, user: u, token: tok}
-	if in.scoped {
-		sp.scope = in.scope
-	} else if u.IntegrationID == 0 {
-		if sp.scope, err = s.scopeOf(ctx, u, s.now()); err != nil {
-			return scopeFailure(err)
-		}
-	}
-	// the sign-in's answer carries no scope fields, so none are built
-	me, err := s.meBase(r, sp, false)
+	answer, err := s.sessionAnswer(r, u, tok, secret, in.scope, in.scoped)
 	if err != nil {
 		return err
+	}
+	maps.Copy(answer, extra)
+	writeJSON(w, http.StatusOK, answer)
+	return nil
+}
+
+// sessionAnswer is the answer of a new session of u, tok, with its secret,
+// as a sign-in answers it. The scope is the one the request's principal
+// would carry, read once for the answer (meBase takes it from the
+// principal): scope where the session takes it from a key (keyScope), else
+// read from the user's stays and bindings. The answer carries no scope
+// fields, so none are built.
+func (s *Server) sessionAnswer(r *http.Request, u store.User, tok store.Token, secret string, scope *store.Scope, keyScope bool) (map[string]any, error) {
+	sp := &principal{mode: modeUsers, user: u, token: tok}
+	if keyScope {
+		sp.scope = scope
+	} else if u.IntegrationID == 0 {
+		var err error
+		if sp.scope, err = s.scopeOf(r.Context(), u, s.now()); err != nil {
+			return nil, scopeFailure(err)
+		}
+	}
+	me, err := s.meBase(r, sp, false)
+	if err != nil {
+		return nil, err
 	}
 	answer := map[string]any{"token": secret, "expires_at": tok.ExpiresAt, "user": me.User, "role": me.Role, "capabilities": me.Capabilities}
 	if len(me.FailedSignIns) > 0 {
@@ -747,9 +761,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if len(me.FactorResets) > 0 {
 		answer["factor_resets"] = me.FactorResets
 	}
-	maps.Copy(answer, extra)
-	writeJSON(w, http.StatusOK, answer)
-	return nil
+	return answer, nil
 }
 
 // loginKeyRequest is the optional body of POST /api/v1/login/key.
