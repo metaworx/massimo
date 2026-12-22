@@ -16,7 +16,8 @@ name: CI
 # build and its flows on an emulator, only when it changes the app, the
 # web UI's files it bundles, its scripts or the release's workflows, the
 # core, the server as a library for the apps, in a job of its own, App core,
-# only when it changes the core or a source it is built from, and
+# only when it changes the core or a source it is built from, or where the
+# Android jobs run, which build with its .aar, and
 # the server backup's targets against Samba and MinIO only when it
 # changes the targets, their test, the Go module or this file, and the
 # Debian package jobs and Race only when it changes a file they build, test
@@ -156,7 +157,10 @@ jobs:
   # internal/server/ui/) or what they embed (the store's migrations, the
   # packaging's service files), the directories go.mod replaces, or this
   # file. The record has no room for a word of its own: the job is skipped
-  # where tested is true, as Backup targets is. target, for Backup
+  # where tested is true, as Backup targets is, but it runs where Android
+  # app and Android emulator do (app, not app_done), which take its .aar:
+  # its condition holds theirs, so that no run of theirs lacks it
+  # (TestCICoreJobWiring). target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
@@ -1106,16 +1110,26 @@ jobs:
   # runner image's JDK 17 and its NDK (ANDROID_NDK_HOME), which changes
   # with the image: it prints the NDK's version and the .aar's SHA-256, and
   # on a difference it keeps both files as the artifact app-core-repro. No
-  # Gradle, no emulator and no cache of Gradle's or Go's: nothing of the app
-  # uses the .aar before Block 7.
+  # Gradle, no emulator and no cache of Gradle's or Go's.
+  # The app carries the .aar (AP MobileApp, Block 7), so the checkout's is
+  # the artifact app-core, which Android app and each leg of Android
+  # emulator take into app/android/core/ before Gradle: the app they build,
+  # lint, test and install has the core, with the library that was
+  # compared, as the release is to have it (build.yml binds it once the
+  # packaging of the APK is decided). A short retention: the artifact is
+  # the run's own, and a re-run of failed jobs a day or two later still
+  # finds it.
   # It runs where Vet and test does, not for code that passed before
-  # (tested=true), the Tested record having no room for a word of its own;
-  # on a pull request only where What to test answered core=true. Skipped by
-  # this condition, the check counts as passed.
+  # (tested=true), the Tested record having no room for a word of its own,
+  # and where What to test answered core=true; and it runs where Android
+  # app and the legs do (app=true, not app_done), whatever core and tested
+  # say, since they need its .aar: a manual run's only=android and skip=core
+  # leave out the core's own check and not the library the app is built
+  # with. Skipped by this condition, the check counts as passed.
   appcore:
     name: App core
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && ((needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true') || (needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -1176,6 +1190,18 @@ jobs:
           path: app-core-repro/
           if-no-files-found: ignore
 
+      # The .aar that was compared, for Android app and the legs of Android
+      # emulator (their needs): the checkout's, which the step above proved
+      # the same as the one at the other path. An .aar is a zip, compressed
+      # already (116 MB of libraries in 44), so level 0 saves the time.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-core
+          path: app/android/core/core.aar
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
   # The Android app (app/, AP MobileApp, Block 4): app/version.json against
   # its tag (packaging/app-version.sh), the debug build with its unit tests
   # and lint; the release APK built twice, at two paths, and compared byte
@@ -1193,15 +1219,24 @@ jobs:
   # alone and, ending early, would save setup-go's for every job.
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
-  # that found it not needed for the same code (app=unneeded). Nothing of
-  # the core's Go sources is in its filter: the job App core builds the
-  # core, and MobileApp's Block 7, which has the app carry it, adds
-  # make app-core-android before Gradle, here and in build.yml, and widens
-  # the filter (GUIDELINES/project/CI.md, section 2).
+  # that found it not needed for the same code (app=unneeded).
+  # The app carries the core (AP MobileApp, Block 7), and so the job builds
+  # with it: it does not bind it, App core does, and hands over the .aar it
+  # compared at two paths (the artifact app-core, its needs); the job takes
+  # it into app/android/core/, where Gradle looks, before its first build,
+  # so that the debug build, its unit tests and lint see the app with the
+  # core, as the release is to have it,
+  # the release APK is built at two paths from the same .aar (the copy gets
+  # it too, which git archive does not hold) and the APKs list the library
+  # of each of the four ABIs. Where App core did not pass, the job does not
+  # run, and App core's result fails All tests passed. The filter holds
+  # app/ and with it app/core/, the core's own API, which the app compiles
+  # against; the server's packages the core is built from are App core's
+  # filter alone (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
+    needs: [ changes, appcore ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' && needs.appcore.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1239,6 +1274,14 @@ jobs:
       - name: The version file
         run: packaging/app-version.sh check
 
+      # The core's .aar, as App core compared it: Gradle builds the app with
+      # the core where app/android/core/core.aar is, and without where it is
+      # not, which is another app.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-core
+          path: app/android/core
+
       # Go for Gradle, whose task makeUi runs the bundler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -1250,6 +1293,15 @@ jobs:
         working-directory: app/android
         run: ./gradlew --no-daemon --console=plain :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug :app:lintNightlyDebug
 
+      # unzip fails where the APK lists no such file: the build took the
+      # core, with the library of each ABI.
+      - name: The debug APK carries the core
+        run: |
+          apk=app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            unzip -l "$apk" "lib/${abi}/libgojni.so"
+          done
+
       - name: The release APK is the same, built at two paths
         run: |
           other="${RUNNER_TEMP}/elsewhere/massimo"
@@ -1258,6 +1310,10 @@ jobs:
           # as F-Droid's build makes it from a tag: the bundler's own files
           # are in the archive.
           git archive HEAD app internal/server/ui tools/uibundle third_party/preact | tar -x -C "$other"
+          # The core's .aar is no file of git: the copy takes the one the
+          # checkout has, so that both APKs are built from the same library.
+          mkdir -p "${other}/app/android/core"
+          cp app/android/core/core.aar "${other}/app/android/core/core.aar"
           apk=app/android/app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
           for d in "$GITHUB_WORKSPACE" "$other"; do
             (cd "${d}/app/android" && ./gradlew --no-daemon --no-build-cache --console=plain -q :app:assembleFossRelease)
@@ -1275,6 +1331,12 @@ jobs:
             echo "::error::the release APK does not hold assets/ui/connect-parts.js, the connect page's bundle"
             exit 1
           fi
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            if ! unzip -l "$apk" "lib/${abi}/libgojni.so"; then
+              echo "::error::the release APK does not hold lib/${abi}/libgojni.so, the core's library"
+              exit 1
+            fi
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -1359,10 +1421,17 @@ jobs:
   # where this job is, as the UI test jobs do. The limits below stay those
   # of the one job, until two weeks of the legs' times say how far they may
   # come down (tools/app-emulator/README.md, "In CI").
+  # The app the legs install carries the core (AP MobileApp, Block 7): each
+  # leg takes the .aar of App core (the artifact app-core, its needs) into
+  # app/android/core/ before run.sh, whose Gradle build finds it there, as
+  # Android app's does. It is the .aar the release is to carry, the four
+  # ABIs, of which the emulator's x86_64 runs; a second, x86-64 alone, would cost App core
+  # another bind that every job waits for, to save the legs seconds of
+  # packaging and install (GUIDELINES/project/CI.md, section 2).
   emulator:
     name: Android emulator (${{ matrix.leg }}/3)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
+    needs: [ changes, appcore ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' && needs.appcore.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1393,6 +1462,13 @@ jobs:
           check-latest: true
 
       - uses: ./.github/actions/ui-bundle
+
+      # The core's .aar, as App core compared it: run.sh's Gradle build
+      # takes the app with the core where app/android/core/core.aar is.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-core
+          path: app/android/core
 
       - name: KVM for the runner's user
         run: |

@@ -2493,8 +2493,10 @@ The `.aar` is made to be the same bytes from any path:
 which blanks Go's build information,
 because the module gomobile generates names the tree by its absolute path
 and the build information would carry that path into the library.
-CI builds the `.aar` twice at two paths and compares them
-(`GUIDELINES/project/CI.md`, section 2).
+CI builds the `.aar` twice at two paths and compares them,
+and hands the one it compared to the jobs that build the app,
+so that the app CI builds, lints, tests and runs on an emulator has the core,
+as the release is to have it (`GUIDELINES/project/CI.md`, section 2).
 The iOS XCFramework is not yet reproducible.
 Measured on a Mac, no path is in it,
 but gomobile writes the framework's `CFBundleVersion` as `0.0.<build time>`
