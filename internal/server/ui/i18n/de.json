@@ -264,7 +264,7 @@
   "err.login_integration_key": "mit dem Schlüssel einer Integration meldet man sich nicht an",
   "err.handover_refused": "nur die Sitzung einer Anmeldung lässt sich an die Heimadresse übernehmen",
   "err.handover_gone": "Die Übernahme funktioniert nicht mehr. Melde dich an.",
-  "err.handover_not_home": "Eine Sitzung wird nur aus dem Heimnetz übernommen, direkt zum Server und ohne Proxy dazwischen. Melde dich an.",
+  "err.handover_not_home": "Eine Sitzung wird nur aus dem Heimnetz übernommen, an einer der Heimadressen des Servers, direkt zum Server und ohne Proxy dazwischen. Melde dich an.",
   "err.login_no_store": "dieser Server führt keine Benutzer: mit seinem API-Schlüssel anmelden",
   "err.login_no_users": "dieser Server hat noch keine Benutzer: den ersten Eigentümer anlegen",
   "err.login_not_started": "die Anmeldung wurde nicht begonnen oder hat zu lange gedauert: erneut anmelden",
