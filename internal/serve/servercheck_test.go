@@ -78,11 +78,15 @@ func TestServerCheckFitsHandshake(t *testing.T) {
 const checkedPassword = "correct horse"
 
 // openChecked opens and runs a server with a store in dir and the TLS
-// settings o.
-func openChecked(t *testing.T, dir string, o TLS) (*Instance, func() error) {
+// settings o, and what with changes of its configuration.
+func openChecked(t *testing.T, dir string, o TLS, with ...func(*Config)) (*Instance, func() error) {
 	t.Helper()
-	inst, err := Open(t.Context(), Config{Listen: "127.0.0.1:0", DataDir: dir, TLS: o, Version: "massimo test", Proxies: []string{"off"},
-		RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog()})
+	cfg := Config{Listen: "127.0.0.1:0", DataDir: dir, TLS: o, Version: "massimo test", Proxies: []string{"off"},
+		RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog()}
+	for _, f := range with {
+		f(&cfg)
+	}
+	inst, err := Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

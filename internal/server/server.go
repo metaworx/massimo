@@ -445,6 +445,11 @@ type Options struct {
 	// files on this box (internal/serve, RestoreTLSPlace); nil restores
 	// none (serverrestore.go).
 	RestoreTLSPlace func() serverbackup.TLSPlace
+	// CheckBoxCert has the server's own certificate checked, and made
+	// again where the box's CA did not sign it, at once (internal/serve,
+	// certs.ByName.CheckBox): after a restore of TLS files that no restart
+	// follows (serverrestore.go); nil checks none.
+	CheckBoxCert func()
 	// ServerBackupNoCatchUp leaves a scheduled server backup missed while
 	// the server was down to the next daily time, instead of making it
 	// five minutes after the start (serve -backup-catch-up=false): for a
