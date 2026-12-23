@@ -80,10 +80,15 @@
 //            keep with its proof held (AP AppPages v2.2, Block 32, D48-A)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core (contract
-//            version 13; AP MobileApp v2.0, Block 7): {mode, lan, boot, running,
-//            starting, address, url, version, error, notifications, battery},
-//            what the test gives over these defaults: off, nothing on, not
-//            running, notifications and battery granted. core.status(),
+//            version 13; AP MobileApp v2.0, Block 7): {addon, needs_setup, mode,
+//            lan, boot, running, starting, address, url, version, error,
+//            notifications, battery}, what the test gives over these defaults:
+//            the add-on app "Massimo Server" fine (addon "ok"), set up, off,
+//            nothing on, not running, notifications and battery granted. Where
+//            addon is not "ok" the status is as the adapter gives it then: the
+//            mode off, every boolean false and every string empty, whatever
+//            the test holds beside it, and setMode, setLan, setBoot and setup
+//            reject with the code err_no_addon. core.status(),
 //            setMode(mode), setLan(on) and setBoot(on) answer the status as
 //            window.__fakeBridge.core holds it, which a test may set at any
 //            time, and send the event `core` with the new status only where
@@ -95,7 +100,10 @@
 //            is open, so the app is in front), and permanent leaves
 //            notifications and battery as they are, the user's answers to the
 //            phone's dialogs being the test's to set. setLan and setBoot take a
-//            boolean alone. coreFails {status, setMode, setLan, setBoot}: the message the
+//            boolean alone. core.install() (the add-on's download page) and
+//            core.setup() (Massimo Server's setup) resolve null, the status
+//            changing by an event of the test's alone. coreFails {status, setMode,
+//            setLan, setBoot, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -954,22 +962,34 @@
   if (cfg.push) window.massimo.push = {};
   if (cfg.core) {
     // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7), as docs/app.md says the adapter answers
-    const st = Object.assign({ mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
+    const st = Object.assign({ addon: "ok", needs_setup: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
     rec.core = st;
-    rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: copy(st) } }));
+    // the status as the adapter gives it: the state held, or, where the add-on is not fine, nothing on and nothing said but which way it is not
+    const view = () =>
+      st.addon === "ok"
+        ? copy(st)
+        : { addon: st.addon, needs_setup: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
+    rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: view() } }));
     const MODES = ["off", "foreground", "permanent"];
-    // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, or the test's failure), the state
-    // set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
+    const noAddon = () => refused("Massimo Server is not available on this phone.", "err_no_addon", {}, 20);
+    // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, no add-on, or the test's failure),
+    // the state set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
     const change = (name, bad, apply) => {
       const e = bad ? Object.assign(new Error("The page asked the app for something it does not know."), { code: "err_bad_call" }) : null;
       if (e) return new Promise((_, reject) => setTimeout(() => reject(e), 20));
+      if (st.addon !== "ok") return noAddon();
       const fail = (cfg.coreFails || {})[name];
       if (fail) return answerOf("error:" + fail, 20);
       apply();
-      if (!cfg.holdCore) return later(st, 20);
+      if (!cfg.holdCore) return later(view(), 20);
       return new Promise((resolve) => {
-        rec.answerCore = (status) => resolve(copy(status || st));
+        rec.answerCore = (status) => resolve(copy(status || view()));
       });
+    };
+    // one of the calls that opens something of the phone's and answers nothing
+    const opens = (name) => {
+      const fail = (cfg.coreFails || {})[name];
+      return fail ? answerOf("error:" + fail, 20) : later(null, 20);
     };
     window.massimo.core = {
       status() {
@@ -978,7 +998,7 @@
         if (fail) return answerOf("error:" + fail, 20);
         // the state as it is when the app is asked, answered a moment later; coreAnswered counts the answers, for a test that
         // waits for one that an event overtook
-        return later(copy(st), 20).then((v) => {
+        return later(view(), 20).then((v) => {
           rec.coreAnswered = (rec.coreAnswered || 0) + 1;
           return v;
         });
@@ -1005,6 +1025,14 @@
         return change("setBoot", typeof on !== "boolean", () => {
           st.boot = on;
         });
+      },
+      install() {
+        call("core.install");
+        return opens("install");
+      },
+      setup() {
+        call("core.setup");
+        return st.addon === "ok" ? opens("setup") : noAddon();
       },
     };
   }

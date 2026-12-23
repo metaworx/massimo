@@ -432,20 +432,36 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"** (version 13; AP MobileApp v2.0, Block 7),
-  a card where the app has the server (`core`: built in, on a phone that can run
-  it, "The server on the phone", "The build") and none without it:
+  a card where the bridge has `core` and none without it:
+  the server on the phone runs in an add-on app of its own, **Massimo Server**,
+  and `core` is there where that app is installed,
+  or where the app's flavour is not `play`
+  and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`:
+  - **the add-on**, where the status's `addon` is not `ok`:
+    the state line says which way it is not, naming Massimo Server,
+    and no mode, switch, hint or way to the server shows:
+    `absent`, that the server is an add-on app to install;
+    `untrusted`, that an app uses its name but is not signed as Massimo,
+    and is to be removed;
+    `update_addon`, that Massimo Server is older than the app needs;
+    `update_app`, that it is newer than the app, which is to be updated;
+    `unreachable`, that it does not answer.
+    **Get the add-on** (`core.install()`) stands beside the line
+    for `absent` and `update_addon`;
   - **the mode**, three radios, `off` ("Off, the app is a client only", the
     default), `foreground` ("While the app is open") and `permanent`
     ("Always, in the background"), whose choice calls `core.setMode`;
     `permanent` first asks in the shared floating box
-    (a notification stays, Android may ask for notifications and for the
-    app's exemption from battery saving, the Cube accepts one client while
-    the phone holds it) and calls `setMode("permanent")` only at its Yes:
-    Cancel, Escape and a click outside change nothing;
+    (Massimo Server keeps a notification, Android may ask to allow its
+    notifications and to leave it out of battery saving, the Cube accepts one
+    client while the phone holds it) and calls `setMode("permanent")` only at
+    its Yes: Cancel, Escape and a click outside change nothing;
+  - **Finish setting up** (`core.setup()`), with a line that Massimo Server is
+    not running in the background yet, under `permanent` where `needs_setup`;
   - **Start when the phone starts** (`boot`), under `permanent` alone, and,
-    under it, a plain hint for each of `notifications` and `battery` that the
-    status gives as `false` (none where the field is absent): the card has no
-    button for them, the adapter having asked already;
+    under it, a plain hint for each of `notifications` and `battery`, which are
+    Massimo Server's, that the status gives as `false`
+    (none where the field is absent): the card has no button for them;
   - **Other devices may connect** (`lan`), under `foreground` and
     `permanent`, whose text says that the server then asks for a first owner
     as a server on the LAN does, speaks TLS with this phone's own certificate
@@ -458,8 +474,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     every app on the phone can reach the server at `127.0.0.1`, that until it
     has an owner any of them can claim it, and that after that its sign-in
     alone protects it (the loopback is the phone's, "The server on the phone",
-    Limits), and what a lost phone loses and what keeps a copy of the server
-    away from the phone, in words, with no link (the app has no user manual
+    Limits), and what a lost phone, or Massimo Server removed from it, loses
+    and what keeps a copy of the server away from the phone,
+    in words, with no link (the app has no user manual
     in it): a backup target, set up in the server's own pages (Maintenance →
     Server backups), since the app cannot save a backup file yet, and that the
     server's users and their sign-ins are not restored from such a backup on
@@ -832,10 +849,10 @@ the page sees only what follows.
   The probe result's `app_min` and `features` came within version 12 with no
   new number (AP AppPages v1.4, Block 22).
   Version 13 (AP MobileApp v2.0, Block 7) adds on the connect page the server on
-  the phone: `core.status()`, `core.setMode(mode)`, `core.setLan(on)` and
-  `core.setBoot(on)`, which replace the `core.start()` and `core.stop()` this
-  table named and no adapter had, the status's fields and the event `core`
-  ("The server on the phone's status").
+  the phone: `core.status()`, `core.setMode(mode)`, `core.setLan(on)`,
+  `core.setBoot(on)`, `core.install()` and `core.setup()`, which replace the
+  `core.start()` and `core.stop()` this table named and no adapter had, the
+  status's fields and the event `core` ("The server on the phone's status").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -901,10 +918,12 @@ the page sees only what follows.
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended`, `held`, the server's CA, pinned or learned, and the redirect targets trusted, as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: the new node is trusted anew, and a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
-| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below; the `core` object is absent where the core is not built in or the phone cannot run it ("The server on the phone", "The build"), and the page then shows no card; the page reads it at its start and each time it is shown again, and follows the event `core` between |
-| `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`. `permanent` also asks the phone for what it needs (the notification permission, the exemption from battery saving) and resolves once the adapter has asked, not once the user has answered; the answers show in `notifications` and `battery` of the status and in the event `core` |
-| `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs |
-| `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone |
+| `core.status()` | the server on the phone's status | version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below. The server runs in the add-on app Massimo Server: the `core` object is there, on the connect page alone, where that app is installed, or where the app's flavour is not `play` and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`; else it is absent and the page shows no card. The page reads the status at its start and each time it is shown again, and follows the event `core` between |
+| `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`, and where `addon` is not `ok` every `setMode` rejects with `err_no_addon`. `permanent` also opens Massimo Server's setup, as `core.setup()` does, and resolves once it is opened, not once the user has answered; the answers show in `needs_setup`, `notifications` and `battery` of the status and in the event `core` |
+| `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs; rejects with `err_no_addon` where `addon` is not `ok` |
+| `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone; rejects with `err_no_addon` where `addon` is not `ok` |
+| `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
+| `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
 **A server** is an object:
@@ -968,14 +987,19 @@ and the event `core`'s `status`:
 
 | Field | |
 |---|---|
-| `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; the adapter's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
+| `addon` | how the add-on app Massimo Server stands: `ok`; `absent` (not installed); `untrusted` (an app of its id is not signed as the app is, so the app never binds it); `update_addon` (it speaks an older protocol than the app); `update_app` (a newer one); `unreachable` (it did not answer the binding within 5 s) |
+| `needs_setup` | `true` where `mode` is `permanent` and the add-on's service is not on |
+| `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; Massimo Server's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
 | `running` | the core is up |
 | `starting` | `true` while a start is under way, or has been asked and has not answered |
 | `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
 | `error` | where the core stopped by itself or a start failed, in the app's own words and the phone's language, never the core's flag-naming text; `""` otherwise |
-| `notifications` | the notification permission is granted (always `true` below Android 13) |
-| `battery` | the app is exempt from battery optimisation |
+| `notifications` | Massimo Server's notification permission is granted (always `true` below Android 13) |
+| `battery` | Massimo Server is exempt from battery optimisation |
 
+Where `addon` is not `ok` the other fields say nothing of a server:
+`mode` `off`, every boolean `false` and every string `""`,
+and the page draws none of them.
 The status has no `ca_fingerprint` and no `link`: another phone adds this
 server by its link, which comes from the server's own page (`appLink`),
 or by the search or an address, as it adds any server ("The server on the phone",
@@ -1097,7 +1121,7 @@ on the page the event is for, `detail.type` naming it:
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
 | `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
 | `link` | | an intent brought a link (version 12); the page takes it with `takeLink` |
-| `core` | `status`, as `core.status()` | version 13: any field of the server on the phone's status changed: the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it; the adapter sends it for every change, the page reading the status again as well when it is shown again, since the core of the mode "while the app is open" stops and starts as the app leaves and returns |
+| `core` | `status`, as `core.status()` | version 13: any field of the server on the phone's status changed: Massimo Server was installed, removed or updated or stopped answering (`addon`), its service started or stopped (`needs_setup`), the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it; the adapter sends it for every change, the page reading the status again as well when it is shown again, since the core of the mode "while the app is open" stops and starts as the app leaves and returns |
 | `notification` | | Block 11 |
 
 An unknown `type` is ignored by the page.

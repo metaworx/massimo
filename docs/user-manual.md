@@ -235,30 +235,53 @@ It sets the list, and every server's page whose own appearance
 
 ### The server on the phone
 
-In an app that has it built in, the phone can be a Massimo server itself:
+The phone can be a Massimo server itself:
 it talks to the Cube directly, with no box in between.
-It is optional, and off at first: the app is then a client of the servers
-in its list, as it always was.
-A phone whose app runs as 32-bit and whose Android is older than 11
-has no server on the phone and shows no card:
-Android's rules for apps would end the app there
-(read from Android's policy files, not tried on a phone).
-The card **Run the server on this phone**, under the list, chooses how it runs:
+That takes two apps:
+
+- **Massimo**, the app with the list of servers.
+  It shows the pages of every server, the phone's own too,
+  and is where you choose how that server runs.
+  It never talks to a Cube itself.
+- **Massimo Server**, an add-on to it, which runs the server on the phone,
+  keeps its data and asks Android for what the server needs.
+  Its one screen says whether the server runs,
+  switches it off while it does, and opens Massimo.
+
+The add-on is optional:
+without it the app is a client of the servers in its list, as it always was.
+It is built for 64-bit ARM phones alone,
+and the app from Google Play does not offer it.
+Massimo shows the card **Run the server on this phone**, under the list,
+where Massimo Server is installed or the phone can have it.
+While it is not installed, **Get the add-on** on the card opens the page
+to download it from.
+Install Massimo and Massimo Server from the same place
+and update them together: the app talks only to an add-on signed as it is.
+The card says so where the add-on is older or newer than the app,
+where it does not answer,
+and where another app uses its name without being signed as Massimo,
+which you should remove.
+
+With the add-on in place the card chooses how the server runs:
 
 - **Off, the app is a client only** (the default):
-  nothing runs, no notification shows, and the app asks for nothing.
+  nothing runs, no notification shows, and nothing is asked of you.
 - **While the app is open**:
-  the server runs while the app is in front.
+  the server runs while Massimo is in front.
   It stops when you leave the app or the screen goes off,
   so that the Cube is free again.
-  Nothing stays on the phone: no notification, no service.
+  No notification shows, and no server keeps running.
 - **Always, in the background**:
   the server runs all the time, in the background,
   with a notification that stays.
-  The card asks you first, and Android may then ask you to allow notifications
-  and to leave the app out of battery saving.
+  The card asks you first; then Massimo Server opens,
+  and Android may ask you to allow its notifications
+  and to leave it out of battery saving.
   If you say no, the card says what is missing: without them Android may stop
   the server in the background, or not show its notification.
+  Where the server is not running in the background yet,
+  **Finish setting up** opens Massimo Server again.
   **Start when the phone starts** starts it with the phone.
 
 The card says whether the server runs, starting or stopped, and why where it stopped.
@@ -287,9 +310,9 @@ What to know:
 - **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
   so the app keeps no login for it:
   you sign in with your password, and the notices of plain HTTP apply.
-- **A lost phone loses the server.**
-  Its data stays on the phone, and Android's backup leaves it out:
-  the server, its users and its key are gone with the phone.
+- **A lost phone loses the server**, and so does removing Massimo Server.
+  Its data stays on the phone, in that app, and Android's backup leaves it out:
+  the server, its users and its key are gone with it.
   The app cannot save a backup file yet, so a backup works only through
   a backup target, which you set up in the server's own pages:
   open this phone's server, sign in as its owner,
@@ -311,7 +334,8 @@ What to know:
   paste the key instead of reading it from a file,
   and use **Always** for what needs a file.
 - A phone may stop a server that runs in the background to save battery:
-  the app asks to be left out of it for **Always**, and the card says where it was not.
+  Massimo Server asks to be left out of it for **Always**,
+  and the card says where it was not.
   With the screen off for a long time, whether the Cube's connection holds
   is not yet checked on a phone: it relies on that exemption.
   A connection lost with the screen off is a known open point of this version.
