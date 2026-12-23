@@ -1098,7 +1098,11 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err := noWayIn(u); err != nil {
 		return err
 	}
-	tok, secret, err := st.AddToken(r.Context(), u.ID, store.TokenAPI, req.Label, time.Time{})
+	p := principalOf(r)
+	tok, secret, err := st.AddKeyAs(r.Context(), p.token, u.ID, req.Label)
+	if errors.Is(err, store.ErrNoToken) {
+		return bearerEnded()
+	}
 	if err != nil {
 		return userFail(err)
 	}

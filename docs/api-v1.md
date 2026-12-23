@@ -986,7 +986,10 @@ found by the hash of the file's token, not by its label (AP MobileApp v1.4,
 D86-A).
 `POST` with `{"label": "Loxone"}` creates an API key, which never expires,
 and answers `201` with the key once;
-an integration's user gets none (`403`, "Acting for an integration's users"):
+an integration's user gets none (`403`, "Acting for an integration's users").
+The request's own session or key is checked again as the key is written:
+one that ended since the request was let in makes none, `401`,
+as the same request would be answered now:
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -1148,6 +1151,8 @@ An integration is registered by the owner, without a key typed anywhere:
    was registered before, with its users, links and maximum,
    as after a key lost or revoked,
    and gives it the request's installation id as an acceptance does (below).
+   An approval whose session or key ended before it was written approves nothing,
+   `401`.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,

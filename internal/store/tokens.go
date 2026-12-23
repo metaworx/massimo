@@ -107,6 +107,64 @@ func (s *Store) addToken(ctx context.Context, userID int64, kind, label string, 
 	return t, secret, err
 }
 
+// AddKeyAs creates an API key of the user userID, as AddToken does, for
+// a request let in with the token bearer (the zero Token for none, a
+// server that asks for no key). The bearer is checked in the transaction that inserts the
+// key, so that a request let in before its token ended, and writing after
+// it, makes none: ErrNoToken.
+func (s *Store) AddKeyAs(ctx context.Context, bearer Token, userID int64, label string) (Token, string, error) {
+	if err := s.writable(); err != nil {
+		return Token{}, "", err
+	}
+	secret, err := NewSecret()
+	if err != nil {
+		return Token{}, "", err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("store: key of user %d: %w", userID, err)
+	}
+	defer tx.Rollback()
+	if err := s.bearerLives(ctx, tx, bearer); err != nil {
+		return Token{}, "", err
+	}
+	if err := noWayIn(ctx, tx, "id = ?", userID); err != nil {
+		return Token{}, "", err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), userID, TokenAPI, HashToken(secret), label, s.nowText(), s.nodeID)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("store: add token: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Token{}, "", fmt.Errorf("store: key of user %d: %w", userID, err)
+	}
+	id, _ := res.LastInsertId()
+	t, _, err := s.Token(ctx, id)
+	return t, secret, err
+}
+
+// bearerLives is ErrNoToken where the token bearer, which a request was
+// let in with, is no longer live in tx: revoked, past its end, its user
+// removed, or a session made from a key that was revoked. The zero Token
+// is a request without a token, and passes.
+func (s *Store) bearerLives(ctx context.Context, tx queryer, bearer Token) error {
+	if bearer.ID == 0 {
+		return nil
+	}
+	var live bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tokens t JOIN users u ON u.id = t.user_id LEFT JOIN tokens p ON p.id = t.parent_id
+		WHERE t.id = ? AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.deleted_at IS NULL AND `+liveKey+`)`,
+		bearer.ID, formatTime(s.now())).Scan(&live)
+	if err != nil {
+		return fmt.Errorf("store: token %d: %w", bearer.ID, err)
+	}
+	if !live {
+		return fmt.Errorf("%w: %d has ended", ErrNoToken, bearer.ID)
+	}
+	return nil
+}
+
 // AddPasswordSession makes the session of a password sign-in of the user
 // userID, with a label and an end, while its password is still the one of
 // state: compared in the inserting transaction, so that no session is made
