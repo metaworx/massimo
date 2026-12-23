@@ -174,6 +174,33 @@ func TestHeldBodyOfAnOpenServerThatNoLongerIs(t *testing.T) {
 	}
 }
 
+// A caller demoted, while its body is on the way, to a role that still
+// holds the route's capability is judged by the new one: the handler has
+// the caller of the second admission.
+func TestHeldBodyOfACallerDemotedWithinTheRoute(t *testing.T) {
+	t.Parallel()
+	g := newBearerRig(t)
+	role := store.Role{Key: "admin", Name: "Admin", Capabilities: []string{"read", "users"}}
+	if _, err := g.st.AddRole(t.Context(), role, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.st.AddUser(t.Context(), store.User{Name: "owner2", Role: store.RoleOwner}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	_, secret := g.token(t, store.TokenSession)
+	status, body := sendLate(t, g.ts, "POST", "/api/v1/users", secret, thiefOwner, func() {
+		if _, err := g.st.UpdateUser(t.Context(), "anna", func(u *store.User) error { u.Role = role.Key; return nil }, 0); err != nil {
+			t.Error(err)
+		}
+	})
+	if status != 403 {
+		t.Errorf("a new owner: %d %s", status, body)
+	}
+	if _, ok, err := g.st.User(t.Context(), "mallory"); err != nil || ok {
+		t.Errorf("mallory made: %v %v", ok, err)
+	}
+}
+
 // A server without a store asks again too: the one token changed while the
 // body was on the way, the request sends nothing to the Cube.
 func TestHeldBodyOfAChangedToken(t *testing.T) {
