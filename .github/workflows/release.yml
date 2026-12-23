@@ -29,14 +29,16 @@ name: Release
 # inside (packaging/wait-for-job.sh), so that one approval lets the
 # three of them run (D57-A, 2026-11-11). `sign` and `rolling` sign
 # SHA256SUMS too, as SHA256SUMS.sig. The Android app (AP MobileApp,
-# Block 4): `app-sign` signs a release's APK and AAB, which build.yml
-# built unsigned, with the app's keys through the signing environment,
-# and `app-publish` waits for both signing jobs, adds the app to the
-# release and its lines to SHA256SUMS, which it signs again with the
+# Block 4) and its add-on Massimo Server (Block 7, D204-J), which build.yml
+# builds apart so that the loss of one costs not the other: `app-sign`
+# signs a release's APK and AAB, and the add-on's APK with the app's
+# signing key, which build.yml built unsigned, through the signing
+# environment, and `app-publish` waits for both signing jobs, adds them to
+# the release and their lines to SHA256SUMS, which it signs again with the
 # release key; both start beside `sign` under its approval. `rolling`
-# signs the APK of the devel or the nightly build, the nightly app's,
-# itself, before it publishes; `attest`, without a key, attests what these
-# signed. The F-Droid repository (AP
+# signs the APK of the devel or the nightly build, the nightly app's, and
+# that build's add-on itself, before it publishes; `attest`, without a key,
+# attests what these signed. The F-Droid repository (AP
 # MobileApp, Block 23): `fdroid-index`, with no key and no environment,
 # makes it from the releases once `app-publish` has added the app
 # (packaging/fdroid/publish.sh, with fdroidserver), and `fdroid-sign`
@@ -238,13 +240,17 @@ jobs:
 
   # The Android app of a release (AP MobileApp, Block 4, D14-A, D16-A):
   # build.yml's unsigned APK signed with the app signing key, its AAB with
-  # Google Play's upload key, each checked against its certificate in
+  # Google Play's upload key, and the add-on's APK (Massimo Server, Block 7)
+  # with the app signing key too, as the app and its add-on must be signed
+  # alike, each checked against its certificate in
   # app/android/signing/ (packaging/app-sign.sh), and handed to Publish
   # the Android app as the artifact app-signed; nothing is published here.
   # It starts beside sign, in the signing environment, so that the one
   # approval lets it run. Without a key's two secrets or its certificate,
   # or without the build's files, it warns and signs nothing, and the
-  # release carries no app (no AAB without the upload key alone).
+  # release carries no app (no AAB without the upload key alone), or no
+  # add-on; the two are signed apart, so that a missing one leaves the
+  # other, and a failed signing of the add-on the app.
   app-sign:
     name: Sign the Android app
     if: inputs.kind == 'release'
@@ -265,6 +271,13 @@ jobs:
         with:
           name: release-app
           path: app-dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: addon
+        continue-on-error: true
+        with:
+          name: release-addon
+          path: addon-dist
 
       - name: Sign the APK and the AAB
         id: sign
@@ -303,23 +316,55 @@ jobs:
         if: steps.sign.outputs.signed != 'true'
         run: echo "::warning::the release carries no Android app; the steps above say why (build.yml's Android app, MASSIMO_APP_KEYSTORE and its password in signing, app/android/signing/app-cert.pem)."
 
+      # The add-on with the app signing key and certificate. Its failure
+      # fails nothing (continue-on-error), so that the app is published all
+      # the same, and the step after says that the release carries none.
+      - name: Sign the add-on
+        id: addon-sign
+        if: steps.addon.outcome == 'success' && env.HAS_APP_KEY == 'true'
+        continue-on-error: true
+        env:
+          APP_KEYSTORE: ${{ secrets.MASSIMO_APP_KEYSTORE }}
+          APP_KEYSTORE_PASSWORD: ${{ secrets.MASSIMO_APP_KEYSTORE_PASSWORD }}
+        run: |
+          cert=app/android/signing/app-cert.pem
+          if [ ! -f "$cert" ]; then
+            echo "::warning::${cert} is not committed: the app signing key's signer cannot be checked, and the release carries no add-on."
+            exit 0
+          fi
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf "${keys:?}"' EXIT
+          mkdir -p app-signed
+          printf '%s' "$APP_KEYSTORE" | base64 -d > "${keys}/app.p12"
+          APP_KS_PASS="$APP_KEYSTORE_PASSWORD" packaging/app-sign.sh apk addon-dist/massimo-server-android-unsigned.apk \
+            app-signed/massimo-server-android.apk "${keys}/app.p12" massimo "$cert"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: No add-on
+        if: steps.addon-sign.outputs.signed != 'true'
+        run: echo "::warning::the release carries no Massimo Server add-on; the steps above say why (build.yml's Android add-on, MASSIMO_APP_KEYSTORE and its password in signing, app/android/signing/app-cert.pem)."
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.sign.outputs.signed == 'true'
+        if: steps.sign.outputs.signed == 'true' || steps.addon-sign.outputs.signed == 'true'
         with:
           name: app-signed
           path: app-signed/
           if-no-files-found: error
           retention-days: 1
 
-  # D15-D and D20-A: the signed app onto the release, its lines added to
-  # SHA256SUMS, which is signed again with the release key. It runs only
-  # sha256sum, openssl and gh, starts beside sign under the one approval,
-  # and waits for sign and for Sign the Android app; the SHA256SUMS sign
-  # published must verify against the compiled-in key before it is
-  # extended, and a re-run replaces the app's lines. The app files first,
-  # then the sums and their signature; a check by hand in the second
-  # between them fails and passes on the next try. The new SHA256SUMS and
-  # the app go to Attest the signed files as the artifact signed.
+  # D15-D and D20-A: the signed app, and the add-on, onto the release, their
+  # lines added to SHA256SUMS, which is signed again with the release key.
+  # It runs only sha256sum, openssl and gh, starts beside sign under the one
+  # approval, and waits for sign and for Sign the Android app; the
+  # SHA256SUMS sign published must verify against the compiled-in key before
+  # it is extended, and a re-run replaces the lines of the files it uploads
+  # and leaves the others, those of a file it did not sign this time among
+  # them, whose asset stays on the release. The files first, then the sums
+  # and their signature; a check by hand in the second between them fails
+  # and passes on the next try. The new SHA256SUMS and the files go to
+  # Attest the signed files as the artifact signed.
   # actions: the wait reads this run's jobs.
   app-publish:
     name: Publish the Android app
@@ -367,8 +412,22 @@ jobs:
           base64 -d "${work}/SHA256SUMS.sig" > "${work}/sig.bin"
           openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "${work}/SHA256SUMS" -sigfile "${work}/sig.bin"
           cd signed
-          app=(massimo-android*)
-          grep -vE '^[0-9a-f]{64} [ *]massimo-android[a-z-]*\.(apk|aab)$' "${work}/SHA256SUMS" > SHA256SUMS
+          # The app's files and the add-on's, whichever of the two were
+          # signed: massimo-android* and massimo-server-android*, a glob
+          # that matches nothing left out. Each one's line goes before it is
+          # added, by its whole name, so that a re-run neither doubles a
+          # line nor loses that of a file it does not upload.
+          shopt -s nullglob
+          app=(massimo-android* massimo-server-android*)
+          shopt -u nullglob
+          if [ "${#app[@]}" -eq 0 ]; then
+            echo "::error::the artifact app-signed holds no app and no add-on"
+            exit 1
+          fi
+          cp "${work}/SHA256SUMS" SHA256SUMS
+          for f in "${app[@]}"; do
+            sed -i "/^[0-9a-f]\{64\} [ *]${f//./\\.}\$/d" SHA256SUMS
+          done
           sha256sum "${app[@]}" >> SHA256SUMS
           printf '%s\n' "$MASSIMO_RELEASE_KEY" > "${work}/key"
           openssl pkeyutl -sign -inkey "${work}/key" -rawin -in SHA256SUMS | base64 -w0 > SHA256SUMS.sig
@@ -387,14 +446,16 @@ jobs:
           name: signed
           path: |
             signed/massimo-android*
+            signed/massimo-server-android*
             signed/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
 
   # GitHub's build provenance of the files signed in this run (D15-D): a
-  # release's APK and AAB with the SHA256SUMS that names them, or the
-  # rolling app's APK with its build's; build.yml attested everything else. No
-  # key here, and nothing but the attestation action runs.
+  # release's APK and AAB and the add-on's APK with the SHA256SUMS that names
+  # them, or the rolling app's APK and add-on with their build's; build.yml
+  # attested everything else. No key here, and nothing but the attestation
+  # action runs.
   attest:
     name: Attest the signed files
     needs: [ app-publish, rolling ]
@@ -492,7 +553,10 @@ jobs:
       # they are signed and published. Both builds of one commit make the
       # same version. Without the key's two secrets, its certificate or the
       # build's file, or where the signing fails, the build goes out
-      # without it, and the step after says so.
+      # without it, and the step after says so. The build's add-on, Massimo
+      # Server (Block 7), is signed the same way, with the same key, as
+      # massimo-server-android-<flavour>.apk, and apart from the app: one that
+      # is missing or fails leaves the other.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         id: app
         if: inputs.kind == 'nightly' || inputs.kind == 'devel'
@@ -531,6 +595,43 @@ jobs:
       - name: No rolling app
         if: (inputs.kind == 'nightly' || inputs.kind == 'devel') && steps.app-sign.outputs.signed != 'true'
         run: echo "::warning::the ${FLAVOUR} build carries no Android app; the steps above say why (build.yml's Android app, MASSIMO_APP_ROLLING_KEYSTORE and its password in signing-rolling, app/android/signing/rolling-cert.pem)."
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: addon
+        if: inputs.kind == 'nightly' || inputs.kind == 'devel'
+        continue-on-error: true
+        with:
+          name: release-addon
+          path: addon-dist
+
+      - name: Sign the rolling add-on
+        id: addon-sign
+        if: (inputs.kind == 'nightly' || inputs.kind == 'devel') && steps.addon.outcome == 'success' && env.HAS_APP_KEY == 'true'
+        continue-on-error: true
+        env:
+          APP_KEYSTORE: ${{ secrets.MASSIMO_APP_ROLLING_KEYSTORE }}
+          APP_KEYSTORE_PASSWORD: ${{ secrets.MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD }}
+        run: |
+          cert=app/android/signing/rolling-cert.pem
+          if [ ! -f "$cert" ]; then
+            echo "::warning::${cert} is not committed: the rolling app key's signer cannot be checked."
+            exit 0
+          fi
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf "${keys:?}"' EXIT
+          printf '%s' "$APP_KEYSTORE" | base64 -d > "${keys}/rolling.p12"
+          apk="massimo-server-android-${FLAVOUR}.apk"
+          APP_KS_PASS="$APP_KEYSTORE_PASSWORD" packaging/app-sign.sh apk "addon-dist/massimo-server-android-${FLAVOUR}-unsigned.apk" \
+            "${keys}/${apk}" "${keys}/rolling.p12" rolling "$cert"
+          mv "${keys}/${apk}" dist/
+          (cd dist && sha256sum "$apk" >> SHA256SUMS)
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: No rolling add-on
+        if: (inputs.kind == 'nightly' || inputs.kind == 'devel') && steps.addon-sign.outputs.signed != 'true'
+        run: echo "::warning::the ${FLAVOUR} build carries no Massimo Server add-on; the steps above say why (build.yml's Android add-on, MASSIMO_APP_ROLLING_KEYSTORE and its password in signing-rolling, app/android/signing/rolling-cert.pem)."
 
       # The manifest, which boxes install from, and SHA256SUMS, which
       # people check a download with (AP MobileApp, D15-D).
@@ -649,14 +750,15 @@ jobs:
           echo "${RELEASE} moved from ${cur} to ${SHA}"
           echo "published=true" >> "$GITHUB_OUTPUT"
 
-      # The rolling app's APK and the SHA256SUMS that names it, for Attest
-      # the signed files; only where this run published them.
+      # The rolling app's APK and add-on and the SHA256SUMS that names them,
+      # for Attest the signed files; only where this run published them.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.app-sign.outputs.signed == 'true' && steps.publish.outputs.published == 'true'
+        if: (steps.app-sign.outputs.signed == 'true' || steps.addon-sign.outputs.signed == 'true') && steps.publish.outputs.published == 'true'
         with:
           name: signed
           path: |
             dist/massimo-android-${{ inputs.flavour }}.apk
+            dist/massimo-server-android-${{ inputs.flavour }}.apk
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 1

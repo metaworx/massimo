@@ -160,7 +160,10 @@ jobs:
   # where tested is true, as Backup targets is, but it runs where Android
   # app and Android emulator do (app, not app_done), which take its .aar:
   # its condition holds theirs, so that no run of theirs lacks it
-  # (TestCICoreJobWiring). target, for Backup
+  # (TestCICoreJobWiring). Android app also runs where core is true, on a
+  # pull request or a push of code not yet tested, for the add-on Massimo
+  # Server, which carries the core (Block 7): a change to the core's sources
+  # rebuilds and tests it, and nothing of the app. target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
@@ -459,6 +462,11 @@ jobs:
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.
             grep -qE '^(internal/serverbackup/|tools/target-test/|go\.(mod|sum)$|\.github/workflows/ci\.yml$)' <<<"$changed" || target=false
+          fi
+          # The add-on carries the core, so that the core's sources alone run
+          # Android app for it (its condition).
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$suite" = true ] && [ "$code" = true ] && [ "$tested" != true ] && [ "$core" = true ] && [ "$app" != true ]; then
+            say "a source of the core changed: Android app builds and tests the add-on Massimo Server, which carries it, and nothing of the app."
           fi
           if [ "$macos_missed" = true ] && [ "$macos" = true ]; then
             say "macOS LaunchDaemon did not run for this code before: it runs now."
@@ -1111,14 +1119,14 @@ jobs:
   # with the image: it prints the NDK's version and the .aar's SHA-256, and
   # on a difference it keeps both files as the artifact app-core-repro. No
   # Gradle, no emulator and no cache of Gradle's or Go's.
-  # The app carries the .aar (AP MobileApp, Block 7), so the checkout's is
-  # the artifact app-core, which Android app and each leg of Android
-  # emulator take into app/android/core/ before Gradle: the app they build,
-  # lint, test and install has the core, with the library that was
-  # compared, as the release is to have it (build.yml binds it once the
-  # packaging of the APK is decided). A short retention: the artifact is
-  # the run's own, and a re-run of failed jobs a day or two later still
-  # finds it.
+  # The add-on, Massimo Server, carries the .aar (AP MobileApp, Block 7,
+  # D204-J), so the checkout's is the artifact app-core, which Android app
+  # and each leg of Android emulator take into app/android/core/ before
+  # Gradle: what they build, lint, test and install has the core, with the
+  # library that was compared. A release binds its own, for arm64 alone
+  # (build.yml's Android add-on). A short retention: the artifact is the
+  # run's own, and a re-run of failed jobs a day or two later still finds
+  # it.
   # It runs where Vet and test does, not for code that passed before
   # (tested=true), the Tested record having no room for a word of its own,
   # and where What to test answered core=true; and it runs where Android
@@ -1211,6 +1219,14 @@ jobs:
   # (packaging/app-sign.sh), so that the release's signing path is proven
   # before a tag needs it. The image's JDK 17 and Android SDK, Gradle
   # through the committed wrapper, its downloads from the job's cache.
+  # The add-on, app/android/server (AP MobileApp v2.0, Block 7, D204-J), is
+  # the other APK, which carries the core: the job builds its debug APK, runs
+  # its unit tests and lint, lists the core's library of each ABI in it and
+  # none in the app's (packaging/app-libs.sh), builds its release APK at the
+  # same two paths as the app's, in the same run of Gradle, and compares it,
+  # and signs it in the rehearsal, the foss and the nightly one. The .aar of
+  # App core holds four ABIs, where a release's holds arm64 alone
+  # (build.yml), so the ABIs checked here are four.
   # The app carries the connect page's bundle, which git does not keep:
   # Gradle makes it itself (the task makeUi, which runs the bundler as
   # make ui does; AP Dropdowns, Block 6), so the job sets up Go and
@@ -1220,25 +1236,29 @@ jobs:
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
   # that found it not needed for the same code (app=unneeded).
-  # The app carries the core (AP MobileApp, Block 7), and so the job builds
-  # with it: it does not bind it, App core does, and hands over the .aar it
-  # compared at two paths (the artifact app-core, its needs); the job takes
-  # it into app/android/core/, where Gradle looks, before its first build,
-  # so that the debug build, its unit tests and lint see the app with the
-  # core, as the release is to have it,
-  # the release APK is built at two paths from the same .aar (the copy gets
-  # it too, which git archive does not hold) and the APKs list the library
-  # of each of the four ABIs. Where App core did not pass, the job does not
-  # run, and App core's result fails All tests passed. The filter holds
-  # app/ and with it app/core/, the core's own API, which the app compiles
-  # against; the server's packages the core is built from are App core's
-  # filter alone (GUIDELINES/project/CI.md, section 2).
+  # The add-on carries the core (AP MobileApp, Block 7), and so the job
+  # builds with it: it does not bind it, App core does, and hands over the
+  # .aar it compared at two paths (the artifact app-core, its needs); the job
+  # takes it into app/android/core/, where Gradle looks, before its first
+  # build, so that the debug build, its unit tests and lint see the add-on
+  # with the core, as the release is to have it, and the release APK is built
+  # at two paths from the same .aar (the copy gets it too, which git archive
+  # does not hold). Where App core did not pass, the job does not run, and
+  # App core's result fails All tests passed.
+  # It also runs where App core's own answer says that the core's sources
+  # changed (core, not for code that passed before, and not on a manual run,
+  # whose words alone decide), the steps of the app left out (APP): a change
+  # to the server's packages rebuilds and tests the add-on, and no APK of the
+  # app (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
     needs: [ changes, appcore ]
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' && needs.appcore.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && ((needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true') || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true')) && needs.appcore.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Whether the app's own steps run; the add-on's run in any case.
+      APP: ${{ needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1290,19 +1310,25 @@ jobs:
           cache: false
 
       - name: Debug build, unit tests and lint
+        if: env.APP == 'true'
         working-directory: app/android
         run: ./gradlew --no-daemon --console=plain :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug :app:lintNightlyDebug
 
-      # unzip fails where the APK lists no such file: the build took the
-      # core, with the library of each ABI.
-      - name: The debug APK carries the core
-        run: |
-          apk=app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            unzip -l "$apk" "lib/${abi}/libgojni.so"
-          done
+      - name: The add-on's debug build, unit tests and lint
+        working-directory: app/android
+        run: ./gradlew --no-daemon --console=plain :server:assembleFossDebug :server:testFossDebugUnitTest :server:lintFossDebug :server:lintNightlyDebug
 
-      - name: The release APK is the same, built at two paths
+      # The add-on took the core, with the library of each ABI, and the app
+      # holds none.
+      - name: The add-on carries the core, and the app none
+        run: |
+          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 app/android/server/build/outputs/apk/foss/debug/server-foss-debug.apk
+          if [ "$APP" = true ]; then
+            packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+          fi
+
+      - name: The release APKs are the same, built at two paths
+        if: env.APP == 'true'
         run: |
           other="${RUNNER_TEMP}/elsewhere/massimo"
           mkdir -p "$other"
@@ -1311,19 +1337,27 @@ jobs:
           # are in the archive.
           git archive HEAD app internal/server/ui tools/uibundle third_party/preact | tar -x -C "$other"
           # The core's .aar is no file of git: the copy takes the one the
-          # checkout has, so that both APKs are built from the same library.
+          # checkout has, so that both add-ons are built from the same library.
           mkdir -p "${other}/app/android/core"
           cp app/android/core/core.aar "${other}/app/android/core/core.aar"
           apk=app/android/app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+          addon=app/android/server/build/outputs/apk/foss/release/server-foss-release-unsigned.apk
           for d in "$GITHUB_WORKSPACE" "$other"; do
-            (cd "${d}/app/android" && ./gradlew --no-daemon --no-build-cache --console=plain -q :app:assembleFossRelease)
+            (cd "${d}/app/android" && ./gradlew --no-daemon --no-build-cache --console=plain -q :app:assembleFossRelease :server:assembleFossRelease)
           done
-          sha256sum "$apk" "${other}/${apk}"
-          if ! cmp -s "$apk" "${other}/${apk}"; then
-            mkdir -p app-repro
-            cp "$apk" app-repro/here.apk
-            cp "${other}/${apk}" app-repro/elsewhere.apk
-            echo "::error::the release APK differs between two paths, so F-Droid's build of a tag would not match ours (artifact app-repro)"
+          differs=false
+          for f in "$apk" "$addon"; do
+            sha256sum "$f" "${other}/${f}"
+            if ! cmp -s "$f" "${other}/${f}"; then
+              differs=true
+              n="$(basename "$f" .apk)"
+              mkdir -p app-repro
+              cp "$f" "app-repro/${n}-here.apk"
+              cp "${other}/${f}" "app-repro/${n}-elsewhere.apk"
+            fi
+          done
+          if [ "$differs" = true ]; then
+            echo "::error::a release APK differs between two paths, so F-Droid's build of a tag would not match ours (artifact app-repro)"
             exit 1
           fi
           # unzip fails where the APK lists no such file.
@@ -1331,12 +1365,8 @@ jobs:
             echo "::error::the release APK does not hold assets/ui/connect-parts.js, the connect page's bundle"
             exit 1
           fi
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-            if ! unzip -l "$apk" "lib/${abi}/libgojni.so"; then
-              echo "::error::the release APK does not hold lib/${abi}/libgojni.so, the core's library"
-              exit 1
-            fi
-          done
+          packaging/app-libs.sh none "$apk"
+          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 "$addon"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -1345,12 +1375,19 @@ jobs:
           path: app-repro/
           if-no-files-found: ignore
 
-      - name: The AAB and the nightly APK, the three signed with a key made for the run
+      - name: The AAB, the nightly APK and the add-on's, signed with a key made for the run
+        if: env.APP == 'true'
         run: |
-          (cd app/android && ./gradlew --no-daemon --console=plain -q :app:bundlePlayRelease :app:assembleNightlyRelease)
+          (cd app/android && ./gradlew --no-daemon --console=plain -q :app:bundlePlayRelease :app:assembleNightlyRelease :server:assembleNightlyRelease)
           out=app/android/app/build/outputs
           apk="${out}/apk/foss/release/app-foss-release-unsigned.apk"
           aab="${out}/bundle/playRelease/app-play-release.aab"
+          nightly="${out}/apk/nightly/release/app-nightly-release-unsigned.apk"
+          addons=app/android/server/build/outputs/apk
+          addon="${addons}/foss/release/server-foss-release-unsigned.apk"
+          addon_nightly="${addons}/nightly/release/server-nightly-release-unsigned.apk"
+          packaging/app-libs.sh none "$aab" "$nightly"
+          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 "$addon_nightly"
           k="${RUNNER_TEMP}/keys"
           mkdir -p "$k"
           APP_KS_PASS="run-${GITHUB_RUN_ID}-$(openssl rand -hex 8)"
@@ -1363,8 +1400,9 @@ jobs:
           done
           packaging/app-sign.sh apk "$apk" "${k}/massimo-android.apk" "${k}/run.p12" run "${k}/run.pem"
           packaging/app-sign.sh aab "$aab" "${k}/massimo-android-play.aab" "${k}/run.p12" run "${k}/run.pem"
-          packaging/app-sign.sh apk "${out}/apk/nightly/release/app-nightly-release-unsigned.apk" \
-            "${k}/massimo-android-nightly.apk" "${k}/run.p12" run "${k}/run.pem"
+          packaging/app-sign.sh apk "$nightly" "${k}/massimo-android-nightly.apk" "${k}/run.p12" run "${k}/run.pem"
+          packaging/app-sign.sh apk "$addon" "${k}/massimo-server-android.apk" "${k}/run.p12" run "${k}/run.pem"
+          packaging/app-sign.sh apk "$addon_nightly" "${k}/massimo-server-android-nightly.apk" "${k}/run.p12" run "${k}/run.pem"
           # A file signed by another key than the certificate's is refused.
           if packaging/app-sign.sh apk "$apk" "${k}/wrong.apk" "${k}/run.p12" run "${k}/other.pem" ||
             packaging/app-sign.sh aab "$aab" "${k}/wrong.aab" "${k}/run.p12" run "${k}/other.pem"; then

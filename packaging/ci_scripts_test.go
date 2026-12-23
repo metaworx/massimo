@@ -1266,7 +1266,9 @@ func TestCICoreGateHoldsTheCoreSources(t *testing.T) {
 // (TestCIAppCoreRunsWhereTheAndroidJobsDo); it has the time limit, the
 // image's JDK and no Gradle, no emulator and no cache; All tests passed
 // waits for it; a manual run has the word core, which turns the answer
-// false; the Android jobs' gate holds none of its files; and what the job
+// false; the app's answer holds none of its files, and the emulator's
+// condition reads none of the core's answer, while Android app's does, for
+// the add-on (TestCIAndroidAppForTheCoresSources); and what the job
 // exports is read from the output of the job that gives it.
 func TestCICoreJobWiring(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
@@ -1285,10 +1287,11 @@ func TestCICoreJobWiring(t *testing.T) {
 	wants(t, "All tests passed", workflowJob(t, ci, "tests"), " targets, appcore, android, emulator,")
 	wants(t, "What to test's job", workflowJob(t, ci, "changes"), "\n      core: ${{ steps.what.outputs.core }}\n",
 		`job_row core "$core" "$tested" "App core" core`, "\n                core) core=false ;;\n")
-	// The Android jobs keep their gate without a line of the core's.
-	for _, id := range []string{"android", "emulator"} {
-		lacks(t, id+"'s condition", ciJobIf(t, id), "outputs.core")
-	}
+	// The emulator keeps its gate without a line of the core's; Android app
+	// also takes the core's answer, for the add-on, but not on a manual run.
+	lacks(t, "emulator's condition", ciJobIf(t, "emulator"), "outputs.core")
+	wants(t, "android's condition", ciJobIf(t, "android"),
+		"(github.event_name != 'workflow_dispatch' && needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true')")
 	lacks(t, "the app gate", ciWhatLines(t, ciAppLines), "corefiles")
 }
 
