@@ -5277,7 +5277,9 @@ AP AppPages v1.2, Block 12; Block 14, D27-D; docs/app.md, the servers of
 the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
 (the questions' anchor and the focus's place), `open()` (a long press),
-`run(fn)` (the ⋯ turns while it runs) and `destroy()`, which hands the focus on
+`run(fn)` (the ⋯ turns while it runs,
+one action at a time, its Forget login… and Remove server… off meanwhile:
+AP AppPages v2.2, D52-A) and `destroy()`, which hands the focus on
 as the row goes; the row's frame is the head's (AP AppPages v1.4, Block 21,
 F12): the open button and the ⋯ have none of their own, the ⋯ is the head's
 right end, as tall as the row, set apart by a hairline, and keeps its tooltip;

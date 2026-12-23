@@ -3186,6 +3186,73 @@ def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, g
     assert cabin.locator(".server-sign-out").get_attribute("aria-busy") is None
 
 
+def arrow_items(page, rw):
+    """Opens the row's ⋯ by the keyboard (ArrowDown on its button) and gives
+    the classes of the items the arrow keys reach."""
+    rw.locator(".server-menu-btn").focus()
+    page.keyboard.press("ArrowDown")
+    rw.locator("details.dots[open]").wait_for()
+    reached = []
+    for _ in range(12):
+        reached.append(page.evaluate("document.activeElement.className"))
+        page.keyboard.press("ArrowDown")
+    return reached
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+@pytest.mark.parametrize("action", ["signOut", "forget"], ids=["sign_out", "forget_login"])
+def test_connect_menu_asks_no_second_action_while_it_turns(new_context, case, watch, guard, action, fails):
+    """While an action started from a row's ⋯ runs, its Remove server… and
+    Forget login… are off, the arrow keys passing over them, so that no
+    question is answered that nothing would follow; they are on again when
+    the action has ended, after a failure too (AP AppPages v2.2, D52-A)."""
+    hold = {"signOut": "holdSignOut", "forget": "holdForget"}[action]
+    more = {hold: True}
+    if fails:
+        more["fails"] = {action: "boom turning"}
+    page = failure_page(new_context, guard, watch, case, **more)
+    home = row(page, "Home")
+    if action == "signOut":
+        row_item(home, "sign-out").click()
+    else:
+        row_item(home, "forget").click()
+        ask_yes(page)
+    assert wait_until(page, f"window.__fakeBridge.calls.some((c) => c[0] === {action!r})", 3), "the action is under way"
+    assert home.locator("details.dots[open]").count() == 0, "the ⋯ closed on its choice"
+    remove = row_item(home, "remove")
+    forget = home.locator(".server-menu-forget")
+    assert remove.inner_text().strip() == page_text(page, "connect.removeServerMenu")
+    assert forget.inner_text().strip() == page_text(page, "connect.loginOff")
+    assert remove.is_disabled() and forget.is_disabled(), "Remove and Forget login are off while the ⋯ turns"
+    for other in ("logins", "info", "settings", "signin"):
+        assert home.locator(f".server-menu-{other}").is_enabled(), f"{other} stays on"
+    page.keyboard.press("Escape")
+    reached = arrow_items(page, home)
+    assert not [c for c in reached if "server-menu-remove" in c or "server-menu-forget" in c], f"the arrow keys pass over them: {reached}"
+    assert any("server-menu-settings" in c for c in reached), f"and reach the others: {reached}"
+    page.evaluate(f"window.__fakeBridge.answer{ANSWERS[action]}()")
+    if fails:
+        wait_toast(page, "boom turning", bad=True)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-remove\").disabled", 3), "Remove is on again"
+    if action == "signOut" or fails:
+        assert home.locator(".server-menu-forget").is_enabled(), "and Forget login"
+    assert page.evaluate("document.activeElement !== document.body"), "the focus is not lost"
+
+
+@pytest.mark.parametrize("item", ["remove", "forget"])
+def test_connect_opening_a_menu_takes_its_question_back(new_context, case, watch, guard, item):
+    """A question asked from a row's ⋯ goes as the ⋯ is opened, so that no
+    other action of the ⋯ starts while it waits for its answer (AP AppPages
+    v2.2, D52-A)."""
+    page = failure_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    row_item(home, item).click()
+    asked(page)
+    home.locator(".server-menu-btn").click()
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert bridge_calls(page, item) == [], "answered by nothing"
+
+
 def test_connect_sign_out_from_the_menu_busies_the_panel(new_context, case, watch, guard):
     """A sign-out started from the row's ⋯ draws the open settings' Sign out
     busy, and none starts while it runs; one started from the panel's Sign

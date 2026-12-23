@@ -99,7 +99,7 @@ export interface ServerHeadHandle {
   button: () => HTMLElement | null;
   /** Opens the ⋯ where it is closed. */
   open: () => void;
-  /** Runs fn with the ⋯ turning until it has settled; while one runs, another is not started. */
+  /** Runs fn with the ⋯ turning until it has settled; while one runs, another is not started, and the ⋯'s items that would end in one are off (D52-A). */
   run: <T>(fn: () => Promise<T>) => Promise<T | undefined>;
   destroy: () => void;
 }
@@ -124,6 +124,8 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
   const s = state.value;
   const icon = (symbol: string) => <Icon symbol={symbol} cls="ni" />;
   const pages = menuPagesOf(s.capabilities);
+  // while an action of the ⋯ runs, the questions that would end in a second one are not asked: run() would send nothing (D52-A)
+  const turning = work.value > 0;
   const items = (
     <>
       {s.as ? (
@@ -135,11 +137,11 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
         <MenuItem cls="server-menu-signin" icon={icon("icon-signin")} label={t("connect.signInMenu")} onClick={act.open} />
       )}
       {s.signOut && <MenuItem cls="server-menu-sign-out" icon={icon("icon-signout")} label={t("connect.signOut")} onClick={act.signOut} />}
-      {s.forget && <MenuItem cls="server-menu-forget" blank label={t("connect.loginOff")} onClick={act.forget} />}
+      {s.forget && <MenuItem cls="server-menu-forget" blank label={t("connect.loginOff")} disabled={turning} onClick={act.forget} />}
       <MenuItem cls="server-menu-logins" icon={icon("icon-id")} label={t("connect.rowLogins")} onClick={() => act.tab("login")} />
       <MenuItem cls="server-menu-info" icon={icon("icon-info")} label={t("connect.rowInfo")} onClick={() => act.tab("info")} />
       <MenuItem cls="server-menu-settings" icon={icon("icon-cog")} label={t("connect.settings")} onClick={() => act.tab("connection")} />
-      <MenuItem cls="server-menu-remove" icon={icon("icon-trash")} label={t("connect.removeServerMenu")} onClick={act.remove} />
+      <MenuItem cls="server-menu-remove" icon={icon("icon-trash")} label={t("connect.removeServerMenu")} disabled={turning} onClick={act.remove} />
       {pages.length > 0 && <hr class="menu-sep" />}
       {pages.map((p) => (
         <MenuItem key={p.view} cls={"server-menu-page server-menu-page-" + p.view} icon={icon(p.icon)} label={t(p.key)} onClick={() => act.page(p.hash)} />
@@ -157,7 +159,7 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
       badges={s.badges.map((b) => <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title} />)}
       items={items}
       label={t("connect.rowMenu", { name: s.name })}
-      busy={work.value > 0}
+      busy={turning}
       menuCls="server-dots"
       menuSummaryCls="server-menu-btn"
       openCls="server-open"
