@@ -353,6 +353,13 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// passwordChecked and signInChecked, for the tests, are called with
+	// the user's name between what was checked against its password and
+	// what that check lets happen: the write of a new password
+	// (passwordChecked), and the session of a password sign-in
+	// (signInChecked). nil in production.
+	passwordChecked func(name string)
+	signInChecked   func(name string)
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.

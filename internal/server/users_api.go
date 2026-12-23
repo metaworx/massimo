@@ -804,20 +804,40 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if setsPassword && a.self && !a.all && u.HasPassword {
+	// checked is the password that one's own change expects the user to
+	// have still when it writes: the one its proof or current_password was
+	// checked against, or none for a first password. nil where the caller
+	// may set the password whatever it is.
+	var checked *store.PasswordState
+	// refused is the answer where the check fails, or the password has
+	// changed since.
+	var refused error
+	if setsPassword && a.self && !a.all {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser. A user with keys
 		// only has none, and sets its first one as itself: its key could
 		// as well make another key.
-		if req.Proof != "" {
-			if !s.logins.redeemProof(req.Proof, u.ID, time.Now()) {
-				return fail(http.StatusForbidden, "proof is wrong, used or too old: sign in again to prove the current password")
+		refused = fail(http.StatusForbidden, "current_password is wrong")
+		state := store.NoPassword
+		switch {
+		case !u.HasPassword:
+		case req.Proof != "":
+			refused = fail(http.StatusForbidden, "proof is wrong, used or too old: sign in again to prove the current password")
+			var ok bool
+			if state, ok = s.logins.redeemProof(req.Proof, u.ID, time.Now()); !ok {
+				return refused
 			}
-		} else if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
-			if errors.Is(err, store.ErrBadPassword) {
-				return fail(http.StatusForbidden, "current_password is wrong")
+		default:
+			var err error
+			if state, err = st.CheckPasswordState(ctx, u.Name, req.CurrentPassword); errors.Is(err, store.ErrBadPassword) {
+				return refused
+			} else if err != nil {
+				return userFail(err)
 			}
-			return userFail(err)
+		}
+		checked = &state
+		if h := s.opts.passwordChecked; h != nil {
+			h(u.Name)
 		}
 	}
 	end, setEnd, err := req.expiresAt()
@@ -827,6 +847,33 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	var by int64
 	if p.named() {
 		by = p.user.ID
+	}
+	writePassword := func() error {
+		var err error
+		if req.Record != nil {
+			rec, rerr := req.record()
+			if rerr != nil {
+				return rerr
+			}
+			err = st.SetOpaqueRecordIf(ctx, u.Name, rec, req.KSF, checked, by)
+		} else {
+			err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
+		}
+		switch {
+		case errors.Is(err, store.ErrPasswordChanged):
+			return refused
+		case err != nil:
+			return userFail(err)
+		}
+		return nil
+	}
+	// A write that may be refused goes first, so that a refused request
+	// changes nothing; any other stays after the fields, whose refusals
+	// (the last owner) then leave the password as it was.
+	if setsPassword && checked != nil {
+		if err := writePassword(); err != nil {
+			return err
+		}
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
 		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
@@ -858,17 +905,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if setsPassword {
-		if req.Record != nil {
-			rec, err := req.record()
-			if err != nil {
+		if checked == nil {
+			if err := writePassword(); err != nil {
 				return err
 			}
-			err = st.SetOpaqueRecord(ctx, u.Name, rec, req.KSF, by)
-			if err != nil {
-				return userFail(err)
-			}
-		} else if err := st.SetPassword(ctx, u.Name, *req.Password, by); err != nil {
-			return userFail(err)
 		}
 		if !a.self {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {

@@ -26,6 +26,7 @@ var serialTests = map[string]string{
 	"TestEventsPruneYields":                    "sets pruneChunk and pruneStep",
 	"TestEventsPruned":                         "sets pruneChunk to 7",
 	"TestNoHashForAKnownAnswer":                "swaps argonKey",
+	"TestWritesThatExpectThePassword":          "swaps argonKey",
 	"TestPasswordChecksBounded":                "swaps argonKey",
 
 	// The process's allocations (runtime.MemStats.TotalAlloc), which

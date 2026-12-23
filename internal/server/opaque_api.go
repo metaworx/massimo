@@ -70,10 +70,12 @@ func (s *Server) cleared(ctx context.Context, p *pendingLogin) {
 	}
 }
 
-// passwordProof is a proof of a user's password, good once.
+// passwordProof is a proof of a user's password, good once, and only
+// while the password is the one it proved.
 type passwordProof struct {
-	user    int64
-	expires time.Time
+	user     int64
+	password store.PasswordState
+	expires  time.Time
 }
 
 // opaqueLogins are the sign-ins started and the proofs given, in memory,
@@ -128,9 +130,9 @@ func (o *opaqueLogins) take(id string, now time.Time) (*pendingLogin, bool) {
 	return p, true
 }
 
-// issueProof gives a proof of a user's password; empty when maxTracked
-// stand.
-func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time) {
+// issueProof gives a proof of a user's password, the one of the state;
+// empty when maxTracked stand.
+func (o *opaqueLogins) issueProof(user int64, password store.PasswordState, now time.Time) (string, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for k, p := range o.proofs {
@@ -145,17 +147,22 @@ func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time)
 		o.proofs = map[string]passwordProof{}
 	}
 	id, end := randomID(), now.Add(proofTTL)
-	o.proofs[id] = passwordProof{user: user, expires: end}
+	o.proofs[id] = passwordProof{user: user, password: password, expires: end}
 	return id, end
 }
 
-// redeemProof spends a proof: true when it stood and was the user's.
-func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) bool {
+// redeemProof spends a proof: true when it stood and was the user's,
+// with the state of the password it proved, which the write it allows
+// expects the user to have still (store.SetPasswordIf).
+func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) (store.PasswordState, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	p, ok := o.proofs[id]
 	delete(o.proofs, id)
-	return ok && p.user == user && now.Before(p.expires)
+	if !ok || p.user != user || !now.Before(p.expires) {
+		return store.PasswordState{}, false
+	}
+	return p.password, true
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.
@@ -248,7 +255,8 @@ type loginFinishRequest struct {
 // loginFinish handles POST /api/v1/login/finish: the client's KE3 for a
 // sign-in started. A match is a session, or with the purpose proof a
 // proof of the password; anything else is a wrong password, which the
-// start has counted already.
+// start has counted already, and so is a match with a password that is
+// no longer the user's.
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -277,23 +285,28 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 			err = store.ErrBadPassword
 		}
 	}
+	if err == nil {
+		// A new password since the start, whoever stored it.
+		var stands bool
+		if stands, err = st.PasswordStands(ctx, u.ID, p.start.Password()); err == nil && !stands {
+			err = store.ErrBadPassword
+		}
+	}
 	if errors.Is(err, store.ErrBadPassword) {
-		auditAction(r, "login.failed")
-		s.logSignIn("login_failed", p.name, 0, p.ip)
-		return fail(http.StatusUnauthorized, "wrong user or password")
+		return s.wrongPassword(r, p.name, p.ip)
 	}
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if p.purpose != purposeProof {
-		if err := s.openSession(w, r, u, req.Label, nil); err != nil {
+		if err := s.openPasswordSession(w, r, u, p.start.Password(), req.Label, nil); err != nil {
 			return err
 		}
 		s.cleared(ctx, p)
 		return nil
 	}
 	s.cleared(ctx, p)
-	proof, end := s.logins.issueProof(u.ID, now)
+	proof, end := s.logins.issueProof(u.ID, p.start.Password(), now)
 	if proof == "" {
 		return passwordBusy(store.ErrBusy)
 	}
