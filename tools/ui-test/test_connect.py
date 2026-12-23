@@ -1158,6 +1158,188 @@ def test_connect_store_login_said_text_is_in_the_toast_with_the_server(new_conte
     assert page.evaluate("document.getElementById('toast').classList.contains('hidden')"), "and no toast"
 
 
+def line_js(sel):
+    """The text of the open settings' line sel (LINES), as JavaScript."""
+    return f"(document.querySelector('.server-panel {sel}') || {{ textContent: 'no settings open' }}).textContent"
+
+
+def line_says(page, sel, text):
+    """Waits until the open settings' line sel says text, "" for none."""
+    assert wait_until(page, f"{line_js(sel)} === {json.dumps(text)}", 5), f"the line says {text!r}, not {page.evaluate(line_js(sel))!r}"
+
+
+def line_has(page, sel, text):
+    """Waits until the open settings' line sel has text in it."""
+    assert wait_until(page, f"{line_js(sel)}.includes({json.dumps(text)})", 5), f"the line has {text!r}: {page.evaluate(line_js(sel))!r}"
+
+
+def config_is(page, **values):
+    """Sets the bridge's options (none for null) for the calls to come."""
+    page.evaluate(f"() => {{ Object.assign(window.__fakeBridgeConfig, {json.dumps(values)}); }}")
+
+
+def failed_sign_out(new_context, guard, watch, case, **more):
+    """The page with Home's settings open at Login and a Sign out that failed
+    on its line, the calls to come working (AP AppPages v2.2, Block 32,
+    D49-A). Gives the page and the panel."""
+    page = failure_page(new_context, guard, watch, case, signOutError="boom out", **more)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").click()
+    line_has(page, LINES["signOut"], "boom out")
+    config_is(page, signOutError=None)
+    return page, panel
+
+
+def failed_turn_off(new_context, guard, watch, case):
+    """As failed_sign_out, with a Turn off that failed."""
+    page = failure_page(new_context, guard, watch, case, forgetError="boom off")
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    line_has(page, LINES["forget"], "boom off")
+    config_is(page, forgetError=None)
+    return page, panel
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A Sign out that failed says so on Login's line, and a later Sign out
+    of the same server that works takes that line back (AP AppPages v2.2,
+    Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_says(page, LINES["signOut"], "")
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """Sign out of all that works takes back the open settings' line of a
+    failed Sign out (AP AppPages v2.2, Block 32, D49-A)."""
+    page, _ = failed_sign_out(new_context, guard, watch, case)
+    menu_entry(page, "menu-sign-out-all").click()
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, LINES["signOut"], "")
+
+
+def test_connect_failed_turn_off_line_goes_when_turn_off_works(new_context, case, watch, guard):
+    """A Turn off that failed says so on Login's line, and a later Turn off
+    of the same server that works takes it back (AP AppPages v2.2,
+    Block 32, D49-A)."""
+    page, panel = failed_turn_off(new_context, guard, watch, case)
+    panel.locator(".server-login-off").click()
+    wait_toast(page, page_text(page, "connect.loginOffDone", name="Home"))
+    line_says(page, LINES["forget"], "")
+
+
+def test_connect_sign_out_works_leaves_a_later_message_on_the_line(new_context, case, watch, guard):
+    """Login's line is shared by Sign out, Turn off and Store login: a failed
+    Turn off written on it after a failed Sign out stays when Sign out then
+    works (AP AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case, forgetError="boom off")
+    panel.locator(".server-login-off").click()
+    line_has(page, LINES["forget"], "boom off")
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_has(page, LINES["forget"], "boom off")
+
+
+def failed_store_login(new_context, guard, watch, case):
+    """The page with Home's settings open at Login and a Store login that
+    failed on its line (AP AppPages v2.2, Block 32, D51-A). Gives the page
+    and the panel."""
+    page = store_login_page(new_context, guard, watch, case, storeLogin=["error:boom keep"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    line_has(page, LINES["signOut"], "boom keep")
+    return page, panel
+
+
+def test_connect_failed_store_login_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A failed Store login's "You are signed in" is untrue once a Sign out
+    of that server works, which takes the line back (AP AppPages v2.2,
+    Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_says(page, LINES["signOut"], "")
+
+
+def test_connect_hidden_store_login_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """Sign out of all takes a failed Store login's line back too, also with
+    Login not the tab shown (AP AppPages v2.2, Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    open_section(panel, "connection")
+    menu_entry(page, "menu-sign-out-all").click()
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, LINES["signOut"], "")
+    assert open_section(panel, "login").locator(".server-login .server-msg").is_hidden(), "and nothing shows"
+
+
+BAD_URL = {"en": "An address is a URL", "de": "Eine Adresse ist eine URL"}
+
+
+def test_connect_sign_out_works_leaves_another_message_on_the_line(new_context, case, watch, guard):
+    """A message a line was given outside a failure, Save's own check of a
+    bad address on Connection's, stays when a Sign out that failed before
+    works (AP AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    open_section(panel, "connection")
+    panel.locator("input[inputmode=url]").first.fill("not an address")
+    panel.locator(".server-connection > .actions button[type=submit]").click()
+    line_has(page, LINES["remove"], BAD_URL[case.lang])
+    open_section(panel, "login").locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_says(page, LINES["signOut"], "")
+    line_has(page, LINES["remove"], BAD_URL[case.lang])
+
+
+def test_connect_failed_turn_off_line_goes_when_forget_all_works(new_context, case, watch, guard):
+    """Forget all that works takes back the open settings' line of a failed
+    Turn off (AP AppPages v2.2, Block 32, D49-A)."""
+    page, _ = failed_turn_off(new_context, guard, watch, case)
+    menu_entry(page, "menu-forget-all").click()
+    page.locator("#servers-ask .confirm-yes").click()
+    wait_toast(page, FORGOT_ALL[case.lang])
+    line_says(page, LINES["forget"], "")
+
+
+def test_connect_failed_save_line_stays_when_sign_out_works(new_context, case, watch, guard):
+    """A failure on Connection's line stays when a Sign out, which failed
+    before on Login's, works: each line has its own record (AP AppPages v2.2,
+    Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case, saveError="boom save")
+    open_section(panel, "connection")
+    save_changed(row(page, "Home"))
+    line_has(page, LINES["remove"], "boom save")
+    open_section(panel, "login").locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_says(page, LINES["signOut"], "")
+    line_has(page, LINES["remove"], "boom save")
+
+
+def test_connect_hidden_sign_out_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """The line of a section not shown is taken back too: a failed Sign out,
+    Connection shown meanwhile, then Sign out of all, and Login is empty when
+    the user comes back (AP AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    open_section(panel, "connection")
+    menu_entry(page, "menu-sign-out-all").click()
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, LINES["signOut"], "")
+    assert open_section(panel, "login").locator(".server-login .server-msg").is_hidden(), "and nothing shows"
+
+
+def test_connect_failed_store_login_line_goes_when_store_login_works(new_context, case, watch, guard):
+    """A Store login that failed says so on Login's line, and a later Store
+    login of the same server that works takes it back (AP AppPages v2.2,
+    Block 32, D48-A, D49-A)."""
+    page = store_login_page(new_context, guard, watch, case, storeLogin=["error:boom keep", True])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    line_has(page, LINES["signOut"], "boom keep")
+    panel.locator(".server-store-login").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    line_says(page, LINES["signOut"], "")
+
+
 def test_connect_core_card(new_context, case, watch, guard):
     """Where the app has the server built in, its card says whether it
     runs, and Start and Stop are each on only where they do something."""

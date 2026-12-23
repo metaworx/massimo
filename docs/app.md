@@ -124,6 +124,13 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     else in a toast naming the server,
     and so where that section is not the one shown,
     the user having switched to another tab meanwhile;
+    a line of Login's goes once the same action,
+    Sign out, Turn off or Store login, works for that server,
+    a Sign out's too where Sign out of all works
+    and a Turn off's where Forget all works,
+    a Store login's too where a Sign out or Sign out of all works,
+    since its "You are signed in" is then false,
+    unless the line says something else by then;
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Turn off** where one is
