@@ -73,9 +73,9 @@ func TestRestoreTLSKeepsOwnCA(t *testing.T) {
 	client := (&port{addr: inst.Addr()}).client("", nil)
 	client.Timeout = 0 // the test's context bounds the restore, which takes a backup first
 	token := ""        // the owner's session, once signed in: a fresh one, so that nothing more is asked
-	// Built by hand, not through testkit.Request, which has not the client's TLS configuration.
 	post := func(path, contentType string, body io.Reader, want int) string {
 		t.Helper()
+		// Built by hand, not through testkit.Request: it has not the client's TLS configuration.
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+inst.Addr()+path, body)
 		if err != nil {
 			t.Fatal(err)
