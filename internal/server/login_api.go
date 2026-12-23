@@ -270,7 +270,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	defer s.signIns.release(addrKey)
-	if err := st.CheckPassword(ctx, name, req.Password); err != nil {
+	state, err := st.CheckPasswordState(ctx, name, req.Password)
+	var u store.User
+	if err == nil {
+		var ok, stands bool
+		if u, ok, err = st.User(ctx, name); err == nil && ok {
+			// A password stored while this one was checked: it is wrong now.
+			stands, err = st.PasswordStands(ctx, u.ID, state)
+		}
+		if err == nil && !stands {
+			err = store.ErrBadPassword
+		}
+	}
+	if err != nil {
 		if busy := passwordBusy(err); busy != nil {
 			return busy
 		}
@@ -287,16 +299,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		s.logSignIn("login_failed", name, 0, ip)
 		return fail(http.StatusUnauthorized, "wrong user or password")
 	}
-	u, ok, err := st.User(ctx, name)
-	if err != nil || !ok {
-		return fail(http.StatusInternalServerError, "user %s: %v", name, err)
-	}
 	if started == nil {
 		return s.openSession(w, r, u, req.Label, nil, userKey, addrKey)
 	}
 	var extra map[string]any
 	if u.AuthVersion == 1 {
-		if proof, _ := s.logins.issueProof(u.ID, time.Now()); proof != "" {
+		if proof, _ := s.logins.issueProof(u.ID, state, time.Now()); proof != "" {
 			extra = map[string]any{"upgrade": proof}
 		}
 	}

@@ -259,10 +259,15 @@ func TestRehashAtSignIn(t *testing.T) {
 		t.Fatalf("a read-only store: %v, hash changed %v", err, stored() != old)
 	}
 
-	if err := s.CheckPassword(ctx, "anna", "correct horse"); err != nil {
+	state, err := s.CheckPasswordState(ctx, "anna", "correct horse")
+	if err != nil {
 		t.Fatal(err)
 	}
 	fresh := stored()
+	// the state is the rehashed one, which the next check finds as well
+	if stands, err := s.PasswordStands(ctx, anna.ID, state); err != nil || !stands {
+		t.Fatalf("the state of the sign-in that rehashed: %v, %v", stands, err)
+	}
 	if !strings.HasPrefix(fresh, "$argon2id$v=19$m=19456,t=2,p=1$") || !VerifyPassword(fresh, "correct horse") || stale(fresh) {
 		t.Fatalf("after the sign-in: %q", fresh)
 	}
@@ -272,9 +277,19 @@ func TestRehashAtSignIn(t *testing.T) {
 	if err := s.CheckPassword(ctx, "anna", "correct horse"); err != nil || stored() != fresh {
 		t.Fatalf("a current hash: %v, rehashed %v", err, stored() != fresh)
 	}
-	s.rehash(ctx, anna.ID, old, "correct horse")
-	if stored() != fresh {
-		t.Fatal("a hash changed meanwhile was overwritten")
+	// as a second sign-in that read the old hash before the first's rehash:
+	// it keeps the first's, and answers that one
+	if got := s.rehash(ctx, anna.ID, old, "correct horse"); stored() != fresh || got != fresh {
+		t.Fatalf("a hash changed meanwhile: overwritten %v, answered %q", stored() != fresh, got)
+	}
+	if err := s.SetPassword(ctx, "anna", "battery staple", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.rehash(ctx, anna.ID, old, "correct horse"); got != old {
+		t.Fatalf("another password meanwhile: answered %q", got)
+	}
+	if stands, err := s.PasswordStands(ctx, anna.ID, state); err != nil || stands {
+		t.Fatalf("the old state after a new password: %v, %v", stands, err)
 	}
 }
 

@@ -1575,6 +1575,10 @@ keeping nothing, and the record arrives with the user add or the password
 change in place of `password`.
 One's own password change proves the current one with a sign-in whose finish
 answers a proof, good once for five minutes, in place of a session.
+A sign-in started and a proof keep a digest of the row's password columns
+(`PasswordState`) and are refused once the row holds another,
+whichever process wrote it; the rehash at a sign-in is none,
+since the state is taken after it.
 
 A user of version 1 moves to version 2 at the next sign-in in the browser.
 The browser cannot know a user's version, and the start does not say it,

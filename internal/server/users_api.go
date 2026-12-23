@@ -810,7 +810,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// only has none, and sets its first one as itself: its key could
 		// as well make another key.
 		if req.Proof != "" {
-			if !s.logins.redeemProof(req.Proof, u.ID, time.Now()) {
+			stands, err := s.redeemProof(ctx, req.Proof, u.ID, time.Now())
+			if err != nil {
+				return userFail(err)
+			}
+			if !stands {
 				return fail(http.StatusForbidden, "proof is wrong, used or too old: sign in again to prove the current password")
 			}
 		} else if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
