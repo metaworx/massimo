@@ -9,14 +9,14 @@
  * it, by AP ServerTrust's rules (addLink), and the links an intent carried, asked about one after the other (takeLinks).
  */
 
-import { hostOf, isPrivateHost } from "./addresses";
-import { addServer, saveNew, takes } from "./add";
+import { hostOf, isPrivateHost, plainHTTP } from "./addresses";
+import { saveNew, takes } from "./add";
 import { savedAt, shownName } from "./list";
 import { showPage } from "./pages";
 import { inSheets } from "./queue";
 import { showLink } from "./sheets";
 import { conn, say } from "./state";
-import type { LinkData } from "./types";
+import type { LinkData, ProbeResult } from "./types";
 
 // askLink shows the server a link names, its name and addresses as the
 // link gives them, and resolves true when the user adds it; Back closes it
@@ -39,24 +39,29 @@ function linkSheet(link: LinkData): Promise<boolean> {
 
 // addLink adds the server of a link, after asking (AP ServerTrust, "The
 // link and its code"). A link of a node the list has changes nothing of the
-// saved server and sends nothing. Nothing of the link's addresses is asked
-// before the user adds. No fingerprint is compared where an address answers
-// with the link's node and a CA of the link's fingerprint, or with the
-// link's node over a certificate the phone trusts; else the server is added
-// as at an address typed, its trust question asked. Where the link has a
-// `ca` and the address answered over a certificate the phone trusts, the key
-// of the address's signed answer must be the link's (checkLinkCa): a server
-// whose key is another's is not added, and one whose key is the link's takes
-// the link's other addresses and has the key pinned as confirmed. It resolves
-// whether the server was added. turn, where given, is called as the link's turn comes:
-// at its sheet's turn in the queue, or at once where no sheet is asked
-// (takeLinks shows the first page then, AP AppPages v2.2, Block 33). A link
-// that waited behind another asks again whether its node is in the list now.
+// saved server and sends nothing. A link never reaches Add, and it adds
+// nothing but where its `ca` is proven (AP AppPages v2.2, Block 31, D55-A):
+// at an address that answers with the link's node either a box CA of the
+// link's fingerprint signed the certificate shown, or, where the phone
+// trusts that one, the key of the address's signed answer is the link's
+// (linkKey, which the app keeps for the save). A plain address proves
+// nothing and is never saved (D57-A). The server is saved over such
+// addresses first, then over the link's others, which the pinned key alone
+// can answer at. A link without `ca`, and one not proven, is refused, one
+// whose address shows another CA key said so, and one with no address that
+// answers said not to answer. It resolves whether the server was added.
+// turn, where given, is called as the link's turn comes: at its sheet's turn
+// in the queue, or at once where no sheet is asked (takeLinks shows the first
+// page then, AP AppPages v2.2, Block 33). A link that waited behind another
+// asks again whether its node is in the list now.
 export async function addLink(link: LinkData, turn?: () => void): Promise<boolean> {
+  const refused = (key: string, address?: string) => {
+    say(t(key, address ? { address: hostOf(address) } : undefined), { kind: "error" });
+    return false;
+  };
   if (link.error) {
     if (turn) turn();
-    say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { kind: "error" });
-    return false;
+    return refused(link.error === "newer" ? "connect.link.newer" : "connect.link.none");
   }
   const known = () => conn.servers.find((s) => s.node === link.node);
   const knownSaid = () => say(t("connect.knownNotChanged", { name: shownName(known()!), address: savedAt(known()!) }), { kind: "error" });
@@ -64,6 +69,10 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
     if (turn) turn();
     knownSaid();
     return false;
+  }
+  if (!link.ca) {
+    if (turn) turn();
+    return refused("connect.link.unshown");
   }
   const asked = await askLink(link, { skip: known, turn });
   if (asked === null) {
@@ -76,67 +85,57 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
     knownSaid();
     return false;
   }
-  let results;
+  let results: ProbeResult[];
   try {
     results = (await conn.bridge!.probe(link.addresses, "")) || [];
-  } catch (e: any) {
-    say(t("connect.noAnswer", { address: hostOf(link.addresses[0]) }) + " " + e.message, { kind: "error" });
-    return false;
+  } catch (e) {
+    return refused("connect.noAnswer", link.addresses[0]);
   }
-  // the addresses that are the link's server without a question, and the fingerprint its CA signed
-  const ours: string[] = [];
-  let fp = "";
-  for (const r of results) {
-    if (!r) continue;
-    let answer = r;
-    let pinned = "";
-    if (!r.ok) {
-      if (!(r.trusted === false && r.fingerprint && link.ca && r.ca === link.ca)) continue;
-      [answer] = (await conn.bridge!.probe([r.url!], r.fingerprint).catch(() => [])) || [];
-      pinned = r.fingerprint;
-    }
-    if (!answer || !answer.ok || answer.node !== link.node || (answer.moved_to && !takes(answer))) continue;
-    ours.push(takes(answer) ? answer.moved_to! : answer.url || r.url!);
-    if (!fp) fp = pinned;
+  const proven = await provenAt(link, results);
+  if (!proven.at.length) {
+    if (proven.other) return refused("connect.link.caOther", proven.other);
+    return proven.answered ? refused("connect.link.unshown") : refused("connect.noAnswer", link.addresses[0]);
   }
-  if (!ours.length) return addServer(link.addresses, { name: "", node: "", keep: true });
-  // an address the phone trusts answered: the link's `ca` is compared with the key it proves (the app pins the key on a match)
-  let linkCa = "";
-  if (!fp && link.ca && conn.bridge!.linkKey) {
-    const checked = await checkLinkCa(link, ours);
-    if (checked === false) return false;
-    if (checked) linkCa = link.ca;
-  }
-  const where = (url: string) => (isPrivateHost(new URL(url).hostname) ? "lan" : "remote");
   const urls = { lan: "", remote: "" };
-  // the addresses that answered first; then, where a CA is pinned, which alone can answer at them, the link's others
-  for (const u of fp || linkCa ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
-  return saveNew({ name: link.name, url: ours[0]!, node: link.node, fp, linkCa, keep: true, urls });
+  // the proven addresses first, then the link's others, plain ones left out
+  for (const u of [...proven.at, ...link.addresses.filter((a) => !plainHTTP(a))]) {
+    const where = isPrivateHost(new URL(u).hostname) ? "lan" : "remote";
+    urls[where] = urls[where] || u;
+  }
+  // a box CA is pinned with the certificate it signed; else the key linkKey proved goes with the save
+  return saveNew({ name: link.name, url: proven.at[0]!, node: link.node, fp: proven.fp, linkCa: proven.fp ? "" : link.ca, keep: true, urls });
 }
 
-// checkLinkCa compares the link's `ca` with the key that the signed answer of
-// the first of urls the app asks proves (linkKey): true for a match, which
-// the app keeps for the save, false for no match or an address that did not
-// prove itself, said as such, nothing added, and null where no address is
-// asked (plain, or written as a number), so that the link's `ca` stays unused
-// as it was.
-async function checkLinkCa(link: LinkData, urls: string[]): Promise<boolean | null> {
-  for (const url of urls) {
-    let r;
-    try {
-      r = await conn.bridge!.linkKey!(url, link.node!, link.ca!);
-    } catch (e) {
-      say(t("connect.link.unproven", { address: hostOf(url) }), { kind: "error" });
-      return false;
+// provenAt is where the link's `ca` is proven among the addresses probed (at,
+// in their order, each the address a redirect that moved for good leads to),
+// with the fingerprint of the certificate the box CA signed (fp) where one
+// did; other is an address that shows another CA key, answered says that any
+// address answered.
+async function provenAt(link: LinkData, results: ProbeResult[]): Promise<{ at: string[]; fp: string; other: string; answered: boolean }> {
+  const found = { at: [] as string[], fp: "", other: "", answered: false };
+  for (const r of results) {
+    if (!r || !(r.ok || (r.trusted === false && r.fingerprint))) continue;
+    found.answered = true;
+    let answer = r;
+    if (!r.ok) {
+      if (r.ca && r.ca !== link.ca) found.other = found.other || r.url!;
+      if (r.ca !== link.ca) continue;
+      [answer] = (await conn.bridge!.probe([r.url!], r.fingerprint!).catch(() => [])) || [];
     }
-    if (!r) continue;
-    if (!r.match) {
-      say(t("connect.link.caOther", { address: hostOf(url) }), { kind: "error" });
-      return false;
+    if (!answer || !answer.ok || answer.node !== link.node || (answer.moved_to && !takes(answer))) continue;
+    const url = takes(answer) ? answer.moved_to! : answer.url || r.url!;
+    if (plainHTTP(url)) continue;
+    if (r.ok) {
+      // the phone trusts the certificate: the link's `ca` is compared with the key the address proves
+      const key = conn.bridge!.linkKey ? await conn.bridge!.linkKey(url, link.node!, link.ca!).catch(() => null) : null;
+      if (key && !key.match) found.other = found.other || url;
+      if (!key || !key.match) continue;
+    } else {
+      found.fp = found.fp || r.fingerprint!;
     }
-    return true;
+    found.at.push(url);
   }
-  return null;
+  return found;
 }
 
 // takeLinks asks about the link an intent carried, and about those that

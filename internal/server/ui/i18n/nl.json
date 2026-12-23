@@ -3131,7 +3131,7 @@
   "connect.link.newer": "Deze link komt van een nieuwere Massimo dan deze app kan lezen. Werk de app bij.",
   "connect.link.none": "De link bevat geen server.",
   "connect.link.caOther": "De server op {address} toont een andere certificeringsinstantie dan die in de link, dus is hij niet toegevoegd. Maak de link opnieuw op de server zelf; komt hij van elders, voeg hem dan niet toe.",
-  "connect.link.unproven": "De server op {address} heeft niet bewezen dat hij de server uit de link is, dus is hij niet toegevoegd. Probeer het opnieuw; lukt het weer niet, maak de link dan opnieuw op de server zelf.",
+  "connect.link.unshown": "Deze link laat niet zien welke server van jou is. Er is niets toegevoegd.",
   "connect.knownPlain": "{name} heeft een certificeringsinstantie (CA), dus gebruikt de app er geen gewoon HTTP voor. Er is niets toegevoegd.",
   "connect.plainFound": "De server op {address} antwoordt alleen zonder versleuteling. Wil je hem toch toevoegen, typ dan zijn adres met http:// ervoor.",
   "connect.plainAdd": "De server op {address} zonder versleuteling toevoegen? Iedereen op het netwerk ertussen kan meelezen wat je verstuurt, ook je wachtwoord.",

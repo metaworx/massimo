@@ -3130,7 +3130,7 @@
   "connect.link.newer": "Dieser Link stammt von einem neueren Massimo, als diese App lesen kann. Aktualisiere die App.",
   "connect.link.none": "Der Link enthält keinen Server.",
   "connect.link.caOther": "Der Server unter {address} zeigt eine andere Zertifizierungsstelle als die im Link, darum wurde er nicht hinzugefügt. Erstelle den Link auf dem Server neu; stammt er von anderswo, füge ihn nicht hinzu.",
-  "connect.link.unproven": "Der Server unter {address} hat nicht bewiesen, dass er der Server aus dem Link ist, darum wurde er nicht hinzugefügt. Versuche es noch einmal; klappt es wieder nicht, erstelle den Link auf dem Server neu.",
+  "connect.link.unshown": "Dieser Link zeigt nicht, welcher Server deiner ist. Es wurde nichts hinzugefügt.",
   "connect.knownPlain": "{name} hat eine Zertifizierungsstelle (CA), darum verwendet die App für ihn kein unverschlüsseltes HTTP. Nichts wurde hinzugefügt.",
   "connect.plainFound": "Der Server unter {address} antwortet nur unverschlüsselt. Um ihn trotzdem hinzuzufügen, gib seine Adresse mit http:// davor ein.",
   "connect.plainAdd": "Den Server unter {address} unverschlüsselt hinzufügen? Jeder im Netz dazwischen kann mitlesen, was du sendest, auch dein Passwort.",

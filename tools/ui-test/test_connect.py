@@ -2560,7 +2560,7 @@ def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, wa
 
 @pytest.mark.parametrize("keys, said", [
     ({LINK_REMOTE: CA2}, "connect.link.caOther"),
-    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unproven"),
+    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unshown"),
 ], ids=["another-key", "not-proven"])
 def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context, case, watch, guard, keys, said):
     """The signed answer at the public address carries another key than the
@@ -2577,33 +2577,65 @@ def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context,
     assert page.evaluate("window.__fakeBridge.servers.length") == 0
 
 
-def test_connect_link_away_from_home_without_a_ca_adds_as_before(new_context, case, watch, guard):
-    """A link with no `ca` asks nothing of the key and saves the public
-    address alone, as before."""
-    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA2}, "links": {LINK: a_link(ca="")}}
+def assert_link_added_nothing(page):
+    """Nothing of a link is saved or trusted, and no trust question is asked."""
+    assert not page.locator("#fp-dialog").is_visible(), "a link never reaches the trust question"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing is added"
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+@pytest.mark.parametrize("ca, answers, said, address", [
+    ("", {LINK_REMOTE: {"node": NODE2}}, "connect.link.unshown", None),
+    ("", {LINK_LAN: a_box()}, "connect.link.unshown", None),
+    (CA1, {LINK_REMOTE: {"node": NODE2}}, "connect.link.unshown", None),
+    (CA1, {LINK_LAN: a_box(ca=CA2)}, "connect.link.caOther", "192.168.1.60:62910"),
+    (CA1, {LINK_LAN: a_box(node=NODE3)}, "connect.link.unshown", None),
+    (CA1, {LINK_LAN: {"node": NODE2, "fingerprint": FP1, "self_signed": True}}, "connect.link.unshown", None),
+    (CA1, {}, "connect.noAnswer", "192.168.1.60:62910"),
+], ids=["no-ca-public", "no-ca-box", "address-not-asked", "another-ca", "another-node", "no-box-ca", "no-answer"])
+def test_connect_link_not_proven_adds_nothing(new_context, case, watch, guard, ca, answers, said, address):
+    """A link adds a server only where its `ca` is proven (AP AppPages v2.2,
+    Block 31, D55-A): without `ca`, at an address the app does not ask for
+    its key, under another CA or node, at a certificate no box CA signed, or
+    with no address answering, nothing is added and nothing asked."""
+    config = {"servers": [], "answers": answers, "linkKeys": {LINK_REMOTE: CA1} if not ca else {}, "links": {LINK: a_link(ca=ca)}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    if ca:
+        page.locator("#link-add").click()
+    wait_toast(page, page_text(page, said, address=address) if address else page_text(page, said), bad=True)
+    if not ca:
+        assert not page.locator("#link-dialog").is_visible(), "a link without `ca` is not asked about"
+        assert bridge_calls(page, "probe") == [] and bridge_calls(page, "linkKey") == [], "nothing is asked for a link without `ca`"
+    assert_link_added_nothing(page)
+
+
+def test_connect_link_over_plain_http_adds_nothing(new_context, case, watch, guard):
+    """A plain address proves nothing: a link whose only answer is over plain
+    HTTP adds nothing (D57-A: plain HTTP only where the user typed it)."""
+    plain = "http://192.168.1.60:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE2}}, "linkKeys": {plain: CA1},
+              "links": {LINK: a_link(addresses=(plain,))}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert_link_added_nothing(page)
+
+
+def test_connect_link_saves_no_plain_address_beside_a_proven_one(new_context, case, watch, guard):
+    """A link with a plain address and an https:// one, both answering with
+    its node: the proven one alone is saved, the plain one in no slot
+    (D57-A)."""
+    plain = "http://192.168.1.60:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE2}, LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA1},
+              "links": {LINK: a_link(addresses=(plain, LINK_REMOTE))}}
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, LINK)
     page.locator("#link-add").click()
     wait_toast(page, "Cabin")
     saved = saved_calls(page, 1)[-1][1]
-    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
-    assert bridge_calls(page, "linkKey") == [], "no `ca` in the link: no key is asked"
-    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
-
-
-def test_connect_link_away_from_home_to_an_address_the_app_does_not_ask_adds_as_before(new_context, case, watch, guard):
-    """An address the app does not ask for its key (plain, or written as a
-    number) leaves the link's `ca` unused: the public address alone is
-    saved, as before."""
-    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "links": {LINK: a_link()}}
-    page = open_connect(new_context, guard, watch, config)
-    add_typed(page, LINK)
-    page.locator("#link-add").click()
-    wait_toast(page, "Cabin")
-    saved = saved_calls(page, 1)[-1][1]
-    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
-    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5), "the address is offered to the app, which asks none"
-    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE), saved
 
 
 SELFSIGNED = "https://192.168.1.14:8443/"
@@ -3046,26 +3078,10 @@ def test_connect_an_ask_that_joins_pulses_the_frames_once(new_context, case, wat
         assert "again sheet-pulse" not in page.evaluate("window.__pulses"), "no second round"
 
 
-@pytest.mark.parametrize("answer", [a_box(ca=CA2), a_box(node=NODE3)], ids=["another-ca", "another-node"])
-def test_connect_link_of_another_ca_or_node_asks(new_context, case, watch, guard, answer):
-    """A link whose CA or node id no address answers with leaves the usual
-    trust question, as an address typed does; refused, nothing is added."""
-    config = {"servers": [], "answers": {LINK_LAN: answer}, "links": {LINK: a_link()}}
-    page = open_connect(new_context, guard, watch, config)
-    add_typed(page, LINK)
-    page.locator("#link-add").click()
-    page.locator("#fp-dialog").wait_for(state="visible")
-    assert page.locator("#fp-new").inner_text() == answer["ca"]
-    assert bridge_calls(page, "save") == [], "nothing added before the question is answered"
-    page.locator("#fp-cancel").click()
-    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
-    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
-
-
 def test_connect_link_changes_nothing_of_a_saved_server(new_context, case, watch, guard):
-    """A link of a node the list has, or whose address answers with one,
-    changes nothing of that server, not even an empty address of it, and
-    says so; for a node the list has, nothing is asked either. A link
+    """A link of a node the list has changes nothing of that server, not even
+    an empty address of it, and says so, nothing asked; one whose address
+    answers with a saved node other than the link's adds nothing. A link
     newer than the app, or without a server, says so."""
     cabin = server("s1", "Cabin", NODE3, remote=HOME_REMOTE)
     other = LINK + "&other"
@@ -3082,8 +3098,8 @@ def test_connect_link_changes_nothing_of_a_saved_server(new_context, case, watch
 
     add_typed(page, other)
     page.locator("#link-add").click()
-    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
-    assert probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "the node the address answers with is saved already"
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "the address answers with another node than the link's"
     close_toasts(page)
 
     for text, key in (("massimo:add?v=2", "connect.link.newer"), ("massimo:add", "connect.link.none")):

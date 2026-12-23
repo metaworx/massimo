@@ -1118,30 +1118,26 @@ An unknown `type` is ignored by the page.
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
     as does an address that turns out to answer with a saved server's node;
-  - after **Add**, the addresses are probed;
-    no fingerprint is compared where one answers with the link's node id,
-    over a certificate the phone trusts
-    or under a CA whose key is the link's `ca`,
-    which the app then pins;
-    any other answer is added as an address typed is,
-    with the trust question, and takes nothing from the link but the addresses;
-  - where the answer is over a certificate the phone trusts, the public
-    address typically, and the link has a `ca`, the app asks that address for
-    its signed answer (`linkKey`, "A learned key only narrows") before
-    anything is saved, and compares the CA key the answer carries with the
-    link's `ca`: the link's `ca` is a confirmation of that key, as the sheet
-    of a first time is.
-    A key that is another's, or an address that proves nothing, adds
-    nothing and says so (`connect.link.caOther`, `connect.link.unproven`; a
-    public address that gives no signed answer, a proxy that blocks it
-    included, refuses the add of a link that carries a `ca`);
-    a key that is the link's is pinned as one the user confirmed, and the
-    link's other addresses are saved beside it, so that the server is
-    reached at home by the box's own address as one added there is.
-    An address that is not asked (plain, or written as a number) leaves the
-    link's `ca` unused, and a link without one asks nothing;
-  - a link's other addresses are saved beside the verified one
-    only where a CA is pinned, which every later request checks;
+  - a link adds a server only where its `ca` is proven (D55-A):
+    at an address that answers with the link's node id, either a box CA
+    of that fingerprint signed the certificate shown, or, where the phone
+    trusts the certificate, the public address typically,
+    the app asks that address for its signed answer
+    (`linkKey`, "A learned key only narrows") and the CA key it carries
+    is the link's.
+    Nothing is saved before that, and no fingerprint is compared after it:
+    the CA key is pinned as one the user confirmed, as the sheet of a
+    first time does;
+  - a link never reaches the trust question: one without `ca`,
+    and one not proven at any address, is refused (`connect.link.unshown`;
+    `connect.link.caOther` where an address shows another CA key;
+    a public address that gives no signed answer, a proxy that blocks it
+    included, proves nothing), and one with no address that answers
+    says so (`connect.noAnswer`);
+  - the link's other addresses are saved beside the proven ones,
+    which the pinned CA then checks at every request,
+    so that the server is reached at home by the box's own address;
+    a plain address proves nothing and is never saved (D57-A);
   - an address is taken only of printable ASCII, at a port there is,
     and never the phone's own (a loopback address or `localhost`);
     a name keeps no character that hides, reorders or draws nothing,
@@ -1582,8 +1578,8 @@ and no trust of the user's replaces the CA for it.
   learned ("The link that adds a server"); a key whose fingerprint is another's
   is refused there, so that a certificate for the public name held at that
   asking plants nothing. An address the app does not ask (plain, or written as
-  a number) still adds the server, and learns its key at the first asking as
-  before.
+  a number) proves a link's `ca` only by a box CA's signature; a server added
+  by its address learns its key at the first asking as before.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,

@@ -3132,7 +3132,7 @@
   "connect.link.newer": "Ce lien vient d’un Massimo plus récent que ce que cette application sait lire. Mettez l’application à jour.",
   "connect.link.none": "Le lien ne contient aucun serveur.",
   "connect.link.caOther": "Le serveur à {address} présente une autre autorité de certification que celle du lien : il n’a pas été ajouté. Recréez le lien sur le serveur même ; s’il vient d’ailleurs, ne l’ajoutez pas.",
-  "connect.link.unproven": "Le serveur à {address} n’a pas prouvé qu’il est celui du lien : il n’a pas été ajouté. Réessayez ; si cela échoue encore, recréez le lien sur le serveur même.",
+  "connect.link.unshown": "Ce lien ne montre pas quel serveur est le vôtre. Rien n'a été ajouté.",
   "connect.knownPlain": "{name} a une autorité de certification, l'application n'utilise donc pas le HTTP simple pour lui. Rien n'a été ajouté.",
   "connect.plainFound": "Le serveur à {address} ne répond que sans chiffrement. Pour l'ajouter quand même, saisissez son adresse précédée de http://.",
   "connect.plainAdd": "Ajouter le serveur à {address} sans chiffrement ? N'importe qui sur le réseau entre les deux peut lire ce que vous envoyez, votre mot de passe aussi.",

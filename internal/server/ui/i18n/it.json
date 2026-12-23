@@ -3132,7 +3132,7 @@
   "connect.link.newer": "Questo link viene da un Massimo più recente di quanto questa app sappia leggere. Aggiorna l’app.",
   "connect.link.none": "Il link non contiene alcun server.",
   "connect.link.caOther": "Il server a {address} mostra un’autorità di certificazione diversa da quella del link, quindi non è stato aggiunto. Crea di nuovo il link sul server stesso; se viene da altrove, non aggiungerlo.",
-  "connect.link.unproven": "Il server a {address} non ha dimostrato di essere quello del link, quindi non è stato aggiunto. Riprova; se fallisce ancora, crea di nuovo il link sul server stesso.",
+  "connect.link.unshown": "Questo link non mostra quale server è il tuo. Non è stato aggiunto nulla.",
   "connect.knownPlain": "{name} ha un'autorità di certificazione (CA), quindi l'app non usa il semplice HTTP per esso. Non è stato aggiunto nulla.",
   "connect.plainFound": "Il server all'indirizzo {address} risponde solo senza cifratura. Per aggiungerlo comunque, digita il suo indirizzo con http:// davanti.",
   "connect.plainAdd": "Aggiungere il server all'indirizzo {address} senza cifratura? Chiunque sulla rete intermedia può leggere ciò che invii, anche la tua password.",

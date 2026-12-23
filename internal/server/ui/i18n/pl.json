@@ -3231,7 +3231,7 @@
   "connect.link.newer": "Ten link pochodzi z nowszego Massimo, niż ta aplikacja potrafi odczytać. Zaktualizuj aplikację.",
   "connect.link.none": "Link nie zawiera żadnego serwera.",
   "connect.link.caOther": "Serwer pod {address} pokazuje inny urząd certyfikacji niż ten z linku, więc nie został dodany. Utwórz link ponownie na samym serwerze; jeśli pochodzi skądinąd, nie dodawaj go.",
-  "connect.link.unproven": "Serwer pod {address} nie udowodnił, że jest serwerem z linku, więc nie został dodany. Spróbuj ponownie; jeśli znów się nie uda, utwórz link ponownie na samym serwerze.",
+  "connect.link.unshown": "Ten link nie pokazuje, który serwer jest twój. Nic nie dodano.",
   "connect.knownPlain": "{name} ma urząd certyfikacji (CA), więc aplikacja nie używa dla niego zwykłego HTTP. Niczego nie dodano.",
   "connect.plainFound": "Serwer pod adresem {address} odpowiada tylko bez szyfrowania. Aby mimo to go dodać, wpisz jego adres z http:// na początku.",
   "connect.plainAdd": "Dodać serwer pod adresem {address} bez szyfrowania? Każdy w sieci po drodze może odczytać to, co wysyłasz, także Twoje hasło.",
