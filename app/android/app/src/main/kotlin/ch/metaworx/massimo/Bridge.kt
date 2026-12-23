@@ -14,6 +14,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
@@ -63,7 +64,8 @@ class Bridge(
     private val proven: Proven = Proven(),
     private val links: (String) -> Link.Read = { Link.follow(it) },
     private val takenCodes: TakenCodes = TakenCodes(),
-    private val core: CoreController? = null,
+    private val addon: AddonClient? = null,
+    private val addonPage: String = "",
 ) {
     // the public address last offered for each server, which the user's answer binds to (D57-B)
     private val offers = RemoteOffers(servers)
@@ -120,11 +122,13 @@ class Bridge(
         fun unroute(id: String, publicUrl: String) {}
 
         /**
-         * corePermissions asks the phone for what the mode Always needs and lacks, on the main thread: the notification
-         * permission (Android 13 and later), then the battery exemption through the system's list of apps. It answers
-         * nothing: what the user answers shows in the core's status and its event (`core.setMode`).
+         * addonSetup opens the add-on's screen that asks the phone for what the mode Always needs and lacks, on the main
+         * thread (`core.setMode("permanent")`, `core.setup()`); false where there is none to open.
          */
-        fun corePermissions() {}
+        fun addonSetup(): Boolean = false
+
+        /** openPage shows [url] in the phone's browser, on the main thread (`core.install()`); false where nothing can. */
+        fun openPage(url: String): Boolean = false
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -169,10 +173,10 @@ class Bridge(
     // The connect page's channel, for the events.
     private var connect: Reply? = null
 
-    // the connect page's `core.*` calls, where the app has the server built in (contract version 13; AP MobileApp v2.0, Block 7),
+    // the connect page's `core.*` calls, the server on the phone in the add-on (contract version 13; AP MobileApp v2.0, Block 7),
     // and its event: the status as it changes, which this bridge hands the page for as long as it lives
-    private val coreCalls = core?.let { CoreCalls(it) }
-    private val unlistenCore = core?.listen { status -> event(JSONObject().put("type", "core").put("status", status.toJson())) }
+    private val coreCalls = addon?.let { CoreCalls(it) }
+    private val unlistenCore = addon?.listen { status -> event(JSONObject().put("type", "core").put("status", status)) }
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
@@ -331,31 +335,47 @@ class Bridge(
     private fun dispatch(call: String, args: JSONArray, answer: Answer, now: Opened?) {
         when (call) {
             "hello" -> answer.ok(null)
-            // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7): the mode, the switches and the status,
-            // from the connect page alone, and where the app has the core built in; setMode's Always asks the phone for what
-            // it lacks and answers once it has asked
+            // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7), in the add-on "Massimo Server": the
+            // mode, the switches and the status, from the connect page alone. Where the add-on does not answer, the status says
+            // why and the calls that change it are refused (`err_no_addon`); Always opens the add-on's screen for what it
+            // lacks, and `install` the page to get the add-on from
             "core.status" -> {
-                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
-                background(answer) { c.status().toJson() }
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                background(answer) { c.status() }
             }
             "core.setMode" -> {
-                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 val mode = args.opt(0)
                 background(answer) {
                     val status = c.setMode(mode)
-                    if (status.mode == CoreMode.PERMANENT) main.post { host.corePermissions() }
-                    status.toJson()
+                    if (status.optString(ServerLink.MODE) == ServerLink.MODE_PERMANENT) main.post { host.addonSetup() }
+                    status
                 }
             }
             "core.setLan" -> {
-                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 val on = args.opt(0)
-                background(answer) { c.setLan(on).toJson() }
+                background(answer) { c.setLan(on) }
             }
             "core.setBoot" -> {
-                val c = coreCalls ?: throw BridgeException(R.string.err_no_core)
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 val on = args.opt(0)
-                background(answer) { c.setBoot(on).toJson() }
+                background(answer) { c.setBoot(on) }
+            }
+            "core.setup" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                io.execute {
+                    try {
+                        c.requireAddon()
+                        main.post { if (host.addonSetup()) answer.ok(null) else answer.fail(BridgeException(R.string.err_no_addon)) }
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                    }
+                }
+            }
+            "core.install" -> {
+                if (coreCalls == null || addonPage.isEmpty()) throw BridgeException(R.string.err_no_addon)
+                main.post { if (host.openPage(addonPage)) answer.ok(null) else answer.fail(BridgeException(R.string.err_no_browser)) }
             }
             // the link that adds a server (contract version 12; AP ServerTrust, "The link and its code"): a text read by its
             // form, an address without the data followed, and the link of an intent; null for none

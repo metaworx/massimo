@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_channel_name">Server su questo telefono</string>
+    <string name="core_notif_title">Server Massimo</string>
+    <string name="core_notif_starting">Avvio in corso…</string>
+    <string name="core_notif_local">In esecuzione solo su questo telefono, a %1$s</string>
+    <string name="core_notif_lan">In esecuzione, altri dispositivi possono connettersi (porta %1$d)</string>
+    <string name="core_notif_stopped">Non in esecuzione</string>
+    <string name="core_notif_off">Disattiva</string>
+    <string name="setup_open">Apri Massimo</string>
+    <string name="core_battery_hint">Nell\'elenco delle app trova %1$s e lascialo funzionare senza ottimizzazione, così il server continua a lavorare a schermo spento.</string>
+    <string name="core_err_start">Il server non è riuscito ad avviarsi. Il motivo è nel registro del telefono.</string>
+    <string name="core_err_port">Un\'altra app di questo telefono usa già la porta %1$d, quindi il server non è riuscito ad avviarsi. Chiudi quell\'app, poi riattiva il server.</string>
+    <string name="core_err_stop">Il server non si è fermato in tempo. Disattivalo di nuovo per riprovare.</string>
+    <string name="core_err_ended">Il server si è fermato da solo. Il motivo è nel registro del telefono. Riattivalo.</string>
+    <string name="core_err_open">Il server non ha potuto prima essere chiuso agli altri dispositivi, perciò resta chiuso per loro.</string>
+    <string name="core_err_service">Android non ha voluto avviare il servizio che tiene in funzione il server.</string>
+    <string name="core_err_cannot_run">Questo telefono non può eseguire il server.</string>
+</resources>

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo.link
+
+/**
+ * Link holds what the app and the add-on "Massimo Server" must say alike: the protocol's number, the mode words, the keys of the
+ * status and the names of the add-on's components. Nothing else: how each side decides is its own.
+ */
+object Link {
+    /**
+     * PROTOCOL is the number [IMassimoServer.protocol] answers. It rises where an old side would not cope with a new one (a method
+     * changed, a meaning changed); an added key of the status does not raise it. The app compares it with the add-on's and says which
+     * of the two to update.
+     */
+    const val PROTOCOL = 1
+
+    /** The modes (docs/app.md, "The server on the phone"). */
+    const val MODE_OFF = "off"
+    const val MODE_FOREGROUND = "foreground"
+    const val MODE_PERMANENT = "permanent"
+
+    /** MODES are the modes a `setMode` takes. */
+    val MODES = listOf(MODE_OFF, MODE_FOREGROUND, MODE_PERMANENT)
+
+    /** The keys of the status object the add-on answers and the page reads. */
+    const val MODE = "mode"
+    const val LAN = "lan"
+    const val BOOT = "boot"
+    const val RUNNING = "running"
+    const val STARTING = "starting"
+    const val ADDRESS = "address"
+    const val URL = "url"
+    const val VERSION = "version"
+    const val ERROR = "error"
+    const val NOTIFICATIONS = "notifications"
+    const val BATTERY = "battery"
+    const val NEEDS_SETUP = "needs_setup"
+
+    /** ADDON_SUFFIX is what the add-on's application id has over the app's of the same flavour. */
+    const val ADDON_SUFFIX = ".server"
+
+    /** addonOf is the application id of the add-on of the app [app]. */
+    fun addonOf(app: String): String = app + ADDON_SUFFIX
+
+    /** appOf is the application id of the app whose add-on is [addon]: [addon] without [ADDON_SUFFIX], and [addon] itself where it has none. */
+    fun appOf(addon: String): String = addon.removeSuffix(ADDON_SUFFIX)
+
+    /** SERVICE is the add-on's bound service, the class name whatever the flavour's application id. */
+    const val SERVICE = "ch.metaworx.massimo.server.LinkService"
+
+    /** SETUP is the add-on's one screen, which the app opens with [EXTRA_SETUP] to have what the mode Always needs asked for. */
+    const val SETUP = "ch.metaworx.massimo.server.SetupActivity"
+
+    /** EXTRA_SETUP is the boolean extra that has [SETUP] ask; no other extra is read. */
+    const val EXTRA_SETUP = "setup"
+}

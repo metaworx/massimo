@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_channel_name">Serveur sur ce téléphone</string>
+    <string name="core_notif_title">Serveur Massimo</string>
+    <string name="core_notif_starting">Démarrage…</string>
+    <string name="core_notif_local">Actif sur ce téléphone seulement, à l\'adresse %1$s</string>
+    <string name="core_notif_lan">Actif, d\'autres appareils peuvent se connecter (port %1$d)</string>
+    <string name="core_notif_stopped">Arrêté</string>
+    <string name="core_notif_off">Désactiver</string>
+    <string name="setup_open">Ouvrir Massimo</string>
+    <string name="core_battery_hint">Dans la liste des applications, trouvez %1$s et laissez-la fonctionner sans optimisation, pour que le serveur continue de travailler écran éteint.</string>
+    <string name="core_err_start">Le serveur n\'a pas pu démarrer. Le journal du téléphone en donne la raison.</string>
+    <string name="core_err_port">Une autre application de ce téléphone utilise déjà le port %1$d, le serveur n\'a donc pas pu démarrer. Fermez cette application, puis réactivez le serveur.</string>
+    <string name="core_err_stop">Le serveur ne s\'est pas arrêté à temps. Désactivez-le de nouveau pour réessayer.</string>
+    <string name="core_err_ended">Le serveur s\'est arrêté de lui-même. Le journal du téléphone en donne la raison. Réactivez-le.</string>
+    <string name="core_err_open">Le serveur n\'a pas pu d\'abord être fermé aux autres appareils, il leur reste donc fermé.</string>
+    <string name="core_err_service">Android n\'a pas voulu démarrer le service qui maintient le serveur en marche.</string>
+    <string name="core_err_cannot_run">Ce téléphone ne peut pas exécuter le serveur.</string>
+</resources>

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
 
-import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
@@ -10,36 +9,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// The version is the server's: app/version.json, which make release writes
-// with the tag's version and its versionCode (packaging/app-version.sh);
-// a checkout without the file is 0.0.0-dev. A nightly build gives its own,
-// packaging/version.sh's name for the commit, as -Pmassimo.version and
-// -Pmassimo.versionCode (.github/workflows/build.yml).
-val versionFile = rootProject.file("../version.json")
-val fileVersion: Pair<String, Int> =
-    if (versionFile.isFile) {
-        val v = JsonSlurper().parse(versionFile) as Map<*, *>
-        (v["version"] as String) to (v["versionCode"] as Number).toInt()
-    } else {
-        "0.0.0-dev" to 1
-    }
-val appVersion: Pair<String, Int> =
-    (providers.gradleProperty("massimo.version").orNull ?: fileVersion.first) to
-        (providers.gradleProperty("massimo.versionCode").orNull?.toInt() ?: fileVersion.second)
-
-// The server as a library, which make app-core-android binds from app/core
-// into app/android/core/core.aar (docs/app.md, "The core"; gitignored). Where
-// the .aar is there, the app is built with it: src/withCore holds the one
-// class that calls it (CoreLib) and the .aar is a dependency, its libraries
-// for the four ABIs in the APK. Where it is not, src/noCore holds a CoreLib
-// that has none and the app is the client alone, which builds, lints and
-// passes its JVM tests as before: the bridge has no `core` then. A source set
-// that is chosen, and not a flavour or reflection, so that neither the variants
-// nor the app's code change with it, and a call of the core's is checked by
-// the compiler wherever the core is. The build with it is the one that runs the
-// server; no release build has it yet: ci.yml's app jobs do, while build.yml,
-// release.yml and F-Droid do not run make app-core-android.
-val coreAar = rootProject.file("core/core.aar")
+// The add-on "Massimo Server", the server on the phone, is :server, an app of
+// its own (docs/app.md, "The server on the phone"); this one is the client, and
+// speaks to it over the link of :link. The core is the add-on's: there is none
+// of it here. The version is the add-on's too (the root build.gradle.kts).
 
 android {
     namespace = "ch.metaworx.massimo"
@@ -50,8 +23,8 @@ android {
         applicationId = "ch.metaworx.massimo"
         minSdk = 26
         targetSdk = 36
-        versionName = appVersion.first
-        versionCode = appVersion.second
+        versionName = rootProject.extra["massimoVersionName"] as String
+        versionCode = rootProject.extra["massimoVersionCode"] as Int
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each instrumented test starts as the app installed anew: the
         // orchestrator (testOptions) clears the app's data, its Keystore
@@ -74,17 +47,26 @@ android {
     }
 
     // foss is the F-Droid build, play the Google Play build; they differ
-    // from Block 11 on, where play carries the FCM distributor. nightly is
+    // from Block 11 on, where play carries the FCM distributor, and in the
+    // page the add-on is got from (ADDON_PAGE), which play has none of. nightly is
     // foss as the nightly build publishes it on GitHub alone: an app of
     // its own beside the release, "Massimo nightly", with its own icon
     // (src/nightly/res) and key (AP MobileApp, D18-A).
     flavorDimensions += "store"
     productFlavors {
-        create("foss") { dimension = "store" }
-        create("play") { dimension = "store" }
+        create("foss") {
+            dimension = "store"
+            buildConfigField("String", "ADDON_PAGE", "\"https://massimo.metaworx.ch/fdroid/repo/\"")
+        }
+        create("play") {
+            dimension = "store"
+            // Google Play may not send its users to another place for an app
+            buildConfigField("String", "ADDON_PAGE", "\"\"")
+        }
         create("nightly") {
             dimension = "store"
             applicationIdSuffix = ".nightly"
+            buildConfigField("String", "ADDON_PAGE", "\"https://massimo.metaworx.ch/fdroid/rolling/repo/\"")
         }
     }
 
@@ -109,12 +91,13 @@ android {
 
     // The icon's layers, written from Massimo's mark by make ui-brand
     // (tools/brand/README.md), beside the resources written by hand.
-    // The core is the one source set more, which of the two it is depends on
-    // the .aar (coreAar, above).
     sourceSets {
         getByName("main") {
             res.directories.add("src/main/res-brand")
-            kotlin.directories.add(if (coreAar.isFile) "src/withCore/kotlin" else "src/noCore/kotlin")
+        }
+        // the helpers the two modules' JVM tests share (app/android/testing)
+        getByName("test") {
+            kotlin.directories.add("../testing/kotlin")
         }
     }
 
@@ -132,6 +115,8 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
+        // :link has no lint step of its own.
+        checkDependencies = true
         // Versions move by a decision, not by the day lint runs.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
@@ -288,6 +273,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation(project(":link"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.biometric)
@@ -296,8 +282,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.webkit)
-
-    if (coreAar.isFile) implementation(files(coreAar))
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
