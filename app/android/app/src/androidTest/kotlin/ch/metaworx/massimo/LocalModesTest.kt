@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo
+
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The modes that need no service (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone"), with the real
+ * add-on and core on the emulator: `off`, where the app is a client alone and nothing runs, loads or listens;
+ * `foreground`, "While the app is open", where the phone's own server is up with the app in front and its port is closed
+ * when the app leaves the front, so that the Cube is freed. The JVM tests hold the controller's rule with a fake core and
+ * the link with fakes; this is what only the phone shows: the two apps bound to each other, the library loaded or not, the
+ * port, the lifecycle of the app's process reaching the add-on.
+ */
+@RunWith(AndroidJUnit4::class)
+class LocalModesTest : LocalTest() {
+    @Test
+    fun offIsTheDefaultAndNothingRuns() {
+        launch()
+        val s = status()
+        assertEquals("the add-on, installed and signed as the app is", "ok", s.getString("addon"))
+        assertEquals("the mode of the add-on installed anew", "off", s.getString("mode"))
+        assertFalse("lan", s.getBoolean("lan"))
+        assertFalse("boot", s.getBoolean("boot"))
+        assertFalse("running", s.getBoolean("running"))
+        assertFalse("starting", s.getBoolean("starting"))
+        assertFalse("needs_setup", s.getBoolean("needs_setup"))
+        assertEquals("the address of a server that does not run", "", s.getString("url"))
+        // the app is in front, and a pass of the add-on's controller, on its worker, has had its time to start what it would
+        SystemClock.sleep(Local.NOTHING_MS)
+        assertFalse("something listens at the phone's own port", Local.listening())
+        assertFalse("the service runs", Local.serviceUp())
+        // the app has the add-on bound, its process up, and yet the core's library is not loaded into it
+        assertTrue("the app has not bound the add-on", Local.linkUp())
+        assertNotNull("the add-on's process is not up, so that its library says nothing", Local.pid())
+        assertFalse("the core's library is loaded into the add-on's process", Local.libraryLoaded())
+        // the app is a client alone, as before: the page's calls for servers answer
+        assertEquals("the bridge answers a call for the servers", true, page.run("return Array.isArray(await massimo.servers());", "the bridge's servers"))
+    }
+
+    @Test
+    fun whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground() {
+        launchOwned()
+        assertEquals("foreground", core("setMode", "foreground").getString("mode"))
+        served()
+        val s = status()
+        assertTrue("running", s.getBoolean("running"))
+        assertEquals("the page's address of the server", "http://127.0.0.1:8099/", s.getString("url"))
+        assertEquals("error", "", s.getString("error"))
+        assertTrue("the core's library is loaded once it started", Local.libraryLoaded())
+        assertFalse("this mode has no service", Local.serviceUp())
+        assertEquals("the choice is kept", "foreground", Local.keptMode())
+
+        // the app leaves the front: the add-on is told so, and the Cube is freed
+        Local.home()
+        closed("the port closed after the app left the front")
+        // the port closes a moment before the core's Stop returns, which the status says
+        Wait.until("the status says the core stopped") { !Local.status().getBoolean("running") }
+        assertFalse("a service was started", Local.serviceUp())
+        assertEquals("the mode is still kept", "foreground", Local.keptMode())
+
+        // the app returns: the server is up again
+        Local.back()
+        served()
+    }
+
+    // The owner's "just before going to sleep": the screen going off takes the app's process out of the front as leaving the app does.
+    @Test
+    fun whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff() {
+        launchOwned()
+        core("setMode", "foreground")
+        served()
+        Rig.device.sleep()
+        try {
+            closed("the port closed after the screen went off")
+            assertFalse("the app is in front with the screen off", Local.inFront())
+        } finally {
+            Rig.device.wakeUp()
+        }
+        // the lock screen, where the phone has one, is the phone's: the app comes back to the front once it is gone
+        Local.back()
+        served()
+    }
+}

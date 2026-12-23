@@ -1404,8 +1404,9 @@ jobs:
 
   # The Android app's flows on an emulator (tools/app-emulator/README.md;
   # AP MobileApp, Block 18, D71-A): make app-emulator-test, the app's
-  # instrumented tests against two servers on the runner built from this
-  # tree with the fake Cube, the fingerprint simulated. KVM is given to
+  # instrumented tests, with the add-on installed beside it, against two
+  # servers on the runner built from this tree with the fake Cube, the
+  # fingerprint simulated. KVM is given to
   # the runner's user by a udev rule; the emulator and its system image
   # are the pinned ones (tools/app-emulator/pins.sh), fetched into a
   # directory of the run's and held to their sizes and SHA-1s (sdk.sh
@@ -1444,10 +1445,12 @@ jobs:
   # where this job is, as the UI test jobs do. The limits below stay those
   # of the one job, until two weeks of the legs' times say how far they may
   # come down (tools/app-emulator/README.md, "In CI").
-  # The app the legs install carries the core (AP MobileApp, Block 7): each
+  # The add-on the legs install carries the core (AP MobileApp, Block 7): each
   # leg takes the .aar of App core (the artifact app-core, its needs) into
-  # app/android/core/ before run.sh, whose Gradle build finds it there, as
-  # Android app's does. It is the .aar the release is to carry, the four
+  # app/android/core/ before run.sh, whose Gradle build of the add-on finds
+  # it there, as Android app's does; run.sh signs a copy of the add-on with
+  # a key of its own too, with the JDK's keytool and the runner image's
+  # apksigner (build-tools). It is the .aar the release is to carry, the four
   # ABIs, of which the emulator's x86_64 runs; a second, x86-64 alone, would cost App core
   # another bind that every job waits for, to save the legs seconds of
   # packaging and install (GUIDELINES/project/CI.md, section 2).
@@ -1487,7 +1490,7 @@ jobs:
       - uses: ./.github/actions/ui-bundle
 
       # The core's .aar, as App core compared it: run.sh's Gradle build
-      # takes the app with the core where app/android/core/core.aar is.
+      # takes the add-on with the core where app/android/core/core.aar is.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-core

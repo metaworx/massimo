@@ -78,13 +78,23 @@ object Rig {
      * (run.sh writes it), read as the shell, whose file it is.
      */
     val auditKey: String by lazy {
-        val file = arg("massimoAuditKeyFile")
-        if (!KEY_FILE.matcher(file).matches()) throw AssertionError("massimoAuditKeyFile is not a file of /data/local/tmp/: tools/app-emulator/run.sh names it")
+        val file = tmpFile("massimoAuditKeyFile")
         device.executeShellCommand("cat $file").trim().takeIf { it.isNotEmpty() }
             ?: throw AssertionError("the owner's key is not in $file: tools/app-emulator/run.sh writes it there")
     }
 
-    private val KEY_FILE = Pattern.compile("^/data/local/tmp/[A-Za-z0-9._-]+$")
+    /** serverApk is the add-on "Massimo Server" as built, on the emulator where run.sh pushed it (LocalTest.restore). */
+    val serverApk: String get() = tmpFile("massimoServerApk")
+
+    /** serverOtherApk is the same add-on signed with a key that is not the app's, which run.sh makes for the run alone. */
+    val serverOtherApk: String get() = tmpFile("massimoServerOtherApk")
+
+    private val TMP_FILE = Pattern.compile("^/data/local/tmp/[A-Za-z0-9._-]+$")
+
+    // the file the argument [name] names, which the shell is given: only one of /data/local/tmp/
+    private fun tmpFile(name: String): String = arg(name).also {
+        if (!TMP_FILE.matcher(it).matches()) throw AssertionError("$name is not a file of /data/local/tmp/: tools/app-emulator/run.sh names it")
+    }
 
     /** pin is the emulator's screen lock, which run.sh sets and a fingerprint needs. */
     val pin: String get() = arg("massimoPin")

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.118.0)
+# Massimo — CI Conventions (v1.119.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1366,6 +1366,7 @@ passed where all three did, skipped where the job is,
 and the Tested record's `app=` counts it as before.
 Each leg is the job described next:
 the app's instrumented tests on an emulator,
+with the add-on "Massimo Server" installed beside the app,
 against two servers on the runner built from the tree with the fake Cube,
 reached at `127.0.0.1` through `adb reverse`, as the phone rig reaches one,
 the fingerprint simulated through the emulator's console.
@@ -1407,10 +1408,16 @@ on a failure or a cancellation,
 and on a pass too, kept seven days,
 so that a passing run's count and logs can be read;
 a case that is flaky is fixed or taken out, not retried in a loop.
-The app a leg installs carries the core (AP MobileApp, Block 7):
+The add-on a leg installs carries the core (AP MobileApp, Block 7):
 the leg takes the artifact `app-core` of App core (its `needs`) into `app/android/core/`
-before `run.sh`, whose Gradle build finds the `.aar` there, as Android app's does,
-and `run.sh` is as it was.
+before `run.sh`, whose Gradle build of the add-on finds the `.aar` there,
+as Android app's does.
+`run.sh` builds the app, its test APK and the add-on,
+signs the add-on a second time with a key made for the run, not the app's
+(the test that the app never binds such an add-on),
+with `keytool` of the JDK and `apksigner` of the runner image's `build-tools`,
+and installs the add-on beside the app before the suite;
+the tests are given both APKs.
 It is the `.aar` the release is to carry, the four ABIs,
 of which the emulator's x86_64 one runs,
 and not a second one for `android/amd64` alone (`APP_CORE_ANDROID_TARGETS`, the Makefile):
@@ -1419,7 +1426,8 @@ and would be one more bind in App core, which every Android job waits for,
 to save the legs the packaging and the install of three more libraries:
 Gradle's debug build took 16 to 25 s on a developer's machine
 with four ABIs, with one and with no core alike, no difference beyond that spread,
-and the APK is 118 MB with four, 5.9 MB without the core, so about 35 MB with one.
+and the APK is 118 MB with four, 5.9 MB without the core, so about 35 MB with one
+(measured while the app carried the core; the add-on carries it now).
 The leg's build runs beside the emulator's boot, which it had not outlasted
 (the wait for the boot past the builds' end took 0 s on 2026-12-21, run 50838677971).
 The install of the larger APK has not been measured:
