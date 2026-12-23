@@ -9,7 +9,7 @@
  * (coreDo, initCore; the card is a part, corecard.tsx, Block 29).
  */
 
-import { renderCore } from "./corecard";
+import { showCore } from "./corecard";
 import { $, conn } from "./state";
 import type { CoreCalls, CoreStatus } from "./types";
 
@@ -22,9 +22,9 @@ export function coreCalls(): CoreCalls | null {
 export async function coreDo(btn: HTMLElement, fn: () => Promise<CoreStatus | undefined>) {
   try {
     const st = await whileBusy(btn, fn);
-    if (st) renderCore(st);
+    if (st) showCore(st);
   } catch (e: any) {
-    renderCore({ running: false, error: e.message });
+    showCore({ running: false, error: e.message });
   }
 }
 
@@ -35,8 +35,8 @@ export async function initCore() {
   if (!core) return;
   $("core-card").classList.remove("hidden");
   try {
-    renderCore(await core.status());
+    showCore(await core.status());
   } catch (e: any) {
-    renderCore({ running: false, error: e.message });
+    showCore({ running: false, error: e.message });
   }
 }

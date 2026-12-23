@@ -77,7 +77,6 @@ export const conn: Conn = {
   linking: false, // a link an intent carried is being asked about (takeLinks)
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
-  drawn: 0, // counts the moments an open settings panel is drawn at (fillFacts): the panel's parts follow it (connect/drawn.ts)
   signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
   signingOutAll: false, // Sign out of all runs, and waits for those running (signedOutAll)
   lineFailures: new Map(), // by a settings line (its element): the failure failed wrote there, {id, action, takeBack}, for failureGone to take back (AP AppPages v2.2, Block 32, D49-A, D51-A)
@@ -89,7 +88,7 @@ export const conn: Conn = {
 // moveNo (a set only moveNo's own functions read), the two flags of the links' taking (linking, linkWaits), and what no
 // part follows: remoteTried and remoteAsking (the question of a public address), signingOut and signingOutAll (the
 // sign-outs that run) and lineFailures (the failures written on the settings' lines).
-adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed", "drawn"]);
+adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed"]);
 
 // back is what the page last told the app (backOpen, contract version 10;
 // AP AppPages v1.1, Block 3): whether anything is open that Back closes

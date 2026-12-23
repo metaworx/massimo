@@ -11,7 +11,6 @@
  */
 
 import { appEls } from "./appcard";
-import { renderMenu, renderServers } from "./list";
 import { forgetAll, signOutAll } from "./signout";
 import { showPage } from "./pages";
 import { $, APP_HASH, APPEARANCES, can, conn, say } from "./state";
@@ -95,7 +94,6 @@ export async function initVersion() {
     return;
   }
   conn.version = v;
-  renderMenu();
 }
 
 // askCan reads again whether the phone has a strong biometric enrolled
@@ -112,7 +110,6 @@ export async function askCan() {
   const c = a.can !== false;
   if (c === conn.can) return;
   conn.can = c;
-  renderServers();
 }
 
 // exitApp ends the app as a swipe from the recent apps does (exit,

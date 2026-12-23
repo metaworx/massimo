@@ -11,7 +11,6 @@
  */
 
 import { hasCA, plainHTTP } from "./addresses";
-import { renderServers } from "./list";
 import { hasPending } from "./login";
 import { maybeMoveLan } from "./move";
 import { askRemote } from "./remote";
@@ -117,7 +116,6 @@ export async function probeServer(s: Server | null | undefined) {
   const prev = conn.probes[s.id];
   const last = prev && prev.state === "probing" ? prev.last : prev;
   conn.probes = { ...conn.probes, [s.id]: { state: "probing", was: last ? last.state : undefined, last } };
-  renderServers();
   const urls = [s.lan, s.remote].filter(Boolean);
   let results: ProbeResult[] = [];
   try {
@@ -136,7 +134,6 @@ export async function probeServer(s: Server | null | undefined) {
   conn.probes = { ...conn.probes, [s.id]: p };
   const answers = p.state === "lan" || p.state === "remote";
   if (answers) takeBack(s.id);
-  renderServers();
   if (answers) checkSession(s.id, p.send, seq);
   maybeMoveLan(serverById(s.id));
 }
@@ -162,7 +159,6 @@ async function checkSession(id: string, url: string | undefined, seq: number) {
   // revokes need too)
   if (hasPending(s)) {
     await loadServers();
-    renderServers();
     return;
   }
   // a user found: the list read again, as the app now holds the session and what it may do (`capabilities`, AP AppPages v1.4,
@@ -171,13 +167,11 @@ async function checkSession(id: string, url: string | undefined, seq: number) {
   if (user) {
     await loadServers();
     if (conn.probeSeq[id] !== seq) return;
-    renderServers();
     askRemote(id, url!);
     return;
   }
   if ((s.session || null) === user) return;
   conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: user } : x));
-  renderServers();
 }
 
 export function probeAll() {

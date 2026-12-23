@@ -10,6 +10,7 @@
  * brought up to date, which the part of serverlist.tsx (Block 28) draws, the rows having been drawn by hand before.
  */
 
+import { effect, untracked } from "@preact/signals";
 import type { RowBadge } from "../shared/listrow";
 import { hostOf, plainHTTP } from "./addresses";
 import { openServer } from "./open";
@@ -186,14 +187,33 @@ export function renderMenu() {
   });
 }
 
-// renderServers brings the list up to date, the rows in the order of the names shown (byName), drawn now by the part
-// (serverlist.tsx), which keeps a row by its server's id, so that a probe that answers keeps the focus and what is typed in the
-// settings; then the ☰ and the page shown, and what the app is told is open (syncBack).
+// renderServers draws the list, the rows in the order of the names shown (byName), by the part (serverlist.tsx), which keeps
+// a row by its server's id, so that a probe that answers keeps the focus and what is typed in the settings; then the ☰ and the
+// page shown, and what the app is told is open (syncBack). followList calls it as the servers or their probes are written; the
+// logic calls it itself only for what is no signal (the open panel, the sign-outs that run).
 export function renderServers() {
   drawList(byName(conn.servers).map((s) => ({ s, state: rowState(s) })), ACTS);
   $("servers-empty").classList.toggle("hidden", conn.servers.length > 0);
   renderMenu();
   renderPages();
+}
+
+// followMenu keeps the ☰ to what conn holds (the app's version, the servers), from the page's start (AP AppPages v2.2, Block 35).
+export function followMenu() {
+  effect(() => {
+    void [conn.version, conn.servers];
+    untracked(renderMenu);
+  });
+}
+
+// followList draws the list now and at each write of the servers and their probes, in the write's own task, so that what
+// follows a write finds its rows (the focus on a server added). Untracked: what a row's drawing reads and writes is the
+// parts' own.
+export function followList() {
+  effect(() => {
+    void [conn.servers, conn.probes];
+    untracked(renderServers);
+  });
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.

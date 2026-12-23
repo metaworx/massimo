@@ -14,7 +14,6 @@
 import { hostOf, parseURL } from "./addresses";
 import { askCan } from "./app";
 import { panelShown, syncBack } from "./back";
-import { drawnWrite } from "./drawn";
 import { failed, lineSeen } from "./failures";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { nextSection } from "./settingspanel";
@@ -133,7 +132,7 @@ export function closeSettingsAsked() {
 // in, the link that adds the server to another phone. While another server
 // answers at its addresses (D164-C), Connection holds the take-on above its
 // form. The panel is one part (MassimoParts.settingsPanel, settingspanel.tsx;
-// AP AppPages v2.1, Block 27) that draws all of it at fillFacts' moments (drawn.ts): the
+// AP AppPages v2.1, Block 27) whose parts follow the data (Block 35): the
 // tabs and Connection (connection.tsx, AP AppPages v1.1, Block 8), Login
 // (loginsection.tsx, Block 26) and Info (infosection.tsx) are its own. This
 // makes its element, which the part is drawn into, and which takes the focus
@@ -200,12 +199,9 @@ async function saveSettings(id: string) {
 // Connection's form: what its untouched fields take of what is kept now
 // (kept of the part, whose drafts follow it). What the panel says of the
 // server, the name in the head, the take-on of another server answering at
-// its addresses, Info and the Login section, the part draws at this call's
-// moment (drawnWrite counts it in conn.drawn and has each part work out
-// what it draws now, the server read by its id as it stands then), not from the signals as they change.
+// its addresses, Info and the Login section, the parts follow from the
+// signals (AP AppPages v2.2, Block 35).
 export function fillFacts(panel: HTMLElement, s: Server) {
-  // the moment the panel's parts are drawn at, as the hand-drawn panel was by this call (connect/drawn.ts)
-  drawnWrite();
   if (panel !== conn.panel) return;
   conn.form!.kept(keptValues(s));
 }
@@ -229,7 +225,6 @@ async function takeOn(id: string, node: string, taken: () => void) {
   }
   taken();
   await loadServers();
-  renderServers();
   const s = serverById(id);
   if (s) say(t("connect.takeOn.done", { name: shownName(s) }));
   probeServer(s);

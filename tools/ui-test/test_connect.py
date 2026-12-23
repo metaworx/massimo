@@ -1399,6 +1399,74 @@ def test_connect_closed_settings_keep_no_failure_line(new_context, case, watch, 
     assert page.evaluate("conn.lineFailures.size") == 0, "gone where another server's settings took its place"
 
 
+def lose(page, name, url, lang):
+    """A probe that changes a server: its address answers no more, a network
+    event asks for the probes, and its row says that it is not reachable."""
+    page.evaluate("""(url) => { delete window.__fakeBridgeConfig.answers[url];
+      window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }""", url)
+    wait_state(page, name, STATE[lang]["offline"])
+    assert wait_until(page, ALL_PROBED, 5), "the probes answered"
+
+
+def test_connect_open_question_stays_through_a_redraw(new_context, case, watch, guard):
+    """A question open under a server's settings or from its row's ⋯ stays
+    open when a probe changes that server: the parts follow the data and are
+    patched in place (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    asked(page)
+    lose(page, "Home", HOME_LAN, case.lang)
+    box = page.locator(".float.confirm-box")
+    assert box.count() == 1 and box.is_visible(), "Forget login's question stays"
+    pressed_back(page)
+    box.wait_for(state="detached")
+    close_settings(row(page, "Home"))
+    row_item(row(page, "Cabin"), "remove").click()
+    asked(page)
+    lose(page, "Cabin", CABIN_LAN, case.lang)
+    assert box.count() == 1 and box.is_visible(), "Remove's question stays"
+
+
+def test_connect_focus_and_menu_stay_through_a_redraw(new_context, case, watch, guard):
+    """The focus stays on a button of the Login section and in a field of
+    Connection, and an open ⋯ stays open, when a probe changes that server
+    (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").focus()
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert page.evaluate("document.activeElement.matches('.server-sign-out')"), "the focus stays on Sign out"
+
+    open_section(panel, "connection")
+    field = panel.locator(".server-connection input").first
+    field.fill("Typed")
+    page.evaluate(f"""() => {{ window.__fakeBridgeConfig.answers[{HOME_LAN!r}] = {{ node: {NODE1!r} }};
+      window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    assert field.input_value() == "Typed" and field.evaluate("(e) => document.activeElement === e"), "and in the field, with what is typed"
+
+    cabin = row(page, "Cabin")
+    cabin.locator(".server-menu-btn").click()
+    cabin.locator("details.dots[open]").wait_for()
+    lose(page, "Cabin", CABIN_LAN, case.lang)
+    assert cabin.locator("details.dots[open]").count() == 1, "the ⋯ stays open"
+
+
+def test_connect_failure_line_stays_through_a_redraw(new_context, case, watch, guard):
+    """A failure said on a settings line stays there, with its record
+    (conn.lineFailures), when a probe changes the panel's server (AP AppPages
+    v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom stays"})
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, f"{LINE}.includes('boom stays')", 3), "said on the panel's line"
+    assert wait_until(page, ALL_PROBED, 5), "the probe the failure asked for answered"
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert panel.locator(".server-login .server-msg").is_visible() and page.evaluate(f"{LINE}.includes('boom stays')"), "the line stays"
+    assert page.evaluate("conn.lineFailures.size") == 1, "and its record"
+
+
 def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
     """A Sign out or a Save that fails says so on its section's line while
     that section is the one shown, and in a toast that names the server
@@ -3315,7 +3383,7 @@ def redraw_session(page, sid, user):
 
 def redraw_facts(page):
     """Has Home's open Login section drawn anew: its session check answers
-    another user, which changes the section's key (redraw_session)."""
+    another user (redraw_session)."""
     redraw_session(page, "s1", "anne")
 
 

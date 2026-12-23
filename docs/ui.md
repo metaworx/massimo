@@ -5269,9 +5269,6 @@ the script `connect.js` there; every function kept its name, body and calls):
 `adopt`, which `shared/data.ts` uses for `state` too, and written whole like the
 web page's: `TestStateWrittenWhole` reads them; its handles stay plain),
 `addresses.ts`, `probe.ts`, `move.ts`,
-`drawn.ts` (the moments a server's panel is drawn at:
-`fillFacts` writes `conn.drawn` through `drawnWrite`,
-and the panel's parts follow it with `useDrawn`),
 `list.ts` (the list's logic; its drawing is
 the part `serverlist.tsx`) and `open.ts`, `settings.ts`
 (a server's settings: opening, closing, saving, the take-on; its panel is the part
@@ -5314,9 +5311,9 @@ in its `.sheet-waiting` (`SheetWait`).
 `back.ts` reads `sheetOpen` and the queue and closes the open sheet with `closeSheet`.
 The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
 A server's Login section is a part since AP AppPages v2.1, Block 26
-(`loginsection.tsx`), drawn from `conn`'s data (`servers`, `probes`, `can`) at the
-moments `fillFacts` writes (`conn.drawn`, `drawn.ts`), the data read untracked,
-with the elements and the focus staying where `fillLogin` kept them.
+(`loginsection.tsx`), which follows the data it draws from
+(`servers`, `probes`, `can`; AP AppPages v2.2, Block 35),
+patched in place as they are written.
 Its ids, classes, texts and order are those `fillLogin` drew: `.server-session`
 with Sign out, `.server-login-kept` with Forget login and the bound, unbound
 or old line, `.server-clock-off`, `.server-store-login`, `.server-key-left` with
@@ -5327,13 +5324,13 @@ sets only whether it is off and its title.
 A server's settings panel is one part since Block 27 (`settingspanel.tsx`,
 `MassimoParts.settingsPanel`): its head, the tabs and Connection's form
 (`connection.tsx`), the Login section and Info (`infosection.tsx`),
-drawn from `conn`'s data at the same moments (`drawn.ts`) into the element `settings.ts` makes
+drawn into the element `settings.ts` makes
 (`settingsPanel`), which gives the handle of Connection's form (`conn.form`);
 `destroy` takes the whole panel off, the Login section's line let go of with it.
-Where the hand-drawn code drew an element anew the part does,
-by a key from the same inputs
-(Info's boxes by their key, as `box.dataset.key` did, Login's section by its key),
-and where it kept one it keeps it.
+Its parts follow the signals they read (Block 35): an element that stays
+is patched in place, so that the focus, an open question
+and a line's text stay through a redraw;
+only the link's fold is made anew for another session or address.
 Info's fact lists are the shared `KvList`
 (`factList` of `infosection.tsx` makes its facts,
 which `MassimoParts.facts` uses too, for the link's body).
@@ -5343,12 +5340,15 @@ which `serverHead` draws, mounted into the emptied `#server-list` of `connect.ht
 (`mountList`, at the page's start, by `mounter`; a list that is not empty is an error,
 as is a page without the element)
 and drawn by `drawList`, which `renderServers` of `list.ts` calls
-with what it worked out of `servers` and `probes` at that moment
+with what it worked out of `servers` and `probes` then
 (`rowState`, in the order of `byName`).
-The part reads no signal of the data (the panel's rule: it is drawn at the moments
-the hand-drawn list was, and D41 decides whether it follows the data),
-so a probe's answer, a server added, removed or renamed shows as `renderServers`
-is called, in the same task.
+`followList` (Block 35) calls `renderServers` at each write of `servers`
+and `probes`, in the write's own task,
+so that what follows a write finds its rows (the focus on a server added);
+`followMenu` does the same for the ☰.
+The logic calls `renderServers` itself only for what is no signal:
+the open panel (`toggleSettings`) and the sign-outs that run (`signout.ts`),
+whose ⋯ is drawn in a task of its own.
 A row is kept by its server's id and made anew where there is none,
 its head (`serverHead`) made with it and destroyed with it while the row still stands,
 so that the focus goes on as the row goes.
@@ -5361,7 +5361,7 @@ hand-over made while the rows beside it still stand, as the hand-drawn loop took
 (the unmount that follows finds them gone).
 The open settings panel is no child of the part:
 `settle` (`list.ts`) puts its element at its row's end and takes it from any other row
-as the row is drawn, and calls `fillFacts` there, as it did.
+as the row is drawn, and calls `fillFacts` there.
 `<template id="tpl-server">` is gone from `connect.html`.
 The cards of the page are parts since Block 29 (`cards.ts`): the Add card
 (`addcard.tsx`, with the servers found, `foundlist.tsx`, and the Add form, `addform.tsx`),
@@ -5374,9 +5374,10 @@ and `TestUIPage` holds the five mounts to the page's ids.
 The ids and classes, the order and the texts are the markup's;
 a text is `t()`'s at its drawing, no `data-i18n` (a part carries none),
 so that a language set after the page's start is followed only where the card is drawn again:
-the Add card at each `renderFound`, the server on the phone at each `renderCore`,
+the Add card as the found list or the search changes,
+the server on the phone at each status,
 App settings not (it is drawn once), which the app never does, the page being loaded anew.
-The Add form is a child of the Add card, which `renderFound` draws again each time,
+The Add form is a child of the Add card, drawn again with it,
 its texts worked out again (`t()`) and only its elements kept; App settings is drawn once.
 Nothing is drawn again that the hand-drawn page did not draw again:
 the Add form's elements and App settings are the page's for as long
@@ -5384,9 +5385,9 @@ as it lives, so that what is typed, its caret and its focus, a busy submit or se
 and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`,
 `whileBusy`); the logic reaches the elements through `addEls` and `appEls`,
 the ids standing in no markup.
-The found list is drawn by `renderFound` (`addcard.tsx`) and the server on the phone by
-`renderCore` (`corecard.tsx`), each at the moments it was called and in the same task,
-from what it is given then and no signal:
+The Add card follows `conn`'s found list and search state,
+and the server on the phone the status `showCore` (`corecard.tsx`) keeps
+(AP AppPages v2.2, Block 35):
 a found row is kept by its address, which the list holds one entry of
 (`found.ts`: one entry an address and a server, a saved server's gone;
 AP AppPages v2.2, Block 32, D43-A), and made anew where there is none,
@@ -5397,7 +5398,7 @@ with the name and the node last heard;
 the state lines say a state through `plainState`,
 the search's button turns busy (`setBusy`),
 and Start and Stop are turned off through `setOff`,
-which a busy button keeps until it has answered, as `renderCore` did.
+which a busy button keeps until it has answered.
 `<template id="tpl-found">` and `fromTemplate` of `components.js` are gone.
 The entry starts the page as the document is read (`DOMContentLoaded`).
 The modules call each other by import; only the names the UI tests and the
@@ -5518,9 +5519,7 @@ makes their fields signals underneath as `parts.js` loads, before `init` runs
 which the connect page's model `conn` uses too for its data fields,
 as `connect/state.ts` starts: `conn.servers`, `probes`, `probeSeq`,
 `seen`, `heard`, `found`, `app`, `panels` and the flags and texts beside them,
-its handles plain; `conn.drawn` counts the moments a server's open settings
-are drawn at, `fillFacts` writing it, which the panel's parts follow and read
-the data untracked, as the hand-drawn panel was drawn, until D41 decides):
+its handles plain):
 a plain write is an assignment, as before,
 and a part that reads a field in its drawing is drawn again when it is written.
 A field is written whole, never in place (`TestStateWrittenWhole`,

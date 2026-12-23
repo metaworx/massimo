@@ -12,7 +12,7 @@
 
 import { hasCA, hostOf } from "./addresses";
 import { sayUnreachable } from "./fragment";
-import { renderServers, shownName } from "./list";
+import { shownName } from "./list";
 import { loadServers, probeServer } from "./probe";
 import { conn, say, serverById } from "./state";
 import { askTrust } from "./trust";
@@ -49,7 +49,6 @@ export async function openServer(id: string, opts?: { signIn?: boolean } | null,
       if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { kind: "error" });
       if (s.login) {
         await loadServers();
-        renderServers();
       }
     } finally {
       conn.opening = false;
@@ -80,12 +79,10 @@ export async function openServer(id: string, opts?: { signIn?: boolean } | null,
       }
       // the app holds a CA of the server that this list did not show yet: the same error, nothing else
       await loadServers();
-      renderServers();
       say(caNotGoneOn(serverById(id) || s, p.url), { kind: "error", server: s.id });
       return;
     }
     await loadServers();
-    renderServers();
   }
   await probeServer(serverById(id));
   const q: Probe = conn.probes[id] || {};

@@ -73,7 +73,6 @@ async function signOutRun(id: string, btn: HTMLElement | null, msg: HTMLElement 
   const name = s ? s.name : "";
   if (s) conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: null } : x));
   await loadServers();
-  renderServers();
   failureGone(["signOut", "keep"], id);
   if (res && res.ended) say(t("connect.signedOut", { name }));
   else if (res && res.pending === true) say(t("connect.signedOutPending", { name }), { kind: "info" });
@@ -112,7 +111,6 @@ async function signedOutAll() {
     }
     conn.servers = conn.servers.map((x) => ({ ...x, session: null }));
     await loadServers();
-    renderServers();
     failureGone(["signOut", "keep"]);
     say(t("connect.signedOutAll"));
   } finally {
@@ -143,7 +141,7 @@ export function turnOff(id: string, btn: HTMLElement | null, msg: HTMLElement | 
 // revokes the key at the address the probe chose, with the session the
 // app holds there or with the key itself after the fingerprint, and
 // signs the app out there); the open settings lose its line and the
-// session's, drawn again from the list read again (the Login section, a part drawn at fillFacts' moments: loginsection.tsx), and keep
+// session's, drawn again from the list read again (the Login section, which follows it: loginsection.tsx), and keep
 // what is typed in them, and the toast says whether
 // the server revoked the key, or whether this Forget login left it, to revoke
 // at the next sign-in there (`left`, contract version 4), or by its revoke
@@ -163,7 +161,6 @@ async function forgetLogin(id: string, btn: HTMLElement | null, msg: HTMLElement
     return;
   }
   await loadServers();
-  renderServers();
   failureGone(["forget"], id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
@@ -201,12 +198,10 @@ export function forgetAll() {
     } catch (e: any) {
       // some may be off already: the list as it stands
       await loadServers();
-      renderServers();
       say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
       return;
     }
     await loadServers();
-    renderServers();
     failureGone(["forget"]);
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));

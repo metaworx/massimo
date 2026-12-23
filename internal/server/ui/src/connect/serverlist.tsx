@@ -8,9 +8,8 @@
  * by hand from <template id="tpl-server">): the rows, `li.server-row[data-id]`, each with its head's slot `.server-head`, which
  * MassimoParts.serverHead (serverhead.tsx) draws the name, the address, the badges and the ⋯ into. The part is mounted into the
  * emptied #server-list at the page's start (mountList, asserted as #sheets is) and drawn by drawList, which renderServers
- * (list.ts) calls at each of its moments, the old list's, with what it worked out of servers and probes at that moment; the
- * part reads no signal of the data (D41 decides whether it follows the data instead), so it draws as the hand-drawn list drew:
- * where renderServers was called, in the same task, the same rows by the id, in the order of the names shown.
+ * (list.ts) calls with what it worked out of servers and probes, and followList calls as they are written (AP AppPages v2.2,
+ * Block 35), in the write's own task: the same rows by the id, in the order of the names shown.
  * A row is kept by its server's id as long as the server is in the list, and made anew where there was none; a row that went is
  * taken from the page with its head's hand-over made while it still stands (drawList's pre-removal, rowMenus.get(li)?.destroy(); the row's own cleanup is a second destroy, which does nothing). The open
  * settings panel is no child of the part's: the page puts its element in its row's end (settle, list.ts), which the part leaves
@@ -100,7 +99,7 @@ function ServerList({ box, rows, acts }: { box: HTMLElement; rows: ListRow[]; ac
   return <>{acts && made.current.map((id) => <Row key={id} row={want.get(id)!} acts={acts} />)}</>;
 }
 
-/** The first drawing is the list's empty: the rows come with renderServers. */
+/** The first drawing is the list's empty: the rows come with followList. */
 const mount = mounter("server-list", () => <ServerList box={document.getElementById("server-list")!} rows={[]} acts={null} />);
 
 /** mountList draws the list into the page's #server-list once, at its start, and says whether it could: the element is there and empty. */

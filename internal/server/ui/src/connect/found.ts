@@ -7,12 +7,10 @@
  * Discovery on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's section "discovery"): the search
  * for servers on the LAN (search), the name discovery heard for a saved one (namedByAddress, takeHeardName), a server found
  * (onFound), and the state line's text (plainState). The list of those found, the search's state and the button are a part
- * since Block 29 (foundlist.tsx, drawn by renderFound of addcard.tsx), which this module's search and onFound call.
+ * since Block 29 (foundlist.tsx, drawn by addcard.tsx), which follow the fields of conn this module writes.
  */
 
-import { renderFound } from "./addcard";
 import { hostOf, serviceURL } from "./addresses";
-import { renderServers } from "./list";
 import { maybeMoveLan } from "./move";
 import { keepServer } from "./probe";
 import { conn, SEARCH_MS, serverById } from "./state";
@@ -24,14 +22,12 @@ export async function search() {
   if (conn.searching) return;
   conn.searching = true;
   conn.searchError = "";
-  renderFound();
   try {
     await conn.bridge!.discover(SEARCH_MS);
   } catch (e: any) {
     conn.searchError = e.message;
   }
   conn.searching = false;
-  renderFound();
 }
 
 // namedByAddress reports whether a server is still named by one of its
@@ -51,7 +47,6 @@ async function takeHeardName(s: Server, name: string): Promise<Server> {
   } catch (e) {
     return s; // named again at the next search
   }
-  renderServers();
   return serverById(s.id) || s;
 }
 
@@ -72,10 +67,7 @@ export function onFound(svc: FoundService) {
     // an entry left at this address, or for this node, is a server saved now
     // (AP AppPages v2.2, Block 32, D43-A)
     const left = (x: FoundServer) => x.node === node || x.url === url;
-    if (conn.found.some(left)) {
-      conn.found = conn.found.filter((x) => !left(x));
-      renderFound();
-    }
+    if (conn.found.some(left)) conn.found = conn.found.filter((x) => !left(x));
     takeHeardName(saved, name).then(maybeMoveLan);
     return;
   }
@@ -89,7 +81,6 @@ export function onFound(svc: FoundService) {
   const found = conn.found.filter((x) => !same(x));
   found.splice(at < 0 ? found.length : at, 0, f);
   conn.found = found;
-  renderFound();
 }
 
 // plainState says a neutral state in its element (the search's, the server

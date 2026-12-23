@@ -7,33 +7,24 @@
  * The Info section of a server's settings on the apps' connect page as a part (AP AppPages v2.1, Block 27; fillServer,
  * fillAppLink and fillCert of info.ts drew it by hand): the server's version and id under Server, the link that adds the server
  * to another phone, and the Certificate, each fact list the shared KvList (shared/kv.tsx). The section is the settings panel's
- * (settingspanel.tsx), which draws it at the moments the hand-drawn one was drawn (conn.drawn; drawn.ts).
- * As the hand-drawn code redrew a box only where its key changed (box.dataset.key: fillServer, fillCert, fillAppLink) and kept
- * its elements otherwise, so does the part: each box's content is made once per key (Kept) and handed on as the same element
- * while the key stands, so that it is neither patched nor redrawn in place, the language's change included; a Certificate that
- * is waiting for a probe keeps what was drawn (fillCert's early return). What the logic does stays in info.ts: the time in the
- * page's language (fmtWhen), the last probe seen (seenProbe) and the link asked of the server (askAppLink).
+ * (settingspanel.tsx); it follows the data it reads, which are signals (AP AppPages v2.2, Block 35), patched in place. A
+ * Certificate that is waiting for a probe keeps what was drawn. What the logic does stays in info.ts: the time in the page's
+ * language (fmtWhen), the last probe seen (seenProbe) and the link asked of the server (askAppLink).
  */
 
-import type { ComponentChildren, VNode } from "preact";
-import { untracked } from "@preact/signals";
+import type { VNode } from "preact";
 import { useRef } from "preact/hooks";
 import { Copy } from "../shared/copy";
 import { Fingerprint } from "../shared/fingerprint";
 import { type Fact, KvList } from "../shared/kv";
 import { hasCA, hostOf, plainHTTP } from "./addresses";
-import { useDrawn } from "./drawn";
 import { askAppLink, fmtWhen, seenProbe } from "./info";
 import { versionNote } from "./probe";
 import { keyForm } from "./trust";
 import { can, conn, serverById } from "./state";
-import type { InfoFact, Probe, ProbeCert, Server } from "./types";
+import type { InfoFact, Probe, ProbeCert, ProbeStateName, Server } from "./types";
 
-/**
- * fresh is the server as it stands now: the parts of Info work out what they draw at a drawing moment (drawnWrite), from the
- * server as the list holds it then, not from the object the last render had (conn.servers is written whole at times); where
- * it is gone the one the panel kept stands.
- */
+/** fresh is the server as the list holds it; where it is gone the one the panel kept stands. */
 const fresh = (s: Server): Server => serverById(s.id) || s;
 
 /** factList is the shared list's facts of Info's rows: the value a text, the fingerprint itself or a text that copies itself. */
@@ -57,43 +48,23 @@ function Facts({ rows }: { rows: InfoFact[] }) {
 }
 
 /**
- * useKept makes the content of a box once for its key and gives the same element back while the key stands, so that the box
- * redraws no more than where the hand-drawn code did (box.dataset.key); the content is a function of what the key holds.
- */
-function useKept(key: string, make: () => VNode): VNode {
-  const kept = useRef<{ key: string; view: VNode } | null>(null);
-  if (!kept.current || kept.current.key !== key) kept.current = { key, view: untracked(make) };
-  return kept.current.view;
-}
-
-/**
  * ServerFacts is the Server of a server's open settings (AP MobileApp v1.7, D163-A): the version the last probe found it at, and
  * its id, the node saved for it (the instance id of /healthz, which the server's Maintenance shows as its node); where it does not
  * answer, the id saved and that the version is unknown until it answers; where
  * another server answers at its addresses (D164-C), a line that says so,
  * the id saved and the id of the one answering, each labelled as the
  * certificate's two fingerprints are, and the version of the one
- * answering. Drawn again only where it changed; a probe still running
- * keeps what the last one found (seenProbe).
+ * answering. A probe still running keeps what the last one found
+ * (seenProbe).
  */
 function ServerFacts({ s: kept }: { s: Server }) {
-  // drawn at the moments the hand-drawn box was (fillFacts), the data read untracked (drawn.ts), the server as it stands then
-  const { key, make } = useDrawn(() => {
-    const s = fresh(kept);
-    const p = seenProbe(s);
-    const answers = p.state === "lan" || p.state === "remote";
-    const other = p.state === "other";
-    const plain = answers && plainHTTP(p.url);
-    const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
-    const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain, note]);
-    return { key, make: () => <Drawn key={key}>{serverRows(s, p, answers, other, plain, note)}</Drawn> };
-  });
-  return useKept(key, make);
-}
-
-/** Drawn is what a box holds, remounted as its key changes (Kept). */
-function Drawn({ children }: { children?: ComponentChildren }) {
-  return <>{children}</>;
+  const s = fresh(kept);
+  const p = seenProbe(s);
+  const answers = p.state === "lan" || p.state === "remote";
+  const other = p.state === "other";
+  const plain = answers && plainHTTP(p.url);
+  const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
+  return serverRows(s, p, answers, other, plain, note);
 }
 
 function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain: boolean, note: { old: boolean; lacks: string[] }) {
@@ -130,16 +101,14 @@ function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain
  * while the app holds a session at a server that answers: a fold, which
  * asks the server for the link and its code as it opens (appLink,
  * GET /api/v1/app-link), and again where it is closed and opened after a
- * failure. Drawn anew only for another session or address.
+ * failure. A fold of its own for each session and address: the link is
+ * asked for that session at that address.
  */
 function AppLink({ s: kept }: { s: Server }) {
-  const url = useDrawn(() => {
-    const s = fresh(kept);
-    const p = seenProbe(s);
-    return can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? { url: p.url!, session: s.session } : null;
-  });
-  const key = url ? JSON.stringify([url.url, url.session]) : "";
-  return useKept(key, () => <Drawn key={key}>{url ? <Fold id={kept.id} url={url.url} /> : null}</Drawn>);
+  const s = fresh(kept);
+  const p = seenProbe(s);
+  if (!(can("appLink") && s.session && (p.state === "lan" || p.state === "remote"))) return null;
+  return <Fold key={JSON.stringify([p.url, s.session])} id={s.id} url={p.url!} />;
 }
 
 /** Fold is the link's fold: it asks for the link as it opens, once, until the server has answered (askAppLink). */
@@ -172,31 +141,32 @@ function Fold({ id, url }: { id: string; url: string }) {
  * since when (connect.certPinned), or where none is pinned that the
  * certificate shows once it answers (connect.certWaiting); over plain
  * HTTP, that there is none (connect.certPlain); another server answering
- * at its addresses (D164-C) is none that answers. Drawn again only where it
- * changed; a probe still running keeps what the last one found.
+ * at its addresses (D164-C) is none that answers. A probe still running
+ * keeps what the last one found.
  */
-function Certificate({ s }: { s: Server }) {
-  const drawn = useRef<{ key: string; view: VNode } | null>(null);
-  return useDrawn(() => certificate(fresh(s), drawn));
-}
-
-function certificate(s: Server, drawn: { current: { key: string; view: VNode } | null }) {
+function Certificate({ s: kept }: { s: Server }) {
+  const s = fresh(kept);
   const p = conn.probes[s.id] || {};
+  // what was drawn last: a probe still running keeps it
+  const last = useRef<VNode | null>(null);
   let st = p.state;
   if (st === undefined || st === "probing") {
-    if (drawn.current) return drawn.current.view;
+    if (last.current) return last.current;
     // the settings open while a probe runs: what the last one found, where it is not lost with it, else waiting
     st = p.was === "offline" || p.was === "other" ? "offline" : "probing";
   }
+  last.current = certificate(s, p, st);
+  return last.current;
+}
+
+function certificate(s: Server, p: Probe, st: ProbeStateName | "probing") {
   const answers = st === "lan" || st === "remote";
   const c = answers ? p.cert : null;
   const plain = (answers && !c) || (!answers && !s.fp && !hasCA(s) && [s.lan, s.remote].filter(Boolean).every((u) => u.startsWith("http:")));
   let kind = c ? "cert" : plain ? "plain" : s.fp ? "pinned" : "waiting";
   if (st === "probing" && kind !== "plain") kind = "waiting"; // plain HTTP alone, nothing pinned: none, whatever the probe finds
   if (st === "cert") kind = "changed";
-  const key = JSON.stringify([kind, c, answers ? p.url : "", s.fp || "", s.ca_fingerprint || "", s.trusted_at || "", kind === "changed" ? p.ca || p.fingerprint : ""]);
-  if (!drawn.current || drawn.current.key !== key) drawn.current = { key, view: <Drawn key={key}>{certRows(s, p, c, kind)}</Drawn> };
-  return drawn.current.view;
+  return <>{certRows(s, p, c, kind)}</>;
 }
 
 function certRows(s: Server, p: Probe, c: ProbeCert | null | undefined, kind: string) {

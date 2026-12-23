@@ -26,15 +26,15 @@
  * components.js, then this bundle, without app.js; the page starts (init of src/connect/start.ts) as the document is
  * read, DOMContentLoaded.
  *
- * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, drawn at fillFacts' moments (drawn.ts) into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
+ * A server's settings panel is a part too (src/connect/settingspanel.tsx, Block 27): its head, tabs, Connection, Login and Info, following the data they read (Block 35), into the element settings.ts makes, which MassimoParts.settingsPanel gives the form's handle for.
  *
  * The list of servers is a part too (src/connect/serverlist.tsx, Block 28): its rows, drawn into #server-list by drawList, which renderServers
- * calls, the head of each row being MassimoParts.serverHead's.
+ * calls as the data changes, the head of each row being MassimoParts.serverHead's.
  *
  * The cards of the page are parts too (src/connect/cards.ts, Block 29): the Add card with the servers found and the Add form
  * (addcard.tsx, foundlist.tsx, addform.tsx), App settings (appcard.tsx) and the server on the phone (corecard.tsx), each
- * drawn into its section of connect.html once at the page's start (mountCards), as the sheets and the list are, and again by
- * renderFound and renderCore where they were.
+ * drawn into its section of connect.html once at the page's start (mountCards), as the sheets and the list are, and follow the found list,
+ * the search and the server's status.
  *
  * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
  * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.

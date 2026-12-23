@@ -400,8 +400,6 @@ export interface Conn {
   linkWaits: boolean;
   /** The list of servers is read: a link may be checked against it. */
   listed: boolean;
-  /** Counts the moments an open settings panel is drawn at (fillFacts): the panel's parts follow it (connect/drawn.ts). */
-  drawn: number;
   /** By server id: the running sign-out (signOut). */
   signingOut: Map<string, Promise<void>>;
   /** Sign out of all runs, and waits for those running (signedOutAll). */

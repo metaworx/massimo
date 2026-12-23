@@ -8,21 +8,17 @@
  * showsKeys of login.ts drew it by hand): the session the app holds at the server with Sign out, the login by fingerprint
  * kept there with Forget login (or Store login where the app holds a session and keeps none), the clock note, each key and
  * each session of the phone's left valid there, and a line where there is none of these. It is drawn by the settings panel
- * (settingspanel.tsx, AP AppPages v2.1, Block 27) into the section's .server-facts, as the panel is built per server, at the
- * moments fillLogin was, fillFacts' (conn.drawn; drawn.ts), the data it reads untracked; D41 decides whether it follows the data.
- * As fillLogin drew the section anew where its key changed (session, login, key, Store login, down, keys and sessions left,
- * bind, clock), so does the part (Content, keyed so); otherwise the lines stay as drawn, the focus and the elements with them,
- * and only Show in My profile and Store login turn on and off in place, with their titles (showsKeys), as they did.
- * Its buttons call the logic as they did: signOut and turnOff (signout.ts), storeLogin and showInProfile (login.ts).
+ * (settingspanel.tsx, AP AppPages v2.1, Block 27) into the section's .server-facts and follows the data it reads, which are
+ * signals (AP AppPages v2.2, Block 35): it is drawn again as they are written, patched in place, so that a line that stays
+ * keeps its elements, the focus on a button of it and a question box asked from it.
+ * Its buttons call the logic: signOut and turnOff (signout.ts), storeLogin and showInProfile (login.ts).
  * The logic turns a button while it runs on the element (whileBusy of components.js), which the part leaves as it is;
  * the part sets only whether it is off (setOff, which a busy button keeps turning) and its title.
  */
 
-import { type Signal, signal } from "@preact/signals";
 import type { VNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { plainHTTP } from "./addresses";
-import { useDrawn } from "./drawn";
 import { shownDown } from "./list";
 import { keysLeft, MAX_KEY_ID, sessionsLeft, showInProfile, storeLogin } from "./login";
 import { signOut, turnOff } from "./signout";
@@ -49,25 +45,23 @@ function storesLogin(s: Server): boolean {
 }
 
 /**
- * Act is a button of the section: its text, class and, where it has them, its accessible name; shown, where it has one, gives
- * whether it is off (setOff, which a button busy with its request keeps until it has answered) and its title, read from the
- * section's live signal (Live), so that a button follows it in place. Its click gives the element to run, which the logic
- * turns while it works.
+ * Act is a button of the section: its text, class and, where it has them, its accessible name, whether it is off (setOff,
+ * which a button busy with its request keeps until it has answered) and its title. Its click gives the element to run, which
+ * the logic turns while it works.
  */
-function Act({ cls, label, aria, busy, shown, run }: {
+function Act({ cls, label, aria, busy, off, title, run }: {
   cls: string;
   label: string;
   aria?: string;
   /** Whether the button starts busy, its action running as it is drawn. */
   busy?: () => boolean;
-  shown?: () => { off: boolean; title: string | undefined };
+  off?: boolean;
+  title?: string;
   run: (el: HTMLElement) => void;
 }) {
   const el = useRef<HTMLButtonElement>(null);
-  const now = shown && shown();
-  const off = now && now.off;
-  // drawn anew while a sign-out runs, it is busy as the button tapped is (AP AppPages v2.2, Block 32, D44-A): read as the
-  // button is made, the button kept from then on
+  // made while a sign-out runs, it is busy as the button tapped is (AP AppPages v2.2, Block 32, D44-A): read as the button is
+  // made, the button kept from then on
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, as the button is made
   useLayoutEffect(() => {
     if (busy && busy()) setBusy(el.current, true);
@@ -75,10 +69,10 @@ function Act({ cls, label, aria, busy, shown, run }: {
   useLayoutEffect(() => {
     if (off !== undefined) setOff(el.current, off);
   }, [off]);
-  return <button type="button" ref={el} class={cls} aria-label={aria} title={now && now.title} onClick={() => run(el.current!)}>{label}</button>;
+  return <button type="button" ref={el} class={cls} aria-label={aria} title={title} onClick={() => run(el.current!)}>{label}</button>;
 }
 
-/** Live is what showsKeys of the hand-drawn section turned in place at each drawing: Show in My profile and Store login, on or off, and their titles. */
+/** Live is what turns Show in My profile and Store login on or off, and their titles. */
 interface Live {
   answers: boolean;
   why: string;
@@ -93,19 +87,10 @@ interface Live {
  * makes and sends no key (D36-A, D27-A), its title saying what it does where it is on.
  */
 export function LoginSection({ o }: { o: LoginOptions }) {
-  // drawn at the moments the hand-drawn section was, fillFacts' (conn.drawn), and at no write of the data it reads (drawn.ts)
-  const w = useDrawn(() => work(o), o);
-  // as the hand-drawn section was kept where its server left the list (fillLogin was not called for it)
-  const kept = useRef<{ key: string; view: VNode; dot: boolean } | null>(null);
-  const live = useRef<Signal<Live> | null>(null);
-  if (w.v) {
-    // the lines are made once for their key, as fillLogin's box was; the buttons Show in My profile and Store login follow
-    // the data in place (showsKeys), the rest of the lines stay as they were drawn, a language changed since included
-    if (!live.current) live.current = signal(w.v.live);
-    else if (JSON.stringify(live.current.peek()) !== JSON.stringify(w.v.live)) live.current.value = w.v.live;
-    if (!kept.current || kept.current.key !== w.key) kept.current = { key: w.key, view: <Content key={w.key} o={o} s={w.s!} v={w.v} live={live.current} />, dot: w.dot };
-    else kept.current.dot = w.dot;
-  }
+  const w = work(o);
+  // what was drawn last stays where the server has left the list
+  const kept = useRef<{ view: VNode; dot: boolean } | null>(null);
+  if (w.v) kept.current = { view: <Content o={o} s={w.s!} v={w.v} />, dot: w.dot };
   // the dot is the tab's, which the Connection handle draws
   const dot = kept.current ? kept.current.dot : false;
   useLayoutEffect(() => o.left(dot), [dot, o]);
@@ -113,14 +98,14 @@ export function LoginSection({ o }: { o: LoginOptions }) {
 }
 
 /** What LoginSection draws from the data as it stands now: the dot and the lines, absent where the server is. */
-function work(o: LoginOptions): { dot: boolean; key: string; s: Server | null; v: Lines | null } {
+function work(o: LoginOptions): { dot: boolean; s: Server | null; v: Lines | null } {
   const s = serverById(o.id);
   const p = (s && conn.probes[s.id]) || {};
   // a refused key left has no line (AP MobileApp, D142-A): the app cannot tell whether it lives
   const left = keysLeft(s).filter((k) => k.refused !== true);
   const unended = sessionsLeft(s);
   const dot = !!left.length || !!unended.length;
-  if (!s) return { dot, key: "", s: null, v: null };
+  if (!s) return { dot, s: null, v: null };
   const down = shownDown(p);
   const answers = p.state === "lan" || p.state === "remote";
   const why = answers ? "" : t("connect.keyLeftShowOff");
@@ -138,11 +123,8 @@ function work(o: LoginOptions): { dot: boolean; key: string; s: Server | null; v
   else if (!answers) storeTitle = why;
   else if (plain) storeTitle = t("login.fingerprintPlain");
   const none = !s.session && !s.login && !clock && !stores && !left.length && !unended.length;
-  // as the hand-drawn section was drawn anew as its key changed (fillLogin's box.dataset.key; D41 decides whether it stays):
-  // the elements, a button's busy turn, the focus and a question box inserted into a line go with it, kept while it stands
-  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, stores, down, left, unended, bind, clock]);
   const live = { answers, why, storeTitle, storeOff: !conn.can || !answers || plain };
-  return { dot, key, s, v: { down, clock, bind, id, stores, none, left, unended, live } };
+  return { dot, s, v: { down, clock, bind, id, stores, none, left, unended, live } };
 }
 
 /** What LoginSection works out for Content: the lines to draw, and the state that turns the buttons on and off in place. */
@@ -158,9 +140,9 @@ interface Lines {
   live: Live;
 }
 
-/** Content is the section's lines, a view kept for its key (LoginSection): only the buttons of Act follow what the data holds now (live), in place. */
-function Content({ o, s, v, live }: { o: LoginOptions; s: Server; v: Lines; live: Signal<Live> }) {
-  const { down, clock, bind, id, stores, none, left, unended } = v;
+/** Content is the section's lines. */
+function Content({ o, s, v }: { o: LoginOptions; s: Server; v: Lines }) {
+  const { down, clock, bind, id, stores, none, left, unended, live } = v;
   return (
     <>
       {!!s.session && (
@@ -186,14 +168,14 @@ function Content({ o, s, v, live }: { o: LoginOptions; s: Server; v: Lines; live
       )}
       {stores && (
         <p class="server-fact server-store">
-          <Act cls="server-store-login" label={t("connect.storeLogin")} shown={() => ({ off: live.value.storeOff, title: live.value.storeTitle })}
+          <Act cls="server-store-login" label={t("connect.storeLogin")} off={live.storeOff} title={live.storeTitle}
             run={(el) => void storeLogin(s.id, el, o.msg())} />
         </p>
       )}
       {left.map((k) => (
         <p class="server-fact server-key-left" key={`key:${k.user}:${k.id}`}>
           {k.pending === true ? t("connect.keyPending", { id: k.id, name: k.user }) : t("connect.keyLeft", { id: k.id, name: k.user })}{" "}
-          <Act cls="server-key-show" label={t("connect.keyLeftShow")} aria={t("connect.keyLeftShowLabel", { id: k.id })} shown={() => ({ off: !live.value.answers, title: live.value.why || undefined })}
+          <Act cls="server-key-show" label={t("connect.keyLeftShow")} aria={t("connect.keyLeftShowLabel", { id: k.id })} off={!live.answers} title={live.why || undefined}
             run={(el) => void showInProfile(s.id, k.id, el)} />
         </p>
       ))}

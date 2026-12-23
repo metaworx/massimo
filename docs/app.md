@@ -589,7 +589,8 @@ header at the logo's right (`#list-menu`), with the shared `Dropdown`,
 `MenuItem` and `VersionRow` (docs/ui.md), and returns a handle: `show(state)`
 says what it holds, `{version, signOutAll, forgetAll, exit}`, the app's
 version (`""` for none) and which entries do something now; the page tells
-it at each `renderMenu`.
+it at each `renderMenu`, which `followMenu` calls as the version or the servers
+are written.
 `actions` are what the entries call (`signOutAll`, `forgetAll`, `exit`); the
 two that ask do it in the shared box under the ☰'s summary
 (`MassimoParts.confirm`).
@@ -611,11 +612,9 @@ the questions are asked from.
 draws a server's settings panel into `host`, the panel's element
 (`div.panel.server-panel`, which the page makes with its focus and its
 `aria-label`), and gives the handle of Connection's form (`conn.form`).
-The panel is one part, drawn from the page's model (`servers`, `probes`) at the
-moments the hand-drawn panel was drawn, those of `fillFacts` (`conn.drawn`,
-`drawn.ts`), not as the model changes, the server read by its id as it stands
-at the moment (not the object an earlier render held); a server that is gone
-from the list leaves the panel as the last of those moments drew it:
+The panel is one part, which follows the page's model it draws from
+(`servers`, `probes`; AP AppPages v2.2, Block 35); a server that is gone
+from the list leaves the panel as it was last drawn:
 
 - **the head**, `.server-panel-head`, with the server's name
   (`.server-panel-title`) and the labelled ✕ (`.server-close`), which closes the
@@ -644,20 +643,18 @@ from the list leaves the panel as the last of those moments drew it:
   hides and shows the sections as it draws), `left(on)` and `destroy()`, which
   takes the whole panel off the element.
 
-The part draws again what the hand-drawn panel drew again, and keeps what it
-kept: Info's Server, Certificate and link boxes are drawn anew only where their
-key changes (the same keys: the answer, the id, the versions, the certificate;
-the link's address and session), a Certificate waiting for a probe keeps what
-was drawn, the link's fold asks the server as it opens, once, until the server
-has answered; the take-on's form stays while another server answers, with what
-is typed in it; the head, tabs, sections and Connection's fields stay as long
-as the panel does, a field being typed in keeping its value, caret and focus
-across a probe.
+What stays is patched in place as the data changes, so that a field being
+typed in keeps its value, caret and focus, the focus stays on a button and an
+open question stays open through a redraw; only the link's fold is made anew
+for another session or address (it asks the server as it opens, once, until
+the server has answered); a Certificate waiting for a probe keeps what was
+drawn; the take-on's form stays while another server answers, with what is
+typed in it.
 
 The Login section is a part too (AP AppPages v2.1, Block 26;
 `ui/src/connect/loginsection.tsx`), which the panel part draws into the
 section's `.server-facts`; it is drawn from the page's model (`servers`,
-`probes`, `can`) at `fillFacts`' moments, with the same classes and texts:
+`probes`, `can`) and follows it, with the same classes and texts:
 `.server-session` and Sign out, `.server-login-kept` and
 Forget login, Store login, the clock note, `.server-key-left` with
 `.server-key-show`, `.server-session-left`; the section's line `.server-msg`

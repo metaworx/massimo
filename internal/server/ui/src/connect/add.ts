@@ -12,9 +12,8 @@
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } from "./addresses";
 import { addLink } from "./link";
-import { savedAt, shownName, renderServers } from "./list";
+import { savedAt, shownName } from "./list";
 import { showPage } from "./pages";
-import { renderFound } from "./addcard";
 import { addEls } from "./addform";
 import { loadServers, probeServer } from "./probe";
 import { askTrust } from "./trust";
@@ -145,9 +144,7 @@ export async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls
   }
   await loadServers();
   conn.found = conn.found.filter((f) => !(node && f.node === node) && f.url !== url);
-  renderFound();
   showPage(null);
-  renderServers();
   say(known ? t("connect.known", { name: saved.name }) : t("connect.added", { name: saved.name }));
   const open = document.querySelector<HTMLElement>(`.server-row[data-id="${CSS.escape(saved.id)}"] .server-open`);
   if (open) open.focus();

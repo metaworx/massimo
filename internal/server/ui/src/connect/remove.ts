@@ -11,7 +11,6 @@
 
 import { hostOf } from "./addresses";
 import { failed } from "./failures";
-import { renderServers } from "./list";
 import { keysLeft, MAX_KEY_ID, sessionsLeft } from "./login";
 import { loadServers, probeServer } from "./probe";
 import { settingsClosed } from "./settings";
@@ -57,7 +56,6 @@ async function removeServer(id: string) {
   } catch (e: any) {
     failed(null, s, "remove", null, "connect.removeFailedOf", e.message); // no line: the ⋯'s toast names the server
     await loadServers();
-    renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
     return;
   }
@@ -66,7 +64,6 @@ async function removeServer(id: string) {
   conn.probes = rest;
   takeBack(id); // what said it does not answer goes with it
   if (conn.open === id) settingsClosed(); // another server's settings may be open: the ⋯ removes any
-  renderServers();
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
   const ids = (list: unknown) => (Array.isArray(list) ? list.filter((k) => Number.isInteger(k) && k > 0 && k <= MAX_KEY_ID) : []);
   const keys = ids(res && res.keys);

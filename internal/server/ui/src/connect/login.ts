@@ -11,7 +11,7 @@
  */
 
 import { failed, failureGone } from "./failures";
-import { renderServers, shownName } from "./list";
+import { shownName } from "./list";
 import { openServer, sayDown } from "./open";
 import { askPassword, asksPassword, storeAsked } from "./password";
 import { loadServers, probeServer } from "./probe";
@@ -118,7 +118,6 @@ export async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement 
   }
   if (kept === undefined) return; // a second tap while the first runs
   await loadServers();
-  renderServers();
   if (kept === true) {
     failureGone(["keep"], id);
     say(t("connect.storeLoginDone", { name: shownName(s) }));

@@ -7,8 +7,8 @@
  * The servers discovery found, and the search's state, on the apps' connect page as a part (AP AppPages v2.1, Block 29; foundRow
  * and renderFound of found.ts drew them by hand, one row cloned from <template id="tpl-found"> each): the list of rows
  * `li.found-server[data-url]`, the line that says how the search goes (#found-state) and the button that searches again
- * (#search-btn). It is drawn by renderFound (addcard.tsx) at each of its moments, in the same task, from what it was given
- * then, no signal of the data (D41 decides whether it follows the data instead). A row is kept by its address, which the list
+ * (#search-btn). The Add card (addcard.tsx) draws it from the found list and the search's state, which are signals (AP
+ * AppPages v2.2, Block 35). A row is kept by its address, which the list
  * holds one entry of (found.ts, AP AppPages v2.2, Block 32, D43-A), made anew where there was none, new rows at the end in the
  * order found, none moved; a row's name and address are written at each drawing, the state line and the button's busy turn as
  * the plain functions did (plainState, showWhere, setBusy), which the elements are left to. A row's Add adds the entry the list
@@ -57,16 +57,15 @@ function FoundRow({ f }: { f: FoundServer }) {
   );
 }
 
-/** FoundList is the list, the state line and the button; with no view, the list as the page starts: empty, nothing said, the button at rest. */
-export function FoundList({ view }: { view: FoundView | null }) {
+/** FoundList is the list, the state line and the button. */
+export function FoundList({ view }: { view: FoundView }) {
   // the addresses of the rows, in the order they were first drawn, as the hand-drawn list's children were
   const made = useRef<string[]>([]);
   const state = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const rows = new Map((view ? view.rows : []).map((f) => [f.url, f]));
+  const rows = new Map(view.rows.map((f) => [f.url, f]));
   made.current = [...made.current.filter((url) => rows.has(url)), ...[...rows.keys()].filter((url) => !made.current.includes(url))];
   useLayoutEffect(() => {
-    if (!view) return;
     plainState(state.current!, view.state);
     setBusy(button.current, view.searching);
   });

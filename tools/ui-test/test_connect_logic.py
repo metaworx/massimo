@@ -733,7 +733,7 @@ def test_connect_logic_words(new_context, case, watch, guard):
 # The fields state.ts adopts as signals (its adopt(conn, [...])) and the ones it leaves plain; the page cannot tell them, so
 # they are written out here, and a field moved from one list to the other in state.ts moves here too (AP AppPages v2.1, Block 24).
 SIGNAL_FIELDS = ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open",
-                 "opening", "panels", "can", "version", "listed", "drawn"]
+                 "opening", "panels", "can", "version", "listed"]
 PLAIN_FIELDS = ["bridge", "links", "panel", "form", "menu", "toast", "moveNo", "linking", "linkWaits", "remoteTried", "remoteAsking", "signingOut", "signingOutAll", "lineFailures"]
 
 
