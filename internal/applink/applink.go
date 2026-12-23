@@ -163,12 +163,14 @@ var hostName = regexp.MustCompile(`^(?:(?:` + hostLabel + `\.)+[A-Za-z](?:[A-Za-
 // hostLabel is one label of hostName.
 const hostLabel = `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
 
-// HostError is an entry of a setting of ParseHosts that is no address of
-// the home network.
+// HostError is an entry of a setting of ParseHosts that is no usable host
+// name or IP address: malformed, or one no address of the home network can
+// be (the loopback, the unspecified address, an IPv6 link-local one,
+// localhost). A public name or address is usable and taken as it is.
 type HostError struct{ Entry string }
 
 func (e *HostError) Error() string {
-	return fmt.Sprintf("%q is no address of the home network: a host name or an IP address, with a port or none, or an https:// URL of one without a path", e.Entry)
+	return fmt.Sprintf("%q is no usable host name or IP address: want a host name or an IP address, with a port or none, or an https:// URL of one without a path", e.Entry)
 }
 
 // ParseHosts parses a setting that names addresses of the home network

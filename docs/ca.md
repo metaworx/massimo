@@ -39,6 +39,15 @@ The limit holds every private address range, not only your home's,
 so this is true in any network the device joins.
 The browser's exception for the one certificate does not have this cost.
 
+The name limit is for browsers.
+The Android app keeps the CA's key, not its name limit:
+it takes any certificate this CA's key signed, whatever its name
+(it compares signature and dates, never a name),
+so that the limit protects nothing inside the app,
+and a holder of the key file poses to an app that pinned the CA
+as any host, the public name included
+([docs/app.md](app.md), "The server's CA").
+
 And it is not the browser alone.
 On Windows, macOS and iOS the steps below, but Firefox's own import,
 put the CA into the system,

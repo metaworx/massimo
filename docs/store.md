@@ -473,7 +473,7 @@ CREATE TABLE tokens (
     factor         INTEGER NOT NULL DEFAULT 0,   -- migration 0201: 1 for a token that gave a second factor, 0 else
     handover_hash  TEXT,                         -- migration 0204: SHA-256 of a session's handover token, hex; NULL while it holds none
     handover_expires_at TEXT,                    -- migration 0204: when that token ends; NULL with it
-    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token
+    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token; 2 for the session an exchange ended (Block 17: it is revoked in the same transaction)
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -2058,6 +2058,7 @@ wherever a token is let in, counted or sent to:
 `TokenByHash` and `TokenAlive` give a token under it,
 and `TokenAliveAs` too while it holds the secret it was let in with,
 `TokenEnded` says a token the store issued is not,
+(`TokenEnding` also says whether an exchange of a handover token ended it),
 `Tokens` lists the sessions under it and the keys while not revoked,
 a key past its end staying listed, to be revoked,
 `PushSubscriptions` sends to a session's devices under it,
@@ -2147,6 +2148,22 @@ The new session has `handed_over` 1, the old one's `factor`
 and a label that names the old one's;
 it is otherwise a session of a sign-in,
 and it holds no handover token.
+The old session's row is marked `handed_over` 2 in the same transaction
+(AP ServerTrust, Block 17, D63-A), with the revoke that ends it:
+no migration, the column is an `INTEGER` without a `CHECK`, and every reader
+of it on a row that lives tests `= 0` (`SetHandover`, the exchange), so a 2
+never reads as a session that may hold a handover token.
+`TokenEnding` reads the mark, only of a token that is not live, and says
+`Moved` for it, `Ended` for any other end (`TokenEnded` is its yes or no):
+the server answers `401` `session_moved` to a request that presents that
+token, in place of `token_wrong`.
+A revoked row is never live again, so the mark lets nothing in.
+No store code deletes a token row, so the mark lasts as long as the row; a
+restore never brings sessions back (`scopeTables`), and a new key revokes
+them without touching the mark.
+Rows replicate whole, by `version` (docs/server.md, "Sync"; no code of it
+exists yet), and the revoke has raised the version, so a node that follows
+the row gets the mark with the end.
 
 ### A token's revoke code
 
@@ -2603,6 +2620,12 @@ The order is what makes a stop half-way harmless:
    and such a build makes itself another;
    `identity.key.new` becomes `identity.key`.
 
+A phone follows the new key by the statement of the kind `ca` only where it
+pins the old CA key: Server info shows that CA key's fingerprint.
+A phone that holds only a key it learned at the server's public address
+follows no statement, and must remove the server and add it again
+(docs/server.md, "A stolen key"; docs/app.md, "A learned key only narrows").
+
 A store opened for writing that finds `identity.key.new` settles it before it
 reads the key file: where the record names its key,
 step 3 is done again, each part without effect the second time;
@@ -2817,6 +2840,14 @@ keeping nothing, and the record arrives with the user add or the password
 change in place of `password`.
 One's own password change proves the current one with a sign-in whose finish
 answers a proof, good once for five minutes, in place of a session.
+A sign-in started and a proof keep the row's password columns as they were
+(`PasswordState`, in memory only, for that comparison alone)
+and are refused once the row holds others,
+whichever process wrote them; the rehash at a sign-in is none,
+since the state is taken after it.
+What rests on such a check is written by a statement that compares the state
+again in its own transaction, the session of a password sign-in
+and one's own new password among them, so that no change falls in between.
 
 A user of version 1 moves to version 2 at the next sign-in in the browser.
 The browser cannot know a user's version, and the start does not say it,
@@ -2932,6 +2963,9 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+  A user's own new password may end them the same way (`end_others` of
+  `PUT /api/v1/users/{name}`, AP ServerTrust v1.6, Block 18, D70-A): the
+  password is stored first, and a failed ending leaves it stored.
 - **Turned on, off and reset** under the user's name
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.

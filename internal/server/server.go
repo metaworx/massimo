@@ -348,6 +348,11 @@ type Options struct {
 	// before anything is written (users_api.go): what it changes is what
 	// another request changed meanwhile; nil for none.
 	keyOnlyChecked func(name string)
+	// ownPasswordStored, for the tests, is called with the user's name once
+	// a user's own new password is stored and before the other sessions and
+	// keys are ended (users_endothers.go): what it changes is what happens
+	// between the two; nil for none.
+	ownPasswordStored func(name string)
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
@@ -464,6 +469,17 @@ type Options struct {
 	// the phone's time judged and the refusals' minute (keyproof.go), for
 	// the tests; nil is the real one.
 	proofClock func() time.Time
+	// passwordChecked and signInChecked, for the tests, are called with
+	// the user's name between what was checked against its password and
+	// what that check lets happen: the write of a new password
+	// (passwordChecked), and the session of a password sign-in
+	// (signInChecked). nil in production.
+	passwordChecked func(name string)
+	signInChecked   func(name string)
+	// writeJudged, for the tests, is called between what a change of a user,
+	// a role or an integration was judged on and its write. nil in
+	// production.
+	writeJudged func()
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -533,6 +549,9 @@ type Server struct {
 	// plainRefusals keeps when a refused plain request was last logged
 	// (plain.go).
 	plainRefusals plainRefusals
+	// noALPNRefusals keeps when a handover refused for a handshake with no
+	// ALPN was last logged at warn, for each address (handover_api.go).
+	noALPNRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -1020,7 +1039,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
-		proofs: requestLimit{burst: proofBurst, window: proofWindow}}
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}, noALPNRefusals: plainRefusals{every: noALPNLogEvery}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -1660,7 +1679,9 @@ func (s *Server) routes() {
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
 		}
-		if st, ok := s.shownTLS(r); ok {
+		// not through a reverse proxy: the certificate shown there is the hop's
+		// from the proxy to the box, and its names are the box's (D36-B)
+		if st, ok := s.shownTLS(r); ok && !s.behindProxy(r) {
 			h["tls"] = st
 		}
 		writeJSON(w, http.StatusOK, h)
@@ -1925,10 +1946,13 @@ func (s *Server) shownTLS(r *http.Request) (certs.Status, bool) {
 // keyStatements handles GET /api/v1/key-statements, without a sign-in:
 // the signed statements by which an app that pins an earlier certificate
 // or CA comes to pin the server's CA (certs.Statement), none where the
-// server's certificate source keeps none.
-func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+// server's certificate source keeps none, and none to a request through a
+// reverse proxy: a statement may carry an old self-signed certificate,
+// which names the box, and an app follows statements only on a connection
+// that shows the box's own certificate (D36-B, as GET /ca.crt).
+func (s *Server) keyStatements(w http.ResponseWriter, r *http.Request) error {
 	out := []certs.Statement{}
-	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok && !s.behindProxy(r) {
 		out = append(out, src.Statements()...)
 	}
 	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})

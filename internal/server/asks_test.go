@@ -270,11 +270,16 @@ func TestOwnPasswordAsks(t *testing.T) {
 		t.Fatalf("the first password: %d %s", code, text)
 	}
 	asked("the second password", "PUT", own, "secret", `{"password":"pw-second-0002"}`, store.BootstrapUser, "password")
-	for _, b := range []struct{ what, body string }{
-		{"with the current password", `{"password":"pw-second-0002","current_password":"pw-first-0001"}`},
-		{"with the body's proof", `{"password":"pw-third-0003","proof":"` + proofFor(t, r.s, owner.ID) + `"}`},
+	// the proof is made when its turn comes: a password stored voids the
+	// proofs of the one before (AP ServerTrust, Block 18)
+	for _, b := range []struct {
+		what string
+		body func() string
+	}{
+		{"with the current password", func() string { return `{"password":"pw-second-0002","current_password":"pw-first-0001"}` }},
+		{"with the body's proof", func() string { return `{"password":"pw-third-0003","proof":"` + proofFor(t, r.s, owner.ID) + `"}` }},
 	} {
-		if code, text := callAPI(t, ts, "PUT", own, "secret", b.body); code != 200 {
+		if code, text := callAPI(t, ts, "PUT", own, "secret", b.body()); code != 200 {
 			t.Errorf("%s: %d %s", b.what, code, text)
 		}
 	}

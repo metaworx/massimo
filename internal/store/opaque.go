@@ -176,7 +176,14 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 // code that stood in the password's place goes (passwordSet). An
 // integration's user gets none (ErrIntegrationUser).
 func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
-	return s.setOpaqueRecord(ctx, name, record, ksf, by, false)
+	return s.SetOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+}
+
+// SetOpaqueRecordIf is SetOpaqueRecord that, with expect, writes only
+// while the user's password is the one of that state (ErrPasswordChanged),
+// as SetPasswordIf.
+func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, false)
 }
 
 // UpgradeOpaqueRecord is SetOpaqueRecord for the record a sign-in has
@@ -184,12 +191,19 @@ func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte,
 // version 2 (the page's upgradePassword): the password is the same, so
 // the date it was set stays.
 func (s *Store) UpgradeOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
-	return s.setOpaqueRecord(ctx, name, record, ksf, by, true)
+	return s.UpgradeOpaqueRecordIf(ctx, name, record, ksf, nil, by)
 }
 
-// setOpaqueRecord writes a record as SetOpaqueRecord, keeping the date the
-// password was set where kept.
-func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64, kept bool) error {
+// UpgradeOpaqueRecordIf is UpgradeOpaqueRecord that, with expect, writes
+// only while the user's password is the one of that state
+// (ErrPasswordChanged), as SetPasswordIf.
+func (s *Store) UpgradeOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, true)
+}
+
+// setOpaqueRecord writes a record as SetOpaqueRecordIf, keeping the date
+// the password was set where kept.
+func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, kept bool) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -204,7 +218,7 @@ func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte,
 	if kept {
 		changed = nil // COALESCE leaves the column as it is
 	}
-	return s.setCredential(ctx, name, true, !kept, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+	return s.setCredential(ctx, name, expect, true, !kept, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 
@@ -267,12 +281,17 @@ type OpaqueStart struct {
 	// name without one.
 	KSF string
 
-	userID int64 // 0: a fake record
-	mac    []byte
+	userID   int64 // 0: a fake record
+	mac      []byte
+	password PasswordState
 }
 
 // UserID is the user the sign-in is for; 0 when the name had no record.
 func (o OpaqueStart) UserID() int64 { return o.userID }
+
+// Password is the state of the password the sign-in was started with;
+// the zero state when the name had no record.
+func (o OpaqueStart) Password() PasswordState { return o.password }
 
 // StartOpaque answers a client's KE1 for a name. A name without a
 // record, unknown or of version 1, is answered from a fake record of
@@ -288,8 +307,8 @@ func (s *Store) StartOpaque(ctx context.Context, name string, ke1 []byte) (Opaqu
 	}
 	var id int64
 	var raw []byte
-	var ksf string
-	err = s.db.QueryRowContext(ctx, `SELECT id, opaque_record, opaque_ksf FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &raw, &ksf)
+	var hash, ksf string
+	err = s.db.QueryRowContext(ctx, `SELECT id, password_hash, opaque_record, opaque_ksf FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash, &raw, &ksf)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return OpaqueStart{}, fmt.Errorf("store: user %s: %w", name, err)
 	}
@@ -302,7 +321,9 @@ func (s *Store) StartOpaque(ctx context.Context, name string, ke1 []byte) (Opaqu
 			s.log.Warn("store: OPAQUE record does not decode; the user signs in as one without", "user", id, "error", err)
 		}
 	}
+	state := passwordState(hash, raw, ksf)
 	if record == nil {
+		state = PasswordState{}
 		if record, err = opaqueConf.GetFakeRecord(cred); err != nil {
 			return OpaqueStart{}, fmt.Errorf("store: opaque: %w", err)
 		}
@@ -312,7 +333,7 @@ func (s *Store) StartOpaque(ctx context.Context, name string, ke1 []byte) (Opaqu
 	if err != nil {
 		return OpaqueStart{}, fmt.Errorf("%w: %v", ErrBadMessage, err)
 	}
-	return OpaqueStart{KE2: ke2.Serialize(), KSF: ksf, userID: id, mac: out.ClientMAC}, nil
+	return OpaqueStart{KE2: ke2.Serialize(), KSF: ksf, userID: id, mac: out.ClientMAC, password: state}, nil
 }
 
 // FinishOpaque checks a client's KE3 against a started sign-in;

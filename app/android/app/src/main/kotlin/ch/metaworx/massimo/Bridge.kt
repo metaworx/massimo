@@ -324,6 +324,21 @@ class Bridge(
                 val text = string(args, 0)
                 background(answer) { linkJson(links(text)) }
             }
+            // whether the signed answer at the link's address carries the CA key whose fingerprint the link names (contract version 12;
+            // AP ServerTrust, the link's `ca`): {match}, null for an address that is not asked (plain, or written as a number); a
+            // key that matches is kept for the save of the link's server, which pins it
+            "linkKey" -> {
+                val url = string(args, 0)
+                val node = string(args, 1)
+                val ca = string(args, 2)
+                val linkKey = LinkKey(api::linkKey, proven)
+                if (!linkKey.valid(url, node, ca)) throw bad()
+                if (!linkKey.asked(url, node)) {
+                    answer.ok(null)
+                } else {
+                    relay(answer) { JSONObject().put("match", linkKey.ask(url, node, ca)) }
+                }
+            }
             "takeLink" -> {
                 val link = offered.getAndSet(null)
                 if (link == null) answer.ok(null) else background(answer) { linkJson(taken(link)) }
@@ -736,6 +751,11 @@ class Bridge(
 
     // saveNow is save's work, on a worker thread: the server as the connect page sees it once kept.
     private fun saveNow(input: JSONObject): JSONObject {
+        // a new server added by a link whose `ca` the app proved (linkKey): the key is pinned as one the user confirmed; the
+        // link's other addresses go with it, so that a `link_ca` the app did not prove, or for an id or a node a record has,
+        // saves nothing (ServerStore.saveLinked)
+        val linkCa = ServerStore.str(input, "link_ca")
+        if (linkCa.isNotEmpty()) return kept(null, servers.saveLinked(input, linkCa, proven))
         val id = ServerStore.str(input, "id")
         val old = if (id.isEmpty()) null else servers.get(id)
         return kept(old, servers.save(input))
