@@ -7,14 +7,15 @@
  * The apps' connect page's three sheets as parts (AP AppPages v2.1, Block 25; their markup was connect.html's): the
  * fingerprint sheet (#fp-dialog), the question what a link names (#link-dialog) and the move sheet (#move-dialog), each
  * a modal <dialog> drawn from its signals into the page's #sheets (mountSheets, at the page's start). A module asks
- * with askTrust, askLink or askMove, which are promises over these (trust.ts, link.ts, move.ts): the sheet's signals are
- * set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now), and the
- * promise resolves: the fingerprint sheet and the link's true at the button that goes on, false at any other close
- * (Cancel, Escape, or Back, closeSheet), the move sheet "yes" or "no" for the button pressed and "" for Escape or Back.
- * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). A sheet whose part
- * throws while it draws, or whose dialog does not open, rejects its ask and shows nothing (Sheet.fail, Guard; AP AppPages
- * v2.2, Block 34), and draws anew at its next ask. What the sheet drew
- * last stays in it once it is closed. The fingerprints are the shared part's (shared/fingerprint.tsx), as Info's are.
+ * with askTrust, askLink, askMove or askRemote, which are promises over these (trust.ts, link.ts, move.ts): the sheet's
+ * signals are set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now),
+ * and the promise resolves: the fingerprint sheet and the link's true at the button that goes on, false at any other
+ * close (Cancel, Escape, or Back, closeSheet), the move sheet "yes" or "no" for the button pressed and "" for Escape or
+ * Back. The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). A sheet whose
+ * part throws while it draws, or whose dialog does not open, rejects its ask and shows nothing (Sheet.fail, Guard; AP
+ * AppPages v2.2, Block 34), and draws anew at its next ask; with no ask under way the error goes to the console. What the
+ * sheet drew last stays in it once it is closed, and is gone after a failure. The fingerprints are the shared part's
+ * (shared/fingerprint.tsx), as Info's are.
  * One sheet is asked at a time and the others wait in the queue (queue.ts, AP AppPages v2.2, Block 33): each dialog's content
  * lies on a .sheet-card with a .sheet-waiting slot, where the open one shows a frame for each that waits and a line that says
  * how many (shared/sheetwait.tsx; drawn from the signal paintWaiting writes, Block 34).
@@ -35,9 +36,9 @@ import type { SheetId } from "./types";
 
 /** One sheet: what it shows, whether it is asked, its dialog and the ask under way; A is what the ask is answered with. */
 class Sheet<T, A = boolean> {
-  /** What the sheet shows, the last asked even after it closes. */
+  /** What the sheet shows, the last asked even after it closes; null before the first ask and after a failure. */
   data: Signal<T | null> = signal(null);
-  /** Whether it is asked: true from the ask, before the part opens the dialog; false from the dialog's close event (closed()). */
+  /** Whether it is asked: true from the ask, before the part opens the dialog; false from the dialog's close event (closed()) or a failure (fail()). */
   shown: Signal<boolean> = signal(false);
   /** The sheet's dialog, once drawn. */
   box: HTMLDialogElement | null = null;
@@ -93,7 +94,7 @@ class Sheet<T, A = boolean> {
 
   /**
    * fail ends the ask under way with e, never with an answer: a dialog left half open is closed, the sheet shows nothing and
-   * is not drawn until it is asked again, and the app is told what is open.
+   * is not drawn until it is asked again, and the app is told what is open. With no ask under way, e goes to the console.
    */
   fail(e: unknown) {
     const reject = this.reject;
@@ -109,7 +110,8 @@ class Sheet<T, A = boolean> {
     this.shown.value = false;
     this.data.value = null;
     this.redraw();
-    reject?.(e);
+    if (reject) reject(e);
+    else console.error(e);
     syncBack();
   }
 
@@ -225,7 +227,8 @@ function Box<T, A>({ sheet, id, label, described, cls, focus, children }: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: sheet and focus are fixed handles, read as the dialog opens
   useLayoutEffect(() => {
     const el = sheet.box;
-    if (!el) return;
+    // a child that threw failed the sheet while Preact went on drawing this box: nothing of it is opened
+    if (!el || sheet.broken) return;
     if (shown && !el.open) {
       try {
         el.showModal();

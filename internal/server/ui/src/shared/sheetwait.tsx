@@ -14,8 +14,9 @@
  * does. The frames pulse once as an ask joins the queue, and not at all
  * where less motion is asked for (style.css, .sheet-wait). The queue
  * (src/connect/queue.ts) gives the sheets' part (src/connect/sheets.tsx,
- * AP AppPages v2.2, Block 34) the count, the line's text and how many asks
- * have joined; this knows no sheet.
+ * AP AppPages v2.2, Block 34) which sheet has others waiting, how many, and
+ * how many asks have joined; sheets.tsx makes the line's text; this knows
+ * no sheet.
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";

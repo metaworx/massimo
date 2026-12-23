@@ -2649,6 +2649,101 @@ def test_connect_a_sheet_that_breaks_ends_its_ask_and_the_queue_goes_on(new_cont
     assert page.locator("#fp-new").inner_text() == FP2, "the sheet shows again"
 
 
+# HALF_BREAK makes the Cancel of a sheet's dialog refuse the focus once, after the dialog has opened; CHILD_BREAK makes a
+# child of the fingerprint sheet, the fingerprint itself, throw once while it is drawn, and counts the dialog's openings
+# from then on (AP AppPages v2.2, Block 34).
+HALF_BREAK = """(id) => {
+  const real = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (...args) {
+    if (this.id !== id) return real.apply(this, args);
+    HTMLElement.prototype.focus = real;
+    throw new Error('broken sheet');
+  };
+}"""
+CHILD_BREAK = """() => {
+  window.__opened = 0;
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    if (this.id === 'fp-dialog') window.__opened++;
+    return show.call(this);
+  };
+  for (const make of ['createElement', 'createElementNS']) {
+    const real = document[make];
+    document[make] = function (...args) {
+      if (!args.includes('wbr') || window.__broke) return real.apply(this, args);
+      window.__broke = true;
+      throw new Error('broken sheet');
+    };
+  }
+}"""
+
+
+def broken_once(watch):
+    """Takes the one report of the broken sheet from the guard's problems."""
+    errors = [p for p in watch.problems if "broken sheet" in p]
+    assert len(errors) == 1, f"the ask rejected once: {watch.problems}"
+    watch.problems.remove(errors[0])
+
+
+def test_connect_a_sheet_that_breaks_half_open_answers_no_later_ask(new_context, case, watch, guard):
+    """The fingerprint sheet fails once its dialog is open, a second ask of
+    the same sheet waiting (AP AppPages v2.2, Block 34): the first ask ends,
+    the second opens and the user answers it, not the close event of the
+    failed dialog, which is still on its way."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = {"node": NODE4, "fingerprint": FP1, "self_signed": True}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link, fp = page.locator("#link-dialog"), page.locator("#fp-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait"
+    page.evaluate(HALF_BREAK, "fp-cancel")
+    page.locator("#link-cancel").click()
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP1, "the first sheet failed, the second is shown"
+    assert wait_until(page, "sheets.waiting.length === 0 && sheets.active !== null", 3)
+    page.evaluate("new Promise((done) => setTimeout(done, 0))")  # the failed dialog's close event, a task of its own, is past
+    assert page.evaluate("sheets.active !== null") and fp.is_visible(), "the late close event answered nothing"
+    broken_once(watch)
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = false")
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the user's answer counts"
+
+
+def test_connect_a_sheet_that_breaks_half_open_gives_the_focus_back(new_context, case, watch, guard):
+    """A dialog that fails once it is open is closed, not only taken off, so
+    that the focus goes back to where it was (AP AppPages v2.2, Block 34)."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    open_add(page)
+    page.locator("#add-address").focus()
+    page.evaluate(HALF_BREAK, "link-cancel")
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    assert wait_until(page, "!sheets.active && !document.querySelector('dialog[open]')", 5), "the ask ended, nothing shown"
+    assert page.evaluate("document.activeElement.id") == "add-address", "the focus where it was"
+
+
+def test_connect_a_sheet_whose_child_breaks_opens_nothing(new_context, case, watch, guard):
+    """A child of a sheet that throws while it is drawn fails the sheet, and
+    the drawing that goes on opens no dialog for the failed ask (AP AppPages
+    v2.2, Block 34)."""
+    page = open_connect(new_context, guard, watch, sheet_queue_config())
+    open_add(page)
+    page.evaluate(CHILD_BREAK)
+    add_typed(page, SELFSIGNED)
+    assert wait_until(page, "window.__broke && !sheets.active", 5), "the ask ended"
+    page.evaluate("new Promise((done) => setTimeout(done, 0))")
+    assert page.evaluate("window.__opened") == 0 and page.locator("dialog[open]").count() == 0, "nothing opened"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "and no yes"
+    broken_once(watch)
+
+
 def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case, watch, guard):
     """Back closes the sheet that is open as its Cancel does, the next that
     waits opening, the app told that something is open until none is, and
