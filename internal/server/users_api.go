@@ -1255,6 +1255,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if err := writePassword(); err != nil {
 			return err
 		}
+		// The password is stored: the fields, and the ending of the others
+		// that was asked, follow whether or not the client still waits.
+		ctx = context.WithoutCancel(ctx)
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
 		// The write is held to the row the change was judged on: where

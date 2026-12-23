@@ -4,8 +4,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -200,4 +203,39 @@ func TestOvertakenUpgradeKeepsThePassword(t *testing.T) {
 		t.Errorf("the overtaken upgrade: %d %s", code, body)
 	}
 	c.ownersHolds(t)
+}
+
+// A client that goes away once its own password is stored, before the other
+// fields are written, stops neither them nor end_others: the password is
+// written first for a user without users, and what follows it cannot be left
+// undone.
+func TestOwnPasswordEndsOthersWithTheClientGone(t *testing.T) {
+	t.Parallel()
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	c := newChangeRig(t, asking, func(o *Options) { o.writeJudged = leave })
+	other, caller := c.session(t), c.session(t)
+	body := `{"password":"` + changeNew + `","display_name":"Anna S.","end_others":true,"proof":"` + c.proof(t, changeOld) + `"}`
+	req := httptest.NewRequest("PUT", "/api/v1/users/anna", strings.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+caller)
+	rec := httptest.NewRecorder()
+	c.ts.Config.Handler.ServeHTTP(rec, req)
+	if ctx.Err() == nil {
+		t.Fatal("the client never left: the fields' write was not reached")
+	}
+	if rec.Code != 200 {
+		t.Errorf("the change: %d %s", rec.Code, rec.Body)
+	}
+	if err := c.st.CheckPassword(t.Context(), "anna", changeNew); err != nil {
+		t.Errorf("the new password: %v", err)
+	}
+	if u, _, err := c.st.User(t.Context(), "anna"); err != nil || u.DisplayName != "Anna S." {
+		t.Errorf("the display name: %q, %v", u.DisplayName, err)
+	}
+	if code, _ := callAPI(t, c.ts, "GET", "/api/v1/me", other, ""); code != 401 {
+		t.Errorf("the other session is not ended: %d", code)
+	}
+	if code, _ := callAPI(t, c.ts, "GET", "/api/v1/me", caller, ""); code != 200 {
+		t.Errorf("the calling session: %d", code)
+	}
 }
