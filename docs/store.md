@@ -2840,9 +2840,10 @@ keeping nothing, and the record arrives with the user add or the password
 change in place of `password`.
 One's own password change proves the current one with a sign-in whose finish
 answers a proof, good once for five minutes, in place of a session.
-A sign-in started and a proof keep a digest of the row's password columns
-(`PasswordState`) and are refused once the row holds another,
-whichever process wrote it; the rehash at a sign-in is none,
+A sign-in started and a proof keep the row's password columns as they were
+(`PasswordState`, in memory only, for that comparison alone)
+and are refused once the row holds others,
+whichever process wrote them; the rehash at a sign-in is none,
 since the state is taken after it.
 What rests on such a check is written by a statement that compares the state
 again in its own transaction, the session of a password sign-in

@@ -372,6 +372,13 @@ func TestWritesThatExpectThePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the zero value is nobody's state, that of a user without a password
+	// neither
+	for state, want := range map[PasswordState]bool{{}: false, NoPassword: true} {
+		if stands, err := s.PasswordStands(ctx, anna.ID, state); err != nil || stands != want {
+			t.Fatalf("a user without a password, set %v: %v, %v", state.set, stands, err)
+		}
+	}
 	if err := s.SetPasswordIf(ctx, "anna", "first password", &NoPassword, 0); err != nil {
 		t.Fatalf("a first password: %v", err)
 	}
@@ -381,6 +388,9 @@ func TestWritesThatExpectThePassword(t *testing.T) {
 	state, err := s.CheckPasswordState(ctx, "anna", "first password")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%v %+v %s", state, state, &state); got != "PasswordState PasswordState PasswordState" {
+		t.Errorf("a state printed says %q", got)
 	}
 	if _, _, err := s.AddPasswordSession(ctx, anna.ID, state, "s", time.Now().Add(time.Hour), false); err != nil {
 		t.Fatalf("a session: %v", err)

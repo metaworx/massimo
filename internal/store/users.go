@@ -12,9 +12,7 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
@@ -642,20 +640,26 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect
 		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
 
-// PasswordState is a digest of a user's password as the store holds it.
-// A sign-in started and a proof of the password remember it and are
-// refused once it is another (PasswordStands), whichever process stored
-// the new one. The zero value is no password's.
-type PasswordState [sha256.Size]byte
+// PasswordState is a user's password as the store holds it: the three
+// columns of its row, to compare and for nothing else. A sign-in started and
+// a proof of the password remember it and are refused once it is another
+// (PasswordStands), whichever process stored the new one. It holds what the
+// row holds, hashes and the record of version 2, so it stays in memory: it is
+// never logged, printed or serialized. The zero value is the state of no
+// user's password, and of no user without one either (NoPassword).
+type PasswordState struct {
+	// set says that the state was read from a row, or is NoPassword.
+	set               bool
+	hash, record, ksf string
+}
 
-// passwordState digests the columns of a user's row that hold its
-// password, each after its length.
+// String says nothing of the columns, for a state that is printed.
+func (PasswordState) String() string { return "PasswordState" }
+
+// passwordState is the state of the columns of a user's row that hold its
+// password.
 func passwordState(hash string, record []byte, ksf string) PasswordState {
-	var b []byte
-	for _, f := range [][]byte{[]byte(hash), record, []byte(ksf)} {
-		b = append(binary.BigEndian.AppendUint64(b, uint64(len(f))), f...)
-	}
-	return sha256.Sum256(b)
+	return PasswordState{set: true, hash: hash, record: string(record), ksf: ksf}
 }
 
 // NoPassword is the state of a user that has no password.
