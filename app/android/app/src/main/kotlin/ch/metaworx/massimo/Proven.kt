@@ -51,6 +51,7 @@ class Proven {
     private val candidates = ConcurrentHashMap<String, Candidate>()
     private val firstProofs = ConcurrentHashMap<Triple<String, String, String>, Lazy<String?>>()
     private val learnedCas = ConcurrentHashMap<Pair<String, String>, String>()
+    private val linkedCas = ConcurrentHashMap<Pair<String, String>, String>()
 
     /**
      * firstProof runs [ask] for [pin]'s server at [base] once while the app
@@ -72,6 +73,22 @@ class Proven {
     /** learn keeps that [ca] was learned of [pin]'s server. */
     fun learn(pin: Pin, ca: String) {
         learnedCas[pin.id to pin.node] = ca
+    }
+
+    /**
+     * linked keeps that the signed answer of the server of [node] carried the CA key [ca], whose fingerprint is [fingerprint], the
+     * one a link named: what the app proved itself, which a save of that link's server takes (D37-A, the link's `ca`).
+     */
+    fun linked(node: String, fingerprint: String, ca: String) {
+        linkedCas[node to fingerprint] = ca
+    }
+
+    /** linkedKey is the CA key [linked] kept for [node] and [fingerprint], null for none. */
+    fun linkedKey(node: String, fingerprint: String): String? = linkedCas[node to fingerprint]
+
+    /** unlink drops what [linked] kept for [node] and [fingerprint], once the server it was proved for is saved. */
+    fun unlink(node: String, fingerprint: String) {
+        linkedCas.remove(node to fingerprint)
     }
 
     /** pass is what proved [origin] for [pin], null for nothing yet. */
@@ -239,6 +256,21 @@ class Asker(
                 ""
             }
         }
+    }
+
+    /**
+     * key is the CA key the signed answer at [base] carries for the server of
+     * [node], as [learn] reads it but for a record: asked of an `https://`
+     * address a system authority vouches for, taken under the key it carries
+     * with every check of a pinned CA's answer, and kept nowhere. A link's
+     * address is asked so, before the server is added, to compare the key with
+     * the link's `ca`. It throws [Unproven] where the address does not prove
+     * it, and an [IOException] where it is not reached.
+     */
+    fun key(base: String, node: String, via: String? = dialer.via(base)): String {
+        val origin = Origins.of(base) ?: throw Unproven("address")
+        if (node.isEmpty() || !origin.startsWith("https://") || Origins.numbered(base)) throw Unproven("plain")
+        return ask(base, origin, Pin(node = node), learning = true, via).ca
     }
 
     // keep notes what an answer at [origin] proved for [pin].

@@ -74,8 +74,10 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
 ## A stolen key
 
 Whoever has the key file, `identity.key`, can pose as the server to every app
-that pinned its CA and, to a browser that installed the CA certificate,
-as any host inside the CA's limit.
+that pinned its CA, as any host, whatever its name, and, to a browser that
+installed the CA certificate, as any host inside the CA's limit:
+the app takes any certificate this CA's key signed, the name limit being
+for browsers and protecting nothing inside the app (docs/ca.md).
 With a copy of the store they also open the sealed secrets
 and can guess passwords without asking the server.
 Whoever took it with a backup or a copy of the data directory
@@ -115,6 +117,14 @@ Afterwards:
   At a public or a proxied address alone it says that it cannot check the server
   until it has reached it at home, or the server is removed and added again.
   The same goes for an app that never reached the box since it got its CA.
+  A phone that holds only a learned key, one it took at the server's public
+  address with no CA key pinned, never follows the new key, at home or away:
+  it follows statements only from a pinned CA, and the box's own certificate
+  is refused at the LAN address for a learned key.
+  Its Server info shows no CA key fingerprint,
+  and its row says to remove the server and add it again;
+  do that at the LAN address, where the first-time sheet pins the new CA key.
+  A phone whose Server info shows a CA key fingerprint follows by itself.
   Someone with the old key can sign such a statement too,
   and lead an app that has not moved yet to a CA of their own
   where they stand between it and the server:

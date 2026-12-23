@@ -269,6 +269,12 @@ export interface UserChange {
    * purpose proof, in place of current_password
    */
   proof?: string;
+  /**
+   * With the user's own new password or record: end the user's other sessions
+   * and API keys once it is stored, the calling token kept. 400 on any other
+   * request
+   */
+  end_others?: boolean;
 }
 
 export interface Role {
@@ -916,6 +922,13 @@ export interface UserCreated extends User {
    * With one_time_code: the code, shown once; setup_code_expires_at is its end
    */
   setup_code?: string;
+}
+
+export interface UserEnded extends User {
+  /** With end_others: the ids of the sessions and keys ended, [] for none */
+  ended?: number[];
+  /** The new password is stored, but the others could not be ended */
+  end_failed?: boolean;
 }
 
 /**

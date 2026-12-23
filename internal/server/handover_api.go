@@ -28,6 +28,10 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
+// noALPNLogEvery is how long a handover refused for no ALPN is not logged at
+// warn again for the same address.
+const noALPNLogEvery = 5 * time.Minute
+
 // postMyHandover handles POST /api/v1/me/handover: a handover token for the
 // session that calls, in the place of any it holds. It is given to a session
 // of a sign-in alone: an API key, a session made from a key, a call of an
@@ -58,24 +62,49 @@ type handoverRequest struct {
 
 // atHome reports whether a request came from the home network straight to
 // one of the box's addresses there: over TLS, from a private or link-local
-// address that is neither the loopback, one of the box's own nor a trusted
-// proxy, with no header a proxy adds, its Host one of the LAN addresses the
+// address, or a global IPv6 one inside the prefix of one of the box's own
+// interfaces (an IPv6 network of the box's has its global addresses at
+// home too), that is neither the loopback, one of the box's own nor a
+// trusted proxy, with no header a proxy adds, its Host one of the LAN addresses the
 // app's link lists and the name in TLS's SNI, where it sends one, the
 // Host's. A forwarder that passes the TCP connection through unread adds no
 // header: one routing by a public name is told by the SNI, another is not
 // told apart, nor is a container's port publishing that rewrites the source
-// address (docs/reverse-proxy.md).
+// address (docs/reverse-proxy.md). A handshake that negotiated no protocol
+// (no ALPN) is refused too, being what a proxy that ends TLS may send.
 func (s *Server) atHome(r *http.Request) bool {
 	if r.TLS == nil || proxyHeader(r) || !sniNames(r.TLS.ServerName, r.Host) {
 		return false
 	}
 	peer := peerIP(r.RemoteAddr)
 	a, err := netip.ParseAddr(peer)
-	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast()) || s.trustedProxy(peer) || s.ownAddress(a) {
+	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast() || s.inOwnIPv6Prefix(a)) || s.trustedProxy(peer) || s.ownAddress(a) {
 		return false
 	}
 	reach, link := s.appLink()
-	return link.Node != "" && applink.AtHome(reach, r.Host)
+	if link.Node == "" || !applink.AtHome(reach, r.Host) {
+		return false
+	}
+	// A net for a proxy that ends TLS and sends no ALPN: every browser
+	// offers h2 or http/1.1 (from memory, not verified), and the listener
+	// offers both (certs.Config). Which proxies send none is from memory
+	// too and unverified (nginx's default is the one the browser checks
+	// run). A proxy that offers ALPN and a TCP forwarder pass, so a refusal
+	// proves a proxy no more than a pass proves a browser (D61-B;
+	// docs/api-v1.md). The last test, so that the
+	// line names the one refusal nothing else explains. The request needs
+	// no sign-in, so the line is a warning once for an address in
+	// noALPNLogEvery and a debug line for the rest.
+	if r.TLS.NegotiatedProtocol == "" {
+		const msg = "api: handover refused, no ALPN in the TLS handshake (a proxy that ends TLS may send none)"
+		if s.noALPNRefusals.due(peer, time.Now()) {
+			s.log.Warn(msg, "peer", peer, "host", r.Host)
+		} else {
+			s.log.Debug(msg, "peer", peer, "host", r.Host)
+		}
+		return false
+	}
+	return true
 }
 
 // sniNames reports whether the name a TLS client sent (SNI) is the host of
@@ -103,6 +132,38 @@ func (s *Server) ownAddress(a netip.Addr) bool {
 		}
 	}
 	return len(nets) == 0
+}
+
+// tunnelPrefixes are the IPv6 prefixes of the tunnels that give every host of
+// the internet an address of them: 6to4 and Teredo. No peer in them is at
+// home, whatever an interface says.
+var tunnelPrefixes = []netip.Prefix{netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("2001::/32")}
+
+// inOwnIPv6Prefix reports whether a is a global IPv6 address inside the
+// prefix of one of the box's interfaces: on an IPv6 home network the
+// browsers have global addresses of the network's prefix, which no private
+// range names. Only a prefix of 64 bits or more, which a home network is
+// (the far end of a /127 is the box's own link and a /128 is the box
+// alone), of an interface that is up and no tunnel (homeNetworks), counts,
+// and no address of 6to4 or Teredo. An IPv4 prefix does not count, a public
+// one being a hosting provider's, not a home.
+func (s *Server) inOwnIPv6Prefix(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.Is6() || !a.IsGlobalUnicast() {
+		return false
+	}
+	for _, t := range tunnelPrefixes {
+		if t.Contains(a) {
+			return false
+		}
+	}
+	ip := net.IP(a.AsSlice())
+	for _, n := range s.homeNetworks() {
+		if ones, bits := n.Mask.Size(); n.IP.To4() == nil && bits == 128 && ones >= 64 && ones < 127 && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // proxyHeader reports whether a request carries a header a proxy adds.

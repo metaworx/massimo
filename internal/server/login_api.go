@@ -435,7 +435,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	defer s.signIns.release(addrKey)
-	if err := st.CheckPassword(ctx, name, req.Password); err != nil {
+	state, err := st.CheckPasswordState(ctx, name, req.Password)
+	if err != nil {
 		if busy := passwordBusy(err); busy != nil {
 			return busy
 		}
@@ -448,15 +449,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 				s.logLockout(ip, "logins")
 			}
 		}
-		auditAction(r, "login.failed")
-		s.logSignIn("login_failed", name, 0, ip)
-		return refuse(http.StatusUnauthorized, codeLoginWrong)
+		return s.wrongPassword(r, name, ip)
 	}
 	u, ok, err := st.User(ctx, name)
 	if err != nil || !ok {
 		return fail(http.StatusInternalServerError, "user %s: %v", name, err)
 	}
-	in := signIn{by: byPassword, label: req.Label, attempt: started, counted: true}
+	in := signIn{by: byPassword, label: req.Label, attempt: started, counted: true, password: &state}
 	if started == nil {
 		in.attempt, in.counted = &pendingLogin{name: name, ip: ip, addrKey: addrKey, userKey: userKey}, false
 	}
@@ -492,6 +491,11 @@ const (
 // proof of the password.
 type signIn struct {
 	by signInBy
+	// password is the state of the password the sign-in matched, or none
+	// for one by a code in its place: the session and a proof are of it,
+	// and are refused once it is another. nil for a sign-in with no
+	// password, a provider's or a key's.
+	password *store.PasswordState
 	// key is the API key of byKey, the request's bearer as it was let in.
 	key   store.Token
 	label string
@@ -518,6 +522,24 @@ type signIn struct {
 	// second is how the factor passed after a second step (code, recovery,
 	// setup or skip), for the line of the log; "" for none.
 	second string
+}
+
+// wrongPassword answers a password sign-in of name that did not match,
+// with its audit and its line in the log. Counting it against the lockout
+// is the caller's.
+func (s *Server) wrongPassword(r *http.Request, name, ip string) error {
+	auditAction(r, "login.failed")
+	s.logSignIn("login_failed", name, 0, ip)
+	return refuse(http.StatusUnauthorized, codeLoginWrong)
+}
+
+// state is the state of the password of in, for a proof of it; a sign-in
+// without one gives the zero state, which no user's password is.
+func (in signIn) state() store.PasswordState {
+	if in.password == nil {
+		return store.PasswordState{}
+	}
+	return *in.password
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
@@ -597,6 +619,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err := mayOpen(u, now); err != nil {
 		return err
 	}
+	if h := s.opts.signInChecked; h != nil && in.password != nil && in.made == nil {
+		h(u.Name)
+	}
 	label := sessionLabel(r, in.label)
 	if in.needsSecond(u) {
 		in.label = label
@@ -619,6 +644,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			tok, secret = in.made.Session, in.made.Secret
 		case in.by == byKey:
 			tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
+		case in.password != nil:
+			// While the user still has the password the sign-in matched.
+			tok, secret, err = st.AddPasswordSession(ctx, u.ID, *in.password, label, now.Add(SessionLifetime), in.by == bySecondFactor)
 		default:
 			tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor)
 		}
@@ -635,7 +663,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			s.codeMarks.mark(tok.ID, s.askNow())
 		}
 		if in.upgrade && u.AuthVersion == 1 {
-			upgrade, _ = s.logins.issueUpgradeProof(u.ID, s.askNow())
+			upgrade, _ = s.logins.issueUpgradeProof(u.ID, in.state(), s.askNow())
 		}
 	}
 	if in.by == byPassword {
@@ -665,6 +693,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		}
 	} else {
 		add()
+	}
+	if errors.Is(err, store.ErrPasswordChanged) {
+		return s.wrongPassword(r, u.Name, ip)
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		return refuse(http.StatusUnauthorized, codeTokenWrong) // the key was revoked, or given a new secret, meanwhile: errBadToken's words

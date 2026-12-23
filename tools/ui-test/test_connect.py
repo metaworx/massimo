@@ -931,7 +931,10 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     add_typed(page, impostor)
     dlg.wait_for(state="visible")
     page.locator("#fp-trust").click()
-    assert "Home" in wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True), "the message names the saved server"
+    said = wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert "Home" in said, "the message names the saved server"
+    assert HOME_REMOTE in said, "and the address it is saved at, so that a server that squats a node can be seen and removed (D67-A)"
+    assert impostor not in said, "not the address the user asked for"
     assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a certificate trusted on the sheet goes to no saved server"
     close_toasts(page)
 
@@ -955,6 +958,79 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
 def service(name, host, node):
     """A service discovery finds, as the adapter sends it."""
     return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": False, "fp": ""}
+
+
+def hear(page, name, host, node):
+    """A found event, as discovery sends one."""
+    page.evaluate("(svc) => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'found', service: svc } }))",
+                  service(name, host, node))
+
+
+def test_connect_found_list_holds_what_is_heard(new_context, case, watch, guard):
+    """A row's Add adds the entry the list holds at the tap: a name heard
+    again is the one Add sends (AP AppPages v2.2, Block 32, D43-A)."""
+    attic = "http://192.168.1.30:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, attic: {"node": NODE3}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+
+    hear(page, "Attic", "192.168.1.30", NODE3)
+    row_attic = page.locator(".found-server", has_text="Attic")
+    row_attic.wait_for()
+    hear(page, "Attic Annex", "192.168.1.30", NODE3)
+    page.locator(".found-server", has_text="Attic Annex").wait_for()
+    assert page.locator(".found-server").count() == 1
+    row_attic.locator(".found-add").click()
+    row_attic.wait_for(state="detached")
+    saved = bridge_calls(page, "save")[-1][1]
+    assert saved["name"] == "Attic Annex" and saved["node"] == NODE3, f"the name heard last is added: {saved}"
+
+
+def test_connect_found_list_one_row_an_address(new_context, case, watch, guard):
+    """Two servers heard at one address leave one row, through several
+    drawings, and its Add adds the server it shows (AP AppPages v2.2,
+    Block 32, D43-A)."""
+    cellar = "http://192.168.1.60:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, cellar: {"node": NODE2}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    # a server heard at the address another was heard at: one row, the one heard last
+    hear(page, "Cellar", "192.168.1.50", NODE2)
+    page.locator(".found-server", has_text="Cellar").wait_for()
+    hear(page, "Shed", "192.168.1.60", NODE4)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    hear(page, "Cellar", "192.168.1.60", NODE2)
+    for _ in range(3):
+        hear(page, "Cellar", "192.168.1.60", NODE2)
+        page.locator("#search-btn").click()
+        assert wait_until(page, "!document.getElementById('search-btn').disabled", 3)
+    assert wait_until(page, "document.querySelectorAll('.found-server').length === 1", 3), \
+        f"one row an address: {page.locator('.found-server').all_inner_texts()}"
+    shown = page.locator(".found-server")
+    assert "Cellar" in shown.inner_text() and "192.168.1.60:8099" in shown.inner_text(), "the server heard last"
+    shown.locator(".found-add").click()
+    shown.wait_for(state="detached")
+    saved = bridge_calls(page, "save")[-1][1]
+    assert saved["name"] == "Cellar" and saved["node"] == NODE2 and saved["lan"] == cellar, f"the server shown is added: {saved}"
+
+
+def test_connect_found_list_drops_a_saved_server(new_context, case, watch, guard):
+    """A saved server heard at the address of a found entry takes that
+    entry off the list (AP AppPages v2.2, Block 32, D43-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    hear(page, "Home", "192.168.1.60", NODE1)
+    assert wait_until(page, "document.querySelectorAll('.found-server').length === 0", 3), "the address is a saved server's now"
+    assert page.evaluate("conn.found.length") == 0
 
 
 def test_connect_names(new_context, case, watch, guard):
@@ -1017,6 +1093,648 @@ def test_connect_names(new_context, case, watch, guard):
     assert row(page, "Basement").count() == 1 and row(page, "Cellar").count() == 0, "a name the user gave stays"
     assert page.evaluate(f"window.__fakeBridge.servers.find((s) => s.node === {NODE2!r}).name") == "Basement"
     assert_axe(page, "the names")
+
+
+def test_connect_slow_save_keeps_another_panel(new_context, case, watch, guard):
+    """A Save on its way closes its server's settings when it is done, and
+    only while they are the open ones: the settings of another server
+    opened meanwhile stay open, and show Open at start as the save left it
+    (AP AppPages v2.2, Block 32, D42-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN, start=True)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    open_settings(home)
+    home.locator(".server-panel input").first.fill("Home sweet")
+    flip_start(home)
+    home.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    cabin = row(page, "Cabin")
+    open_settings(cabin)
+    cabin.locator(".server-panel").wait_for()
+    assert cabin.locator(".server-panel input[name=start]").is_checked(), "Cabin opens at start"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home sweet")
+    assert page.evaluate("conn.open") == "s2", "the other server's settings are the open ones"
+    assert cabin.locator(".server-panel").is_visible(), "and stay open when the save is done"
+    assert home.locator(".server-panel").count() == 0, "the first server's are gone"
+    assert not cabin.locator(".server-panel input[name=start]").is_checked(), "and Open at start is on at Home now, not here"
+    close_settings(cabin)
+
+    # the settings it was made for are closed when they are still the open ones
+    page.evaluate("window.__fakeBridgeConfig.holdSave = false")
+    open_settings(home)
+    home.locator(".server-panel input").first.fill("Home again")
+    home.locator(".server-connection > .actions button[type=submit]").click()
+    home.locator(".server-panel").wait_for(state="detached")
+    assert page.evaluate("conn.open") is None
+
+    # and so are they where they were closed and opened again while it was on its way
+    page.evaluate("window.__fakeBridgeConfig.holdSave = true")
+    open_settings(home)
+    home.locator(".server-panel input").first.fill("Home third")
+    home.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 3", 3)
+    drop_settings(home)
+    open_settings(home)
+    home.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home third")
+    assert page.evaluate("conn.open") is None and home.locator(".server-panel").count() == 0, "its own settings, opened again, close"
+
+
+def test_connect_slow_save_keeps_what_was_typed_meanwhile(new_context, case, watch, guard):
+    """The settings of another server kept open show Open at start as the
+    save left it (it is off there now), but keep what the user typed in
+    them while the save was on its way (AP AppPages v2.2, Block 32, D42-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN, start=True)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    open_settings(home)
+    flip_start(home)
+    home.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    cabin = row(page, "Cabin")
+    open_settings(cabin)
+    assert cabin.locator(".server-panel input[name=start]").is_checked(), "Cabin opens at start"
+    cabin.locator(".server-panel input").first.fill("Cabin typed")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home")
+    assert page.evaluate("conn.open") == "s2"
+    assert not cabin.locator(".server-panel input[name=start]").is_checked(), "Open at start is on at Home now, not here"
+    assert cabin.locator(".server-panel input").first.input_value() == "Cabin typed", "and what was typed stays"
+
+
+def test_connect_slow_remove_keeps_another_panel(new_context, case, watch, guard):
+    """A removal on its way, started from the row's ⋯, takes its server off
+    the list and closes its own settings where they are open, and not those
+    of another server that were open before (AP AppPages v2.2, Block 32,
+    D45-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdRemove": True}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    cabin = settings_of(page, "Cabin")
+    remove_via_menu(row(page, "Home"))
+    page.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3), "the removal is under way"
+    page.evaluate("window.__fakeBridge.answerRemove()")
+    row(page, "Home").wait_for(state="detached")
+    wait_toast(page, "Home")
+    assert cabin.is_visible() and page.evaluate("conn.open") == "s2", "the settings of the other server stay open"
+    # the settings of the server removed close with it
+    remove_via_menu(row(page, "Cabin"))
+    page.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'remove').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerRemove()")
+    row(page, "Cabin").wait_for(state="detached")
+    assert page.evaluate("conn.open") is None and page.locator(".server-panel").count() == 0, "its own settings close with it"
+
+
+def drop_settings(r):
+    """Closes a server's open settings by their ✕, answering Discard where
+    they hold changes."""
+    r.locator(".server-close").click()
+    if r.locator(".server-panel").count() and r.page.locator(".float.confirm-box").count():
+        ask_yes(r.page)
+    r.locator(".server-panel").wait_for(state="detached")
+
+
+def flip_start(r):
+    """Turns Open at start over in a server's open settings."""
+    r.locator(".server-panel label.switch", has=r.page.locator("input[name=start]")).locator(".slider").click()
+
+
+def save_changed(r):
+    """Saves a server's open settings with the name changed, for Save is off
+    while the form holds what is kept."""
+    close_toasts(r.page)  # at 390 px a message covers the panel's foot
+    r.locator(".server-panel input").first.fill("Renamed " + str(r.page.evaluate("Date.now()")))
+    r.locator(".server-connection > .actions button[type=submit]").click()
+
+
+def test_connect_failed_save_is_said_where_its_panel_closed(new_context, case, watch, guard):
+    """A Save that fails says so on its panel's line while the panel is the
+    open one, and in the toast where another server's settings were opened
+    meanwhile (AP AppPages v2.2, Block 32, D46-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "holdSave": True, "saveError": "no room"}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    home = row(page, "Home")
+    open_settings(home)
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    page.evaluate("window.__fakeBridge.answerSave()")
+    line = home.locator(".server-connection .server-msg")
+    line.wait_for(state="visible")
+    assert "no room" in line.inner_text(), f"on the panel's line: {line.inner_text()!r}"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and not in the toast"
+    # its panel closed meanwhile: the toast says it
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 2", 3)
+    cabin = row(page, "Cabin")
+    open_settings(cabin)
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "no room", bad=True)
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    # and where its panel was closed by the ✕, nothing else opened
+    close_settings(cabin)
+    open_settings(home)
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 3", 3)
+    close_toasts(page)
+    drop_settings(home)
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, "Home", bad=True)
+
+
+def failure_page(new_context, guard, watch, case, **more):
+    """The page with Home (a login, a session) and Cabin, a call of Home's
+    settings held on its way and answered with an error when the test says
+    (AP AppPages v2.2, Block 32, D47-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna"}}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    return page
+
+
+ANSWERS = {"signOut": "SignOut", "forget": "Forget"}
+# the line each action says its failure on: Sign out and Forget login under Login (a Remove, from the row's ⋯, has none)
+LINES = {"signOut": ".server-login .server-msg", "forget": ".server-login .server-msg"}
+
+
+def failed_call(page, bridge, start, where):
+    """Starts a held call of Home's settings (start) and answers it with the
+    error set before: the settings stay open ('line'), the ✕ closes them
+    ('close'), other settings are opened meanwhile ('other'), or they are
+    closed and opened again ('reopen'). The panel's line the call was made
+    from is kept as window.__keptLine."""
+    home = row(page, "Home")
+    if home.locator(".server-panel").count() == 0:
+        open_settings(home)
+        home.locator(".server-panel").wait_for()
+    n = len(bridge_calls(page, bridge))
+    page.evaluate(f"() => {{ window.__keptLine = document.querySelector({LINES[bridge]!r}); }}")
+    start(open_section(home.locator(".server-panel"), "login"))
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === {bridge!r}).length === {n + 1}", 3), "the call is under way"
+    if where in ("close", "reopen"):
+        close_settings(home)
+    if where == "reopen":
+        open_settings(home)
+        home.locator(".server-panel").wait_for()
+    elif where == "other":
+        # Forget login's question floats till it is answered: it must not cover Cabin's ⋯
+        assert not page.evaluate("""() => {
+            const b = document.querySelector(".server-row[data-id='s2'] .server-menu-btn").getBoundingClientRect();
+            const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+            return !!(hit && hit.closest(".confirm-box"));
+        }"""), "the question does not cover Cabin's ⋯"
+        open_settings(row(page, "Cabin"))
+        row(page, "Cabin").locator(".server-panel").wait_for()
+    page.evaluate(f"window.__fakeBridge.answer{ANSWERS[bridge]}()")
+
+
+def start_forget(panel):
+    """Forget login and Yes to its question."""
+    panel.locator(".server-login-off").click()
+    ask_yes(panel.page)
+
+
+FAILURES = [
+    ("signOut", lambda p: p.locator(".server-sign-out").click()),
+    ("forget", start_forget),
+]
+
+
+@pytest.mark.parametrize("bridge,start", FAILURES, ids=["sign_out", "forget_login"])
+def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case, watch, guard, bridge, start):
+    """A Sign out or Forget login that fails says so on its panel's line
+    while the panel is the open one, and in a toast that names the server
+    where the panel was closed by the ✕ or other settings were opened meanwhile;
+    no line is written then (AP AppPages v2.2, Block 32, D47-A)."""
+    hold = {"signOut": "holdSignOut", "forget": "holdForget"}[bridge]
+    page = failure_page(new_context, guard, watch, case, **{hold: True, "fails": {bridge: "boom open"}})
+    home = row(page, "Home")
+    # the panel stays open: the panel's line, no toast
+    failed_call(page, bridge, start, "line")
+    line = home.locator(LINES[bridge])
+    line.wait_for(state="visible")
+    assert "boom open" in line.inner_text(), f"on the panel's line: {line.inner_text()!r}"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and not in the toast"
+    page.evaluate(f"() => {{ document.querySelector({LINES[bridge]!r}).textContent = ''; }}")
+    # closed by the ✕ meanwhile: the toast names the server, the line the call was made from is not written
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.fails.{bridge} = 'boom cancel'; }}")
+    failed_call(page, bridge, start, "close")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom cancel", bad=True)
+    assert page.evaluate("window.__keptLine.textContent") == "", "no line written in the closed panel"
+    close_toasts(page)
+    # other settings opened meanwhile: the toast, and the other panel's line stays empty
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.fails.{bridge} = 'boom other'; }}")
+    failed_call(page, bridge, start, "other")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom other", bad=True)
+    cabin = row(page, "Cabin")
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    assert cabin.locator(".server-connection .server-msg").inner_text() == "" and cabin.locator(LINES[bridge]).inner_text() == "", "and its lines stay empty"
+    assert page.evaluate("window.__keptLine.textContent") == "", "as the closed one's"
+    close_toasts(page)
+    # closed by the ✕ and opened again meanwhile: the panel it started from is gone, the toast says it, the new panel's line stays empty
+    page.evaluate(f"() => {{ window.__fakeBridgeConfig.fails.{bridge} = 'boom reopen'; }}")
+    failed_call(page, bridge, start, "reopen")
+    wait_toast(page, "Home", bad=True)
+    wait_toast(page, "boom reopen", bad=True)
+    assert home.locator(LINES[bridge]).inner_text() == "", "the reopened panel's line stays empty"
+    assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
+
+
+def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
+    """A Sign out or a Save that fails says so on its section's line while
+    that section is the one shown, and in a toast that names the server
+    where the user switched to another tab meanwhile: the line of a tab
+    not shown is not written (AP AppPages v2.2, Block 32, D48-A)."""
+    page = failure_page(new_context, guard, watch, case, holdSignOut=True, fails={"signOut": "boom shown"}, holdSave=True, saveError="no room shown")
+    home = row(page, "Home")
+    panel = settings_of(page, "Home", "login")
+    login, connection = ".server-login .server-msg", ".server-connection .server-msg"
+
+    # the section stays shown: its line, no toast
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3), "the sign-out is under way"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    line = panel.locator(login)
+    line.wait_for(state="visible")
+    assert "boom shown" in line.inner_text(), f"on the section's line: {line.inner_text()!r}"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and not in the toast"
+    line.locator("button").click()  # its ×
+
+    # Sign out started on Login, Connection shown meanwhile: the toast, and the hidden line stays empty
+    page.evaluate("() => { window.__fakeBridgeConfig.fails.signOut = 'boom hidden'; }")
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3)
+    open_section(panel, "connection")
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Home", error="boom hidden"), bad=True)
+    assert "boom hidden" not in panel.locator(login).text_content(), "the line of the tab not shown is not written"
+    assert "boom hidden" not in panel.locator(connection).text_content(), "nor is the one shown"
+    close_toasts(page)
+
+    # a Save from Connection, Login shown meanwhile: the same
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 1", 3), "the save is under way"
+    open_section(panel, "login")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, page_text(page, "connect.saveFailedOf", name="Home", error="no room shown"), bad=True)
+    assert "no room shown" not in panel.locator(connection).text_content(), "the line of Connection, not shown, is not written"
+    assert panel.locator(".server-section[data-section='login']").is_visible(), "the tab shown stays"
+    close_toasts(page)
+
+    # and where Connection stays shown, its line says it
+    open_section(panel, "connection")
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === 2", 3)
+    page.evaluate("window.__fakeBridge.answerSave()")
+    line = panel.locator(connection)
+    line.wait_for(state="visible")
+    assert "no room shown" in line.inner_text(), f"on Connection's line: {line.inner_text()!r}"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and not in the toast"
+
+
+def test_connect_failed_action_is_said_where_another_page_is_shown(new_context, case, watch, guard):
+    """A Sign out or a Save that fails while another page than the list is
+    shown, Add server or Settings, which leaves the server's settings open
+    but hidden, says so in a toast that names the server, and writes no
+    line (AP AppPages v2.2, Block 32, D48-A)."""
+    page = failure_page(new_context, guard, watch, case, holdSignOut=True, fails={"signOut": "boom paged"}, holdSave=True, saveError="no room paged")
+    home = row(page, "Home")
+    panel = settings_of(page, "Home", "login")
+    login, connection = ".server-login .server-msg", ".server-connection .server-msg"
+
+    panel.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    open_page(page, "add")
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Home", error="boom paged"), bad=True)
+    assert "boom paged" not in panel.locator(login).text_content(), "no line written behind the Add page"
+    close_toasts(page)
+
+    open_page(page, "servers")
+    open_section(panel, "connection")
+    save_changed(home)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    open_page(page, "app")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    wait_toast(page, page_text(page, "connect.saveFailedOf", name="Home", error="no room paged"), bad=True)
+    assert "no room paged" not in panel.locator(connection).text_content(), "no line written behind Settings"
+
+
+def store_login_page(new_context, guard, watch, case, **more):
+    """The page with Home (a session, an address that answers over HTTPS)
+    and Cabin, where Store login of Home can be held on its way (AP AppPages
+    v2.2, Block 32, D48-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}, CABIN_LAN: {"node": NODE2}}, "keys": {"s1": {"user": "anna", "id": 61}}}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    return page
+
+
+def test_connect_failed_store_login_is_said_where_its_panel_closed(new_context, case, watch, guard):
+    """A Store login that fails says so on the Login line while its panel is
+    the open one, and in a toast that names the server where the ✕ closed
+    the panel or other settings were opened meanwhile, the closed line
+    staying empty (AP AppPages v2.2, Block 32, D48-A)."""
+    page = store_login_page(new_context, guard, watch, case, holdKeep=True, storeLogin=["error:boom keep"])
+    home = row(page, "Home")
+    login = ".server-login .server-msg"
+
+    def start(panel, n):
+        page.evaluate(f"() => {{ window.__keptLine = document.querySelector({login!r}); }}")
+        panel.locator(".server-store-login").click()
+        assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'keep').length === {n}", 3), "the keep is under way"
+
+    # the panel stays open: the line, no toast
+    panel = settings_of(page, "Home", "login")
+    start(panel, 1)
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    line = panel.locator(login)
+    line.wait_for(state="visible")
+    assert page_text(page, "login.keepError", error="boom keep") in line.inner_text(), f"on the line: {line.inner_text()!r}"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and not in the toast"
+    line.locator("button").click()  # its ×
+
+    # closed by the ✕ meanwhile: the toast names the server, the closed line stays empty
+    start(panel, 2)
+    close_settings(home)
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    wait_toast(page, page_text(page, "connect.keepFailedOf", name="Home", error="boom keep"), bad=True)
+    assert "boom keep" not in page.evaluate("window.__keptLine.textContent"), "no line written in the closed panel"
+    close_toasts(page)
+
+    # other settings opened meanwhile: the toast, and the other panel's lines stay empty
+    panel = settings_of(page, "Home", "login")
+    start(panel, 3)
+    cabin = row(page, "Cabin")
+    open_settings(cabin)
+    cabin.locator(".server-panel").wait_for()
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    wait_toast(page, page_text(page, "connect.keepFailedOf", name="Home", error="boom keep"), bad=True)
+    assert cabin.locator(".server-panel").is_visible(), "the other settings stay open"
+    assert "boom keep" not in cabin.locator(".server-panel").text_content() + page.evaluate("window.__keptLine.textContent"), "no line written"
+
+
+def test_connect_store_login_said_text_is_in_the_toast_with_the_server(new_context, case, watch, guard):
+    """A Store login the password's dialog was cancelled for says its
+    refusal in plain words (e.said) on the line while the panel is open, and
+    after the server's name in a toast where the panel closed meanwhile: a
+    Save held from Connection, answered while the dialog shows, closes the
+    settings behind it (AP AppPages v2.2, Block 32, D48-A)."""
+    user = "anna"
+    page = store_login_page(new_context, guard, watch, case, holdSave=True, storeLogin=[{"asked": {"user": user, "way": "password"}}])
+    said = page_text(page, "connect.storeLoginAsked", user=user)
+    panel = settings_of(page, "Home")
+    panel.locator("input").first.fill("Renamed Home")
+    panel.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the save is under way"
+    open_section(panel, "login")
+    page.evaluate("() => { window.__keptLine = document.querySelector('.server-login .server-msg'); }")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    # the save answers while the dialog shows: its settings close behind it
+    page.evaluate("() => { window.__fakeBridge.answerSave(); }")
+    panel.wait_for(state="detached")
+    page.locator("dialog.password-ask button.form-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
+    wait_toast(page, page_text(page, "connect.keepSaidOf", name="Renamed Home", error=said), bad=True)
+    assert said not in page.evaluate("window.__keptLine.textContent"), "no line written in the closed panel"
+    close_toasts(page)
+    # the settings open as before: the text alone on the line
+    panel = settings_of(page, "Renamed Home", "login")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5)
+    page.locator("dialog.password-ask button.form-cancel").click()
+    assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent.startsWith({json.dumps(said)})", 3), "the text alone on the line"
+    assert page.evaluate(f"!document.querySelector({json.dumps(TOAST)})"), "and no toast"
+
+
+# what the Login line of the open settings says, "" for nothing
+LINE = "((e) => e ? e.textContent : 'no settings open')(document.querySelector('.server-login .server-msg'))"
+
+
+def line_says(page, text):
+    """Waits until the open settings' Login line says text, "" for none."""
+    assert wait_until(page, f"{LINE} === {json.dumps(text)}", 5), f"the line says {text!r}, not {page.evaluate(LINE)!r}"
+
+
+def line_has(page, text):
+    """Waits until the open settings' Login line has text in it."""
+    assert wait_until(page, f"{LINE}.includes({json.dumps(text)})", 5), f"the line has {text!r}: {page.evaluate(LINE)!r}"
+
+
+def fails_no_more(page):
+    """The bridge's calls to come work."""
+    page.evaluate("() => { window.__fakeBridgeConfig.fails = {}; }")
+
+
+def failed_sign_out(new_context, guard, watch, case):
+    """Home's Login section with the line of a Sign out that failed."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom out"})
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    return page, panel
+
+
+def failed_forget(new_context, guard, watch, case):
+    """Home's Login section with the line of a Forget login that failed."""
+    page = failure_page(new_context, guard, watch, case, fails={"forget": "boom off"})
+    panel = settings_of(page, "Home", "login")
+    start_forget(panel)
+    line_has(page, "boom off")
+    return page, panel
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A Sign out that failed says so on the panel's line, and a later
+    Sign out of the same server that works takes that line back (AP
+    AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    fails_no_more(page)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_sign_out_line_goes_when_the_menus_sign_out_works(new_context, case, watch, guard):
+    """A Sign out from the row's ⋯ that works takes the panel's line back
+    too, also where Login is not the tab shown (AP AppPages v2.2, Block 32,
+    D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    fails_no_more(page)
+    open_section(panel, "connection")
+    row_item(row(page, "Home"), "sign-out").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_sign_out_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """Sign out of all that works takes back the open settings' line of a
+    failed Sign out (AP AppPages v2.2, Block 32, D49-A)."""
+    page, _ = failed_sign_out(new_context, guard, watch, case)
+    fails_no_more(page)
+    menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, "")
+
+
+def test_connect_failed_forget_login_line_goes_when_forget_login_works(new_context, case, watch, guard):
+    """A Forget login that failed says so on the panel's line, and a later
+    one of the same server that works takes it back (AP AppPages v2.2,
+    Block 32, D49-A)."""
+    page, panel = failed_forget(new_context, guard, watch, case)
+    fails_no_more(page)
+    start_forget(panel)
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_forget_login_line_goes_when_the_menus_forget_login_works(new_context, case, watch, guard):
+    """A Forget login from the row's ⋯ that works takes the panel's line
+    back too (AP AppPages v2.2, Block 32, D49-A)."""
+    page, _ = failed_forget(new_context, guard, watch, case)
+    fails_no_more(page)
+    row_item(row(page, "Home"), "forget").click()
+    ask_yes(page)
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_forget_login_line_goes_when_forget_all_works(new_context, case, watch, guard):
+    """Forget all that works takes back the open settings' line of a failed
+    Forget login (AP AppPages v2.2, Block 32, D49-A)."""
+    page, _ = failed_forget(new_context, guard, watch, case)
+    fails_no_more(page)
+    menu_entry(page, "menu-forget-all").click()
+    ask_yes(page)
+    wait_toast(page, "")
+    assert wait_until(page, "!document.querySelector('.server-login-off')", 5), "the login is off"
+    line_says(page, "")
+
+
+def test_connect_failed_store_login_line_goes_when_store_login_works(new_context, case, watch, guard):
+    """A Store login that failed says so on the panel's line, and a later
+    one that works takes it back (AP AppPages v2.2, Block 32, D49-A)."""
+    page = store_login_page(new_context, guard, watch, case, storeLogin=["error:boom keep", True])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    line_has(page, "boom keep")
+    panel.locator(".server-store-login").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    line_says(page, "")
+
+
+def failed_store_login(new_context, guard, watch, case, **more):
+    """Home's Login section with the line of a Store login that failed."""
+    page = store_login_page(new_context, guard, watch, case, storeLogin=["error:boom keep"], **more)
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    line_has(page, page_text(page, "login.keepError", error="boom keep"))
+    return page, panel
+
+
+def test_connect_failed_store_login_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A failed Store login says "You are signed in, but …": a Sign out of
+    the server that works, from the panel, takes the line back (AP AppPages
+    v2.2, Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_store_login_line_goes_when_the_menus_sign_out_works(new_context, case, watch, guard):
+    """So does a Sign out from the row's ⋯ (AP AppPages v2.2, Block 32,
+    D51-A)."""
+    page, _ = failed_store_login(new_context, guard, watch, case)
+    row_item(row(page, "Home"), "sign-out").click()
+    wait_toast(page, "Home")
+    line_says(page, "")
+
+
+def test_connect_failed_store_login_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """So does Sign out of all, also where Login is not the tab shown (AP
+    AppPages v2.2, Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    open_section(panel, "connection")
+    menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, "")
+
+
+def test_connect_failed_store_login_line_stays_when_sign_out_fails(new_context, case, watch, guard):
+    """A Sign out the bridge rejects takes nothing back: the failed Store
+    login's line stays, and the Sign out's own failure, started from the row's
+    ⋯, is in the toast (AP AppPages v2.2, Block 32, D51-A)."""
+    page, _ = failed_store_login(new_context, guard, watch, case, fails={"signOut": "boom still"})
+    row_item(row(page, "Home"), "sign-out").click()
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Home", error="boom still"), bad=True)
+    line_has(page, page_text(page, "login.keepError", error="boom keep"))
+
+
+def test_connect_failed_store_login_line_stays_when_another_servers_sign_out_works(new_context, case, watch, guard):
+    """Another server's Sign out leaves the line of Home's failed Store
+    login (AP AppPages v2.2, Block 32, D51-A)."""
+    page, _ = failed_store_login(new_context, guard, watch, case,
+                                 servers=[server("s1", "Home", NODE1, lan=HOME_TLS, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob")],
+                                 sessions={"s1": "anna", "s2": "bob"})
+    row_item(row(page, "Cabin"), "sign-out").click()
+    wait_toast(page, "Cabin")
+    line_has(page, "boom keep")
+
+
+def test_connect_sign_out_works_leaves_another_actions_message_on_the_line(new_context, case, watch, guard):
+    """The Login line is shared by Sign out, Forget login and Store login:
+    the message of a Forget login that failed after a Sign out did stays
+    when Sign out then works (AP AppPages v2.2, Block 32, D49-A)."""
+    page, panel = failed_sign_out(new_context, guard, watch, case)
+    page.evaluate("() => { window.__fakeBridgeConfig.fails = { forget: 'boom off' }; }")
+    start_forget(panel)
+    line_has(page, "boom off")
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    line_has(page, "boom off")
+
+
+def test_connect_sign_out_works_leaves_another_servers_line(new_context, case, watch, guard):
+    """The line of a Sign out that failed for one server stays when another
+    server's Sign out, from its row's ⋯, works (AP AppPages v2.2, Block 32,
+    D49-A)."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom out"},
+                        servers=[server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob")],
+                        sessions={"s1": "anna", "s2": "bob"})
+    settings_of(page, "Home", "login").locator(".server-sign-out").click()
+    line_has(page, "boom out")
+    fails_no_more(page)
+    row_item(row(page, "Cabin"), "sign-out").click()
+    wait_toast(page, "Cabin")
+    line_has(page, "boom out")
 
 
 # The server on the phone (docs/app.md, contract version 13; AP MobileApp v2.0, Block 7): the card's controls, by id.
@@ -1939,6 +2657,82 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert page.locator("#add-address").input_value() == ""
 
 
+def saved_calls(page, count):
+    """The page's save calls once there are count of them (the page's calls are read after the wait on their number)."""
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'save').length === {count}", 5), f"{count} saves"
+    return bridge_calls(page, "save")
+
+
+def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, watch, guard):
+    """A link scanned away from home, where only the public address
+    answers over a certificate the phone trusts (AP ServerTrust, the link's
+    `ca`): the app proves the key of that address's signed answer is the
+    link's before anything is saved, and on a match the server is saved
+    with the link's LAN address too and has the key pinned as confirmed,
+    which no trust sheet asked."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA1}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert bridge_calls(page, "linkKey") == [], "nothing is asked before Add"
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["node"], saved["lan"], saved["remote"], saved["link_ca"]) == (NODE2, LINK_LAN, LINK_REMOTE, CA1), saved
+    assert bridge_calls(page, "linkKey") == [["linkKey", LINK_REMOTE, NODE2, CA1]], "the address that answered is asked"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted: the key is the link's word"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1, "pinned as confirmed"
+
+
+@pytest.mark.parametrize("keys, said", [
+    ({LINK_REMOTE: CA2}, "connect.link.caOther"),
+    ({LINK_REMOTE: "error:The address did not prove it."}, "connect.link.unproven"),
+], ids=["another-key", "not-proven"])
+def test_connect_link_away_from_home_refuses_a_key_it_does_not_name(new_context, case, watch, guard, keys, said):
+    """The signed answer at the public address carries another key than the
+    link's, or proves nothing: the server is not added and nothing of the
+    link is saved, its LAN address too, and the page says so in words of its
+    own, with the address."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": keys, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, page_text(page, said, address="cabin.example.org"), bad=True)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing is added"
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+def test_connect_link_away_from_home_without_a_ca_adds_as_before(new_context, case, watch, guard):
+    """A link with no `ca` asks nothing of the key and saves the public
+    address alone, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "linkKeys": {LINK_REMOTE: CA2}, "links": {LINK: a_link(ca="")}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert bridge_calls(page, "linkKey") == [], "no `ca` in the link: no key is asked"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
+def test_connect_link_away_from_home_to_an_address_the_app_does_not_ask_adds_as_before(new_context, case, watch, guard):
+    """An address the app does not ask for its key (plain, or written as a
+    number) leaves the link's `ca` unused: the public address alone is
+    saved, as before."""
+    config = {"servers": [], "answers": {LINK_REMOTE: {"node": NODE2}}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    saved = saved_calls(page, 1)[-1][1]
+    assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE) and "link_ca" not in saved, saved
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'linkKey').length === 1", 5), "the address is offered to the app, which asks none"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") is None
+
+
 SELFSIGNED = "https://192.168.1.14:8443/"
 SELFSIGNED2 = "https://192.168.1.15:8443/"
 
@@ -2657,6 +3451,158 @@ def test_connect_sessions(new_context, case, watch, guard):
     ask_yes(page)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOutAll')", 3)
     wait_toast(page, SIGNED_OUT_ALL[case.lang], kind="success")
+    assert wait_until(page, "!document.querySelector('.session-badge')", 3), "no mark left"
+
+
+SIGN_OUT_LAN = "https://192.168.1.10:8443/"
+
+
+def sign_out_page(new_context, guard, watch, case, **more):
+    """The page with Home (a session, a certificate) and Cabin (a session)
+    and Home's settings open, a sign-out held on its way, as the bridge
+    holds it until answerSignOut() (AP AppPages v2.2, Block 32, D44-A)."""
+    cert = {"node": NODE1, "fingerprint": FP1, "self_signed": True, "subject": "CN=massimo.local", "names": ["massimo.local"],
+            "not_before": "2026-11-01T12:00:00Z", "not_after": "2027-11-01T12:00:00Z"}
+    config = {"servers": [server("s1", "Home", NODE1, lan=SIGN_OUT_LAN, fp=FP1, session="anna", trusted_at="2026-11-20T08:30:00Z"),
+                          server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob")],
+              "answers": {SIGN_OUT_LAN: cert, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna", "s2": "bob"}, "holdSignOut": True}
+    config.update(more)
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    settings_of(page, "Home", "login")
+    row(page, "Home").locator(".server-sign-out").wait_for()
+    return page
+
+
+def redraw_session(page, sid, user):
+    """Has the session check of a server answer another user: a network
+    event asks for the probes, whose session check the test then waits for,
+    so that none is left to land later, and the open settings' facts are
+    drawn anew."""
+    page.evaluate(f"""() => {{ window.__fakeBridgeConfig.sessions[{sid!r}] = {user!r};
+      window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
+    page.locator(f".server-row[data-id='{sid}'] .server-session", has_text=user).wait_for()
+
+
+def redraw_facts(page):
+    """Has Home's open Login section drawn anew: its session check answers
+    another user, which changes the section's key (redraw_session)."""
+    redraw_session(page, "s1", "anne")
+
+
+def test_connect_sign_out_runs_once(new_context, case, watch, guard):
+    """A server's sign-out runs once at a time: a Sign out drawn while it
+    runs is drawn busy, a second tap and a second call do not reach the
+    bridge, and when it ends the line goes (AP AppPages v2.2, Block 32,
+    D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    redraw_facts(page)
+    again = home.locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out drawn meanwhile is busy"
+    page.evaluate("() => { signOut('s1', null, null); }")  # a tap on the disabled button sends nothing: the call proves the guard
+    assert len(bridge_calls(page, "signOut")) == 1, f"one sign-out: {bridge_calls(page, 'signOut')}"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, "Home")
+    home.locator(".server-sign-out").wait_for(state="detached")
+    assert len(bridge_calls(page, "signOut")) == 1, "and still one"
+
+
+def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guard):
+    """A sign-out that fails says so, and the Sign out on the page is free
+    again, though it was drawn anew while the sign-out ran; the next tap
+    reaches the bridge (AP AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3)
+    redraw_facts(page)
+    assert home.locator(".server-sign-out").is_disabled(), "the Sign out drawn meanwhile is busy"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    line = home.locator(".server-login .server-msg")
+    line.wait_for(state="visible")
+    assert "no answer" in line.inner_text(), f"the failure is said: {line.inner_text()!r}"
+    out = home.locator(".server-sign-out")
+    assert not out.is_disabled() and out.get_attribute("aria-busy") is None, "free again"
+    out.click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3), "the next tap reaches the bridge"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+
+
+def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, guard):
+    """While Sign out of all runs the open settings' Sign out is busy, also
+    where it is drawn anew, and free again when it has failed (AP
+    AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, fails={"signOutAll": "no answer"})
+    cabin = row(page, "Cabin")
+    settings_of(page, "Cabin", "login")
+    cabin.locator(".server-sign-out").wait_for()
+    menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOutAll')", 3)
+    assert cabin.locator(".server-sign-out").is_disabled(), "busy while Sign out of all runs"
+    redraw_session(page, "s2", "bobby")
+    again = cabin.locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and where it is drawn anew"
+    page.evaluate("window.__fakeBridge.answerSignOutAll()")
+    wait_toast(page, "no answer", bad=True)
+    assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
+    assert cabin.locator(".server-sign-out").get_attribute("aria-busy") is None
+
+
+def test_connect_sign_out_from_the_menu_busies_the_panel(new_context, case, watch, guard):
+    """A sign-out started from the row's ⋯ draws the open settings' Sign out
+    busy, and none starts while it runs; one started from the panel's Sign
+    out draws the ⋯'s item off, which is back where it failed (AP AppPages
+    v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
+    home = row(page, "Home")
+    row_item(home, "sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    # the ⋯ closed on the choice, though its item is taken out of it: the redraw comes in a task after the click
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-sign-out\")", 3), "the ⋯'s Sign out is off"
+    assert home.locator("details.dots[open]").count() == 0, "and the ⋯ is closed"
+    out = home.locator(".server-sign-out")
+    assert out.get_attribute("aria-busy") == "true" and out.is_disabled(), "the panel's Sign out is busy"
+    page.evaluate("() => { signOut('s1', null, null); }")
+    assert len(bridge_calls(page, "signOut")) == 1, "and none starts"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, "Home", bad=True)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-sign-out\").disabled", 3), "the panel's Sign out is free again"
+    close_toasts(page)
+    # from the panel's button: the ⋯'s item is off while it runs, and back when it failed
+    out.click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-sign-out\")", 3), "the ⋯'s Sign out is off"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    assert wait_until(page, "document.querySelector('.server-login .server-msg').textContent.includes('no answer')", 3), "said on the panel's line"
+    row_item(home, "sign-out")
+
+
+def test_connect_sign_out_and_sign_out_of_all_exclude_each_other(new_context, case, watch, guard):
+    """Sign out of all waits for the sign-outs that run, none starts while
+    it runs, and the open settings' Sign out is busy till it ends (AP
+    AppPages v2.2, Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3)
+    menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
+    page.evaluate("() => { signedOutAll(); }")  # a second confirmed one starts nothing
+    assert home.locator(".server-sign-out").is_disabled()
+    page.evaluate("() => { signOut('s2', null, null); }")
+    assert len(bridge_calls(page, "signOut")) == 1 and len(bridge_calls(page, "signOutAll")) == 0, "it waits for the sign-out that runs, and none starts"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOutAll').length === 1", 5), "then it runs, once"
+    page.evaluate("() => { signOut('s2', null, null); }")
+    assert len(bridge_calls(page, "signOut")) == 1, "no sign-out starts while it runs"
+    page.evaluate("window.__fakeBridge.answerSignOutAll()")
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    assert len(bridge_calls(page, "signOutAll")) == 1
     assert wait_until(page, "!document.querySelector('.session-badge')", 3), "no mark left"
 
 
@@ -5998,7 +6944,7 @@ def test_connect_row_menu_long_user_name_and_failures(new_context, case, watch, 
     AppPages v1.2, Block 12)."""
     user = "a-user-name-that-is-far-too-long-for-a-row"
     servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, login="anna", session=user)]
-    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}},
+    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}, "holdSignOut": True,
               "fails": {"signOut": "the server said no", "forget": "the key stays", "remove": "no way"}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Alpha", STATE[case.lang]["lan"])
@@ -6008,23 +6954,22 @@ def test_connect_row_menu_long_user_name_and_failures(new_context, case, watch, 
     assert shown.endswith("…") and user not in shown and len(shown) < len(OPEN_AS[case.lang]) + len(user), f"cut with …: {shown!r}"
     assert open_as.get_attribute("title") == user, "the whole name in its title"
     page.keyboard.press("Escape")
-    alpha.locator(".server-menu-btn").evaluate("(b) => { window.__busy = []; new MutationObserver(() => window.__busy.push(b.classList.contains('busy'))).observe(b, {attributes: true}); }")
-    page.evaluate("() => { const b = window.massimo, f = b.signOut; b.signOut = (...a) => new Promise((r) => setTimeout(() => r(f.apply(b, a)), 600)); }")
     row_item(alpha, "sign-out").click()
     alpha.locator(".server-menu-btn.busy").wait_for()
-    row_item(alpha, "sign-out").click()  # a second choice while the first runs sends nothing
-    wait_toast(page, page_text(page, "connect.signOutFailed", error="the server said no"), bad=True)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-sign-out\")", 3), "the ⋯ draws its Sign out off while it runs"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, page_text(page, "connect.signOutFailedOf", name="Alpha", error="the server said no"), bad=True)
     assert len(bridge_calls(page, "signOut")) == 1, "one call"
-    assert page.evaluate("window.__busy.includes(true)"), "the ⋯ turned while it ran"
     assert wait_until(page, "!document.querySelector('.server-row .server-menu-btn.busy')", 3), "and stopped"
+    assert wait_until(page, "!!document.querySelector(\".server-row[data-id='s1'] .server-menu-sign-out\")", 3), "and back where it failed"
     close_toasts(page)
     row_item(alpha, "forget").click()
     ask_yes(page)
-    wait_toast(page, page_text(page, "connect.loginOffFailed", error="the key stays"), bad=True)
+    wait_toast(page, page_text(page, "connect.loginOffFailedOf", name="Alpha", error="the key stays"), bad=True)
     close_toasts(page)
     remove_via_menu(alpha)
     ask_yes(page)
-    wait_toast(page, page_text(page, "connect.removeFailed", error="no way"), bad=True)
+    wait_toast(page, page_text(page, "connect.removeFailedOf", name="Alpha", error="no way"), bad=True)
     assert row(page, "Alpha").count() == 1, "the server stays"
     assert alpha.locator(".server-panel").count() == 0, "and no settings opened to say it"
 

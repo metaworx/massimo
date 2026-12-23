@@ -37,6 +37,39 @@ func interfaceNets() []*net.IPNet {
 	return out
 }
 
+// homeInterface reports whether an interface with flags is one a home network
+// is on: up, and no tunnel (a point-to-point link, as a Teredo or 6to4 tunnel,
+// a VPN or a provider's tunnel is).
+func homeInterface(flags net.Flags) bool {
+	return flags&net.FlagUp != 0 && flags&net.FlagPointToPoint == 0
+}
+
+// homeNetworks returns the networks of this host's interfaces that a home
+// network is on (homeInterface): Options.hostNets in the tests, else the
+// interfaces' as they are now.
+func (s *Server) homeNetworks() []*net.IPNet {
+	if s.opts.hostNets != nil {
+		return s.opts.hostNets()
+	}
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []*net.IPNet
+	for _, ifc := range ifs {
+		if !homeInterface(ifc.Flags) {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 // hostNetworks returns this host's networks: Options.hostNets in the
 // tests, else the interfaces' as last read.
 func (s *Server) hostNetworks() []*net.IPNet {

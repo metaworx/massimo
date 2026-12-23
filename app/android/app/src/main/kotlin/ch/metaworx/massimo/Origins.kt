@@ -85,6 +85,8 @@ object Origins {
         "proofSecond", "secondFactor", "oneTimeCode", "readLink", "followLink", "takeLink", "appLink",
         // within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server added from the LAN may be asked to use
         "remoteOffer", "remoteAnswer",
+        // within version 12 (AP ServerTrust, the link's `ca`): whether the signed answer at a link's address carries the key the link names
+        "linkKey",
         // the server on the phone, where the app has the core built in (AP MobileApp v2.0, Block 7): the connect page alone
         "core.status", "core.setMode", "core.setLan", "core.setBoot",
     )

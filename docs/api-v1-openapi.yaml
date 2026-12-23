@@ -613,8 +613,10 @@ paths:
       x-capability: none
       security: []
       description: |
-        At the box's home address alone (docs/api-v1.md, "A session taken
-        to the home address"): over TLS, from a private or link-local
+        From the home network only, at one of the box's home addresses,
+        straight to the box (docs/api-v1.md,
+        "A session taken to the home address"): over TLS that negotiated
+        an ALPN protocol, from a private or link-local
         address that is no loopback, address of the box's own or trusted
         proxy, without a header a proxy adds, with a Host that is one of
         the app-link's lan addresses and an SNI, where sent, that is the
@@ -659,7 +661,9 @@ paths:
       x-capability: none
       security: []
       description: |
-        Taken at the box's home address alone, as the exchange is. It ends
+        Taken from the home network only, at one of the box's home addresses,
+        straight to the box, with an ALPN
+        protocol negotiated, as the exchange is. It ends
         the token and nothing else, and answers the same for a token the
         box does not know.
       requestBody:
@@ -1351,7 +1355,10 @@ paths:
         maximum (403 beyond). An integration's user is enabled again, or
         given a later end, only by a caller who has what its role gives it
         within that maximum (403 capability_required). A
-        password set by someone else ends the user's sessions. The last
+        password set by someone else ends the user's sessions; end_others
+        true beside a user's own new password or record ends the user's other
+        sessions and API keys, the calling token kept, and is 400 on any other
+        request. The last
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
         or record (403): it acts through its integration alone. A
@@ -1368,10 +1375,10 @@ paths:
             schema: {$ref: "#/components/schemas/UserChange"}
       responses:
         "200":
-          description: The user as changed
+          description: The user as changed, with ended or end_failed where end_others was sent
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/User"}
+              schema: {$ref: "#/components/schemas/UserEnded"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -6841,7 +6848,11 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Unauthorized:
-      description: Missing or wrong token
+      description: >-
+        Missing or wrong token (code token_wrong), or the token of a session
+        that an exchange of its handover token ended, taking it over at the
+        home address (code session_moved, the same status; only the request
+        that presents that token is told).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -7093,6 +7104,7 @@ components:
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         proof: {type: string, description: "A proof of the current password from POST /api/v1/login/finish with the purpose proof, in place of current_password"}
+        end_others: {type: boolean, description: "With the user's own new password or record: end the user's other sessions and API keys once it is stored, the calling token kept. 400 on any other request"}
     Role:
       type: object
       required: [key, builtin, disabled, users, second_factor, without_second_factor, created_at, updated_at]
@@ -7510,6 +7522,13 @@ components:
           properties:
             open_setup: {$ref: "#/components/schemas/OpenSetup"}
             setup_code: {type: string, description: "With one_time_code: the code, shown once; setup_code_expires_at is its end", example: abcde-fghij}
+    UserEnded:
+      allOf:
+        - {$ref: "#/components/schemas/User"}
+        - type: object
+          properties:
+            ended: {type: array, items: {type: integer}, description: "With end_others: the ids of the sessions and keys ended, [] for none"}
+            end_failed: {type: boolean, description: "The new password is stored, but the others could not be ended"}
     OpenSetup:
       type: object
       description: >-

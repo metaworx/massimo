@@ -92,7 +92,9 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	in := signIn{by: byPassword, label: sessionLabel(r, req.Label), attempt: &pendingLogin{name: name, ip: ip, addrKey: addrKey, userKey: userKey}}
+	// the code stands in the password's place: the user has none
+	none := store.NoPassword
+	in := signIn{by: byPassword, password: &none, label: sessionLabel(r, req.Label), attempt: &pendingLogin{name: name, ip: ip, addrKey: addrKey, userKey: userKey}}
 	id, err := s.holdSecond(ctx, p, u, in)
 	if err != nil {
 		return err

@@ -120,6 +120,8 @@
     api.appLink = (id, url) => call("appLink", id, url);
     // the public address of a server added from the LAN, offered once signed in, and the user's answer (within version 12, D57-B)
     api.remoteOffer = (id, url) => call("remoteOffer", id, url);
+    // whether the signed answer at a link's address carries the CA key the link names (within version 12, AP ServerTrust)
+    api.linkKey = (url, node, ca) => call("linkKey", String(url), String(node), String(ca));
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
     // the server on the phone, where the app has it built in (AP MobileApp v2.0, Block 7): the mode, the two switches and the
     // status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that is

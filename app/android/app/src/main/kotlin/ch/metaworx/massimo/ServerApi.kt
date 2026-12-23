@@ -525,6 +525,16 @@ class ServerApi(
         }
     }
 
+    /**
+     * linkKey is the CA key the signed answer at [base] carries for the server
+     * of [node] ([Asker.key]); nothing is kept. It throws [Unproven] where the
+     * address does not prove it, and an [IOException] where it is not reached.
+     */
+    fun linkKey(base: String, node: String): String {
+        if (stopped()) throw StoppedIO() // D134-A: after the list's Exit nothing connects
+        return asker.key(base, node)
+    }
+
     // learned is [pin] with the CA key of a server nothing is pinned of,
     // where [base] gives it: asked before anything held goes there, and kept
     // as a key that only narrows what is accepted (D37-A).

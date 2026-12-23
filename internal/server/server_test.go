@@ -338,6 +338,49 @@ func TestKeyStatements(t *testing.T) {
 	}
 }
 
+// A request through a reverse proxy, by what it adds or by the proxy's
+// address, gets no key statements, which may carry an old certificate
+// naming the box, and no "tls" from /healthz, which would describe the hop
+// from the proxy to the box; the request direct gets both (D36-B).
+func TestKeyStatementsAndHealthzNotThroughAProxy(t *testing.T) {
+	t.Parallel()
+	box := statementSource{fakeSource{certs.Status{Source: "self-signed", Names: []string{"nas", "nas.local", "192.168.1.20"}, CAFingerprint: "SHA256:abc"}},
+		[]certs.Statement{{Text: "massimo key statement v1", Signature: "c2ln", Certificate: "Y2VydA=="}}}
+	trusted, err := ParseTrustedProxies("127.0.0.1,::1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ask reads both routes of a server whose connections show the box's own certificate
+	ask := func(t *testing.T, o Options, headers map[string]string) (statements int, tls map[string]any) {
+		t.Helper()
+		ts := showing(t, startServer(t, withOptions(o)).s, false, box.Status())
+		var ks keyStatementsView
+		resp, text := testkit.Request(t, ts.URL, "GET", "/api/v1/key-statements", "", "", testkit.Raw(), testkit.WithHeaders(headers))
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(&ks); err != nil || resp.StatusCode != http.StatusOK || ks.Statements == nil {
+			t.Fatalf("key-statements: %d %q %v", resp.StatusCode, text, err)
+		}
+		var health struct {
+			TLS map[string]any `json:"tls"`
+		}
+		resp, text = testkit.Request(t, ts.URL, "GET", "/healthz", "", "", testkit.Raw(), testkit.WithHeaders(headers))
+		if err := json.NewDecoder(strings.NewReader(text)).Decode(&health); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("healthz: %d %q %v", resp.StatusCode, text, err)
+		}
+		return len(ks.Statements), health.TLS
+	}
+	if n, tls := ask(t, Options{Token: "secret", TLS: box}, nil); n != 1 || len(tls["names"].([]any)) != 3 {
+		t.Errorf("direct: %d statements, tls %v", n, tls)
+	}
+	for _, h := range [][2]string{{"X-Forwarded-For", "192.0.2.10"}, {"Forwarded", "for=192.0.2.10"}, {"X-Forwarded-Proto", "https"}} {
+		if n, tls := ask(t, Options{Token: "secret", TLS: box}, map[string]string{h[0]: h[1]}); n != 0 || tls != nil {
+			t.Errorf("%s: %d statements, tls %v", h[0], n, tls)
+		}
+	}
+	if n, tls := ask(t, Options{Token: "secret", TLS: box, TrustedProxies: trusted}, nil); n != 0 || tls != nil {
+		t.Errorf("from a trusted proxy's address: %d statements, tls %v", n, tls)
+	}
+}
+
 func TestHSTSAndHealthzTLS(t *testing.T) {
 	t.Parallel()
 	st := certs.Status{Source: "files", Names: []string{"massimo.example.net"}, NotAfter: time.Now().Add(24 * time.Hour).Truncate(time.Second), Fingerprint: "SHA256:00:11"}
