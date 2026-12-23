@@ -870,8 +870,8 @@ export interface Me {
   new_box?: boolean;
   /**
    * Until when the caller's session is taken as having just entered a password,
-   * so that a change that gives access does not ask for it; absent for none and
-   * for a key
+   * so that a change that gives access does not ask for it; absent for none,
+   * for a key and once the password is another
    * @format date-time
    */
   password_until?: string;

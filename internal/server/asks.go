@@ -53,53 +53,75 @@ const (
 )
 
 // passwordMarks is when a password was last entered on each session, by
-// the session's token id (D29-A): in memory, so that a restart forgets
-// every mark, at most maxTracked, those older than passwordFresh dropped
-// first and then the oldest. An API key is never marked (D17-A).
+// the session's token id (D29-A), and the state of the password the user
+// had then: in memory, so that a restart forgets every mark, at most
+// maxTracked, those older than passwordFresh dropped first and then the
+// oldest. An API key is never marked (D17-A). A mark counts only while
+// the user still has that password (Server.marked).
 type passwordMarks struct {
 	mu sync.Mutex
-	at map[int64]time.Time
+	at map[int64]passwordMark
 }
 
-// mark notes a password entered on the session id at now.
-func (m *passwordMarks) mark(id int64, now time.Time) {
+// passwordMark is one session's: when the password was entered, and which
+// it was.
+type passwordMark struct {
+	at       time.Time
+	password store.PasswordState
+}
+
+// mark notes the password of the state entered on the session id at now.
+func (m *passwordMarks) mark(id int64, now time.Time, password store.PasswordState) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.at == nil {
-		m.at = map[int64]time.Time{}
+		m.at = map[int64]passwordMark{}
 	}
 	if _, ok := m.at[id]; !ok && len(m.at) >= maxTracked {
 		var oldest int64
 		var first time.Time
-		for k, at := range m.at {
-			if !now.Before(at.Add(passwordFresh)) {
+		for k, e := range m.at {
+			if !now.Before(e.at.Add(passwordFresh)) {
 				delete(m.at, k)
-			} else if first.IsZero() || at.Before(first) {
-				oldest, first = k, at
+			} else if first.IsZero() || e.at.Before(first) {
+				oldest, first = k, e.at
 			}
 		}
 		if len(m.at) >= maxTracked {
 			delete(m.at, oldest)
 		}
 	}
-	m.at[id] = now
+	m.at[id] = passwordMark{at: now, password: password}
 }
 
-// until is when the session id's mark ends, and whether it stands at now;
-// one that has ended is forgotten.
-func (m *passwordMarks) until(id int64, now time.Time) (time.Time, bool) {
+// until is when the session id's mark ends, the state of the password it
+// is of, and whether its time stands at now; one that has ended is
+// forgotten. Whether the password still is the user's, Server.marked says.
+func (m *passwordMarks) until(id int64, now time.Time) (time.Time, store.PasswordState, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	at, ok := m.at[id]
+	e, ok := m.at[id]
 	if !ok {
-		return time.Time{}, false
+		return time.Time{}, store.PasswordState{}, false
 	}
-	end := at.Add(passwordFresh)
+	end := e.at.Add(passwordFresh)
 	if !now.Before(end) {
 		delete(m.at, id)
-		return time.Time{}, false
+		return time.Time{}, store.PasswordState{}, false
 	}
-	return end, true
+	return end, e.password, true
+}
+
+// follow takes the session id's mark from the password of the state from
+// to that of to: the session wrote the new one itself. The time it was
+// entered stands.
+func (m *passwordMarks) follow(id int64, from, to store.PasswordState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.at[id]; ok && e.password == from {
+		e.password = to
+		m.at[id] = e
+	}
 }
 
 // forget drops the session id's mark: a sign-out, a revoke, or the
@@ -150,43 +172,76 @@ func (s *Server) unasked(r *http.Request) bool {
 	return s.opts.asksOff || !p.named() || p.throughIntegration()
 }
 
+// marked is the mark of the session id of the user that counts at now:
+// when it ends and the state of its password, false where there is none,
+// its time is over, or the user's password is another since.
+func (s *Server) marked(ctx context.Context, id, user int64, now time.Time) (time.Time, store.PasswordState, bool, error) {
+	end, password, ok := s.marks.until(id, now)
+	if !ok {
+		return time.Time{}, store.PasswordState{}, false, nil
+	}
+	stands, err := s.opts.Store.PasswordStands(ctx, user, password)
+	if err != nil || !stands {
+		return time.Time{}, store.PasswordState{}, false, err
+	}
+	return end, password, true, nil
+}
+
 // asks is a change's ask for the password, after the request was read and
 // the caller's rights and the target were checked, before anything is
 // written (D32-A): nil where the caller is never asked (unasked), for a
-// session marked within passwordFresh, and for askMake with an API key as
-// the bearer; else a proof in ProofHeader that stands, the user's own,
+// session marked within passwordFresh with the password the user still
+// has, and for askMake with an API key as the bearer; else a proof in ProofHeader that stands, the user's own,
 // passes, spent at once even where the write then fails, and marks a
 // session; a proof that does not stand, a password changed or removed
 // since among the ways, is 403 password_proof_wrong, and none 403 password_needed with the user and how it can answer (way).
 func (s *Server) asks(r *http.Request, k askKind) error {
+	_, err := s.asksBy(r, k)
+	return err
+}
+
+// asksBy is asks, with the state of the password that let the request
+// through, a mark's or a proof's, nil where none was needed: what one's
+// own password write, and a change that waits for the client after the
+// ask, expect the user to have still.
+func (s *Server) asksBy(r *http.Request, k askKind) (*store.PasswordState, error) {
 	if s.unasked(r) {
-		return nil
+		return nil, nil
 	}
 	p := principalOf(r)
 	now := s.askNow()
 	session := p.token.Kind == store.TokenSession
 	if session {
-		if _, ok := s.marks.until(p.token.ID, now); ok {
-			return nil
+		_, password, ok, err := s.marked(r.Context(), p.token.ID, p.user.ID, now)
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if ok {
+			return &password, nil
 		}
 	}
 	if k == askMake && p.token.Kind == store.TokenAPI || k == askManage && switched(p) {
-		return nil
+		return nil, nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, _, ok, err := s.redeemProof(r.Context(), proof, p.user.ID, now)
+		at, password, ok, err := s.redeemProof(r.Context(), proof, p.user.ID, now)
 		if err != nil {
-			return fail(http.StatusInternalServerError, "%v", err)
+			return nil, fail(http.StatusInternalServerError, "%v", err)
 		}
 		if !ok {
-			return refuse(http.StatusForbidden, codePasswordProofWrong)
+			return nil, refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
 		if session {
-			s.marks.mark(p.token.ID, at)
+			s.marks.mark(p.token.ID, at, password)
 		}
-		return nil
+		return &password, nil
 	}
-	return refuse(http.StatusForbidden, codePasswordNeeded, p.user.Name, s.way(r.Context(), p.user))
+	return nil, s.passwordNeeded(r.Context(), p.user)
+}
+
+// passwordNeeded is the ask of user u: enter the password.
+func (s *Server) passwordNeeded(ctx context.Context, u store.User) error {
+	return refuse(http.StatusForbidden, codePasswordNeeded, u.Name, s.way(ctx, u))
 }
 
 // asksWayIn is asks for a request that sets a way in, a password, an
@@ -196,16 +251,22 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 // server of providers alone sets it; a store that cannot say fails
 // closed, as asked.
 func (s *Server) asksWayIn(r *http.Request, k askKind) error {
+	_, err := s.asksWayInBy(r, k)
+	return err
+}
+
+// asksWayInBy is asksWayIn, with what asksBy returns.
+func (s *Server) asksWayInBy(r *http.Request, k askKind) (*store.PasswordState, error) {
 	if s.unasked(r) {
-		return nil
+		return nil, nil
 	}
 	ever, err := s.opts.Store.WayInEver(r.Context())
 	if err != nil {
 		s.log.Warn("api: the first way in not read; the change is asked", "error", err)
 	} else if !ever {
-		return nil
+		return nil, nil
 	}
-	return s.asks(r, k)
+	return s.asksBy(r, k)
 }
 
 // roleBeyond reports whether giving a user the role to in place of was
@@ -239,9 +300,9 @@ func roleBeyond(roles []store.Role, to, was string) bool {
 // (D35-A): the proof or the current password of PUT /api/v1/users/{own},
 // one entry, as the header's proof is, from at, when the password was
 // entered: a proof's issue, the request's moment for the current password.
-func (s *Server) provedOwn(r *http.Request, at time.Time) {
+func (s *Server) provedOwn(r *http.Request, at time.Time, password store.PasswordState) {
 	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
-		s.marks.mark(p.token.ID, at)
+		s.marks.mark(p.token.ID, at, password)
 	}
 }
 
