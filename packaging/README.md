@@ -814,15 +814,32 @@ release candidate above it to a user who turned on beta versions only,
 for the app or for all; it has the one channel, so they cannot be kept apart.
 The page says so before that release comes out.
 The script fails above 200 MB of APKs (`--max-size-mb`),
+the app's and the add-on's together,
 for a person to decide what goes.
 The nightly and the devel build have a repository of their own,
 the rolling one ("The rolling F-Droid repository", below).
+
+**The add-on, Massimo Server** (AP MobileApp v2.0, Block 7).
+The repository holds a second package,
+`ch.metaworx.massimo.server`, the add-on that runs the server on the phone,
+from the releases that carry `massimo-server-android.apk` beside the app
+(a release without the app gives no add-on).
+It is signed by the app's key, since the app and the add-on check each other's signature,
+and has the versionCode of its release's app.
+The rule above is run for each package on the releases that carry it,
+so that an add-on that the latest releases do not carry is not taken away:
+Android installs no older version over a newer one.
+Each package has its own suggested version, by the same rule.
+A release without the add-on is as good as one with it,
+and the repository of no add-on release is made as before there was one:
+the app is listed, the add-on begins with the first release that carries it.
 
 **How it is made**, by three scripts of `packaging/fdroid/`, so that no key runs
 beside a Python package:
 
 - `publish.sh`, without a key (modelled on `packaging/apt/publish.sh`):
-  lists the releases through `gh`, takes each chosen release's APK and its
+  lists the releases through `gh`, takes each chosen release's APK
+  (the app's and the add-on's) and its
   `SHA256SUMS` with the signature, and checks the signature against the release
   key, the APK's sum, its package, its one signer against
   `app/android/signing/app-cert.pem` and its v3 signature,
@@ -833,25 +850,30 @@ beside a Python package:
   `requirements.txt`, pinned by version and hash;
   the app's name and texts in English and German are kept once in
   `app/android/fastlane/metadata/android/`, in Fastlane's layout,
-  where `publish.sh` reads them (`--metadata` names another directory).
+  where `publish.sh` reads them (`--metadata` names another directory),
+  and the add-on's in `app/android/server/fastlane/metadata/android/`
+  (`--addon-metadata`), read only where a release carries the add-on.
   It writes `repo/`, unsigned, and `apks.tsv`.
 - `sign.sh`, with the key and without fdroidserver, which takes nothing on
   trust that the first job made:
   it refuses a keystore whose certificate is not the committed one before it
   makes anything;
-  it lists the releases itself, chooses among them by the rule above, and
-  requires `apks.tsv` to name exactly the chosen ones, each by the one address
-  a release's app has
-  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`),
+  it lists the releases itself, chooses among them by the rule above for each
+  package, and requires `apks.tsv` to name exactly the chosen ones, each by the
+  one address a release's APK has
+  (`https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
+  the add-on's `massimo-server-android.apk`),
   so that the first job cannot leave the newest out or keep one the rule drops;
   it fetches every chosen release's `SHA256SUMS` and verifies it with the
-  release key, and holds each APK to the sum there, to the package, to the
+  release key, and holds each APK to the sum there, to its package, to the
   app's one signer and to its v3 signature;
+  a release's add-on has its app's versionCode;
   it reads each APK's versionCode and versionName, which the index must carry;
   and it holds the index to all of that with `check-index.py`:
-  the one package and exactly those APKs, each with its sum and the app's
-  signer, only the fields of a version that an APK alone gives, the newest
-  stable release as the suggested version, no mirror, no other address, no
+  the app's package and, where the list has an add-on, the add-on's and no other,
+  exactly those APKs, each with its sum and the app's
+  signer, only the fields of a version that an APK alone gives, each package's
+  newest stable release as its suggested version, no mirror, no other address, no
   request to install or uninstall, no link among the files, and timestamps at
   most 7 days in the past and 1 hour in the future.
   It passes on the three index files, the APKs of the list, and the icons and
@@ -869,7 +891,7 @@ beside a Python package:
 
 `publish.sh` and `sign.sh` take `--kind numbered|rolling`, numbered by default.
 `lib.sh`'s `fd_profile` sets what a kind has of its own:
-the package, the key's alias, the certificates, the address,
+the packages, the key's alias, the certificates, the address,
 the texts and the name of the index asset.
 The rolling repository is made by the same functions, not by copies of their checks.
 
@@ -878,6 +900,7 @@ APKs made and signed in the test and a `gh` of its own: the table of tags, the
 repository and its index, what each script refuses (an APK of another signer, a
 wrong sum, another package, a foreign key, an index that is not the releases',
 a timestamp outside its window, the size limit), the signed result read back,
+all of it for releases without an add-on and, at its end, for releases with one,
 the index asset, and the site built from it (below) with a `curl` of its own,
 and what that build refuses (a jar that does not verify or holds more than its
 JSON file, an index or a list that is not the signed index's, a file in the
@@ -999,13 +1022,16 @@ What the build checks, with no key, before it serves anything:
 - the APK sums are the signed `index-v2.json`'s, by file name: `apks.tsv` names
   the same APKs, each once, with the same sums, and the APKs of a directory
   (`--fdroid`) are those the index names and no others;
-- `index-v2.json` and `index-v1.json` list the one package of the repository
-  and no other (`index_apks`),
-  `ch.metaworx.massimo` for this repository and `ch.metaworx.massimo.nightly`
+- `index-v2.json` and `index-v1.json` list the app's package of the repository,
+  and, or not, its add-on's, the same ones both, and no other (`index_apks`):
+  `ch.metaworx.massimo` and `ch.metaworx.massimo.server` for this repository,
+  `ch.metaworx.massimo.nightly` and `ch.metaworx.massimo.nightly.server`
   for the rolling one;
+  an index of one package is served too,
+  one made before there was an add-on or from releases that carry none;
 - a repository directory (`--fdroid`) is held to the same names as an index
-  asset: the five index files and the images (PNG and JPEG under `icons*/` and
-  `ch.metaworx.massimo/`), as plain files;
+  asset: the five index files and the images (PNG and JPEG under `icons*/`,
+  `ch.metaworx.massimo/` and `ch.metaworx.massimo.server/`), as plain files;
   the APKs of a directory are at its top and nowhere else, and the asset adds
   `apks.tsv` and holds no APK;
   a page, a status file or an APK in a subdirectory refuses;
@@ -1022,7 +1048,8 @@ What the build checks, with no key, before it serves anything:
   `sign.sh` passes on no file whose name has a `=` in it, as the names
   `fdroid update` makes from a hash have;
 - each APK is fetched, over https alone, from
-  `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`,
+  `https://github.com/<repo>/releases/download/<tag>/massimo-android.apk`
+  (the add-on's `massimo-server-android.apk`),
   with this repository and a numbered version tag, and has the sum the signed
   index names.
 
@@ -1043,6 +1070,9 @@ The repository's own address, `/fdroid/repo/`,
 shows a small page in place of a 404 (`packaging/site/fdroid-repo.html`,
 English and German,
 with no fingerprint: it points to `/fdroid/`);
+the app opens it to fetch the add-on.
+What both pages say of the add-on stands between `BEGIN ADDON` and `END ADDON`,
+and is kept only where the repository holds the add-on's APK;
 it is the site's file and none of the repository's,
 which `build.sh` writes after the checks above,
 so that a repository or an index that brings an `index.html` of its own is refused.
@@ -1067,6 +1097,20 @@ A certificate changed without a new picture,
 or a picture of another link, fails `go test`, in Vet and test.
 The rolling repository has a picture and a test of its own (below).
 
+**A release from a line without the add-on.**
+A release runs the scripts of its own tag, and those of `maint/0.18` know one package:
+where such a release is cut after one that carries the add-on,
+its index lists the app alone, is the newest, and takes the add-on out of the repository
+(its own site build, and every later one that takes the newest index)
+until a release of a line with add-on support is made again;
+its own site build also refuses a newest index of two packages
+(`build.sh` of that line, exit 1, so that nothing is deployed)
+where its F-Droid jobs did not give it one of its own.
+The choices are the owner's: carry the two-package scripts to the maintenance lines,
+run the newest add-on line's release workflow again after such a release,
+or accept the gap.
+The `maint/0.17` tree has no F-Droid repository at all.
+
 **What a thief of the key could do:** offer another app, or an old version of
 ours, to whoever uses the repository; not an update of the installed app,
 whose signature Android checks.
@@ -1083,9 +1127,10 @@ The files of `packaging/fdroid/`:
 | `choose-versions.sh` | which releases it holds, from the tags |
 | `choose-rolling.sh` | which of the rolling repository's two builds it holds, from their versionCodes |
 | `check-index.py` | the index held to the APK list (standard library only) |
-| `lib.sh` | the checks of a release's app that `publish.sh` and `sign.sh` share, and the two kinds' profiles |
+| `lib.sh` | the checks of a release's app and add-on that `publish.sh` and `sign.sh` share, and the two kinds' profiles |
 | `requirements.in`, `requirements.txt` | fdroidserver, and with its hashes what it needs |
 | `rolling/metadata/android/` | the nightly app's store texts, "Massimo nightly", English and German |
+| `rolling/server/metadata/android/` | the nightly add-on's store texts, "Massimo Server nightly", English and German |
 | `test.sh` | the test: `make fdroid-test` |
 | `test-rolling.sh` | the rolling repository's test: `make fdroid-rolling-test` |
 | `test-rolling-site.sh` | the site with both repositories: `make fdroid-rolling-site-test` |
@@ -1111,7 +1156,13 @@ since that page is where its address and fingerprints are:
 a site without the numbered repository has no rolling one either.
 
 **What it holds.**
-At most two APKs, one per build, each as `ch.metaworx.massimo.nightly_<versionCode>.apk`.
+At most two APKs of the app, one per build,
+each as `ch.metaworx.massimo.nightly_<versionCode>.apk`,
+and at most two of its add-on, `ch.metaworx.massimo.nightly.server_<versionCode>.apk`
+(`massimo-server-android-nightly.apk` and `-devel.apk` on the two releases,
+signed by the rolling app key, with the versionCode of its build's app).
+The add-on's builds are chosen by the same rule on their own versionCodes,
+and a build without the add-on leaves the add-on to the other.
 The nightly build's is always held, and is the suggested version (`CurrentVersionCode`).
 The devel build's is held only where its versionCode is above the nightly's
 (`choose-rolling.sh`),
@@ -1154,7 +1205,8 @@ which is made from the releases as they are.
 trusting nothing of the first job:
 its sum against the list, its package, its one signer against `rolling-cert.pem`,
 its versionCode and versionName, which the index must carry, its name,
-and the list against `choose-rolling.sh`'s rule,
+that a build's add-on has its app's versionCode,
+and the list against `choose-rolling.sh`'s rule for each package,
 and then the index as for the numbered repository.
 What fails the job is a TAMPER, which no honest run makes:
 an APK, a sum, a signer or a field that is not right,
@@ -1247,6 +1299,8 @@ with a page at its address (`packaging/site/fdroid-rolling-repo.html`,
 written after the checks, like the numbered one's)
 and its part of the page `/fdroid/`,
 between `BEGIN ROLLING` and `END ROLLING` in `packaging/site/fdroid.html`.
+What the pages say of the nightly add-on stands between `BEGIN NIGHTLY-ADDON` and `END NIGHTLY-ADDON`,
+and is kept only where the rolling repository holds the add-on's APK.
 Where the site has no rolling repository that part is dropped with its markers,
 so that `/fdroid/` and the repository's files are the numbered ones
 as they were, file for file.
@@ -1255,7 +1309,7 @@ it carries one sentence about the rolling repository's certificate
 (`docs/fragments/_trust.md`) even where the site has no rolling repository.
 The checks are the numbered repository's, the same functions under the rolling profile:
 the certificate for the two jars,
-the one package `ch.metaworx.massimo.nightly` in both indexes,
+the package `ch.metaworx.massimo.nightly`, and, or not, its add-on, in both indexes,
 the layout, the images and the links,
 and `apks.tsv` against the signed index, one for one,
 with the APKs inside the tarball, no network and no address.
