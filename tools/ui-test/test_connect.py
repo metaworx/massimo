@@ -1241,6 +1241,38 @@ def test_connect_sign_out_works_leaves_a_later_message_on_the_line(new_context, 
     line_has(page, LINES["forget"], "boom off")
 
 
+def failed_store_login(new_context, guard, watch, case):
+    """The page with Home's settings open at Login and a Store login that
+    failed on its line (AP AppPages v2.2, Block 32, D51-A). Gives the page
+    and the panel."""
+    page = store_login_page(new_context, guard, watch, case, storeLogin=["error:boom keep"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    line_has(page, LINES["signOut"], "boom keep")
+    return page, panel
+
+
+def test_connect_failed_store_login_line_goes_when_sign_out_works(new_context, case, watch, guard):
+    """A failed Store login's "You are signed in" is untrue once a Sign out
+    of that server works, which takes the line back (AP AppPages v2.2,
+    Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, page_text(page, "connect.signedOut", name="Home"))
+    line_says(page, LINES["signOut"], "")
+
+
+def test_connect_hidden_store_login_line_goes_when_sign_out_of_all_works(new_context, case, watch, guard):
+    """Sign out of all takes a failed Store login's line back too, also with
+    Login not the tab shown (AP AppPages v2.2, Block 32, D51-A)."""
+    page, panel = failed_store_login(new_context, guard, watch, case)
+    open_section(panel, "connection")
+    menu_entry(page, "menu-sign-out-all").click()
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+    line_says(page, LINES["signOut"], "")
+    assert open_section(panel, "login").locator(".server-login .server-msg").is_hidden(), "and nothing shows"
+
+
 BAD_URL = {"en": "An address is a URL", "de": "Eine Adresse ist eine URL"}
 
 

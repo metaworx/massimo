@@ -926,9 +926,10 @@ function fillRemove(panel, s) {
 //
 // What it writes on a line is recorded, per line, with the server, the action
 // ("save", "remove", "signOut", "turnOff" or "storeLogin") and the text, so
-// that a later success of the same action for the same server takes the line
-// back (failureGone) while the line still says it (D49-A). What it says in a
-// toast is not recorded.
+// that a later success that makes the text untrue, of the same action for
+// the same server or, for a failed Store login's "You are signed in", of a
+// Sign out, takes the line back (failureGone) while the line still says it
+// (D49-A, D51-A). What it says in a toast is not recorded.
 function failed(msg, s, action, key, ofKey, error) {
   if (lineSeen(msg)) {
     const text = key ? t(key, { error }) : error;
@@ -949,19 +950,19 @@ function lineSeen(msg) {
   return !(sec && sec.classList.contains("hidden"));
 }
 
-// failureGone takes back the failure line the open settings show of the
-// action ("signOut", "turnOff" or "storeLogin") that has worked now, for the
-// server id (any server where id is not given: Sign out of all, Forget all),
-// but only while the line still says what failed wrote there: a message the
-// line was given since stays. A line of a section not shown is taken back
-// too (AP AppPages v2.2, Block 32, D49-A).
-function failureGone(action, id) {
+// failureGone takes back the failure line the open settings show of one of
+// the actions ("signOut", "turnOff" or "storeLogin") that a success has made
+// untrue now, for the server id (any server where id is not given: Sign out
+// of all, Forget all), but only while the line still says what failed wrote
+// there: a message the line was given since stays. A line of a section not
+// shown is taken back too (AP AppPages v2.2, Block 32, D49-A, D51-A).
+function failureGone(actions, id) {
   for (const [msg, f] of conn.lineFailures) {
     if (!conn.panel || !conn.panel.contains(msg)) {
       conn.lineFailures.delete(msg); // a line of settings that are gone
       continue;
     }
-    if (f.action !== action || (id && f.id !== id)) continue;
+    if (!actions.includes(f.action) || (id && f.id !== id)) continue;
     conn.lineFailures.delete(msg);
     if (msg.textContent === f.text) showResult(msg, "", false);
   }
@@ -1222,7 +1223,7 @@ async function storeLogin(id, btn, msg) {
   await loadServers();
   renderServers();
   if (kept === true) {
-    failureGone("storeLogin", id);
+    failureGone(["storeLogin"], id);
     say(t("connect.storeLoginDone", { name: shownName(s) }));
   } else say(t("login.keepFailed"), { bad: true });
 }
@@ -1419,7 +1420,8 @@ async function signOutRun(id, btn, msg) {
   if (s) s.session = null;
   await loadServers();
   renderServers();
-  failureGone("signOut", id); // whatever the server answered, the app holds the session no more
+  // whatever the server answered, the app holds the session no more: a failed Store login's "You are signed in" goes too (D51-A)
+  failureGone(["signOut", "storeLogin"], id);
   if (res && res.ended) say(t("connect.signedOut", { name }));
   else if (res && res.pending === true) say(t("connect.signedOutPending", { name }));
   else say(t("connect.signedOutLocal", { name }));
@@ -1445,7 +1447,7 @@ async function signOutAll() {
     for (const s of conn.servers) s.session = null;
     await loadServers();
     renderServers();
-    failureGone("signOut");
+    failureGone(["signOut", "storeLogin"]);
     say(t("connect.signedOutAll"));
   } finally {
     conn.signingOutAll = false;
@@ -1564,7 +1566,7 @@ async function turnOff(id, btn, msg) {
   }
   await loadServers();
   renderServers();
-  failureGone("turnOff", id);
+  failureGone(["turnOff"], id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
@@ -1635,7 +1637,7 @@ function forgetAll() {
     }
     await loadServers();
     renderServers();
-    failureGone("turnOff");
+    failureGone(["turnOff"]);
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));
       return;

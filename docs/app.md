@@ -128,6 +128,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Sign out, Turn off or Store login, works for that server,
     a Sign out's too where Sign out of all works
     and a Turn off's where Forget all works,
+    a Store login's too where a Sign out or Sign out of all works,
+    since its "You are signed in" is then false,
     unless the line says something else by then;
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),

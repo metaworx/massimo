@@ -1114,6 +1114,7 @@ hence `failed_checks_forgotten`.
   and a failure line goes once the same Sign out, Turn off or Store login works,
   or Sign out of all or Forget all does, while it still says the failure,
   a tab not shown included (D49-A);
+  a failed Store login's line goes too once a Sign out or Sign out of all works (D51-A);
   a browser without the bridge sees the line saying the page is the app's;
   and the server's page in the app takes its token from the bridge,
   keeps none in the browser, and hands a sign-in and a sign-out to the bridge;
