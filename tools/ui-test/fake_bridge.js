@@ -80,11 +80,12 @@
 //            keep with its proof held (AP AppPages v2.2, Block 32, D48-A)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core (contract
-//            version 13; AP MobileApp v2.0, Block 7): {addon, needs_setup, mode,
-//            lan, boot, running, starting, address, url, version, error,
+//            version 13; AP MobileApp v2.0, Block 7): {addon, needs_setup, owner,
+//            mode, lan, boot, running, starting, address, url, version, error,
 //            notifications, battery}, what the test gives over these defaults:
-//            the add-on app "Massimo Server" fine (addon "ok"), set up, off,
-//            nothing on, not running, notifications and battery granted. Where
+//            the add-on app "Massimo Server" fine (addon "ok"), set up, with an
+//            owner, off, nothing on, not running, notifications and battery
+//            granted. Where
 //            addon is not "ok" the status is as the adapter gives it then: the
 //            mode off, every boolean false and every string empty, whatever
 //            the test holds beside it, and setMode, setLan, setBoot and setup
@@ -100,10 +101,15 @@
 //            is open, so the app is in front), and permanent leaves
 //            notifications and battery as they are, the user's answers to the
 //            phone's dialogs being the test's to set. setLan and setBoot take a
-//            boolean alone. core.install() (the add-on's download page) and
+//            boolean alone. core.users() resolves cfg.coreUsers (["anna",
+//            "bert"]), none without an owner; core.createOwner(name, password)
+//            and core.setPassword(name, password, secondFactorOff) resolve
+//            cfg.coreAnswers.createOwner or .setPassword, read at each call ({}:
+//            done), and a createOwner that was done, or refused owner_exists,
+//            gives the server its owner. core.install() (the add-on's download page) and
 //            core.setup() (Massimo Server's setup) resolve null, the status
 //            changing by an event of the test's alone. coreFails {status, setMode,
-//            setLan, setBoot, install, setup}: the message the
+//            setLan, setBoot, users, createOwner, setPassword, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -962,13 +968,13 @@
   if (cfg.push) window.massimo.push = {};
   if (cfg.core) {
     // the server on the phone (contract version 13; AP MobileApp v2.0, Block 7), as docs/app.md says the adapter answers
-    const st = Object.assign({ addon: "ok", needs_setup: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
+    const st = Object.assign({ addon: "ok", needs_setup: false, owner: true, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "v0.0.0-test", error: "", notifications: true, battery: true }, copy(cfg.core));
     rec.core = st;
     // the status as the adapter gives it: the state held, or, where the add-on is not fine, nothing on and nothing said but which way it is not
     const view = () =>
       st.addon === "ok"
         ? copy(st)
-        : { addon: st.addon, needs_setup: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
+        : { addon: st.addon, needs_setup: false, owner: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
     rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: view() } }));
     const MODES = ["off", "foreground", "permanent"];
     const noAddon = () => refused("Massimo Server is not available on this phone.", "err_no_addon", {}, 20);
@@ -990,6 +996,15 @@
     const opens = (name) => {
       const fail = (cfg.coreFails || {})[name];
       return fail ? answerOf("error:" + fail, 20) : later(null, 20);
+    };
+    // a write of the server's users: refused as the test says (coreFails), else the answer it gives, the state then changed
+    const write = (name, apply) => {
+      if (st.addon !== "ok") return noAddon();
+      const fail = (cfg.coreFails || {})[name];
+      if (fail) return answerOf("error:" + fail, 20);
+      const answer = copy((cfg.coreAnswers || {})[name] || {});
+      apply(answer);
+      return later(answer, 20);
     };
     window.massimo.core = {
       status() {
@@ -1025,6 +1040,22 @@
         return change("setBoot", typeof on !== "boolean", () => {
           st.boot = on;
         });
+      },
+      users() {
+        call("core.users");
+        if (st.addon !== "ok") return noAddon();
+        const fail = (cfg.coreFails || {}).users;
+        return fail ? answerOf("error:" + fail, 20) : later(st.owner ? copy(cfg.coreUsers || ["anna", "bert"]) : [], 20);
+      },
+      createOwner(name, password) {
+        call("core.createOwner", name, password);
+        return write("createOwner", (a) => {
+          if (!a.refused || a.refused === "owner_exists") st.owner = true;
+        });
+      },
+      setPassword(name, password, secondFactorOff) {
+        call("core.setPassword", name, password, secondFactorOff);
+        return write("setPassword", () => {});
       },
       install() {
         call("core.install");

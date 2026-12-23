@@ -26,7 +26,9 @@
  * to MassimoParts.result and lets go of with MassimoParts.resultOut
  * (shared/result.tsx, Block 5), and the frames and the line of a sheet
  * that others wait behind as MassimoParts.sheetWaiting (shared/sheetwait.tsx,
- * AP AppPages v2.2, Block 33). The page
+ * AP AppPages v2.2, Block 33), and the two dialogs of the server on the phone,
+ * MassimoParts.phoneOwner and MassimoParts.phonePassword (src/connectphone.tsx,
+ * AP MobileApp v2.0, Block 7). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -38,6 +40,7 @@ import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
 import "./connection";
 import "./listmenu";
+import "./connectphone";
 import "./serverhead";
 import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
