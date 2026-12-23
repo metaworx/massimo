@@ -375,6 +375,17 @@ export interface LoginStarted {
    * @format date-time
    */
   expires_at?: string;
+  /** The server's instance id; only with check */
+  node_id?: string;
+  /**
+   * 43 characters of base64url: HMAC-SHA-256, keyed with KE3, of the label,
+   * node_id and the CA's public key, by which a client that knows the password
+   * checks the CA of its own handshake before it trusts the certificate
+   * (docs/api-v1.md, "The sign-in by OPAQUE"). Any server holding a record of
+   * the same password can make one for its own CA. Absent from a server without
+   * its keys.
+   */
+  check?: string;
 }
 
 export interface LoginFinish {
