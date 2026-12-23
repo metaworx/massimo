@@ -5,7 +5,6 @@ package packaging
 
 import (
 	"fmt"
-	"maps"
 	"strings"
 	"testing"
 )
@@ -142,11 +141,9 @@ func (p *conditionParser) name() string {
 
 // answers are what What to test gives the conditions below: the six
 // outputs that decide the core job and the Android jobs, as the values
-// they take (an empty one is a step that failed: only false skips a job),
-// and the event, a pull request's unless a test says otherwise.
+// they take (an empty one is a step that failed: only false skips a job).
 func answers(suite, code, core, app, tested, appDone string) map[string]string {
 	return map[string]string{
-		"github.event_name":              "pull_request",
 		"needs.changes.outputs.suite":    suite,
 		"needs.changes.outputs.code":     code,
 		"needs.changes.outputs.core":     core,
@@ -161,14 +158,11 @@ func answers(suite, code, core, app, tested, appDone string) map[string]string {
 // whenever a run asks for them it must have run it, or they would be
 // skipped without a word, and All tests passed counts a skipped job as
 // passed. Over every combination of What to test's answers (true, false
-// and none, which a step that failed leaves) and of the events, the core job
-// runs exactly where its own gate says (core, not for code that passed
-// before) or an Android job's does (app, not app_done); and an Android job
-// runs exactly where its own gate says, once the core job has passed: the
-// emulator's, the app's alone; Android app's, the app's, or the core's
-// sources changed (core, not for code that passed before) and no manual run,
-// whose words alone decide: the add-on, which carries the core, is built
-// there.
+// and none, which a step that failed leaves) the core job runs exactly
+// where its own gate says (core, not for code that passed before) or an
+// Android job's does (app, not app_done); and an Android job runs exactly
+// where its own gate says, as before the core was handed over, once the
+// core job has passed.
 func TestCIAppCoreRunsWhereTheAndroidJobsDo(t *testing.T) {
 	core := conditionOf(t, "appcore")
 	android := []struct {
@@ -183,44 +177,36 @@ func TestCIAppCoreRunsWhereTheAndroidJobsDo(t *testing.T) {
 				for _, app := range states {
 					for _, tested := range states {
 						for _, appDone := range states {
-							for _, event := range []string{"pull_request", "push", "workflow_dispatch"} {
-								a := answers(suite, code, coreAnswer, app, tested, appDone)
-								a["github.event_name"] = event
-								in := fmt.Sprintf("%s: suite=%q code=%q core=%q app=%q tested=%q app_done=%q", event, suite, code, coreAnswer, app, tested, appDone)
-								own := suite != "false" && code != "false" && coreAnswer != "false" && tested != "true"
-								wantApp := suite != "false" && code != "false" && app != "false" && appDone != "true"
-								wantCore := own || wantApp
-								if got := core.holds(t, a); got != wantCore {
-									t.Errorf("%s: App core runs %v, want %v", in, got, wantCore)
+							a := answers(suite, code, coreAnswer, app, tested, appDone)
+							own := suite != "false" && code != "false" && coreAnswer != "false" && tested != "true"
+							wantAndroid := suite != "false" && code != "false" && app != "false" && appDone != "true"
+							wantCore := own || wantAndroid
+							if got := core.holds(t, a); got != wantCore {
+								t.Errorf("suite=%q code=%q core=%q app=%q tested=%q app_done=%q: App core runs %v, want %v", suite, code, coreAnswer, app, tested, appDone, got, wantCore)
+							}
+							for _, j := range android {
+								// The core job's result, as the run has it.
+								result := "skipped"
+								if wantCore {
+									result = "success"
 								}
-								for _, j := range android {
-									want := wantApp
-									if j.id == "android" {
-										want = want || own && event != "workflow_dispatch"
-									}
-									// The core job's result, as the run has it.
-									result := "skipped"
-									if wantCore {
-										result = "success"
-									}
-									with := func(r string) map[string]string {
-										v := maps.Clone(a)
-										v["needs.appcore.result"] = r
-										return v
-									}
-									if got := j.c.holds(t, with(result)); got != want {
-										t.Errorf("%s: %s runs %v, want %v", in, j.id, got, want)
-									}
-									if want && result != "success" {
-										t.Errorf("%s: %s would run and App core would not", in, j.id)
-									}
-									for _, bad := range []string{"failure", "cancelled", "skipped"} {
-										if j.c.holds(t, with(bad)) {
-											t.Errorf("%s runs where App core's result is %s", j.id, bad)
-										}
-									}
-									runs++
+								with := func(r string) map[string]string {
+									v := answers(suite, code, coreAnswer, app, tested, appDone)
+									v["needs.appcore.result"] = r
+									return v
 								}
+								if got := j.c.holds(t, with(result)); got != wantAndroid {
+									t.Errorf("suite=%q code=%q core=%q app=%q tested=%q app_done=%q: %s runs %v, want %v", suite, code, coreAnswer, app, tested, appDone, j.id, got, wantAndroid)
+								}
+								if wantAndroid && result != "success" {
+									t.Errorf("suite=%q code=%q core=%q app=%q tested=%q app_done=%q: %s would run and App core would not", suite, code, coreAnswer, app, tested, appDone, j.id)
+								}
+								for _, bad := range []string{"failure", "cancelled", "skipped"} {
+									if j.c.holds(t, with(bad)) {
+										t.Errorf("%s runs where App core's result is %s", j.id, bad)
+									}
+								}
+								runs++
 							}
 						}
 					}
@@ -260,7 +246,7 @@ func TestCIAppCoreOnAManualRun(t *testing.T) {
 			if !run.ok {
 				t.Fatalf("What to test failed:\n%s", run.log)
 			}
-			values := map[string]string{"github.event_name": "workflow_dispatch"}
+			values := map[string]string{}
 			for _, k := range []string{"suite", "code", "core", "app", "tested", "app_done"} {
 				values["needs.changes.outputs."+k] = run.outputs[k]
 			}
@@ -311,7 +297,7 @@ func TestCIAppCoreHandsOverItsAar(t *testing.T) {
 		"          mkdir -p \"${other}/app/android/core\"\n          cp app/android/core/core.aar \"${other}/app/android/core/core.aar\"\n",
 		// The debug APKs.
 		"          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 app/android/server/build/outputs/apk/foss/debug/server-foss-debug.apk\n",
-		"            packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk\n",
+		"          packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk\n",
 		// The release APKs, built at two paths.
 		"          addon=app/android/server/build/outputs/apk/foss/release/server-foss-release-unsigned.apk\n",
 		":app:assembleFossRelease :server:assembleFossRelease)\n",
@@ -326,65 +312,37 @@ func TestCIAppCoreHandsOverItsAar(t *testing.T) {
 	}
 }
 
-// TestCIAndroidAppForTheCoresSources: a pull request that changes a source
-// of the core and nothing of the app runs Android app, which says why in
-// What to test's summary, and builds, tests and lints the add-on, which
-// carries the core, and runs none of the app's steps: its env APP is the
-// app's gate, and each step that builds the app, or compares or signs its
-// APKs, asks it; the add-on's build asks nothing.
-func TestCIAndroidAppForTheCoresSources(t *testing.T) {
-	android := conditionOf(t, "android")
+// TestCIAndroidAppForTheBoundAPI: a change to the core's Go sources alone
+// needs neither Gradle's build nor an emulator (owner, 2026-12-21): a pull
+// request that changes a package of the server runs App core, which compiles
+// and binds it, and not Android app. app/core/, the API that the add-on's
+// Kotlin calls, is the exception, which App core cannot check: a change of
+// it runs Android app, whose filter holds app/, as the add-on's own files
+// do. A change of the server's tests alone runs neither.
+func TestCIAndroidAppForTheBoundAPI(t *testing.T) {
+	android, core := conditionOf(t, "android"), conditionOf(t, "appcore")
 	for _, tc := range []struct {
 		name, changed string
-		app, core     string
-		runs, said    bool
+		android, core bool
 	}{
-		{"a source of the server", "internal/server/rooms.go", "false", "true", true, true},
-		{"the app's own", "app/android/server/build.gradle.kts", "true", "false", true, false},
-		{"the core's API, in app/", "app/core/core.go", "true", "true", true, false},
-		{"the server's tests alone", "internal/server/rooms_test.go", "false", "false", false, false},
+		{"a source of the server", "internal/server/rooms.go", false, true},
+		{"the bound API, app/core", "app/core/core.go", true, true},
+		// App core runs for it too, for the .aar that Android app takes.
+		{"the add-on's own", "app/android/server/build.gradle.kts", true, true},
+		{"the server's tests alone", "internal/server/rooms_test.go", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run, _ := runWhatToTestOnPullRequest(t, "", tc.changed)
-			wantOutputs(t, run, map[string]string{"code": "true", "tested": "false", "app": tc.app, "core": tc.core})
-			values := map[string]string{"github.event_name": "pull_request", "needs.appcore.result": "success"}
+			values := map[string]string{"needs.appcore.result": "success"}
 			for _, k := range []string{"suite", "code", "core", "app", "tested", "app_done"} {
 				values["needs.changes.outputs."+k] = run.outputs[k]
 			}
-			if got := android.holds(t, values); got != tc.runs {
-				t.Errorf("Android app runs %v, want %v", got, tc.runs)
+			if got := android.holds(t, values); got != tc.android {
+				t.Errorf("Android app runs %v, want %v", got, tc.android)
 			}
-			if got := strings.Contains(run.summary, "Android app builds and tests the add-on Massimo Server"); got != tc.said {
-				t.Errorf("the summary says that Android app tests the add-on alone: %v, want %v\n%s", got, tc.said, run.summary)
+			if got := core.holds(t, values); got != tc.core {
+				t.Errorf("App core runs %v, want %v", got, tc.core)
 			}
 		})
-	}
-
-	job := parsedJob(t, "ci.yml", "android")
-	if got, want := job.Env["APP"], "${{ needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}"; got != want {
-		t.Errorf("Android app's APP is %q, want %q, the app's gate", got, want)
-	}
-	ctx := func(app string) map[string]string { return map[string]string{"env.APP": app} }
-	apps, addons := 0, 0
-	for _, s := range job.Steps {
-		if s.Run == "" {
-			continue
-		}
-		if strings.Contains(s.Run, ":app:") {
-			apps++
-			if holds(t, s.If, ctx("false")) || !holds(t, s.If, ctx("true")) {
-				t.Errorf("the step %q builds the app and is not run where APP is true and only there: if: %q", s.Name, s.If)
-			}
-		} else if strings.Contains(s.Run, ":server:") {
-			addons++
-			if s.If != "" {
-				t.Errorf("the step %q, the add-on's own, has the condition %q", s.Name, s.If)
-			}
-			wants(t, "the add-on's step", s.Run, ":server:assembleFossDebug", ":server:testFossDebugUnitTest", ":server:lintFossDebug")
-		}
-	}
-	// The debug build, the release APKs' two paths and the signing rehearsal.
-	if apps != 3 || addons != 1 {
-		t.Errorf("Android app has %d steps that build the app and %d that build the add-on alone, want 3 and 1", apps, addons)
 	}
 }

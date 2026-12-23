@@ -38,7 +38,6 @@ type wfStep struct {
 	Name            string         `yaml:"name"`
 	If              string         `yaml:"if"`
 	Uses            string         `yaml:"uses"`
-	Run             string         `yaml:"run"`
 	With            map[string]any `yaml:"with"`
 	ContinueOnError bool           `yaml:"continue-on-error"`
 }
@@ -46,7 +45,6 @@ type wfStep struct {
 // wfJob is a job of a workflow, the fields these tests read.
 type wfJob struct {
 	If              string            `yaml:"if"`
-	Env             map[string]string `yaml:"env"`
 	Outputs         map[string]string `yaml:"outputs"`
 	Steps           []wfStep          `yaml:"steps"`
 	ContinueOnError bool              `yaml:"continue-on-error"`

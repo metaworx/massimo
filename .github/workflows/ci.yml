@@ -160,10 +160,7 @@ jobs:
   # where tested is true, as Backup targets is, but it runs where Android
   # app and Android emulator do (app, not app_done), which take its .aar:
   # its condition holds theirs, so that no run of theirs lacks it
-  # (TestCICoreJobWiring). Android app also runs where core is true, on a
-  # pull request or a push of code not yet tested, for the add-on Massimo
-  # Server, which carries the core (Block 7): a change to the core's sources
-  # rebuilds and tests it, and nothing of the app. target, for Backup
+  # (TestCICoreJobWiring). target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
@@ -462,11 +459,6 @@ jobs:
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.
             grep -qE '^(internal/serverbackup/|tools/target-test/|go\.(mod|sum)$|\.github/workflows/ci\.yml$)' <<<"$changed" || target=false
-          fi
-          # The add-on carries the core, so that the core's sources alone run
-          # Android app for it (its condition).
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$suite" = true ] && [ "$code" = true ] && [ "$tested" != true ] && [ "$core" = true ] && [ "$app" != true ]; then
-            say "a source of the core changed: Android app builds and tests the add-on Massimo Server, which carries it, and nothing of the app."
           fi
           if [ "$macos_missed" = true ] && [ "$macos" = true ]; then
             say "macOS LaunchDaemon did not run for this code before: it runs now."
@@ -1245,20 +1237,18 @@ jobs:
   # at two paths from the same .aar (the copy gets it too, which git archive
   # does not hold). Where App core did not pass, the job does not run, and
   # App core's result fails All tests passed.
-  # It also runs where App core's own answer says that the core's sources
-  # changed (core, not for code that passed before, and not on a manual run,
-  # whose words alone decide), the steps of the app left out (APP): a change
-  # to the server's packages rebuilds and tests the add-on, and no APK of the
-  # app (GUIDELINES/project/CI.md, section 2).
+  # A change to the core's Go sources alone needs neither Gradle's build nor
+  # an emulator (owner, 2026-12-21): App core shows that they compile and
+  # bind. app/core/, the API that the add-on's Kotlin calls, is the
+  # exception, which App core cannot check: the filter holds app/ and with it
+  # app/core/; the server's packages the core is built from are App core's
+  # filter alone (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
     needs: [ changes, appcore ]
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && ((needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true') || (github.event_name != 'workflow_dispatch' && needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true')) && needs.appcore.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' && needs.appcore.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      # Whether the app's own steps run; the add-on's run in any case.
-      APP: ${{ needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1310,7 +1300,6 @@ jobs:
           cache: false
 
       - name: Debug build, unit tests and lint
-        if: env.APP == 'true'
         working-directory: app/android
         run: ./gradlew --no-daemon --console=plain :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug :app:lintNightlyDebug
 
@@ -1323,12 +1312,9 @@ jobs:
       - name: The add-on carries the core, and the app none
         run: |
           packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 app/android/server/build/outputs/apk/foss/debug/server-foss-debug.apk
-          if [ "$APP" = true ]; then
-            packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
-          fi
+          packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
 
       - name: The release APKs are the same, built at two paths
-        if: env.APP == 'true'
         run: |
           other="${RUNNER_TEMP}/elsewhere/massimo"
           mkdir -p "$other"
@@ -1376,7 +1362,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: The AAB, the nightly APK and the add-on's, signed with a key made for the run
-        if: env.APP == 'true'
         run: |
           (cd app/android && ./gradlew --no-daemon --console=plain -q :app:bundlePlayRelease :app:assembleNightlyRelease :server:assembleNightlyRelease)
           out=app/android/app/build/outputs
