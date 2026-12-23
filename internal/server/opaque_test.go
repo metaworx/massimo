@@ -73,6 +73,12 @@ type loginStarted struct {
 	KE2   string `json:"ke2"`
 	KSF   string `json:"ksf"`
 	V1    bool   `json:"v1"`
+	// NodeID and Check are what confirms the server's CA.
+	NodeID string `json:"node_id"`
+	Check  string `json:"check"`
+	// ke3 is the KE3 the client made, zeros but the first byte where it
+	// could not open the answer.
+	ke3 []byte
 }
 
 // opaqueSignIn runs a sign-in by OPAQUE: the start's status and answer,
@@ -115,6 +121,7 @@ func opaqueStart(t *testing.T, ts *httptest.Server, name, password, purpose stri
 	} else {
 		ke3[0] = 1 // a KE3 of zeros does not decode; this one is merely wrong
 	}
+	started.ke3 = ke3
 	return started, code, body, func() (int, string) {
 		t.Helper()
 		return callAPI(t, ts, "POST", "/api/v1/login/finish", "", `{"login":"`+started.Login+`","ke3":"`+opaqueB64.EncodeToString(ke3)+`"}`)

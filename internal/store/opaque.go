@@ -16,7 +16,10 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -334,6 +337,42 @@ func (s *Store) StartOpaque(ctx context.Context, name string, ke1 []byte) (Opaqu
 		return OpaqueStart{}, fmt.Errorf("%w: %v", ErrBadMessage, err)
 	}
 	return OpaqueStart{KE2: ke2.Serialize(), KSF: ksf, userID: id, mac: out.ClientMAC, password: state}, nil
+}
+
+// serverCheckLabel is the first line of what a server check covers.
+const serverCheckLabel = "massimo server check v1"
+
+// ServerCheck returns the value the answer to a start carries, by which
+// a client that knows the password checks the server's CA before it
+// trusts its certificate (AP AppPages v2.2, Block 31, D55-A), or "" from
+// a store without the server's keys, which starts no sign-in either. It
+// ties the password to this CA. Whoever holds a record the password opens
+// can make it for a CA key: any server holding a record of the same
+// password can make one for its own, and so can whoever knows the
+// password, for a sign-in they answer themselves with a record of their
+// own. It is keyed with the KE3 the start expects, which the client holds
+// once KE2 has opened; that KE3 never leaves this package. A start from a
+// fake record has one too, of the same shape. The format is fixed once
+// released: docs/api-v1.md, "The sign-in by OPAQUE".
+func (s *Store) ServerCheck(start OpaqueStart) (string, error) {
+	if s.keys == nil || len(start.mac) == 0 {
+		return "", nil
+	}
+	der, err := s.keys.CAPublicDER()
+	if err != nil {
+		return "", err
+	}
+	return serverCheck(start.mac, s.nodeID, base64.StdEncoding.EncodeToString(der)), nil
+}
+
+// serverCheck is HMAC-SHA-256 under mac of the label, the node id and the
+// CA key (its SubjectPublicKeyInfo DER in standard base64, as a signed
+// answer's ca_key), each a line with its newline, in base64url without
+// padding, 43 characters.
+func serverCheck(mac []byte, nodeID, caKey string) string {
+	h := hmac.New(sha256.New, mac)
+	h.Write([]byte(serverCheckLabel + "\n" + nodeID + "\n" + caKey + "\n"))
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 
 // FinishOpaque checks a client's KE3 against a started sign-in;
