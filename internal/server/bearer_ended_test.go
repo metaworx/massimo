@@ -35,24 +35,29 @@ func (b *lateBody) Read(p []byte) (int, error) {
 	return b.body.Read(p)
 }
 
-// sendLate posts body and runs before once the server has admitted the
+// sendLate sends body and runs before once the server has admitted the
 // request and before it has the body: the client holds the body back
 // (Expect: 100-continue) until the server asks for it, which it does at
-// the handler's first read. before is called from the client's own
-// goroutine.
-func sendLate(t *testing.T, ts *httptest.Server, path, bearer, body string, before func()) (int, string) {
+// the first read. before is called from the client's own goroutine.
+// bearer "" sends none.
+func sendLate(t *testing.T, ts *httptest.Server, method, path, bearer, body string, before func(), edits ...func(*http.Request)) (int, string) {
 	t.Helper()
 	var asked atomic.Bool
 	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{Got100Continue: func() { asked.Store(true) }})
 	// Built by hand, not through testkit.Request: the body is held back until the server asks for it.
-	req, err := http.NewRequestWithContext(ctx, "POST", ts.URL+path, &lateBody{before: before, body: strings.NewReader(body)})
+	req, err := http.NewRequestWithContext(ctx, method, ts.URL+path, &lateBody{before: before, body: strings.NewReader(body)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.ContentLength = int64(len(body))
-	req.Header.Set("Authorization", "Bearer "+bearer)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Expect", "100-continue")
+	for _, edit := range edits {
+		edit(req)
+	}
 	tr := &http.Transport{ExpectContinueTimeout: testkit.Scale(time.Minute)}
 	defer tr.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: tr, Timeout: testkit.Scale(30 * time.Second)}).Do(req)
@@ -184,7 +189,7 @@ func TestNoKeyForAnEndedBearer(t *testing.T) {
 			t.Parallel()
 			g := newBearerRig(t)
 			b := w.make(t, g)
-			status, body := sendLate(t, g.ts, "/api/v1/users/"+w.user+"/tokens", b.secret, `{"label":"kept"}`, func() {
+			status, body := sendLate(t, g.ts, "POST", "/api/v1/users/"+w.user+"/tokens", b.secret, `{"label":"kept"}`, func() {
 				if err := b.end(); err != nil {
 					t.Error(err)
 				}
@@ -203,7 +208,7 @@ func TestNoKeyForAnEndedBearer(t *testing.T) {
 			t.Parallel()
 			g := newBearerRig(t)
 			_, secret := g.token(t, kind)
-			status, body := sendLate(t, g.ts, "/api/v1/users/anna/tokens", secret, `{"label":"kept"}`, func() {})
+			status, body := sendLate(t, g.ts, "POST", "/api/v1/users/anna/tokens", secret, `{"label":"kept"}`, func() {})
 			if status != 201 || made(t, g, "anna") != 1 {
 				t.Errorf("the key asked for: %d %s", status, body)
 			}
@@ -229,7 +234,7 @@ func TestNoApprovalForAnEndedBearer(t *testing.T) {
 			g := newBearerRig(t)
 			b := w.make(t, g)
 			req := request(t, g)
-			status, body := sendLate(t, g.ts, "/api/v1/integrations/"+req.UUID+"/approve", b.secret, `{}`, func() {
+			status, body := sendLate(t, g.ts, "POST", "/api/v1/integrations/"+req.UUID+"/approve", b.secret, `{}`, func() {
 				if err := b.end(); err != nil {
 					t.Error(err)
 				}
@@ -247,7 +252,7 @@ func TestNoApprovalForAnEndedBearer(t *testing.T) {
 		g := newBearerRig(t)
 		_, secret := g.token(t, store.TokenSession)
 		req := request(t, g)
-		if status, body := sendLate(t, g.ts, "/api/v1/integrations/"+req.UUID+"/approve", secret, `{}`, func() {}); status != 200 {
+		if status, body := sendLate(t, g.ts, "POST", "/api/v1/integrations/"+req.UUID+"/approve", secret, `{}`, func() {}); status != 200 {
 			t.Errorf("the approval: %d %s", status, body)
 		}
 	})

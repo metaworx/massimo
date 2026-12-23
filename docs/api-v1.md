@@ -375,6 +375,11 @@ without it the headers are ignored, since anyone can set them,
 and behind a reverse proxy the limit then applies to the proxy as a whole
 (docs/reverse-proxy.md).
 
+A request with a body is checked when it arrives and again once its body has been read:
+a caller revoked, ended, disabled or demoted in between,
+or without a token on a server that has its first owner by then,
+is answered as that request would be now, and nothing is changed.
+
 The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
