@@ -482,6 +482,26 @@ func (s *Store) EndPassed(end time.Time) bool {
 	return endPassed(end, s.now())
 }
 
+// bearerLives is ErrNoToken where the token bearer, which a request was
+// let in with as TokenByHash gave it, is no longer live in tx under the
+// rule r: not alive, or given a new secret since. The zero Token is a
+// request without a token, and passes.
+func (s *Store) bearerLives(ctx context.Context, tx queryer, r lifeRule, bearer Token) error {
+	if bearer.ID == 0 {
+		return nil
+	}
+	var live bool
+	args := append([]any{bearer.ID, bearer.hash}, r.args()...)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.hash = ? AND `+alive+`)`, args...).Scan(&live)
+	if err != nil {
+		return fmt.Errorf("store: token %d: %w", bearer.ID, err)
+	}
+	if !live {
+		return fmt.Errorf("%w: %d has ended", ErrNoToken, bearer.ID)
+	}
+	return nil
+}
+
 // AddPasswordSession makes the session of a password sign-in of the user
 // userID, with a label and an end, while its password is still the one of
 // state: compared in the inserting transaction, so that no session is made
@@ -567,19 +587,25 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 		}
 	}
 	madeBy, makerHash, exempt, allowed, manages := opts.MadeBy, "", opts.IdleExempt, prefixesText(opts.AllowedFrom), opts.ManagesUsers
+	// held is the token that must still live for the insert: the maker.
+	// Only an API key is recorded as one (made_by, D5-A).
+	held, heldKind := madeBy, TokenAPI
 	if opts.Maker.ID != 0 {
 		if opts.Maker.hash == "" {
 			return 0, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
 		}
-		madeBy, makerHash = opts.Maker.ID, opts.Maker.hash
+		held, heldKind, makerHash, madeBy = opts.Maker.ID, opts.Maker.Kind, opts.Maker.hash, 0
+		if heldKind == TokenAPI {
+			madeBy = held
+		}
 	}
 	if kind != TokenAPI {
-		madeBy, makerHash, exempt, allowed, manages = 0, "", false, nil, false
+		madeBy, held, makerHash, exempt, allowed, manages = 0, 0, "", false, nil, false
 	}
 	if manages && allowed == nil {
 		return 0, ErrSwitchNeedsFrom
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, madeBy, madeBy, TokenAPI,
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, held, held, heldKind,
 		makerHash, makerHash}, r.args()...)
 	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
@@ -587,7 +613,7 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return 0, fmt.Errorf("%w: the maker %d is no live API key", ErrNoToken, madeBy)
+		return 0, fmt.Errorf("%w: the maker %d is no live token", ErrNoToken, held)
 	}
 	id, _ := res.LastInsertId()
 	return id, nil

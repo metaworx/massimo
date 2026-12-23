@@ -780,6 +780,11 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	case err != nil:
 		return fail(http.StatusBadRequest, "the upload: %v", err)
 	}
+	// The file may have taken long: whoever sent it is asked again before
+	// it is kept.
+	if _, ok := s.authorize(w, r, "backup.server"); !ok {
+		return nil
+	}
 	by := principalOf(r).userID()
 	var b store.ServerBackup
 	var o serverbackup.Outcome

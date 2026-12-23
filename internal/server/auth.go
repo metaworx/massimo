@@ -1150,6 +1150,13 @@ func guessed(why error) bool {
 	return errors.Is(why, errBadToken) && !errors.Is(why, errEndedToken)
 }
 
+// bearerEnded refuses a request whose token ended between its admission
+// and its write, in errBadToken's words, as the same request would be
+// refused now.
+func bearerEnded() error {
+	return refuse(http.StatusUnauthorized, codeTokenWrong)
+}
+
 // forbiddenError is the refusal (refuse) of a token whose user may not
 // use the API now: its words, its code and its params (errcodes.go).
 type forbiddenError struct{ he *httpError }

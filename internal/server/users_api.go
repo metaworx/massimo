@@ -1320,7 +1320,7 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
-	if p.named() && p.token.Kind == store.TokenAPI {
+	if p.named() {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
 	tok, secret, err := st.AddKey(r.Context(), u.ID, opts)

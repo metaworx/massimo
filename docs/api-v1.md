@@ -423,6 +423,11 @@ without it the headers are ignored, since anyone can set them,
 and behind a reverse proxy the limit then applies to the proxy as a whole
 (docs/reverse-proxy.md).
 
+A request with a body is checked when it arrives and again once its body has been read:
+a caller revoked, ended, disabled or demoted in between,
+or without a token on a server that has its first owner by then,
+is answered as that request would be now, and nothing is changed.
+
 The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
@@ -1890,6 +1895,8 @@ A record that does not decode, or a `ksf` below the cost of
 The last enabled owner without an end date cannot be disabled, demoted
 or given an end date (`409`): an owner with one does not count,
 nor does an integration's user, whatever its role.
+A change made while another changes the same user is judged again on the row it writes;
+a user changed more than once meanwhile is `409`, its fields not written.
 
 `DELETE /api/v1/users/{name}` removes a user: its sessions and keys are revoked,
 with the keys its keys made ("Tokens", below),
@@ -1940,6 +1947,9 @@ an integration's user gets none (`403`, "Acting for an integration's users").
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
+The request's own session or key is checked again as the key is written:
+one that ended since the request was let in makes none, `401`,
+as the same request would be answered now:
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -2386,6 +2396,8 @@ An integration is registered by the owner, without a key typed anywhere:
    whose address is not known is `400`.
    The key is refused from any other address, so an installation that moves
    registers again.
+   An approval whose session or key ended before it was written approves nothing,
+   `401`.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
