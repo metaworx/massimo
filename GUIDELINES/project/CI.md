@@ -1127,7 +1127,7 @@ Where CI differs, and why:
 - UI types runs `make ui-check`, the type check and then the hooks lint,
   with the runner's Node.js and npm; no action installs them.
   TypeScript and Biome go into the job's checkout's `GUIDELINES/temp/ui-check/`,
-  where a host keeps them for all its checkouts (`tools/ui-check/README.md`),
+  as every checkout keeps its own (`tools/ui-check/README.md`),
   so they are installed at every run, as before.
 - `make race` is the contract's recommended `-race`,
   in a Race job of its own beside Vet and test,

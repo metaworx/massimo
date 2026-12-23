@@ -322,7 +322,9 @@ the ones an agent trips over most come first:
   The session that merged into `maint/<x.y>`, or cut a release there,
   merges it upward into `main` with a `merge:` commit and pushes that
   straight away (AP MaintBranch, D1-A);
-  an old maintenance branch releases nothing after the next freeze (D3-A).
+  an old maintenance branch releases nothing after the next freeze,
+  but for a security fix (D3-A; the exception: the owner, 2026-12-23);
+  such a release leaves the release branch, the formula and the site to the newer line's.
   A plan's own commits (its registration, revisions, NOTEs,
   analyses and retirement) go onto the branch its work merges into:
   `maint/<x.y>` while any of its blocks ship in x.y, `main` otherwise,
