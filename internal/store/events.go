@@ -9,15 +9,16 @@ package store
 // a restart and reaches back further than the 500 events the server
 // held in memory. AddEvent never blocks: it hands the event to one
 // goroutine, RunEvents, which writes a batch in one transaction at 100
-// events or a second after the first, before every read of the log
-// (FlushEvents) and at its stop, so that a burst after a reconnect is
-// one write to the SD card rather than hundreds. The same goroutine
-// prunes the events older than log.keep_days, and the audit's rows
-// older than audit.keep_days, at its start, daily and when a setting
-// changes, and the finished commands older than commands.keep_days when
-// that changes (PruneCommandsSoon), in chunks, so that the one
-// connection is never held for long. The server never runs VACUUM: the pages freed are reused by the
-// next days' events, and store backup writes a compact copy.
+// events or a second after the first, before every read of the log and
+// every server backup (FlushEvents) and at its stop, so that a burst
+// after a reconnect is one write to the SD card rather than hundreds.
+// The same goroutine prunes the events older than log.keep_days, and the
+// audit's rows older than audit.keep_days, at its start, daily and when a
+// setting changes, and the finished commands older than
+// commands.keep_days when that changes (PruneCommandsSoon), in chunks, so
+// that the one connection is never held for long. The server never runs
+// VACUUM: the pages freed are reused by the next days' events, and store
+// backup writes a compact copy.
 
 import (
 	"context"

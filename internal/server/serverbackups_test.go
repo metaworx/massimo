@@ -125,6 +125,40 @@ func (r *sbRig) lines(t *testing.T) []store.Event {
 	return storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: "server_backup", Limit: 100})
 }
 
+// A backup taken just after a change holds the change's line of the log,
+// which the store's writer had not yet written.
+func TestServerBackupHoldsTheLastChange(t *testing.T) {
+	t.Parallel()
+	r, keyFile := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", "secret", `{"log.keep_days": 12}`); code != 200 {
+		t.Fatalf("the change: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", ""); code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	f, size, _, err := r.s.catalogue().OpenCopy(t.Context(), r.backups(t)[0].UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ids, err := serverbackup.ParseIdentities(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "opened")
+	if _, err := serverbackup.Open(f, size, ids, dir); err != nil {
+		t.Fatal(err)
+	}
+	held, err := store.OpenReadOnly(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if evs := storekit.Events(t, held, store.EventQuery{Server: true, Kind: "change", Limit: 10}); len(evs) != 1 || !strings.Contains(string(evs[0].Data), "log.keep_days") {
+		t.Fatalf("the change's lines in the backup: %+v", evs)
+	}
+}
+
 // Without the catch-up (serve -backup-catch-up=false, the UI tests'
 // servers) a run the schedule missed is not made up: nothing five
 // minutes after the start, the daily time's run as ever.
