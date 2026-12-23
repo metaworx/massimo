@@ -17,7 +17,7 @@ import json
 import urllib.error
 
 from conftest import api_call, keys_only_page
-from helpers import (FACTOR_PASSWORD, TOAST, frames, has_focus, open_fold, own_page, page_text, remove_user, safe_route, sent_requests, settled, show_view,
+from helpers import (FACTOR_PASSWORD, TOAST, close_fold, frames, has_focus, open_fold, own_page, page_text, remove_user, safe_route, sent_requests, settled, show_view,
                      sign_in, toast_says, wait_toast, wait_until)
 
 OTHER = "amber-window-kettle"
@@ -179,12 +179,13 @@ def test_end_others_is_on_again_after_a_hand_close(new_context, case, watch, gua
         sign_in(page, name, FACTOR_PASSWORD)
         show_view(page, "profile")
         open_fold(page, "#me-password")
-        page.locator("#me-end-others").uncheck(force=True)
-        assert not page.locator("#me-end-others").is_checked(), "unticked"
-        page.locator("#me-password summary").click()
-        assert wait_until(page, "!document.getElementById('me-password').open", 5), "closed by hand"
+        page.locator("label.switch:has(#me-end-others)").click()  # the visible switch, as a hand does
+        assert wait_until(page, "!document.getElementById('me-end-others').checked", 5), "unticked"
+        # closed and opened again as a hand does, each with its toggle event taken: the page hears the closing, which does
+        # the reset, before the opening (a close and an open in one task make the browser send one toggle event, of the
+        # end state, and the page hears no closing)
+        close_fold(page, "#me-password")
         open_fold(page, "#me-password")
-        # the fold's toggle event, which does the reset, comes a task after the fold's change: waited for, not read at once
         assert wait_until(page, "document.getElementById('me-end-others').checked", 5), "ticked again at the next opening"
     finally:
         after_pages(lambda: remove_user(name))
