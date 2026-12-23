@@ -2853,6 +2853,8 @@ and nothing else does: no script writes one (`TestUINoHTMLInjection`),
 a part calls `t()`.
 A `data-help` slot of a card's head gets its help button from `app.js` (`initHelpSlots`),
 again at a change of language.
+Slots of one key show one state:
+a press on either button shows or hides the explanation in all of them.
 `go test ./internal/server` holds every id a plain script looks up to the
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`

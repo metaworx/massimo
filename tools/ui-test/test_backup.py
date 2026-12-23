@@ -18,7 +18,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, hold, named_buttons, safe_route, show_view, unhold, wait_held, wait_until
+from helpers import VIEW_SECTION, assert_busy, busy_state, hold, named_buttons, safe_route, show_view, unhold, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -43,6 +43,37 @@ def rows(page, n, box=BOX):
     """The box's list loaded (something in it: its rows, or that there is none) and showing n rows."""
     return wait_until(page, f"document.querySelector('{box} .backups-list')?.children.length > 0"
                             f" && document.querySelectorAll('{box} .backups-list .backup-row').length === {n}", 10)
+
+
+def test_backup_help_on_both_cards(page, case):
+    """The Cube's Backup and restore on Cube settings and the Cube backups
+    card explain themselves by one key: a press on the ⓘ of either shows
+    or hides the explanation in both, at its first press."""
+    # The page that holds the Cube backups card differs between the release lines.
+    other = next(view for view, section in VIEW_SECTION.items() if page.locator(section + " #sys-backup").count())
+    here, there = ((page.locator(card + " > .section-head .help-btn"), page.locator(card + " > .section-head .help-text"))
+                   for card in ("#cube-backup", "#sys-backup"))
+
+    def shows(card, explained):
+        button, text = card
+        assert button.get_attribute("aria-expanded") == ("true" if explained else "false"), f"the ⓘ says it: {explained}"
+        assert text.is_visible() == explained, f"the explanation shown: {explained}"
+
+    show_view(page, "cube")
+    shows(here, False)
+    here[0].click()
+    shows(here, True)
+    show_view(page, other)
+    shows(there, True)
+    there[0].click()
+    shows(there, False)
+    show_view(page, "cube")
+    shows(here, False)
+    here[0].click()
+    show_view(page, other)
+    shows(there, True)
+    there[0].click()
+    show_view(page, "tiles")
 
 
 def test_backup_box_on_cube_settings(page, case):
