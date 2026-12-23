@@ -5,8 +5,8 @@
 // version 13). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server", and whether the app
-// has the server on the phone built in (the connect page's core, which is not
-// defined where it has not). The calls go as messages over the
+// can have the server on the phone, the add-on "Massimo Server" (the connect
+// page's core, which is not defined where it cannot). The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
 // the shell checks every message's origin, so this script only gives the
 // calls their shape: each returns a Promise, an error rejects with an
@@ -123,15 +123,18 @@
     // whether the signed answer at a link's address carries the CA key the link names (within version 12, AP ServerTrust)
     api.linkKey = (url, node, ca) => call("linkKey", String(url), String(node), String(ca));
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
-    // the server on the phone, where the app has it built in (AP MobileApp v2.0, Block 7): the mode, the two switches and the
-    // status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that is
-    // no boolean is refused as it is
+    // the server on the phone, in the add-on "Massimo Server" (AP MobileApp v2.0, Block 7): the mode, the two switches and
+    // the status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that
+    // is no boolean is refused as it is. install opens the page to get the add-on from, setup the add-on's own screen for what
+    // the mode Always lacks; both answer null
     if (hasCore === true) {
       api.core = Object.freeze({
         status: () => call("core.status"),
         setMode: (mode) => call("core.setMode", mode),
         setLan: (on) => call("core.setLan", on),
         setBoot: (on) => call("core.setBoot", on),
+        install: () => call("core.install"),
+        setup: () => call("core.setup"),
       });
     }
   } else {

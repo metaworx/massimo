@@ -2556,11 +2556,12 @@ The core is the Massimo server as a library, the Go package `app/core`
 (AP MobileApp, Block 1):
 what `massimo serve` runs, started and stopped by a few calls,
 so that an app can carry it.
-The page does not call it; the shell does, and the page asks the shell
+The page does not call it; the add-on "Massimo Server" does,
+and the page asks the app, which asks the add-on
 (`core.status()`, `core.setMode()`, `core.setLan()`
 and `core.setBoot()`, above).
 This is the core's own API and how it is built;
-what the app does with it is in "The server on the phone", below.
+what the add-on does with it is in "The server on the phone", below.
 
 ```text
 Start(dataDir, listen, optionsJSON string) error
@@ -2576,7 +2577,7 @@ SetEvents(Events)
   The loopback is the phone's, not the app's:
   every app on the same phone can reach the port,
   so a store that has no owner yet can be claimed by any of them,
-  and the adapter treats the port so ("The server on the phone", Limits).
+  and the add-on treats the port so ("The server on the phone", Limits).
   There is one server at a time: a second `Start` is an error.
   `Stop` returns once the server has stopped and the store is closed,
   or with an error after 30 seconds,
@@ -2584,15 +2585,15 @@ SetEvents(Events)
   (`Status` says so and `Start` is refused) until it has ended;
   where none runs, `Stop` does nothing.
   Every call is safe beside the others, from any thread,
-  and returns a panic as an error instead of ending the app's process.
+  and returns a panic as an error instead of ending the process.
   A `Start` that fails returns the server's own error,
   whose text names the command line's flags and variables
   (`-listen or MASSIMO_LISTEN: …`), which mean nothing in an app:
-  the app shows its own words and may log this text.
+  the add-on shows its own words and may log this text.
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
-- `Events`, which `SetEvents` registers, is what the app implements:
+- `Events`, which `SetEvents` registers, is what the add-on implements:
   `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
   and `OnNotification(json)`, the server's local deliverer (`internal/push`):
   a notification as Web Push carries it, with the user's id as `user_id`.
@@ -2651,7 +2652,7 @@ On 32-bit ARM (`armeabi-v7a`) the same run shows the library asking `statx`
 and `clock_gettime64` first,
 which the filter does not allow before Android 11,
 so a 32-bit process on Android 8 to 10 is ended as `Start` opens the store,
-and the app has no server on the phone there
+and the add-on has no server there
 (the condition is stated in "The server on the phone", "The build").
 The `.aar` carries x86 and x86-64 libraries too, which that run did not cover.
 On x86-64 the library calls `lstat` directly, which the filter does not allow:
@@ -2659,7 +2660,7 @@ that ended the app on the emulator's image, which therefore runs with the filter
 (`tools/app-emulator/README.md`, "The core and Android's seccomp filter").
 The 32-bit x86 library is built from the same libc source as the ARM one
 and has not been run;
-the app's condition is the process's width and Android's release, not the architecture,
+the add-on's condition is the process's width and Android's release, not the architecture,
 so it covers 32-bit x86 as it does 32-bit ARM.
 It does not cover x86-64:
 an x86-64 phone or Chromebook with the filter on may end the app at the first start.
@@ -2695,8 +2696,8 @@ which blanks Go's build information,
 because the module gomobile generates names the tree by its absolute path
 and the build information would carry that path into the library.
 CI builds the `.aar` twice at two paths and compares them,
-and hands the one it compared to the jobs that build the app,
-so that the app CI builds, lints, tests and runs on an emulator has the core,
+and hands the one it compared to the jobs that build from it,
+so that what CI builds, lints, tests and runs on an emulator has the core,
 as the release is to have it (`GUIDELINES/project/CI.md`, section 2).
 The iOS XCFramework is not yet reproducible.
 Measured on a Mac, no path is in it,
@@ -2734,16 +2735,95 @@ to reproduce a tag's `.aar` elsewhere needs the same NDK.
 
 ## The server on the phone
 
-The Android app can carry the core and run it (AP MobileApp v2.0, Block 7):
-the phone then holds the Cube's one client, and other devices may use it
-as a server.
-It is optional.
-A build without `app/android/core/core.aar` has none of it,
-and a phone that cannot run it has none whatever the build carries
-(a 32-bit phone below Android 11: "The build", below);
-where it is there it is off until the user turns it on,
-and in each case the app is the client alone that every earlier version is.
-The adapter (`CoreController`, `CoreService`, `CoreSettings`, `KeepOpen`)
+The server on the phone is an app of its own, **Massimo Server**
+(AP MobileApp v2.0, Block 7):
+it carries the core and runs it,
+so that the phone holds the Cube's one client
+and other devices may use it as a server.
+It is optional, and off until the user turns it on.
+The app without it is the client alone that every earlier version is:
+it holds no library of the core
+and asks for none of the permissions, the service or the receivers
+that running a server needs.
+The app drives it over a link of its own, a bound service ("The link and its checks").
+
+### The two apps
+
+| module | what it is | application id |
+| --- | --- | --- |
+| `app/android/app` | the app, the client | `ch.metaworx.massimo`, `.nightly` for Massimo nightly |
+| `app/android/server` | the add-on "Massimo Server" ("Massimo Server nightly") | the app's id plus `.server` |
+| `app/android/link` | the AIDL and the constants both are built against | none, a library |
+
+The add-on has the app's version (`app/version.json`, `-Pmassimo.version`,
+`-Pmassimo.versionCode`), the app's icon and the app's signing key,
+and comes in the flavours `foss` and `nightly`.
+The connect page has the card of the server on the phone,
+and `window.massimo.core`, where the add-on is installed,
+or where it could be: in a build that is not Google Play's,
+on a phone of 64-bit ARM (`arm64-v8a`), which the add-on is released for
+(`AddonRule.present`).
+The page gets the add-on from the F-Droid repository of its own build
+(`core.install()`):
+`https://massimo.metaworx.ch/fdroid/repo/`,
+the rolling repository for Massimo nightly,
+and none in the Google Play build (`BuildConfig.ADDON_PAGE`).
+
+### The link and its checks
+
+The add-on's `LinkService` is exported, has no intent filter
+and is bound by its component name;
+its interface is `IMassimoServer` (`protocol`, `status`, `setMode`, `setLan`,
+`setBoot`, `attach`, `detach`, `foreground`)
+and the listener `IMassimoServerListener` (`onStatus`, one way).
+Because any app can bind an exported service, both sides check the other:
+
+- **The add-on, in every call:**
+  the caller's uid, read on the binder thread before anything else,
+  belongs to the package of the add-on's id without `.server`,
+  and `checkSignatures` of the two uids is `SIGNATURE_MATCH`
+  (`CallerCheck`).
+  Otherwise the call is a `SecurityException` and nothing happens.
+- **The app, before it binds:**
+  a package of the add-on's id is installed
+  and `checkSignatures` of the two packages is `SIGNATURE_MATCH`
+  (`AddonRule.trust`), checked again when the binder is there
+  and before the add-on's screen is opened.
+  A package of that name signed with another key is never bound,
+  nothing is sent to it,
+  and the status says `untrusted`.
+- There is no permission of the manifest's:
+  what it grants would depend on which of the two apps was installed first.
+  Each app sees the other alone (`<queries>`).
+- The first call is `protocol()`, `Link.PROTOCOL`, 1 today.
+  An add-on that speaks a lower one is to be updated (`update_addon`),
+  one that speaks a higher one asks for the app's update (`update_app`),
+  and nothing else is called.
+  A key added to the status does not raise it.
+
+The status the page gets is the add-on's with `addon`
+(`ok`, `absent`, `untrusted`, `update_addon`, `update_app`, `unreachable`);
+where it is not `ok`, every other field is empty or `false`,
+and a change is refused (`err_no_addon`).
+The app binds (`BIND_AUTO_CREATE`) when it comes to the front
+(`ProcessLifecycleOwner` `ON_START`) and when the page asks for the status,
+and makes every binder call on a thread of its own:
+a connection that does not come within 5 s is `unreachable`,
+a lost one is bound again,
+and the add-on installed, updated or removed makes the link anew.
+
+**"In front"** is what the app says of itself:
+`foreground(listener, true)` at `ON_START` and `false` at `ON_STOP`,
+the binding kept.
+The add-on counts it for each client and drops it when the client's binder dies,
+so that an app that Android killed, or one swiped away, holds no server up (`Clients`).
+The controller's rule of "While the app is open"
+follows: the core is wanted where the mode is `permanent`,
+or `foreground` and some client is in front.
+
+### The modes
+
+The add-on (`CoreController`, `CoreService`, `CoreSettings`, `KeepOpen`)
 keeps three choices of its own, in `files/core_settings.json`,
 never in the core's store:
 
@@ -2753,11 +2833,11 @@ never in the core's store:
 | `foreground` ("While the app is open") | while the app is in front: it starts when the app comes in front and stops when it leaves | none |
 | `permanent` ("Always, in the background") | all the time | `CoreService`, a foreground service |
 
-- **`foreground`** is `ProcessLifecycleOwner`'s STARTED:
+- **`foreground`** is the app's `ProcessLifecycleOwner` STARTED, over the link:
   the core goes with the app's being in front,
   and the Cubes are connected only then.
   A screen turned off, a home button and another app on top all leave the front,
-  and the core stops a moment after, with no service to keep the process.
+  and the core stops a moment after.
 - **`permanent`** starts `CoreService` first,
   which Android keeps while the phone runs,
   then the core.
@@ -2787,9 +2867,9 @@ and the page learns the rest from the `core` event.
 
 ### The service
 
-- It is a foreground service of type `connectedDevice`
+- It is the add-on's foreground service of type `connectedDevice`
   (permission `FOREGROUND_SERVICE_CONNECTED_DEVICE`,
-  which `CHANGE_WIFI_MULTICAST_STATE`, already in the manifest, qualifies for),
+  which `CHANGE_WIFI_MULTICAST_STATE`, in the add-on's manifest, qualifies for),
   a type that has no time limit and may start from `BOOT_COMPLETED`.
   It is not exported and has no intent filter.
 - It holds a Wi-Fi lock (`massimo:core`) while it runs,
@@ -2811,28 +2891,34 @@ and the page learns the rest from the `core` event.
 - Its notification (channel "Server on this phone", low importance, ongoing)
   says what the core is: starting, running on this phone only at its address,
   running with other devices allowed on the port, not running, or the error;
-  a tap opens the app, and **Switch off** sets the mode to `off`.
+  a tap opens the app, where there is one signed as the add-on is,
+  else the add-on's screen, and **Switch off** sets the mode to `off`.
 - In `permanent` the core runs only while the service is on (`CoreRule.mayRun`):
   a core in a process that nothing keeps may be frozen
   with the Cube's connection held and nobody served.
   Where Android would not start the service
   (a start from the background that the phone refuses),
   the core is not started, and one that runs is stopped,
-  the status's `error` says so (the app's words, `core_err_service`),
+  the status's `error` says so (the add-on's words, `core_err_service`),
   and the next change of the mode or of the app's being in front tries the service again.
-- Android 13 and later asks for `POST_NOTIFICATIONS`;
-  the app asks once, when the user chooses `permanent`.
+  The add-on has no activity of its own on screen then,
+  so this happens where the phone refuses a start from the background (Android 12 and later);
+  the status says `needs_setup` where the mode is `permanent` and its service is not on,
+  and the add-on's screen starts it ("Setting up Always").
+- Android 13 and later asks for `POST_NOTIFICATIONS`,
+  which the add-on's screen asks once, when the user chooses `permanent`.
   A refusal does not stop the service,
   which Android then lists in its task manager alone.
-- The battery: the app asks no exemption by itself.
-  After the notifications, `permanent` opens the system's list of apps
+- The battery: the add-on asks no exemption by itself.
+  After the notifications, the screen opens the system's list of apps
   that are not optimised (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`)
-  with a hint to find Massimo there.
+  with a hint to find Massimo Server there.
   The direct dialog needs `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`,
   which Google Play allows only where the core function needs it,
   and the manifest does not hold it
   (`ManifestTest.kt` keeps the list of permissions exact).
-  Whether the phone leaves the app out is `battery` in the status.
+  Whether the phone leaves the add-on out is `battery` in the status,
+  and `notifications` and `battery` are the add-on's, not the app's.
 - What the service does at a start command is `CoreRule.startPlan`'s,
   a table (`CoreRuleTest.kt`).
   It stays, with its Wi-Fi lock, its listener and its notification, for `permanent` alone,
@@ -2847,31 +2933,49 @@ and the page learns the rest from the `core` event.
   and documents no earlier stop that is safe),
   and then takes the foreground state and its notification back and stops itself.
   **Switch off** sets the mode to `off` before that.
-  An app update ends the process and the service with it,
+  An update of the add-on ends the process and the service with it,
   and a receiver for `MY_PACKAGE_REPLACED` (not exported, the system's action alone)
   starts the service again for `permanent`, the boot switch aside,
   since an update is no boot, and the core follows:
   an F-Droid auto-update does not leave Always stopped until the app is opened.
+  An update of the app alone leaves the service running.
   Android's "Restrictions on starting a foreground service from the background"
   lists a receiver of `ACTION_MY_PACKAGE_REPLACED` among the exemptions
   (and `connectedDevice` is not one of the types Android 15 refuses a `BOOT_COMPLETED` receiver),
   so the start is allowed by that page;
   it has not been seen on a phone, a phone check,
   and where Android refuses it all the same the start fails safe:
-  the log says so, nothing runs, and opening the app starts the service.
+  the log says so, nothing runs, and the app's card offers to finish the set-up.
+
+### Setting up Always
+
+The add-on has one screen (`SetupActivity`), its launcher entry:
+the server's state in a line, "Switch off" while it runs and "Open Massimo".
+The app starts it with the extra `setup` when the user chooses `permanent`
+and from `core.setup()`.
+It asks then, in order, for what `permanent` needs:
+the notification permission (Android 13 and later),
+the foreground service, which it may start because its activity is visible,
+and the battery list with its hint, and then it closes;
+where the kept mode is not `permanent` it does nothing but show itself.
+It is exported, as a launcher entry is:
+another app that starts it can make it ask the user for these permissions
+and start the service only where the user has chosen Always,
+and can do nothing more. No extra changes a setting.
 
 ### The store, the data and `keep_open`
 
-- The core's data directory is `noBackupFilesDir/core`:
+- The core's data directory is the add-on's `noBackupFilesDir/core`:
   the store, `identity.key` and the box's CA.
   Android never backs it up,
   and the backup and the device-transfer rules exclude every domain besides
   (`ManifestTest.kt`).
-  A lost phone, an uninstalled app and "Clear storage" lose it with the rest,
+  A lost phone, an uninstalled add-on and "Clear storage" lose it with the rest,
   and Android restores none of it: the server on a new phone starts empty
   and has to meet its Cubes anew.
-  The app itself makes and restores no backup of the server,
-  and it cannot save a backup file yet:
+  Uninstalling the app leaves the add-on's data where it is.
+  Neither app makes or restores a backup of the server,
+  and the app cannot save a backup file yet:
   a download in the WebView only shows the toast `download_unsupported`
   (`MainActivity.setDownloadListener`), so a backup downloaded from the
   server's own pages is not kept.
@@ -2889,7 +2993,7 @@ and the page learns the rest from the `core` event.
 - A store that has no owner is claimed by whoever opens it first.
   On the phone the first page that opens is the app's,
   and `auth.keep_open` (FirstOwner, D18-A) lets it in without a sign-in:
-  the adapter sets it through the loopback
+  the add-on sets it through the loopback
   (`PUT /api/v1/settings`, no token, `KeepOpen`)
   after each start at the loopback
   and shuts it before the LAN opens.
@@ -2908,11 +3012,11 @@ and the page learns the rest from the `core` event.
 - The announcement's `name` is the model name,
   not the name the user gave the phone,
   which often carries a person's name onto the LAN.
-  The server's version is the app's.
+  The server's version is the add-on's, the app's.
 
 ### Errors
 
-The status's `error` is in the app's words and in the phone's language;
+The status's `error` is in the add-on's words and in the phone's language;
 the core's own text names the command line's flags and goes to the log (`Massimo`).
 A taken port 8099 says which, a start that failed says the log holds the reason,
 a stop that did not end in 30 s keeps the core counted as running
@@ -2929,14 +3033,15 @@ of `lan`, of the app's being in front or of the service.
 ### Limits
 
 - **The loopback is the phone's.**
-  Every app on the phone can reach `127.0.0.1:8099`.
+  Every app on the phone can reach `127.0.0.1:8099`,
+  whatever signs it: the port is not part of the link and no check is on it.
   A server kept open for the page (`keep_open`) can be claimed
   and used by any of them before its first owner exists,
   and any of them can try a signed-in server's login:
   the phone's own server has the protection of the server's login alone.
   The plan accepts this; the owner decides on a mitigation.
 - **No kept login at the phone's own address.**
-  The app's own server is `http://127.0.0.1:8099/`, plain HTTP,
+  The phone's own server is `http://127.0.0.1:8099/`, plain HTTP,
   and `Origins.keyAllowed` refuses the long-lived key to every plain address
   (AP ServerTrust, D26-A), the loopback too:
   the sign-in there is the password's, and the "Over plain HTTP" notices apply.
@@ -2977,7 +3082,7 @@ of `lan`, of the app's being in front or of the service.
   a backup to upload, a key file to read (Maintenance → Server backups, and
   the first start from a backup).
   The picker is another app's screen, so the app leaves the front,
-  and with `foreground` the controller stops the core about 700 ms later,
+  and with `foreground` the server stops about 700 ms later,
   as for any other app on top, in the middle of what the file was for.
   By the rule above this is so; it is not tried on a phone.
   With `foreground` a key is pasted instead of read from a file,
@@ -2994,46 +3099,60 @@ of `lan`, of the app's being in front or of the service.
   (one whose rows hold a sealed value asks for the key file too).
   Whether the core is to hand the server a restart, or the backups the key file,
   is the owner's decision; the card and the manual say what holds now.
-- **The Play Console** has to declare the foreground service type
-  `connectedDevice` for a release there; F-Droid needs nothing.
+- **The card is decided as the app's window is made**:
+  on a phone that is not 64-bit ARM,
+  an add-on installed while the app runs shows its card at the app's next start.
+- **Google Play** has no add-on to publish to yet,
+  and a release of the add-on there would have to declare the foreground service type
+  `connectedDevice` in the Play Console; F-Droid needs nothing.
 - **Phone makers** that kill a foreground service in the background
-  are not known from here; the exemption above is the one remedy the app offers.
+  are not known from here; the exemption above is the one remedy the add-on offers.
 
 ### The build
 
-`app/android/app/build.gradle.kts` chooses a source set:
+`app/android/server/build.gradle.kts` chooses a source set:
 `src/withCore/` if `app/android/core/core.aar` exists (`make app-core-android`),
 else `src/noCore/`, whose `CoreLib.factory` is `null`,
-so that the bridge has no `core` object and no class of `core.*` is linked.
-The manifest is the same either way.
+so that the add-on builds, lints and passes its JVM tests without the library,
+and says that the phone cannot run the server.
+The manifest is the same either way, and the app holds nothing of the core.
 The `.aar` is linked with 16 KB pages ("The core", above):
-one linked with 4 KB pages fails `lintFossDebug` with the core built in.
-Where the core is built in, an APK carries the library for the four ABIs;
+one linked with 4 KB pages fails the add-on's `lintFossDebug`.
+Which ABIs the APK holds is the `.aar`'s
+(`APP_CORE_ANDROID_TARGETS`, "The core"),
+and a release stores the library compressed, which the phone unpacks at install.
 `app/README.md` has the sizes.
 
-A phone whose process is 32-bit and whose Android is older than 11 has no server on the phone,
+A phone whose process is 32-bit and whose Android is older than 11 cannot run the server,
 whatever the build carries:
 the core's SQLite library makes system calls that Android's seccomp policy for apps
-allows from Android 11 only, so that on Android 8 to 10 the app would be ended by `SIGSYS`
+allows from Android 11 only,
+so that on Android 8 to 10 the add-on would be ended by `SIGSYS`
 at the first start, whereas 64-bit ARM is fine on 8 to 15.
 "The core", above, has the calls (`statx`, `clock_gettime64`) and what was seen:
 a run of 32-bit ARM under QEMU, and for 32-bit x86 the same libc source and no run.
 `CoreRule.phoneCanRun` is that condition,
-and `CoreOnPhone` is the one place that decides whether the app has the core:
-where it does not, `MassimoApp.core` is `null`,
-so that the page gets no `core` object and shows no card,
+and `CoreOnPhone` is the one place that decides whether the add-on has the core:
+where it does not, `ServerApp.core` is `null`,
+so that the status says the phone cannot run the server,
+a change is refused,
 the controller is never made, the library is never loaded,
 the service ends at once if anything starts it,
 and neither the phone's start nor an update starts anything,
 whatever mode the file keeps.
 The condition rests on that reading of the policy files and that run,
 and has not been seen on a phone;
-it does not leave out x86-64, which "The core" says may end the app.
-The JVM tests (`CoreRuleTest`, `CoreOnPhoneTest`, `BootTest`, `UpdatedTest`,
-`CoreSettingsTest`, `KeepOpenTest`, `CoreControllerTest`, `CoreCallsTest`, `ManifestTest`)
+it does not leave out x86-64, which "The core" says may end the add-on.
+
+The add-on's JVM tests (`CoreRuleTest`, `CoreOnPhoneTest`, `BootTest`, `UpdatedTest`,
+`CoreSettingsTest`, `KeepOpenTest`, `CoreControllerTest`, `CallerCheckTest`,
+`LinkEndpointTest`, `ClientsTest`, `SetupTest`, `ManifestTest`)
+and the app's (`AddonRuleTest`, `AddonClientTest`, `CoreCallsTest`, `ManifestTest`)
 need neither phone nor `.aar`:
-the core is a fake of `CoreHost`, and `KeepOpen` meets `FakeServer`.
+the core is a fake of `CoreHost`, the link's two sides meet fakes,
+and `KeepOpen` meets `FakeServer`.
 What no test here can see is the phone's:
+the two apps bound to each other, the signature check of real packages,
 the service's survival with the screen off,
 the notification, the battery list, the start with the phone.
 

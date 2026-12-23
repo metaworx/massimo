@@ -63,20 +63,6 @@
     <string name="probe_redirect_bad">This address redirects to something that is not a Massimo server.</string>
     <string name="new_key_title">New server key</string>
     <string name="new_key_text">%1$s has a new key, confirmed by the old one. You may need to sign in again. A browser that installed the old CA certificate needs the new one.</string>
-    <!-- The server on the phone (AP MobileApp v2.0, Block 7): its notification, its status's error texts and the battery hint. -->
-    <string name="core_channel_name">Server on this phone</string>
-    <string name="core_notif_title">Massimo server</string>
-    <string name="core_notif_starting">Starting…</string>
-    <string name="core_notif_local">Running on this phone only, at %1$s</string>
-    <string name="core_notif_lan">Running, other devices may connect on port %1$d</string>
-    <string name="core_notif_stopped">Not running</string>
-    <string name="core_notif_off">Switch off</string>
-    <string name="core_battery_hint">In the list of apps, find Massimo and let it run without optimisation, so that the server keeps working with the screen off.</string>
-    <string name="core_err_start">The server could not start. The phone\'s log holds the reason.</string>
-    <string name="core_err_port">Another app on this phone already uses port %1$d, so the server could not start. Close that app, then turn the server on again.</string>
-    <string name="core_err_stop">The server did not stop in time. Turn it off again to try once more.</string>
-    <string name="core_err_ended">The server stopped by itself. The phone\'s log holds the reason. Turn it on again.</string>
-    <string name="core_err_open">The server could not be closed to other devices first, so it stays shut to them.</string>
-    <string name="core_err_service">Android would not start the service that keeps the server running.</string>
-    <string name="err_no_core">This app has no server built in.</string>
+    <string name="err_no_addon">Massimo Server is not available on this phone.</string>
+    <string name="err_no_browser">No app on this phone can open the download page.</string>
 </resources>

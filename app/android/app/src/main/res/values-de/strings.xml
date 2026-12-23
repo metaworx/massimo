@@ -59,19 +59,6 @@
     <string name="probe_redirect_bad">Diese Adresse leitet auf etwas weiter, das kein Massimo-Server ist.</string>
     <string name="new_key_title">Neuer Schlüssel des Servers</string>
     <string name="new_key_text">%1$s hat einen neuen Schlüssel, bestätigt durch den alten. Möglicherweise ist eine neue Anmeldung nötig. Ein Browser, in dem das alte CA-Zertifikat installiert ist, braucht das neue.</string>
-    <string name="core_channel_name">Server auf diesem Telefon</string>
-    <string name="core_notif_title">Massimo-Server</string>
-    <string name="core_notif_starting">Wird gestartet…</string>
-    <string name="core_notif_local">Läuft nur auf diesem Telefon, unter %1$s</string>
-    <string name="core_notif_lan">Läuft, andere Geräte können sich verbinden (Port %1$d)</string>
-    <string name="core_notif_stopped">Läuft nicht</string>
-    <string name="core_notif_off">Ausschalten</string>
-    <string name="core_battery_hint">In der Liste der Apps Massimo suchen und ohne Optimierung laufen lassen, damit der Server bei ausgeschaltetem Bildschirm weiterarbeitet.</string>
-    <string name="core_err_start">Der Server konnte nicht starten. Der Grund steht im Protokoll des Telefons.</string>
-    <string name="core_err_port">Eine andere App auf diesem Telefon benutzt den Port %1$d schon, darum konnte der Server nicht starten. Die andere App beenden, dann den Server wieder einschalten.</string>
-    <string name="core_err_stop">Der Server wurde nicht rechtzeitig angehalten. Nochmals ausschalten, um es erneut zu versuchen.</string>
-    <string name="core_err_ended">Der Server hat von selbst angehalten. Der Grund steht im Protokoll des Telefons. Wieder einschalten.</string>
-    <string name="core_err_open">Der Server konnte nicht zuerst für andere Geräte geschlossen werden und bleibt darum für sie zu.</string>
-    <string name="core_err_service">Android wollte den Dienst nicht starten, der den Server am Laufen hält.</string>
-    <string name="err_no_core">In dieser App ist kein Server eingebaut.</string>
+    <string name="err_no_addon">Massimo Server ist auf diesem Telefon nicht verfügbar.</string>
+    <string name="err_no_browser">Keine App auf diesem Telefon kann die Downloadseite öffnen.</string>
 </resources>

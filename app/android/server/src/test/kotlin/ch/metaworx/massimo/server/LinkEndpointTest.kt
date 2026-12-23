@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo.server
+
+import ch.metaworx.massimo.link.IMassimoServer
+import ch.metaworx.massimo.link.IMassimoServerListener
+import ch.metaworx.massimo.link.Link
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.lang.reflect.InvocationTargetException
+
+/**
+ * LinkEndpointTest holds what the calls of the link do (AP MobileApp v2.0, Block 7): every one behind the caller check, and
+ * with it the same words the controller says.
+ */
+class LinkEndpointTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val app = 10002
+    private val other = 10003
+    private var caller = app
+    private val warned = mutableListOf<String>()
+    private val rig by lazy { CoreRig(tmp.root) }
+    private val clients by lazy { Clients { front -> rig.controller.appForeground(front) } }
+
+    private fun endpoint(core: CoreController? = rig.controller) = LinkEndpoint(
+        allowed = { it == app },
+        callingUid = { caller },
+        core = core,
+        clients = clients,
+        cannotRun = { "cannot run" },
+        log = Logger { warned += it },
+    )
+
+    // Every method of the AIDL has one of the endpoint's of its name and parameters, and each of them refuses a caller that is
+    // not the app: nothing is changed, nothing attached, nothing told. A method added to the AIDL fails here until it is one.
+    @Test
+    fun everyCallIsRefusedToAnyOtherCaller() {
+        val calls = IMassimoServer::class.java.declaredMethods.filter { !it.isSynthetic && it.name != "asBinder" }
+        assertEquals(
+            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground"),
+            calls.map { it.name }.toSet(),
+        )
+        val endpoint = endpoint()
+        val listener = FakeListener()
+        // a listener attached by the app: an intruder's calls leave it attached
+        endpoint.attach(listener)
+        caller = other
+        rig.log.clear()
+        for (call in calls) {
+            val method = LinkEndpoint::class.java.getMethod(call.name, *call.parameterTypes)
+            val args = call.parameterTypes.map { type ->
+                when (type) {
+                    java.lang.Boolean.TYPE -> true
+                    String::class.java -> Link.MODE_PERMANENT
+                    IMassimoServerListener::class.java -> FakeListener()
+                    else -> fail("a parameter of another kind: $type")
+                }
+            }
+            val thrown = assertThrows(call.name, InvocationTargetException::class.java) { method.invoke(endpoint, *args.toTypedArray()) }
+            assertTrue("${call.name}: ${thrown.cause}", thrown.cause is SecurityException)
+        }
+        assertEquals("nothing was done", emptyList<String>(), rig.log)
+        assertEquals("the mode is as it was", CoreMode.OFF, rig.controller.settings().mode)
+        assertEquals("the app's listener stays", 1, listener.binder.linked)
+        assertEquals("each refusal is warned of", calls.size, warned.size)
+    }
+
+    @Test
+    fun theAppIsAnswered() {
+        val endpoint = endpoint()
+        assertEquals(Link.PROTOCOL, endpoint.protocol())
+        assertEquals(Link.MODE_OFF, JSONObject(endpoint.status()).getString(Link.MODE))
+        assertEquals(Link.MODE_FOREGROUND, JSONObject(endpoint.setMode(Link.MODE_FOREGROUND)).getString(Link.MODE))
+        assertEquals(true, JSONObject(endpoint.setLan(true)).getBoolean(Link.LAN))
+        assertEquals(true, JSONObject(endpoint.setBoot(true)).getBoolean(Link.BOOT))
+        assertEquals(CoreSettings(CoreMode.FOREGROUND, lan = true, boot = true), rig.controller.settings())
+
+        val listener = FakeListener()
+        endpoint.attach(listener)
+        endpoint.foreground(listener, true)
+        assertEquals(true, JSONObject(endpoint.status()).getBoolean(Link.RUNNING))
+        endpoint.foreground(listener, false)
+        assertEquals(false, JSONObject(endpoint.status()).getBoolean(Link.RUNNING))
+        endpoint.detach(listener)
+        assertEquals(0, listener.binder.linked)
+    }
+
+    @Test
+    fun aModeThatIsNoneIsRefusedAsAnArgument() {
+        val endpoint = endpoint()
+        for (mode in listOf(null, "", "Always", "permanent ")) {
+            assertThrows("$mode", IllegalArgumentException::class.java) { endpoint.setMode(mode) }
+        }
+        assertEquals(CoreMode.OFF, rig.controller.settings().mode)
+    }
+
+    // A build without the core, or a phone that cannot run it: the status says so with everything off, and a change is refused.
+    @Test
+    fun aPhoneThatCannotRunTheServerSaysSo() {
+        val endpoint = endpoint(core = null)
+        val status = JSONObject(endpoint.status())
+        assertEquals(Link.MODE_OFF, status.getString(Link.MODE))
+        assertEquals("cannot run", status.getString(Link.ERROR))
+        assertEquals(false, status.getBoolean(Link.RUNNING))
+        assertEquals(false, status.getBoolean(Link.NEEDS_SETUP))
+        assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_PERMANENT) }
+        assertThrows(IllegalStateException::class.java) { endpoint.setLan(true) }
+        assertThrows(IllegalStateException::class.java) { endpoint.setBoot(true) }
+    }
+
+    // A choice the phone cannot keep is an IllegalStateException, one of those a binder carries to the app.
+    @Test
+    fun aChoiceThatCannotBeKeptIsCarriedToTheApp() {
+        val endpoint = endpoint()
+        rig.settingsFile.delete()
+        rig.settingsFile.mkdirs()
+        rig.settingsFile.resolve("kept").writeText("a directory where the file goes")
+        assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_FOREGROUND) }
+        assertEquals(CoreMode.OFF, rig.controller.settings().mode)
+    }
+}

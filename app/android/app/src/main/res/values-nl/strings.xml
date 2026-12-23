@@ -60,19 +60,6 @@
     <string name="probe_redirect_bad">Dit adres verwijst door naar iets dat geen Massimo-server is.</string>
     <string name="new_key_title">Nieuwe sleutel van de server</string>
     <string name="new_key_text">%1$s heeft een nieuwe sleutel, bevestigd door de oude. Mogelijk moet u zich opnieuw aanmelden. Een browser waarin het oude CA-certificaat is geïnstalleerd, heeft het nieuwe nodig.</string>
-    <string name="core_channel_name">Server op deze telefoon</string>
-    <string name="core_notif_title">Massimo-server</string>
-    <string name="core_notif_starting">Wordt gestart…</string>
-    <string name="core_notif_local">Draait alleen op deze telefoon, op %1$s</string>
-    <string name="core_notif_lan">Draait, andere apparaten kunnen verbinden (poort %1$d)</string>
-    <string name="core_notif_stopped">Draait niet</string>
-    <string name="core_notif_off">Uitschakelen</string>
-    <string name="core_battery_hint">Zoek Massimo in de lijst met apps en laat het zonder optimalisatie draaien, zodat de server werkt als het scherm uit is.</string>
-    <string name="core_err_start">De server kon niet starten. De reden staat in het logboek van de telefoon.</string>
-    <string name="core_err_port">Een andere app op deze telefoon gebruikt poort %1$d al, daarom kon de server niet starten. Sluit die app en zet de server dan weer aan.</string>
-    <string name="core_err_stop">De server stopte niet op tijd. Schakel hem opnieuw uit om het nog eens te proberen.</string>
-    <string name="core_err_ended">De server is uit zichzelf gestopt. De reden staat in het logboek van de telefoon. Zet hem weer aan.</string>
-    <string name="core_err_open">De server kon niet eerst voor andere apparaten worden gesloten en blijft daarom voor hen dicht.</string>
-    <string name="core_err_service">Android wilde de service die de server draaiende houdt niet starten.</string>
-    <string name="err_no_core">In deze app is geen server ingebouwd.</string>
+    <string name="err_no_addon">Massimo Server is niet beschikbaar op deze telefoon.</string>
+    <string name="err_no_browser">Geen app op deze telefoon kan de downloadpagina openen.</string>
 </resources>

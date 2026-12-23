@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The add-on's own texts, in the phone's language: its notification, its screen, the words of its status's error and the
+     battery hint. The pages' are the web UI's (ui/i18n). -->
+<resources>
+    <string name="server_name" translatable="false">Massimo Server</string>
+    <string name="core_channel_name">Server on this phone</string>
+    <string name="core_notif_title">Massimo server</string>
+    <string name="core_notif_starting">Starting…</string>
+    <string name="core_notif_local">Running on this phone only, at %1$s</string>
+    <string name="core_notif_lan">Running, other devices may connect on port %1$d</string>
+    <string name="core_notif_stopped">Not running</string>
+    <string name="core_notif_off">Switch off</string>
+    <string name="setup_open">Open Massimo</string>
+    <string name="core_battery_hint">In the list of apps, find %1$s and let it run without optimisation, so that the server keeps working with the screen off.</string>
+    <string name="core_err_start">The server could not start. The phone\'s log holds the reason.</string>
+    <string name="core_err_port">Another app on this phone already uses port %1$d, so the server could not start. Close that app, then turn the server on again.</string>
+    <string name="core_err_stop">The server did not stop in time. Turn it off again to try once more.</string>
+    <string name="core_err_ended">The server stopped by itself. The phone\'s log holds the reason. Turn it on again.</string>
+    <string name="core_err_open">The server could not be closed to other devices first, so it stays shut to them.</string>
+    <string name="core_err_service">Android would not start the service that keeps the server running.</string>
+    <string name="core_err_cannot_run">This phone cannot run the server.</string>
+</resources>

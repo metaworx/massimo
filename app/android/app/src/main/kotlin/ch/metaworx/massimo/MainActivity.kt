@@ -3,7 +3,6 @@
 
 package ch.metaworx.massimo
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -46,6 +45,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -120,13 +120,6 @@ class MainActivity : AppCompatActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         files?.onReceiveValue(uri?.let { arrayOf(it) })
         files = null
-    }
-
-    // The notification permission the mode Always asks for (Android 13 and later); whatever the answer, the battery list
-    // comes next, and the status says what was granted.
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        (application as MassimoApp).core?.phoneChanged()
-        askBattery()
     }
 
     // A path handler is handed the path after the prefix it is registered
@@ -259,7 +252,9 @@ class MainActivity : AppCompatActivity() {
 
                 override fun privacy() = this@MainActivity.privacy()
 
-                override fun corePermissions() = askCorePermissions()
+                override fun addonSetup(): Boolean = process.addonHost.setup(this@MainActivity)
+
+                override fun openPage(url: String): Boolean = browse(url.toUri())
 
                 // Another night mode makes AppCompat create the activity
                 // anew, the WebView's state and the page's address kept.
@@ -306,7 +301,8 @@ class MainActivity : AppCompatActivity() {
             io = io,
             main = main,
             proven = process.proven,
-            core = process.core,
+            addon = process.addon,
+            addonPage = BuildConfig.ADDON_PAGE,
         )
         // a way that reaches nothing any more: another is looked for, not more often than every RECHECK_MS
         process.route.failed = { main.post { if (SystemClock.elapsedRealtime() - wayChecked >= RECHECK_MS) recheck() } }
@@ -368,33 +364,6 @@ class MainActivity : AppCompatActivity() {
                 openAtStart(first)
                 bridge.postGone() // the app's start, the list not shown
             }
-        }
-    }
-
-    // askCorePermissions asks the phone for what the mode Always needs and lacks, the notification permission first and
-    // the battery exemption after it (AP MobileApp v2.0, Block 7). It answers nobody: the status says what is granted.
-    private fun askCorePermissions() {
-        val core = (application as MassimoApp).core ?: return
-        if (isFinishing || isDestroyed) return
-        // before Android 13 the notifications need no asking, and the status says they are granted
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !core.status().notifications) {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            askBattery()
-        }
-    }
-
-    // askBattery shows the phone's list of apps that it leaves out of its battery optimisation, a screen that needs no
-    // permission of the app's (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, which Google Play lets an app ask only where its core
-    // function needs it, is not in the manifest), with a word on what to choose there.
-    private fun askBattery() {
-        val core = (application as MassimoApp).core ?: return
-        if (isFinishing || isDestroyed || core.status().battery) return
-        Toast.makeText(this, R.string.core_battery_hint, Toast.LENGTH_LONG).show()
-        try {
-            startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        } catch (e: ActivityNotFoundException) {
-            // a phone without that screen: the status's `battery` stays false, which the page says
         }
     }
 
@@ -474,8 +443,8 @@ class MainActivity : AppCompatActivity() {
         // evicts it and goes on drawing it, and the touches reach nothing.
         returnAsk.returned(covered && !biometric.asking)
         tellNewKeys()
-        // what the user answered in the system's dialogs and lists while the app was away shows in the core's status
-        (application as MassimoApp).core?.phoneChanged()
+        // what the user answered in the add-on's screens while the app was away shows in the status
+        (application as MassimoApp).addon.refresh()
         // the network may have changed while nothing listened
         if ((application as MassimoApp).route.changedNetwork()) recheck()
     }
@@ -855,9 +824,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // the connect page gets the server on the phone where the app has the core built in (contract version 13)
+    // the connect page gets the server on the phone where the add-on is installed or can be (AddonRule.present)
     private fun script(kind: String): String =
-        BridgeScript.build(resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() }, kind, kind == "connect" && (application as MassimoApp).core != null)
+        BridgeScript.build(resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() }, kind, kind == "connect" && (application as MassimoApp).corePresent)
 
     private inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -1071,13 +1040,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun external(uri: Uri) {
         if (!Origins.externalScheme(uri.scheme)) return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (e: RuntimeException) {
-            // no app takes the link (ActivityNotFoundException), or none may be started (SecurityException); the link is
-            // never logged. Only the authenticator's link has the app's own toast say what to do.
-            if (uri.scheme.equals("otpauth", ignoreCase = true)) Toast.makeText(this, R.string.link_unhandled, Toast.LENGTH_LONG).show()
-        }
+        // no app takes the link; the link is never logged. Only the authenticator's link has the app's own toast say what to do.
+        if (!browse(uri) && uri.scheme.equals("otpauth", ignoreCase = true)) Toast.makeText(this, R.string.link_unhandled, Toast.LENGTH_LONG).show()
+    }
+
+    // browse hands [uri] to the phone's app for it; false where no app takes it (ActivityNotFoundException) or none may be
+    // started (SecurityException).
+    private fun browse(uri: Uri): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+        true
+    } catch (e: RuntimeException) {
+        false
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {

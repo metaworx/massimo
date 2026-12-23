@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The add-on "Massimo Server" (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone"): the
+     server on the phone, apart from the app, which drives it over the bound service LinkService. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The core: the Cube on the LAN and the server's own listeners. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- The foreground service of type connectedDevice, which CHANGE_WIFI_MULTICAST_STATE above meets the
+         prerequisite of, its notification (Android 13 and later ask), the Wi-Fi lock and the start with the phone.
+         The battery exemption is asked for through the system's list of apps
+         (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), which needs no permission of ours, and so not
+         REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, which Google Play lets an app ask only where its core function needs it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The app this add-on belongs to, whose signature it checks and which it opens: the one other package it sees. -->
+    <queries>
+        <package android:name="${appPackage}" />
+    </queries>
+
+    <!-- Nothing is backed up or moved to another phone: the core's data is the store and identity.key. -->
+    <application
+        android:name=".ServerApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/server_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MassimoServer"
+        tools:targetApi="31">
+
+        <!-- The one screen and the launcher entry. The app opens it with the extra `setup`; any app may start it
+             (a launcher entry is exported) and can do no more than have it ask for what Always needs where the user
+             has chosen Always. -->
+        <activity
+            android:name=".SetupActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The link: exported, no intent filter (bound by its component name), and no permission, whose grant would
+             depend on which app was installed first: every call is checked instead (CallerCheck). -->
+        <service
+            android:name=".LinkService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+
+        <!-- The server on the phone, in the mode Always: only the add-on starts it. -->
+        <service
+            android:name=".CoreService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- The phone's start: the system alone sends BOOT_COMPLETED (a protected broadcast), whose sender's
+             identity the system lets through a receiver that is not exported. -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The add-on's own update, which ends the process and the service: the system alone sends
+             MY_PACKAGE_REPLACED (a protected broadcast), and starts the service again for the mode Always. -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

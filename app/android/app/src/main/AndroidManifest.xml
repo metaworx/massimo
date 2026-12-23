@@ -8,17 +8,12 @@
     <!-- Discovery of _massimo._tcp keeps multicast on the Wi-Fi while it searches. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- The server on the phone (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone"): its foreground
-         service of type connectedDevice, which CHANGE_WIFI_MULTICAST_STATE above meets the prerequisite of, its
-         notification (Android 13 and later ask), the Wi-Fi lock and the start with the phone. The battery
-         exemption is asked for through the system's list of apps (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-         which needs no permission of ours, and so not REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, which Google Play
-         lets an app ask only where its core function needs it. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The server on the phone (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone") is the add-on
+         "Massimo Server", an app of its own (app/android/server): the app sees that package alone and binds its
+         service. -->
+    <queries>
+        <package android:name="${applicationId}.server" />
+    </queries>
 
     <!-- Nothing is backed up or moved to another phone: the tokens are
          sealed by a key that stays in this phone's Keystore. -->
@@ -93,32 +88,6 @@
                 <data android:scheme="massimo" />
             </intent-filter>
         </activity>
-
-        <!-- The server on the phone, in the mode Always: only the app starts it. -->
-        <service
-            android:name=".CoreService"
-            android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
-
-        <!-- The phone's start: the system alone sends BOOT_COMPLETED (a protected broadcast), whose sender's
-             identity the system lets through a receiver that is not exported. -->
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
-
-        <!-- The app's own update, which ends the process and the service: the system alone sends MY_PACKAGE_REPLACED (a
-             protected broadcast), and starts the service again for the mode Always. -->
-        <receiver
-            android:name=".UpdatedReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
     </application>
 
 </manifest>

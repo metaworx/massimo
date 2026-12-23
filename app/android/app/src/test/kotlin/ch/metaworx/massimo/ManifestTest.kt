@@ -11,6 +11,7 @@ import org.w3c.dom.Element
 import java.io.File
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
+import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * ManifestTest reads the manifest the build merged from the app's and its
@@ -79,44 +80,27 @@ class ManifestTest {
         }
     }
 
-    // The server on the phone's service (AP MobileApp v2.0, Block 7): a foreground service of the type that has no time limit
-    // and may start from the phone's start, which only the app starts.
+    // The server on the phone is the add-on's (AP MobileApp v2.0, Block 7): the app has no service and no receiver for it,
+    // only the profile installer's receiver, the libraries' one, which is exported.
     @Test
-    fun theServiceOfTheServerOnThePhone() {
-        val service = merged().children("service").single { it.name() == "ch.metaworx.massimo.CoreService" }
-        assertEquals("connectedDevice", service.getAttributeNS(android, "foregroundServiceType"))
-        assertEquals("false", service.getAttributeNS(android, "exported"))
-        assertEquals("no intent filter: only the app starts it", emptyList<String>(), service.children("intent-filter").map { it.name() })
-        // the only service the app has: a library's would be one more to look at
-        assertEquals(listOf("ch.metaworx.massimo.CoreService"), merged().children("service").map { it.name() })
-    }
-
-    // The phone's start: the system's action alone, a receiver that is not exported (only the system sends BOOT_COMPLETED).
-    @Test
-    fun theBootReceiverTakesTheSystemsActionAlone() {
-        val receiver = merged().children("receiver").single { it.name() == "ch.metaworx.massimo.BootReceiver" }
-        assertEquals("false", receiver.getAttributeNS(android, "exported"))
-        val actions = receiver.children("intent-filter").flatMap { f -> f.children("action").map { it.name() } }
-        assertEquals(listOf("android.intent.action.BOOT_COMPLETED"), actions)
-        // the one receiver of a library that is exported, the profile installer's, and no other
-        val exported = merged().children("receiver").filter { it.getAttributeNS(android, "exported") != "false" }.map { it.name() }
+    fun theAppHasNoneOfTheServersParts() {
+        assertEquals(emptyList<String>(), merged().children("service").map { it.name() })
+        val receivers = merged().children("receiver")
+        assertEquals(emptyList<String>(), receivers.map { it.name() }.filter { it.startsWith("ch.metaworx.massimo.") })
+        val exported = receivers.filter { it.getAttributeNS(android, "exported") != "false" }.map { it.name() }
         assertEquals(listOf("androidx.profileinstaller.ProfileInstallReceiver"), exported)
     }
 
-    // The app's update: the system's action alone, a receiver that is not exported, and no other receiver of ours beside the boot's.
+    // The one other package the app sees is its add-on: the one whose signature it checks and whose service it binds.
     @Test
-    fun theUpdateReceiverTakesTheSystemsActionAlone() {
-        val receiver = merged().children("receiver").single { it.name() == "ch.metaworx.massimo.UpdatedReceiver" }
-        assertEquals("false", receiver.getAttributeNS(android, "exported"))
-        val actions = receiver.children("intent-filter").flatMap { f -> f.children("action").map { it.name() } }
-        assertEquals(listOf("android.intent.action.MY_PACKAGE_REPLACED"), actions)
-        val ours = merged().children("receiver").map { it.name() }.filter { it.startsWith("ch.metaworx.massimo.") }
-        assertEquals(setOf("ch.metaworx.massimo.BootReceiver", "ch.metaworx.massimo.UpdatedReceiver"), ours.toSet())
+    fun theAppSeesItsAddonAlone() {
+        val packages = merged().children("queries").flatMap { it.children("package") }.map { it.name() }
+        assertEquals(listOf(ServerLink.addonOf(BuildConfig.APPLICATION_ID)), packages)
     }
 
-    // The permissions the server on the phone asks for, and no other beyond the libraries' (the biometric prompt's two and
-    // the one androidx.core adds for the app's own dynamic receivers): the battery exemption's is not among them, and it
-    // stays so, since Google Play lets an app ask for it only where its core function needs it.
+    // The app asks for no permission of the server's: the foreground service, the boot, the notification, the Wi-Fi lock are
+    // the add-on's. Beyond the libraries' (the biometric prompt's two and the one androidx.core adds for the app's own dynamic
+    // receivers) there is what the connect page needs.
     @Test
     fun noPermissionBeyondTheList() {
         val names = merged().children("uses-permission").map { it.name() }.toSet()
@@ -125,25 +109,18 @@ class ManifestTest {
                 "android.permission.INTERNET",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.CHANGE_WIFI_MULTICAST_STATE",
-                "android.permission.FOREGROUND_SERVICE",
-                "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
-                "android.permission.WAKE_LOCK",
-                "android.permission.RECEIVE_BOOT_COMPLETED",
-                "android.permission.POST_NOTIFICATIONS",
                 "android.permission.USE_BIOMETRIC",
                 "android.permission.USE_FINGERPRINT",
                 "ch.metaworx.massimo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
             ),
             names,
         )
-        assertFalse("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in names)
     }
 
-    // The core's data directory holds the store, identity.key and the box's CA: nothing of it goes to a backup or to a
-    // new phone. It is in noBackupFilesDir, which Android never backs up, and the rules exclude every domain besides, as
-    // allowBackup="false" does for the whole app.
+    // The tokens are sealed by a key that stays in this phone's Keystore: nothing of the app goes to a backup or to a new
+    // phone. The rules exclude every domain besides, as allowBackup="false" does for the whole app.
     @Test
-    fun nothingOfTheCoresDataIsBackedUp() {
+    fun nothingIsBackedUp() {
         val app = merged().children("application").single()
         assertEquals("false", app.getAttributeNS(android, "allowBackup"))
         assertEquals("@xml/data_extraction_rules", app.getAttributeNS(android, "dataExtractionRules"))
@@ -159,7 +136,6 @@ class ManifestTest {
         val full = factory.newDocumentBuilder().parse(File("src/main/res/xml/backup_rules.xml")).documentElement
         assertEquals("full-backup-content", domains.map { it to "." }.toSet(), excluded(full))
         assertEquals(emptyList<String>(), full.children("include").map { it.name() })
-        assertEquals(File("/data/no_backup/core"), CoreFiles.dataIn(File("/data/no_backup")))
     }
 
     // No font asked of a provider at the start either: no preloaded fonts,

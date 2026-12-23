@@ -771,4 +771,4 @@ clean-tests:
 # checkout's GUIDELINES/temp/ui-check/ and Docker's images (AP CleanRuns,
 # D5-A).
 distclean: clean clean-tests
-	rm -rf tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
+	rm -rf tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/link/build app/android/server/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
