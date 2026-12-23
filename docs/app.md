@@ -185,10 +185,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a probe that finds the server takes it back.
   An address typed that is not one is said under the field, a hint
   with neither × nor end that the next try takes back,
-  and a server's open settings and App settings keep their own line, an
-  error with a × that stays until it is closed, until a save of App settings
-  that works takes it back, or until the settings are left (the web UI's
-  result line, `MassimoParts.result`, docs/ui.md, "Signs, texts and buttons");
+  and a server's open settings and App settings keep their own line
+  (the web UI's result line, `MassimoParts.result`,
+  docs/ui.md, "Signs, texts and buttons"),
+  an error with a × that stays until it is closed
+  or the settings are left;
+  in App settings a save that works takes it back too,
+  in a server's settings the same action once it works,
+  a failed Store login's line a Sign out as well,
+  and Connection's Cancel clears a failed Save's line;
 - **a server's settings**, which take the focus themselves,
   not the name's field, for the keyboard's sake:
   a head with the server's name and a labelled ✕,
@@ -209,6 +214,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     compared field by field at each input,
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
+    a Save closes these settings when it is done, and not those of another
+    server opened meanwhile, and one that fails says so on Connection's line
+    while the panel it was started from stays open and can be seen
+    (Connection the tab shown, the list the page shown),
+    else in a toast naming the server;
     the tabs and the form are drawn by the shared parts
     (`ui/src/connect/connection.tsx`, AP AppPages v1.1, Block 8: `Tabs`,
     `TextField`, `Select`, `Switch`, `FormFooter`; the panel part, below),
@@ -243,7 +253,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Forget login…** where one is
-    kept (`login`),
+    kept (`login`), a Sign out or Forget login that fails saying so on this
+    section's line while the panel it was started from stays open and can be
+    seen (Login the tab shown, the list the page shown),
+    else (from the row's ⋯ too) in a toast naming the server,
+    that line going once the same action for that server works (a ⋯ run
+    among them, a Sign out's too where Sign out of all works and a Forget
+    login's where Forget all does), unless it says something else by then
+    (a Sign out that works takes that server's failed Store login's line too,
+    below),
     or **Store login** where the app holds a session there and keeps no login (`keep`,
     version 7):
     the key made with that session at the address the probe found and the
@@ -265,6 +283,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
+    a Store login that fails says so on that line while these settings stay
+    open and it can be seen, else in a toast naming the server,
+    as a failed Sign out does, that line going once Store login works,
+    or once a Sign out of that server does, or Sign out of all,
+    which takes any server's: the line speaks of a session the app no longer
+    holds (AP AppPages v2.2, D51-A);
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,
@@ -302,6 +326,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       CA signed, the fingerprint of the CA's key, with its copy icon, and,
       where the probe saw the CA, what it may sign for: its name limit, and
       what that leaves out;
+      the name limit describes the CA, not a limit the app keeps:
+      the app, where it pinned the CA, takes any certificate this CA's key
+      signed, whatever its name, since `CaTrust` and `PinningTrustManager`
+      check signature and dates and no name there (AP ServerTrust, D2-D),
+      so that the limit is for browsers and protects nothing inside the app;
       each fingerprint, also the old and the new one of a changed
       certificate and the pinned one, with a copy icon beside it that copies
       it with its colons;
@@ -328,13 +357,45 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
+  the fingerprint sheet, the move sheet and the question of a link,
+  are asked in one queue (`ui/src/connect/queue.ts`, `sheets`).
+  A sheet asked while another is asked or open waits, in the order asked,
+  and opens when the open one has closed, whichever way
+  (its buttons, Escape, Back); its ask settles as it always did,
+  and every ask's promise settles, so that a link's flow never stays stuck.
+  The move sheet keeps its rule and never queues:
+  it is not asked while another sheet is asked, open or waiting,
+  and asked again at a later discovery.
+  The open sheet shows what waits:
+  a frame behind it for each, two at most, as the message pile's front card
+  has them (`PileFrames`): the sheet is an opaque card (`.sheet-card`, in the
+  dialog's flow, so that it scrolls with the text) over the frames, and only
+  their steps show, 6 and 12 px, above it and to its right.
+  A modal dialog clips what lies outside it, so the room is 12 px of the
+  dialog's own padding, which the dialog takes as a sheet joins:
+  the open sheet grows by those 12 px above, and is 12 px wider where the
+  window allows, so that its text keeps its column; on a phone, where the
+  dialog is at its maximum width, the column is 12 px narrower and a text may
+  take a line more (a language with long words does); and the
+  line, "One more question is waiting." or "N more questions are waiting.",
+  appears under its buttons, a polite status
+  that is in the page's tree while it is empty,
+  so that a screen reader hears one that joins
+  (`SheetWait` of `ui/src/shared/sheetwait.tsx`,
+  which the sheets' part draws into each sheet, `ui/src/connect/sheets.tsx`;
+  the keys `connect.sheetWaits.*`).
+  Nothing waiting, a sheet is as it always was.
+  The frames pulse once as an ask joins the queue, and not at all where
+  `prefers-reduced-motion` asks for less (the page has no setting of its own);
+  nothing blinks steadily, and the sheets are not switched between;
 - **Back**
   (Android; AP AppPages v1.1, Block 3, in place of the history entry of
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: a floating box (a question, the ☰, the password's
-  dialog, a box of the shared parts), a dialog (the fingerprint sheet, the move
-  sheet and the question of a link: parts of the page,
+  dialog, a box of the shared parts), a dialog (the fingerprint sheet, the
+  move sheet and the link's question, a sheet that waits included: parts of the page,
   `ui/src/connect/sheets.tsx`), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
@@ -346,8 +407,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   leave to that state; it is reset to closed at each `onPageStarted`):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
-  the fingerprint sheet, as its Cancel does, the move sheet and the link sheet
-  before the rest;
+  the sheet that is open, as its Cancel does (the fingerprint sheet's, the
+  move sheet's Not now, the link's), the next that waits then opening
+  ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
   staying (D3-A), and a box held, its Yes being sent or a one-time code shown
@@ -828,7 +890,7 @@ the page sees only what follows.
 | Call | Resolves to | What the adapter does |
 |---|---|---|
 | `servers()` | an array of servers | reads the saved servers, in their order |
-| `save(server)` | the server as saved | adds a server without an `id`, giving it one, or replaces the one with its `id`; keeps `fp` and `trusted_at` as `trust` set them; `start` true turns it off at every other server, and the first server added has it whatever it says |
+| `save(server)` | the server as saved | adds a server without an `id`, giving it one, or replaces the one with its `id`; keeps `fp` and `trusted_at` as `trust` set them; `start` true turns it off at every other server, and the first server added has it whatever it says; `link_ca` (within version 12), the fingerprint the link named, of a new server only, with no `id` and a `node` no saved server has, and one `linkKey` found a match for (kept once), pins that CA key as one the user confirmed in the same step as the save, and is rejected for any other, nothing saved |
 | `remove(id, url)` | `{revoked, keys, refused, refusedUnknown, sessions, local, pending}` | forgets a kept login first at `url`, or at the address that answers where `url` is `""`, as `forget` does (the fingerprint asked once where no session is held), else signs the session it holds out there as `signOut` does (AP MobileApp, D69-A), then forgets the server, its pinned certificate, its session, its kept login and its `unrevoked` keys and `unended` sessions; `revoked`: the login's key was revoked; `keys`: the ids of the phone's keys still valid there, the login's among them where it could not be revoked, to revoke under My profile; `refused` (within version 7, D139-A, D142-A): the ids of the keys among the `unrevoked` that the server refused, left out of `keys`, revoked, ended or given a new secret elsewhere; `refusedUnknown`: the login's key was refused and its id is not known, so no id is named; the page says of both, once, that the key, if it is still listed under My profile at the server, is to be revoked there; `sessions`: the ids of the phone's sessions still valid there (`unended`, the one signed out among them where the server did not end it), until they end 30 days after their last use or are revoked under My profile; `local`: the login's key was not revoked and its id is not known; `pending` (version 6): their revoke codes wait, posted where the app finds the server again at its node, for 90 days at most ("The revoke codes"), a code the server took at the Remove leaving its id out of `keys` and `sessions` |
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
@@ -884,7 +946,7 @@ the page sees only what follows.
 
 | Field | |
 |---|---|
-| `url` | the URL probed, as given |
+| `url` | the URL probed, as given; where a saved server's public address does not answer, the result can hold one the page did not ask for, an address of its box in the home network that the app learned of ("The way at home"), which the page takes as the home network's |
 | `moved_to` | version 11: the address a redirect led to, which answered in `url`'s place and is the one to open; absent without a redirect |
 | `moved_for_good` | version 11, with `moved_to`: `true` where every redirect to it was a `301` over HTTPS from an address that passed its check, and it passed without a question: an address that may be saved in `url`'s place |
 | `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts: plain HTTP (never the own answer of an `http://` address of a saved server with a CA, whose redirect alone counts), or a certificate "The server's CA" accepts |
@@ -921,7 +983,10 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
-| `appLink(id, url)` | `{link, qr}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `null` without a session; the session never goes to the page |
+| `linkKey(url, node, ca)` | `{match}` or `null` | within version 12 (AP ServerTrust, the link's `ca`): asks the `https://` address `url` of a link for its signed answer, as for a key to learn ("From a public address"), for the server of `node`, kept nowhere, and says whether the CA key it carries has the fingerprint `ca` (the link's, `SHA256:` and base64); a key that matches is kept by the app for the `save` of that link's server. `null` for an address that is not asked (plain, written as a number, or with no `node`); rejected where the address proves nothing or is not reached, a public address that gives no signed answer (a proxy that blocks `POST /api/v1/server-proof`, say) included, which refuses the add of a link that carries a `ca` |
+| `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
+| `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
+| `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
 
 ### The calls of a server's page
 
@@ -1037,8 +1102,8 @@ An unknown `type` is ignored by the page.
     as the link gives them, as text, and says that such a link comes
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
-    and says so, without a question, as does an address that turns out
-    to answer with a saved server's node;
+    and says so, naming the address it is saved at, without a question,
+    as does an address that turns out to answer with a saved server's node;
   - after **Add**, the addresses are probed;
     no fingerprint is compared where one answers with the link's node id,
     over a certificate the phone trusts
@@ -1046,6 +1111,21 @@ An unknown `type` is ignored by the page.
     which the app then pins;
     any other answer is added as an address typed is,
     with the trust question, and takes nothing from the link but the addresses;
+  - where the answer is over a certificate the phone trusts, the public
+    address typically, and the link has a `ca`, the app asks that address for
+    its signed answer (`linkKey`, "A learned key only narrows") before
+    anything is saved, and compares the CA key the answer carries with the
+    link's `ca`: the link's `ca` is a confirmation of that key, as the sheet
+    of a first time is.
+    A key that is another's, or an address that proves nothing, adds
+    nothing and says so (`connect.link.caOther`, `connect.link.unproven`; a
+    public address that gives no signed answer, a proxy that blocks it
+    included, refuses the add of a link that carries a `ca`);
+    a key that is the link's is pinned as one the user confirmed, and the
+    link's other addresses are saved beside it, so that the server is
+    reached at home by the box's own address as one added there is.
+    An address that is not asked (plain, or written as a number) leaves the
+    link's `ca` unused, and a link without one asks nothing;
   - a link's other addresses are saved beside the verified one
     only where a CA is pinned, which every later request checks;
   - an address is taken only of printable ASCII, at a port there is,
@@ -1125,6 +1205,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp` and its `id`,
   and takes the one that answers with the server's `node`, the LAN one first,
@@ -1175,7 +1261,8 @@ An unknown `type` is ignored by the page.
   **Not now**, Escape and Back change nothing,
   and the same address is not asked again for that server
   until the page loads again (kept in the page, not stored).
-  One sheet shows at a time, and none while another sheet shows;
+  One sheet shows at a time, and the move sheet none while another sheet is
+  asked, open or waiting ("One sheet at a time");
   a move that comes meanwhile is dropped,
   and asked at the server's next probe (a `network` event, ↻, a search).
   The move is saved onto the server as the list holds it after that probe,
@@ -1184,8 +1271,10 @@ An unknown `type` is ignored by the page.
   after **Use it**, while its `lan`, `fp` and `node` are unchanged.
   Add, for an address that answers with a saved server's `node`,
   changes nothing of that server, neither an address nor its `fp`:
-  the toast names the server and says to change its addresses
-  under Connection in its settings,
+  the toast names the server and the address or addresses it is saved at,
+  says to remove it first and add the link again if it is not the user's
+  server (a link that squats a real node id is seen and undone so),
+  and says to change its addresses under Connection in its settings,
   and, for a server without a CA, to trust a changed certificate by a tap on its row.
   The one exception fills an empty address of a server with an `fp`:
   an `https://` address that a probe with that `fp` and the server's `id`
@@ -1204,6 +1293,12 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, from the panel's **Sign out** or the row's ⋯, and a
+  **Sign out** drawn while it runs is drawn busy, the ⋯'s item off.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The server and its certificate.**
   The probe's result at the address in use gives a server's Info section
   the server's version (`version`), beside its `node`, and the certificate;
@@ -1435,11 +1530,20 @@ and no trust of the user's replaces the CA for it.
   the public address is then added under Connection in the server's settings,
   or by Add, which fills the empty address of a server whose CA is pinned
   where the address passes its check.
-  A later block of AP ServerTrust, "LAN through the proxy", is to make the
-  LAN address of such a server work without a question.
+  Where the server has told the app of a reverse proxy in the home network,
+  such a server is reached there under its public address
+  ("The way at home").
   The first proof is trust on first use:
   a wrong key learned then makes the real server's public address fail
   until the server is removed and added again.
+  A server added by a link that carries a `ca`, at an address the app asks,
+  is the exception: the link's hash is the confirmation, so that the key is
+  compared with it at the add and pinned as one the user confirmed, never
+  learned ("The link that adds a server"); a key whose fingerprint is another's
+  is refused there, so that a certificate for the public name held at that
+  asking plants nothing. An address the app does not ask (plain, or written as
+  a number) still adds the server, and learns its key at the first asking as
+  before.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
@@ -1521,6 +1625,138 @@ and no trust of the user's replaces the CA for it.
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
+
+### The way at home
+
+A server with a public `https://` address keeps one page, the public address's,
+at home and away: one origin and one sign-in, and a change of network keeps
+the page (AP ServerTrust, Block 13).
+There are two ways at home:
+
+- **The box's own address**, for a server whose CA the app has pinned, so that
+  the box's certificate is taken there: saved as its LAN address or told by the
+  server, with the same path as the public one.
+- **The reverse proxy's address** (D53-A), for any server, one of which the app
+  holds only a key learned on first use among them: told by the server alone
+  ([reverse-proxy.md](reverse-proxy.md), "At home, past the proxy").
+  The certificate there is the public one, and only the system's check for the
+  public name counts: no pinned CA, pinned certificate or learned key widens
+  it, for the page and for the app's own requests.
+
+Both need a WebView that can be told to use a proxy (`PROXY_OVERRIDE`).
+A server without a way is opened at the address its probe found, as before;
+so a server of which the app holds only a learned key, and that names no
+proxy's address, shows the error of "**Never less than before**" at its home
+address.
+
+- **Which way.**
+  The box's address where its probe passes, the saved one before a told one;
+  else the reverse proxy's where its probe passes; else the public address.
+  All are asked at once, and an earlier one is waited for only a moment after a
+  later one passed.
+  The box's address is probed by the address itself and checked against the
+  pinned CA before anything goes there that names the public host.
+  A saved plain `http://` LAN address is asked for its redirect alone,
+  and the `https://` address it leads to is the way.
+  The proxy's address is asked under the public name, and nothing is sent there
+  before the system's check of the certificate and its name passes;
+  the server's other checks, its node and its signed answer, then hold as at
+  the public address, and a redirect is not followed.
+- **The proxy in the app.**
+  The page is loaded at the public address, and the WebView reaches that host
+  through a proxy inside the app, on `127.0.0.1` alone, at a port new for each
+  way.
+  It opens a tunnel to the one address of the way and nowhere else, and ends no
+  TLS: the WebView checks the certificate as for any page.
+  On the box's way the box's own certificate is taken by the pinned CA;
+  on the reverse proxy's way nothing the app pinned opens a page.
+  The proxy asks a password that is made anew for each process, so that another
+  app on the phone cannot use it.
+  Few connections without it wait at once, each a short time, and they take no
+  tunnel's place.
+  The WebView asks the app for it by host alone, with no port, so it is given
+  only from the moment the WebView has taken the proxy until it is told to
+  drop it, and the WebView then reaches `127.0.0.1`, the one
+  host it is given for, through the proxy too, which refuses it: another app's
+  server there cannot ask for it in the proxy's name.
+  Of a name's addresses, one that does not answer is waited for a moment alone
+  before the next is tried beside it.
+  The app's own requests go to the box's address directly, and to the reverse
+  proxy's through a proxy of the same kind of their own, under the public name.
+- **A change of network.**
+  When the phone's default network changes, when the app comes to the front on
+  another network, and when the way reaches nothing or shows a certificate the
+  app does not take,
+  the app chooses again and moves the page to the way that holds, without
+  loading it again.
+  A certificate refused at a way at home, or in the moment after it was left,
+  is told to the user where no other way holds, and where the same way comes
+  back, whatever was refused there, though not where the word came late from a
+  way just left; where another holds, the page is moved to it, and loaded again
+  if it was the page that was refused.
+  Where no way holds, the page stays and says that the server cannot be reached.
+  A way at home that the app first learns of while the page is shown is taken at
+  the next such change or opening, and loads the page once more.
+  On a way at home the WebView's cache is cleared; on the reverse proxy's way
+  and on the public one, what the WebView took of the box's certificate is
+  forgotten.
+- **Where the box is at home.**
+  Over the session it holds, at an `https://` address, the app asks
+  `GET /api/v1/app-link` and keeps the answer's `lan` and `proxy_lan` addresses
+  with the server: at a probe of the list, when the page asks for its token,
+  and when it signs in, so that it has them before the public address is lost.
+  The list's probe asks a told address only where the saved ones do not answer.
+  A told address that another saved server has is left out, so that no
+  server's word takes what the app sends to another.
+  A box that listens on loopback alone names none, and one in a container may
+  name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
+  ([server.md](server.md), "One name at home and away").
+  The reverse proxy's is named by `MASSIMO_PROXY_LAN_ADDRESS` alone.
+- **A public address for a server found on the LAN.**
+  A server added from the LAN holds the box's address and its CA but no public
+  address, so that away from home it has no way and the box's addresses are not
+  learned.
+  Once the app holds a session there and the page has the server answering at an
+  `https://` address, the page asks the app for an offer (`remoteOffer`): the app
+  reads the link's `addresses` over the pinned route and offers the one
+  `https://` address of a public host: a DNS name or a public IP address, not an
+  IP address of a private, loopback, link-local or shared range (one of IPv6 that
+  holds an IPv4 address, as `::ffff:`, NAT64 and 6to4 do, is judged by it, and an
+  IPv4 octet with a leading zero is none), not a name of the home network:
+  `.local`, `.localhost`, `.lan`, `.home`, `.internal`, `.home.arpa`,
+  `.localdomain`, `.corp` or `.intranet`, or one without a dot; not any place the
+  server is reached at in the home network: its own LAN address, those it told of
+  before and those its link tells of now (`lan` and `proxy_lan`, the box's
+  configured names among them, which may be no reserved name); with no user,
+  query or fragment.
+  Where the server has a public address already (by link, QR code or by hand),
+  the link names no such address or **several**, or the user said No to it
+  before, there is no question and nothing is done; the user can still type an
+  address in the server's settings.
+  The question, in the move sheet, reads "Also use *host* when you are away from
+  home?" and names the host as the app dials it, with its name in its own letters
+  beside it where it is written in punycode; the address is not used before Yes.
+  Yes saves it as the server's remote address through the same checks as any
+  saved address and learns the box's addresses at home (`remoteAnswer`); No
+  keeps the address as declined with the server, as its origin, so that no other
+  path of the same host is offered; Escape and Back answer nothing, and the
+  question comes again when the page loads again.
+  An answer counts only for the address the app offered last for that server and
+  the node it had then: Yes writes the address only where the server still has no
+  remote address, as one change, and nothing is changed otherwise.
+  The question never queues behind or over another sheet or dialog, nor another
+  server's question; the server is asked at a later check.
+  Every way proves the box's key before it is used, so a wrong address cannot take
+  the server over.
+- **The end of a way.**
+  Leaving the server's page ends it, as do removing the server and changing its
+  addresses.
+  A new process starts without one and restores no page of a server with a CA:
+  the list, or the open at start, takes it again.
+
+A debug build also trusts a certificate authority the user added on the phone
+(`app/src/debug/res/xml/network_security_config.xml`, for the emulator's tests);
+a release build trusts the system's authorities alone.
 
 ## The login by fingerprint
 

@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
-from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
+from helpers import OPERATOR_PASSWORD, commit_field, frames, message_line, pause_clock, Refusal, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
 
 
 def fresh(new_context):
@@ -196,3 +196,42 @@ def test_the_poll_field_sets_the_pace(page, case):
         page.clock.resume()
         commit_field(page.locator("#poll-input"), "10")
         show_view(page, "tiles")
+
+
+def test_a_failed_push_of_the_settings_is_taken_back_by_a_later_one_that_works(page, watch):
+    """A push of the settings that the server does not take says so on the
+    message line, where it stays; a later push of them that works takes
+    that line back, and only that one: another message the shared line has
+    been given meanwhile stays (AP UiCleanup, D127-A). The first page hands
+    its settings to the server first, then every push after it is the
+    test's; a push is taken once the page holds what the server took."""
+    assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
+    show_view(page, "prefs")
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", armed=0, status=500, error="disk full", watch=watch)
+    said = page.evaluate("t('prefs.saveFailed', { error: 'disk full' })")
+    other = "Another thing failed."
+
+    def pushed(poll):
+        assert wait_until(page, f"!!prefsSync.held.ui && prefsSync.held.ui.poll === {poll}", 5), f"the push of {poll} taken: {refusal.sent}"
+
+    def fails(poll):
+        refusal.armed = 1
+        commit_field(page.locator("#poll-input"), str(poll))
+        ok, got = settled(page, lambda: message_line(page), lambda got: got == said)
+        assert ok, f"the failed push of {poll} said {got!r}, not {said!r}"
+
+    def works(poll):
+        refusal.armed = 0
+        commit_field(page.locator("#poll-input"), str(poll))
+        pushed(poll)
+        frames(page)
+
+    fails(31)
+    works(32)
+    assert message_line(page) == "", "the later push that works took the failure's line back"
+    fails(33)
+    page.evaluate("(text) => { showMessage(text, false); }", other)
+    assert message_line(page) == other, "another message took the line"
+    works(34)
+    assert message_line(page) == other, "a push that works leaves another message alone"

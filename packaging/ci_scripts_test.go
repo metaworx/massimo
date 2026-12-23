@@ -1105,8 +1105,8 @@ func TestCIUIGateLeavesOutServerTests(t *testing.T) {
 // app, its scripts under packaging/, the emulator suite, the
 // work-directory helper the suite's run.sh sources (AP EmulatorRuns,
 // D3-B), a file of the web UI the app bundles, what the connect page's
-// bundle is made from (its entry point, the shared parts, the bundler and
-// Preact; AP Dropdowns, Block 6), the action that builds that bundle or a
+// bundle is made from (its entry point and what that imports, the shared
+// parts, the bundler and Preact; AP Dropdowns, Block 6), the action that builds that bundle or a
 // workflow that builds the app runs the Android jobs; the page's files the
 // app leaves out, the web page's regions among them, the UI suite alone and
 // the server alone do not.
@@ -1122,6 +1122,11 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		{[]string{"internal/server/ui/app.js"}, "true"},
 		{[]string{"internal/server/ui/src/connect.tsx"}, "true"},
 		{[]string{"internal/server/ui/src/shared/popup.ts"}, "true"},
+		{[]string{"internal/server/ui/src/connection.tsx"}, "true"},
+		{[]string{"internal/server/ui/src/listmenu.tsx"}, "true"},
+		{[]string{"internal/server/ui/src/serverhead.tsx"}, "true"},
+		{[]string{"internal/server/ui/src/connect/add.ts"}, "true"},
+		{[]string{"internal/server/ui/src/rooms/House.tsx"}, "false"},
 		{[]string{"tools/uibundle/main.go"}, "true"},
 		{[]string{"third_party/preact/preact/dist/preact.mjs"}, "true"},
 		{[]string{".github/actions/ui-bundle/action.yml"}, "true"},
@@ -1133,6 +1138,52 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 	} {
 		if got := ciGate(t, "app", ciAppLines, tc.paths); got != tc.want {
 			t.Errorf("%v: app=%s, want %s", tc.paths, got, tc.want)
+		}
+	}
+}
+
+// TestCIAppGateHoldsTheConnectBundleSources: every file src/connect.tsx
+// imports, transitively, is one the app gate counts, so a source of the
+// connect page's bundle cannot drift out of it again.
+func TestCIAppGateHoldsTheConnectBundleSources(t *testing.T) {
+	src := filepath.Join("..", "internal", "server", "ui", "src")
+	imp := regexp.MustCompile(`(?m)^(?:import|export)\s+(?:(type)\s+)?(?:[^'";]*?\sfrom\s+)?["'](\.[^"']*)["']`)
+	seen := map[string]bool{}
+	var walk func(file string)
+	walk = func(file string) {
+		if seen[file] {
+			return
+		}
+		seen[file] = true
+		text, err := os.ReadFile(filepath.Join(src, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range imp.FindAllStringSubmatch(string(text), -1) {
+			if m[1] != "" {
+				continue // a type import is not in the bundle
+			}
+			base := filepath.ToSlash(filepath.Join(filepath.Dir(file), m[2]))
+			found := false
+			for _, c := range []string{base + ".ts", base + ".tsx", base + "/index.ts", base + "/index.tsx"} {
+				if _, err := os.Stat(filepath.Join(src, c)); err == nil {
+					walk(c)
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("%s imports %s, which is no .ts or .tsx file here", file, m[2])
+			}
+		}
+	}
+	walk("connect.tsx")
+	if len(seen) < 4 {
+		t.Fatalf("walked only %v from connect.tsx", seen)
+	}
+	for file := range seen {
+		if got := ciGate(t, "app", ciAppLines, []string{"internal/server/ui/src/" + file}); got != "true" {
+			t.Errorf("src/%s is a source of connect.tsx's bundle: app=%s, want true", file, got)
 		}
 	}
 }

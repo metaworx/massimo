@@ -804,6 +804,21 @@ def test_the_open_pile_asks_clear_all_by_kind(column, case):
     assert page.locator(".toast-clear:not(.hidden)").count() == 0, "and the box with the pile"
 
 
+def test_clear_alls_box_is_quiet_for_a_screen_reader(column):
+    """The column is a polite live region and Clear all's box opens in it: the box says aria-live="off" as the help's box does (Float's quiet), so
+    that a screen reader is not read its text as it opens, the focus on Cancel giving it the box."""
+    page = column
+    pile_of(page, "info", "error", fold=True)
+    page.locator(TOGGLE).click()
+    assert toast_open(page), f"the pile is open: {toast_look(page)}"
+    page.locator(CLEAR_ALL).click()
+    box = page.locator(".toast-clear")
+    box.wait_for(state="visible")
+    assert box.evaluate("(b) => !!b.closest('#toasts[aria-live=polite]')"), "the box opens in the column's polite live region"
+    assert box.get_attribute("aria-live") == "off", "a screen reader is not told its text as it opens in the live region"
+    assert has_focus(page, ".toast-clear-no", 3), "the focus on Cancel gives it the box"
+
+
 def test_a_message_the_app_takes_back_in_the_open_pile_stays_marked_resolved(column):
     """cancel() of a message while the pile is open leaves its card, marked Resolved, until it is closed; the handle's done is settled at once;
     its answers are off, its × is not (it closes the card, as it does any); closing the pile takes the cards away."""

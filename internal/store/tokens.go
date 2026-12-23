@@ -731,17 +731,51 @@ func (s *Store) liveToken(ctx context.Context, where string, args ...any) (Token
 // the address's lockout as a guess does: a guessed secret never hits the
 // hash of a token that was issued (docs/api-v1.md, "Authentication").
 func (s *Store) TokenEnded(ctx context.Context, hash string, now time.Time) (bool, error) {
+	end, _, err := s.TokenEnding(ctx, hash, now)
+	return end != NotEnded, err
+}
+
+// TokenEnd is how a token that is not live ended, as TokenEnding says it.
+type TokenEnd int
+
+const (
+	// NotEnded: the token is live, or no token the store issued has the hash.
+	NotEnded TokenEnd = iota
+	// Ended: the token ended in any way TokenEnded names.
+	Ended
+	// Moved: the session ended because an exchange of its handover token
+	// took it over at the home address (handed_over HandedOverMoved; AP
+	// ServerTrust, Block 17, D63-A). It is also Ended in every way that
+	// matters for the lockout and for a use: it is revoked.
+	Moved
+)
+
+// TokenEnding is TokenEnded with the way the token ended, and its id: Moved for a
+// session that an exchange of its handover token ended, Ended for any
+// other end, NotEnded for a live token and for a hash no token has. The
+// mark is read only where the token is not live: a row is marked in the
+// transaction that revokes it, and a revoked row is never live again, so
+// a mark never lets a token in. No store code deletes a token row, so the
+// mark lasts as long as the row (docs/store.md, "Handover").
+func (s *Store) TokenEnding(ctx context.Context, hash string, now time.Time) (TokenEnd, int64, error) {
 	r, err := s.rule(ctx, now)
 	if err != nil {
-		return false, err
+		return NotEnded, 0, err
 	}
-	var ended bool
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+tokenJoins+` WHERE t.hash = ? AND NOT `+alive+`)`,
-		append([]any{hash}, r.args()...)...).Scan(&ended)
+	var id int64
+	var handedOver int
+	err = s.db.QueryRowContext(ctx, `SELECT t.id, t.handed_over`+tokenJoins+` WHERE t.hash = ? AND NOT `+alive,
+		append([]any{hash}, r.args()...)...).Scan(&id, &handedOver)
+	if errors.Is(err, sql.ErrNoRows) {
+		return NotEnded, 0, nil
+	}
 	if err != nil {
-		return false, fmt.Errorf("store: ended token: %w", err)
+		return NotEnded, 0, fmt.Errorf("store: ended token: %w", err)
 	}
-	return ended, nil
+	if handedOver == HandedOverMoved {
+		return Moved, id, nil
+	}
+	return Ended, id, nil
 }
 
 // Tokens lists a user's live tokens, oldest first, each with its life

@@ -249,9 +249,9 @@ function showToast(text, opts) {
   };
 }
 
-// hideToast takes away the messages that have a time, before a question
-// that would reach the foot of the window; one that stays until closed
-// stays.
+// hideToast takes away the messages that have a time; one that stays until
+// closed stays. A question box needs none of it: the column steps aside for
+// the box and drops nothing (toastover.ts).
 function hideToast() {
   const call = (toast) => toast.clear();
   if (toastPart()) call(toastPart());
@@ -601,14 +601,21 @@ function numberInput(value, min, max, step, onChange) {
 // × is pressed); plain is a state's neutral
 // line, with neither the green nor the red of a result, in the colour of
 // its own classes. Before the parts have run it writes the text and the
-// classes alone.
+// classes alone. It returns what takes this text back (takeBack of the
+// call): it does so only while the line still says it, so that a caller who
+// said a failure can take it back once the same thing works, and never
+// another message the line has been given meanwhile (a line is shared by
+// whatever the page says on it), nor one the × or its time has closed.
 function showResult(el, text, ok, state, from, plain) {
   const part = window.MassimoParts && window.MassimoParts.result;
+  const call = text ? {} : null;
+  saidBy.set(el, call);
   if (part) {
     part(el, text ? { text, ok: !!ok, state: !!state, from } : null, () => {
       failedLines.delete(el);
       stateLines.delete(el);
       shownLines.delete(el);
+      if (saidBy.get(el) === call) saidBy.delete(el);
     }, !!plain);
   } else {
     el.textContent = text || "";
@@ -622,7 +629,15 @@ function showResult(el, text, ok, state, from, plain) {
   else stateLines.delete(el);
   if (text) shownLines.add(el);
   else shownLines.delete(el);
+  return () => {
+    if (call && saidBy.get(el) === call) showResult(el, "");
+  };
 }
+
+// saidBy is the call of showResult that said what a line says now (null
+// where it says none), so that what a call returned takes back that call's
+// text and no other.
+const saidBy = new WeakMap();
 
 // shownLines are the lines that showResult shows a text in, until the text
 // is taken back or the line is closed or goes by its time, so that the page

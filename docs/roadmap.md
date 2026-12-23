@@ -151,3 +151,8 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     how long the password lives and who may make one;
     it never travels over a scheme that any app can declare (`massimo:`),
     so the app's host has to open the app itself.
+24. **A one-time code requested from the sign-in screen** (no plan yet;
+    the owner, 2026-12-09):
+    a user who cannot sign in asks for a code by writing an audit event,
+    which an administrator settles by making a one-time code for that user.
+    Later, not built; from the retired AP SecondFactor.

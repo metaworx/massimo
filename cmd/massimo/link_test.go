@@ -186,3 +186,34 @@ func TestLinkCommandProxyCertHost(t *testing.T) {
 		t.Errorf("off: %v", err)
 	}
 }
+
+// The address from the proxy's certificate and the box's addresses of
+// MASSIMO_LAN_ADDRESSES are both in the link: the host first, as the public
+// address, then the box's own, at the port the server listens on.
+func TestLinkCommandProxyCertHostAndLAN(t *testing.T) {
+	data, dir := t.TempDir(), t.TempDir()
+	t.Setenv(env.DataVar, data)
+	for _, v := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, acmeDNSHookVar, env.PublicURL, "MASSIMO_LISTEN"} {
+		t.Setenv(v, "")
+	}
+	saved := linkInterfaces
+	t.Cleanup(func() { linkInterfaces = saved })
+	linkInterfaces = func() []applink.Interface { return nil }
+	st, err := store.Open(data, store.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := st.NodeID()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(env.ProxyCerts, proxyCertFile(t, dir, "one.pem", "heating.example.invalid"))
+	t.Setenv(env.LANAddresses, "192.0.2.9")
+	var out strings.Builder
+	if err := linkCommand(nil, &out, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://app.massimo.metaworx.ch/add#v=1&n=" + node + "&a=https://heating.example.invalid/&a=https://192.0.2.9:8099/&name="; !strings.HasPrefix(out.String(), want) {
+		t.Errorf("the link %q, want it to begin %q", out.String(), want)
+	}
+}

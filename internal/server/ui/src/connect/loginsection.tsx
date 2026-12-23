@@ -54,16 +54,24 @@ function storesLogin(s: Server): boolean {
  * section's live signal (Live), so that a button follows it in place. Its click gives the element to run, which the logic
  * turns while it works.
  */
-function Act({ cls, label, aria, shown, run }: {
+function Act({ cls, label, aria, busy, shown, run }: {
   cls: string;
   label: string;
   aria?: string;
+  /** Whether the button starts busy, its action running as it is drawn. */
+  busy?: () => boolean;
   shown?: () => { off: boolean; title: string | undefined };
   run: (el: HTMLElement) => void;
 }) {
   const el = useRef<HTMLButtonElement>(null);
   const now = shown && shown();
   const off = now && now.off;
+  // drawn anew while a sign-out runs, it is busy as the button tapped is (AP AppPages v2.2, Block 32, D44-A): read as the
+  // button is made, the button kept from then on
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, as the button is made
+  useLayoutEffect(() => {
+    if (busy && busy()) setBusy(el.current, true);
+  }, []);
   useLayoutEffect(() => {
     if (off !== undefined) setOff(el.current, off);
   }, [off]);
@@ -158,7 +166,7 @@ function Content({ o, s, v, live }: { o: LoginOptions; s: Server; v: Lines; live
       {!!s.session && (
         <p class="server-fact server-session">
           {down ? t("connect.sessionDown", { name: s.session }) : t("connect.sessionLine", { name: s.session })}{" "}
-          <Act cls="server-sign-out" label={t("connect.signOut")} run={(el) => void signOut(s.id, el, o.msg())} />
+          <Act cls="server-sign-out" label={t("connect.signOut")} busy={() => conn.signingOut.has(s.id) || conn.signingOutAll} run={(el) => void signOut(s.id, el, o.msg())} />
         </p>
       )}
       {!!s.login && (

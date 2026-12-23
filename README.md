@@ -76,6 +76,8 @@ on a document under `docs/` that is not).
   installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
+- [docs/known-issues.md](docs/known-issues.md):
+  what a release is known to do wrong, and the line that fixes it
 
 ### The API
 
@@ -165,7 +167,10 @@ so what is left to trust is the first install.
 The F-Droid repository's first install is the adding of the repository:
 the fingerprint F-Droid's app shows for it must be the SHA-256
 of the certificate `app/android/signing/fdroid-cert.pem`,
-which the page `/fdroid/` of the site shows too.
+which the page `/fdroid/` of the site shows too;
+the rolling repository of the nightly app has a key and a certificate of its own,
+`app/android/signing/fdroid-rolling-cert.pem`, whose fingerprint that page shows
+where the site has the repository.
 Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
 [From source](https://github.com/metaworx/massimo#from-source).
@@ -548,6 +553,10 @@ In F-Droid's app add a repository and type `massimo.metaworx.ch`,
 then compare the fingerprint it shows with the one on the page
 <https://massimo.metaworx.ch/fdroid/>,
 which also has a link and a QR code that add the repository.
+A second repository, for testing, has the nightly app, `ch.metaworx.massimo.nightly`,
+beside this one: its address, `https://massimo.metaworx.ch/fdroid/rolling/repo`,
+is not reached by the host, so type it in full; its fingerprint, its link and its QR code
+are on the same page, in a part of their own.
 It holds the newest version of every minor line (0.17, 0.18 and so on)
 of the current major version, and the newest version of every other major version,
 so that a phone with an older Android still finds the last version it can run.
@@ -904,6 +913,12 @@ or better give its certificate files in `MASSIMO_PROXY_CERTS`,
 which a proxy reached by an address by number needs
 (`-proxy-certs`, the certificate alone, never the proxy's key;
 [docs/reverse-proxy.md](docs/reverse-proxy.md), "The app behind the proxy").
+The box also tells signed-in apps and pages where it is reached at home,
+so that they get there while the public address is not:
+its own addresses, or those of `MASSIMO_LAN_ADDRESSES`
+where the server cannot see them
+(in a container, or behind a proxy while it listens on the loopback),
+and the proxy's of `MASSIMO_PROXY_LAN_ADDRESS`.
 `-log <file>` (or `MASSIMO_LOG`) appends the log,
 including every device state change, to a file as well,
 one JSON object a line, made 0640;
@@ -1444,7 +1459,9 @@ It reads the store and the settings `serve` runs with
 a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
 or, where it is not set, gives its certificate files in `MASSIMO_PROXY_CERTS`,
-which name exactly one host.
+which name exactly one host,
+and `MASSIMO_LAN_ADDRESSES` names the box's addresses
+where the server cannot see them.
 System info in the web UI and the app's Server info show the same.
 
 ```bash

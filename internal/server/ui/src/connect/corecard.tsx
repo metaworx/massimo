@@ -38,7 +38,7 @@ function CoreCard({ st }: { st: CoreStatus | null }) {
   return (
     <>
       <header class="tile-head">
-        <h2 id="core-h">{t("connect.core")}</h2>
+        <h3 id="core-h">{t("connect.core")}</h3>
       </header>
       <div class="section-body">
         <p class="muted small">{t("connect.coreText")}</p>

@@ -10,6 +10,7 @@
  */
 
 import { hostOf } from "./addresses";
+import { failed } from "./failures";
 import { renderServers } from "./list";
 import { keysLeft, MAX_KEY_ID, sessionsLeft } from "./login";
 import { loadServers, probeServer } from "./probe";
@@ -34,7 +35,6 @@ export function askRemove(id: string, menu: ServerHeadHandle) {
   if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
   if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
   if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu.button()!, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
 }
 
@@ -45,8 +45,8 @@ export function askRemove(id: string, menu: ServerHeadHandle) {
 // keys and sessions still valid there, whether their revoke codes end them
 // the next time the app reaches the server (`pending`, contract version 6),
 // and a key listed at the server alone, to revoke under My profile. An
-// error is said in the toast, the list read again for what the app did
-// before it. The row's ⋯ hands the focus on as the row goes (serverhead.tsx).
+// error is said in a toast naming the server, the list read again for what
+// the app did before it. The row's ⋯ hands the focus on as the row goes (serverhead.tsx).
 async function removeServer(id: string) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -55,7 +55,7 @@ async function removeServer(id: string) {
   try {
     res = await conn.bridge!.remove(id, url!);
   } catch (e: any) {
-    say(t("connect.removeFailed", { error: e.message }), { kind: "error" });
+    failed(null, s, "remove", null, "connect.removeFailedOf", e.message); // no line: the ⋯'s toast names the server
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)

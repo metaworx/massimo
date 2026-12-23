@@ -36,7 +36,7 @@ class SessionsTest {
 
     // a phone whose every request carries a proof, as a bound login's does: the fake answers a session's check with clock_off
     private val signing = object : Proofs {
-        override fun header(base: String): String? = "t=1, d=0, w=0, s=x"
+        override fun header(server: String, base: String): String? = "t=1, d=0, w=0, s=x"
 
         override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
 

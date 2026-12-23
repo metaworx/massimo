@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """Checks an unsigned F-Droid index before sign.sh signs it (AP MobileApp
-v2.0, Block 23, "Made without the key, signed with nothing else").
+v2.0, Blocks 23 and 24, "Made without the key, signed with nothing else").
 
 The index was made by a job that runs fdroidserver and its Python packages,
 which should not run beside a key; this runs in the job that holds the key,
@@ -13,9 +13,11 @@ client could be made to do with it:
   - entry.json names index-v2.json, with the sum and the size it has, and
     no diffs, which would name files this does not look at;
   - the index lists the one package and exactly the APKs of the list given
-    (--apks: path, SHA-256, URL, whose sums sign.sh has taken from the
-    releases' signed SHA256SUMS), each file there with the sum the list and
-    the index name, signed by the one certificate given (--signer);
+    (--apks: path, SHA-256, and a third field that is not read here: the URL
+    of the release's asset in the numbered repository, the build in the
+    rolling one; sign.sh has held the sums to the releases' signed
+    SHA256SUMS), each file there with the sum the list and the index name,
+    signed by the one certificate given (--signer);
   - index-v1.json lists the same, and so does nothing else;
   - neither index names a mirror or another address than the repository's,
     and index-v1.json asks a client to install or uninstall nothing.
@@ -25,8 +27,9 @@ client could be made to do with it:
     them, which sign.sh makes), and only the fields an APK alone gives it
     (no source archive, no OBB file, no preferred signer but --signer);
   - the suggested version, F-Droid's CurrentVersionCode, is --suggested,
-    the versionCode of the newest stable release, or none while there is
-    none: the versions above it are marked Beta, in index-v2.json, and no
+    the versionCode of the newest stable release (the rolling repository's:
+    of the nightly build), or none while there is none: the versions above it
+    are marked Beta, in index-v2.json, and no
     other is, and index-v1.json names it as the suggested one (while none is
     suggested, it names the newest version and the index marks none);
   - the timestamps of entry.json and of both indexes lie at most 7 days in
@@ -38,14 +41,18 @@ client could be made to do with it:
     it was made (it waits for the job that makes it for 3600 s at most), or up
     to a day after, where it is run again alone within the one day its
     artifact is kept; 7 days leaves room;
-  - no index file is a link.
+  - no index file is a link, and no JSON object of entry.json or an index holds a key twice
+    (a reader that takes the first would see another index than the one read here).
 
 What is not held: the texts, the icons and the other metadata of the app,
 which a bad first job can spoil but which install nothing.
 
 usage: check-index.py --repo <dir> --apks <apks.tsv> --versions <versions.tsv>
                       --suggested <versionCode or none> --signer <sha256 of the app certificate>
-                      --address <repository URL> [--package <name>]
+                      --address <repository URL> [--kind numbered|rolling] [--package <name>]
+
+The package is the kind's (numbered: ch.metaworx.massimo, rolling:
+ch.metaworx.massimo.nightly), and --package names another.
 
 Exit 0 where it holds, 1 and each finding on standard error where it does not,
 2 for a wrong call.
@@ -58,6 +65,9 @@ import os
 import re
 import sys
 import time
+
+# The one package of each kind of repository (lib.sh's profile).
+PACKAGES = {"numbered": "ch.metaworx.massimo", "rolling": "ch.metaworx.massimo.nightly"}
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
 SUM_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -110,13 +120,24 @@ def sha256(path):
     return h.hexdigest()
 
 
+def no_duplicate_keys(pairs):
+    """An object that holds a key twice, at any depth: json takes the last,
+    where another reader of the same file (F-Droid's client) may take the first."""
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError("an object holds the key %r twice" % key)
+        seen[key] = value
+    return seen
+
+
 def load(path, errors):
     if os.path.islink(path):
         errors.append("%s is a link" % os.path.basename(path))
         return None
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+            data = json.load(f, object_pairs_hook=no_duplicate_keys)
     except (OSError, ValueError) as e:
         errors.append("%s: %s" % (os.path.basename(path), e))
         return None
@@ -327,8 +348,10 @@ def main():
     p.add_argument("--suggested", required=True)
     p.add_argument("--signer", required=True)
     p.add_argument("--address", required=True)
-    p.add_argument("--package", default="ch.metaworx.massimo")
+    p.add_argument("--kind", choices=sorted(PACKAGES), default="numbered")
+    p.add_argument("--package")
     a = p.parse_args()
+    package = a.package or PACKAGES[a.kind]
     if not SUM_RE.match(a.signer):
         print("check-index: --signer is no SHA-256", file=sys.stderr)
         return 2
@@ -336,7 +359,7 @@ def main():
         print("check-index: --suggested is no versionCode and not none", file=sys.stderr)
         return 2
     suggested = None if a.suggested == "none" else int(a.suggested)
-    errors = check(a.repo, a.apks, a.versions, suggested, a.signer, a.address, a.package, int(time.time() * 1000))
+    errors = check(a.repo, a.apks, a.versions, suggested, a.signer, a.address, package, int(time.time() * 1000))
     for e in errors:
         print("check-index: " + e, file=sys.stderr)
     return 1 if errors else 0

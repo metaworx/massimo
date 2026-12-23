@@ -56,6 +56,12 @@ export function shownName(s: Server): string {
   return s.name || hostOf(s.lan || s.remote);
 }
 
+// savedAt names the addresses a saved server is kept at, the public one
+// first, as "known, not changed" says them (AP ServerTrust, Block 16, D67-A).
+export function savedAt(s: Server): string {
+  return [s.remote, s.lan].filter(Boolean).join(", ");
+}
+
 // byName are the servers in the order the list shows them (AP MobileApp,
 // D95-A): by the name shown, in the collation of the page's language, case
 // and accents ignored and numbers by their value, "server 9" before
@@ -102,7 +108,9 @@ function rowActions(id: string, menu: () => ServerHeadHandle): ServerHeadActions
 // (D36-A, AP ServerTrust D26-A), so that a login opens the card with no
 // prompt (no icon) and a trade opens the page at once with the session held. A login kept before binding at a
 // server that can bind (D155-C) also opens the card with no prompt; the
-// page cannot tell, and shows the fingerprint.
+// page cannot tell, and shows the fingerprint. Sign out is drawn off while a
+// sign-out of the server runs, and while Sign out of all does (AP AppPages
+// v2.2, Block 32, D44-A).
 export function rowMenuState(s: Server): Omit<ServerHeadState, "name" | "where" | "badges"> {
   const user = s.session || s.login || "";
   const p = conn.probes[s.id] || {};
@@ -112,7 +120,7 @@ export function rowMenuState(s: Server): Omit<ServerHeadState, "name" | "where" 
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
   // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
   // for a server with no session held, and for one whose session has not been checked since the app started
-  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
+  return { as: !!user, user, how, signOut: !!s.session && !conn.signingOut.has(s.id) && !conn.signingOutAll, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -189,4 +197,4 @@ export function renderServers() {
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
-Object.assign(window, { rowBadge, stateBadge, shownName, byName, rowMenuState, shownDown, renderMenu, renderServers });
+Object.assign(window, { rowBadge, stateBadge, shownName, savedAt, byName, rowMenuState, shownDown, renderMenu, renderServers });

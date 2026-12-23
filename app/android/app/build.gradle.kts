@@ -54,6 +54,9 @@ android {
         // The JVM tests read the merged manifest (ManifestTest), whose path
         // this hands them in com/android/tools/test_config.properties.
         unitTests.isIncludeAndroidResources = true
+        // The app sends its proxy's password on a CONNECT (Dialer), which
+        // Android does and the JDK of the JVM tests refuses unless told.
+        unitTests.all { it.systemProperty("jdk.http.auth.tunneling.disabledSchemes", "") }
     }
 
     // foss is the F-Droid build, play the Google Play build; they differ

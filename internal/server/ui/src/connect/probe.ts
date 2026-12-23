@@ -14,6 +14,7 @@ import { hasCA, plainHTTP } from "./addresses";
 import { renderServers } from "./list";
 import { hasPending } from "./login";
 import { maybeMoveLan } from "./move";
+import { askRemote } from "./remote";
 import { can, conn, say, serverById, takeBack } from "./state";
 import type { Probe, ProbeCert, ProbeResult, Server } from "./types";
 
@@ -78,8 +79,10 @@ export function versionNote(p: Probe | undefined) {
 // url is what a tap opens, and send, where the calls go that take what
 // the app holds there, the same address; reveal is the password_reveal of
 // that address's own answer (AP AppPages v1.4, Block 18), which the password
-// dialog's eye follows (askPassword): never stored, only this probe's.
-export function probeState(s: Server, probed: ProbeResult[]): Probe {
+// dialog's eye follows (askPassword): never stored, only this probe's. asked
+// are the addresses the page had probed: a result at another is one of the
+// box's in the home network that the app learned of (AP ServerTrust, D45-A).
+export function probeState(s: Server, probed: ProbeResult[], asked: string[]): Probe {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
   // moved_to: the address a redirect led to, which answered and is opened
@@ -87,7 +90,7 @@ export function probeState(s: Server, probed: ProbeResult[]): Probe {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
+    return { state: r.url === s.lan || !asked.includes(r.url!) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || ""), reveal: r.password_reveal === true,
       // app_contract.min and the features of the answer (AP AppPages v1.4, Block 22): they only show a message, versionNote
       appMin: Number.isInteger(r.app_min) && r.app_min! > 0 ? r.app_min : 0, features: r.features && typeof r.features === "object" ? r.features : {} };
   }
@@ -129,7 +132,7 @@ export async function probeServer(s: Server | null | undefined) {
     if (conn.probeSeq[s.id] !== seq) return;
   }
   // the record as it is now: the probe may have pinned the CA
-  const p = probeState(serverById(s.id) || s, results);
+  const p = probeState(serverById(s.id) || s, results, urls);
   conn.probes = { ...conn.probes, [s.id]: p };
   const answers = p.state === "lan" || p.state === "remote";
   if (answers) takeBack(s.id);
@@ -169,6 +172,7 @@ async function checkSession(id: string, url: string | undefined, seq: number) {
     await loadServers();
     if (conn.probeSeq[id] !== seq) return;
     renderServers();
+    askRemote(id, url!);
     return;
   }
   if ((s.session || null) === user) return;

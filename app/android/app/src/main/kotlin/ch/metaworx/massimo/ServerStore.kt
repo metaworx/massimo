@@ -131,8 +131,13 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * [followed] are the origins a redirect led to that the user trusted, each
  * with the certificate's fingerprint trusted there,
  * [certAt] those where a signed answer named a certificate, [newKey] a new CA
- * key followed and not yet told, and [moved], kept while the process runs
- * alone, the addresses a redirect of the server's led to (D25-C).
+ * key followed and not yet told, [moved], kept while the process runs
+ * alone, the addresses a redirect of the server's led to (D25-C), [home]
+ * the addresses of the box in the home network that the server told the app
+ * of (AP ServerTrust, D45-A), and [homeProxy] the reverse proxy's there that
+ * it told of (D53-A), both kept in the file alone, and [declined] the
+ * public addresses the user answered No to when asked to use one when away
+ * from home (D57-B, [PublicOffer]), kept in the file alone as well.
  */
 data class Server(
     val id: String,
@@ -155,6 +160,9 @@ data class Server(
     val newKey: Boolean = false,
     val moved: Set<String> = emptySet(),
     val learnedCa: String = "",
+    val home: List<String> = emptyList(),
+    val homeProxy: List<String> = emptyList(),
+    val declined: Set<String> = emptySet(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -222,6 +230,9 @@ data class Server(
         if (learnedCa.isNotEmpty()) put("learned_ca", learnedCa)
         if (followed.isNotEmpty()) put("followed", JSONObject(followed as Map<*, *>))
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
+        if (home.isNotEmpty()) put("home", JSONArray(home))
+        if (homeProxy.isNotEmpty()) put("home_proxy", JSONArray(homeProxy))
+        if (declined.isNotEmpty()) put("declined_remote", JSONArray(declined.toList()))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
@@ -232,8 +243,11 @@ data class Server(
     /** codes are the revoke codes that wait to be posted at the server: its keys' and sessions' left, not taken (D112-A). */
     fun codes(): List<String> = (unrevoked.filter { !it.taken }.map { it.code } + unended.filter { !it.taken }.map { it.code }).filter(RevokeCode::valid).distinct()
 
-    /** has reports whether [url] is one of the server's addresses: its two, or one a redirect of theirs led to. */
-    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote || url in moved)
+    /**
+     * has reports whether [url] is one of the server's addresses: its two, one a redirect of theirs led to, or one of the
+     * box in the home network that the server told the app of.
+     */
+    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote || url in moved || url in home)
 
     /**
      * opening is the server's address that [url] is at, where `open` may
@@ -297,7 +311,14 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     @Synchronized
     fun atStart(): Server? = servers.firstOrNull { it.start }?.let(::withMoves)
 
-    private fun withMoves(s: Server): Server = moves[s.id]?.let { s.copy(moved = it) } ?: s
+    // withMoves is [s] as the app uses it: with the addresses redirects led to, and without an address told as at home
+    // whose origin another server has, saved or led to, so that no server's word takes what the app sends to another.
+    private fun withMoves(s: Server): Server {
+        val moved = moves[s.id]?.let { s.copy(moved = it) } ?: s
+        if (moved.home.isEmpty()) return moved
+        val others = servers.filter { it.id != s.id }.flatMap { listOf(it.lan, it.remote) + moves[it.id].orEmpty() }.mapNotNullTo(mutableSetOf(), Origins::of)
+        return moved.copy(home = moved.home.filter { Origins.of(it) !in others })
+    }
 
     /**
      * secureOf is the `https://` address of the server that has the address [url] ([Server.has]), null where it has none,
@@ -364,6 +385,11 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             newKey = sameNode && old?.newKey == true,
             // a key nobody confirmed stays unconfirmed through an edit, and goes with the node it was learned of
             learnedCa = if (old != null && old.node == node) old.learnedCa else "",
+            // what the server told of the box's addresses is its node's
+            home = if (old != null && old.node == node) old.home else emptyList(),
+            homeProxy = if (old != null && old.node == node) old.homeProxy else emptyList(),
+            // an address declined is the node's too
+            declined = if (old != null && old.node == node) old.declined else emptySet(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -433,6 +459,59 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         change(id) { if (it.ca.isEmpty()) it.copy(ca = ca, learnedCa = "") else it }
     }
 
+    /**
+     * confirm pins the CA key [ca] of the server [id], as one the user
+     * confirmed: the key whose fingerprint a link named, which the app proved
+     * itself at an address of the link before the server was saved. Only a
+     * record of that [node] with nothing pinned (no CA, no certificate, no
+     * redirect target) takes it; false where it is not kept.
+     */
+    @Synchronized
+    fun confirm(id: String, node: String, ca: String): Boolean {
+        val s = get(id) ?: return false
+        if (node.isEmpty() || s.node != node || s.ca.isNotEmpty() || s.fp.isNotEmpty() || s.followed.isNotEmpty()) return false
+        change(id) { it.copy(ca = ca, learnedCa = "", trustedAt = now()) }
+        return true
+    }
+
+    /**
+     * pinLinked is [saved], a server just added from a link whose `ca` has the
+     * fingerprint [linkCa], as it is after [confirm] took the key [proven]
+     * kept for that node and fingerprint (`linkKey`, [Proven.linked]); as it
+     * was where the app proved no key, or the record is not one to take it.
+     */
+    @Synchronized
+    fun pinLinked(saved: Server, linkCa: String, proven: Proven): Server {
+        val key = proven.linkedKey(saved.node, linkCa) ?: return saved
+        return if (confirm(saved.id, saved.node, key)) get(saved.id) ?: saved else saved
+    }
+
+    /**
+     * saveLinked saves a new server added by a link whose `ca` has the
+     * fingerprint [linkCa], and pins the key [proven] kept for its node and
+     * that fingerprint, as one step of the store: the check, the save and the
+     * pin cannot be separated by another save. [input] must name no `id`,
+     * must have a node that no record has (a node is one record's, D39-D),
+     * and the app must have proved the key (`linkKey`); anything else throws
+     * [BridgeException] `err_bad_call` and saves nothing, as does a record
+     * that cannot take the key, which is then not left behind.
+     */
+    @Synchronized
+    fun saveLinked(input: JSONObject, linkCa: String, proven: Proven): Server {
+        val node = str(input, "node").trim().take(MAX_TEXT)
+        if (str(input, "id").isNotEmpty() || node.isEmpty() || servers.any { it.node == node } || proven.linkedKey(node, linkCa) == null) {
+            throw BridgeException(R.string.err_bad_call)
+        }
+        val saved = save(input)
+        val pinned = pinLinked(saved, linkCa, proven)
+        if (pinned.ca.isEmpty()) {
+            remove(saved.id)
+            throw BridgeException(R.string.err_bad_call)
+        }
+        proven.unlink(node, linkCa)
+        return pinned
+    }
+
     @Synchronized
     override fun learned(id: String, node: String, base: String, ca: String): Boolean {
         // compared and set in one step: the record may have been changed while the address was asked
@@ -453,6 +532,49 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     @Synchronized
     fun toldNewKey(id: String) {
         change(id) { it.copy(newKey = false) }
+    }
+
+    /**
+     * home keeps the addresses in the home network that the server told of
+     * over a session held there: the [box]'s, those the app may load, and the
+     * reverse [proxy]'s, which the app only dials, so without a path; both
+     * `https://` addresses in the server's form, six of each at most.
+     * Nothing is kept of a server whose node is no longer [node].
+     */
+    @Synchronized
+    fun home(id: String, node: String, box: List<String>, proxy: List<String> = emptyList()) {
+        fun valid(told: List<String>) = told.mapNotNull { u -> runCatching { address(u) }.getOrNull()?.takeIf { it.startsWith("https://") } }
+            .distinct().take(MAX_HOME)
+        val dialled = valid(proxy).filter { runCatching { URI(it).rawPath.orEmpty() in setOf("", "/") }.getOrDefault(false) }
+        change(id) { if (it.node == node) it.copy(home = valid(box), homeProxy = dialled) else it }
+    }
+
+    /**
+     * decline notes that the user answered No to the public [address] offered for the server [id] ([PublicOffer], D57-B),
+     * of whose origin none is offered again: another path of the same host is the same answer. A No to an origin noted
+     * already makes it the newest; at most [MAX_HOME] are kept, the newest, and none of a server not kept.
+     */
+    @Synchronized
+    fun decline(id: String, address: String) {
+        val a = runCatching { address(address) }.getOrNull()?.takeIf { it.startsWith("https://") } ?: return
+        val origin = Origins.of(a) ?: return
+        change(id) { s -> s.copy(declined = (s.declined.filter { Origins.of(it) != origin } + a).takeLast(MAX_HOME).toSet()) }
+    }
+
+    /**
+     * setRemote saves [address] as the public address of the server [id] where it is still kept, has no `remote` address
+     * and is of the [node] given, and reports whether it wrote; otherwise it changes nothing. The address passes [address]'s
+     * check, which refuses with a [BridgeException]; a way taken to the server's old addresses is the caller's to drop.
+     */
+    @Synchronized
+    fun setRemote(id: String, node: String, address: String): Boolean {
+        val s = servers.firstOrNull { it.id == id } ?: return false
+        if (s.remote.isNotEmpty() || s.node != node) return false
+        val remote = address(address)
+        if (remote.isEmpty()) return false
+        moves.remove(id)
+        change(id) { it.copy(remote = remote) }
+        return true
     }
 
     @Synchronized
@@ -772,6 +894,9 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     ca = CaTrust.canonical(str(o, "ca")) ?: "",
                     followed = pairs(o.optJSONObject("followed")),
                     certAt = strings(o.optJSONArray("cert_at")),
+                    home = strings(o.optJSONArray("home")).toList(),
+                    homeProxy = strings(o.optJSONArray("home_proxy")).toList(),
+                    declined = strings(o.optJSONArray("declined_remote")),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )
@@ -794,7 +919,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     }
 
     companion object {
-        private const val MAX_TEXT = 200
+        const val MAX_TEXT = 200
+        private const val MAX_HOME = 6
 
         /** CA_KEPT is the code of a refusal to change what the app trusts of a server with a CA (docs/app.md, `trust`; D39-D). */
         const val CA_KEPT = "ca_kept"

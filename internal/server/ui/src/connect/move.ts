@@ -7,12 +7,13 @@
  * A server's LAN address on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's section "the
  * servers"): where discovery found a saved server at another address, whether the address may become its LAN address
  * (moveableLan, which AP ServerTrust's rules for a plain announcement and a CA are part of), the move itself and the move
- * sheet that asks for it.
+ * sheet that asks for it, which the question of a public address shares (askSheet, remote.ts).
  */
 
 import { hasCA, hostOf, isPrivateHost, plainHTTP } from "./addresses";
 import { keepServer, probeServer } from "./probe";
-import { sheetAsked, showMove } from "./sheets";
+import { inSheets, sheets } from "./queue";
+import { type MoveAnswer, type MoveView, showMove } from "./sheets";
 import { conn, serverById } from "./state";
 import type { ProbeResult, Server } from "./types";
 
@@ -82,19 +83,20 @@ function saveMove(s: Server, url: string) {
 // askMove asks whether a server takes the LAN address discovery found it
 // at, which no pinned certificate proves its own, only the node it
 // answered with (the move sheet). One sheet at a time, and none
-// while another sheet shows: such a move is dropped, and asked at the
-// server's next probe (probeServer), as a network event, ↻ or a search
+// while another sheet is asked or shows, or waits (the sheets' queue): such
+// a move is dropped, and never queues (AP AppPages v2.2, Block 33), asked at
+// the server's next probe (probeServer), as a network event, ↻ or a search
 // brings it. Not now, Escape and Back change nothing, and the same
 // address is not asked again for the server until the page loads again;
 // Use it saves it, where the server, its LAN address, pin and node are
 // still as they were.
 async function askMove(s: Server, url: string) {
   const key = s.id + " " + url;
-  if (conn.moveAsking || conn.moveNo.has(key) || sheetAsked() || document.querySelector("dialog[open]")) return;
+  if (conn.moveAsking || conn.moveNo.has(key) || sheets.active || sheets.waiting.length || document.querySelector("dialog[open]")) return;
   conn.moveAsking = true;
   let yes: boolean;
   try {
-    yes = await moveSheet(s, url);
+    yes = await inSheets("move-dialog", () => moveSheet(s, url));
   } finally {
     conn.moveAsking = false;
   }
@@ -110,11 +112,17 @@ async function askMove(s: Server, url: string) {
 // moveSheet shows the move sheet for s and the address found, and
 // resolves true at Use it. While it shows, Back closes it as Not now
 // does (syncBack, closeTop).
-function moveSheet(s: Server, url: string): Promise<boolean> {
-  return showMove({
-    title: t("connect.moveTitle", { name: s.name }),
-    text: s.lan ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) }) : t("connect.moveTextNone", { found: hostOf(url) }),
-  });
+async function moveSheet(s: Server, url: string): Promise<boolean> {
+  const text = s.lan ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) }) : t("connect.moveTextNone", { found: hostOf(url) });
+  return (await askSheet({ title: t("connect.moveTitle", { name: s.name }), text, yes: t("connect.moveYes"), no: t("connect.moveNo") })) === "yes";
+}
+
+// askSheet shows the move sheet, a title, a text and two buttons, and
+// resolves "yes" or "no" for the button pressed, "" for Escape or Back, which
+// close it as the No button does without an answer; the buttons' words are the
+// move sheet's again once it closed.
+export function askSheet(what: MoveView): Promise<MoveAnswer> {
+  return showMove(what);
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.

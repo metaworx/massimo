@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/qrcode"
 	"go.metaworx.ch/massimo/internal/store"
@@ -105,5 +107,36 @@ func TestAppLinkNone(t *testing.T) {
 				t.Errorf("%d %+v", code, v)
 			}
 		})
+	}
+}
+
+// GET /api/v1/app-link names the box's addresses in the home network, those
+// MASSIMO_LAN_ADDRESSES gives in place of the server's own, and the
+// reverse proxy's apart, which the link does not hold.
+func TestAppLinkHome(t *testing.T) {
+	t.Parallel()
+	lan, err := applink.ParseHosts("192.0.2.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := applink.ParseHosts("proxy.example.invalid,192.0.2.3:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := startServer(t, stored(), withCubes(), withOptions(Options{Token: "secret", PublicURL: "https://heating.example.invalid",
+		LAN: lan, ProxyLAN: proxy}))
+	r.s.SetAPIAddr(&net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8099})
+	var v appLinkView
+	if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 {
+		t.Fatalf("%d", code)
+	}
+	if want := []string{"https://192.0.2.9:8099/"}; !slices.Equal(v.LAN, want) {
+		t.Errorf("lan %q, want %q", v.LAN, want)
+	}
+	if want := []string{"https://proxy.example.invalid/", "https://192.0.2.3:8443/"}; !slices.Equal(v.ProxyLAN, want) {
+		t.Errorf("proxy_lan %q, want %q", v.ProxyLAN, want)
+	}
+	if want := []string{"https://heating.example.invalid/", "https://192.0.2.9:8099/"}; !slices.Equal(v.Addresses, want) {
+		t.Errorf("addresses %q, want %q", v.Addresses, want)
 	}
 }

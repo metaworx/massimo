@@ -71,6 +71,8 @@ export interface Server {
   opening?: string;
   /** What the session held may do, as its last check found; absent for none. */
   capabilities?: string[];
+  /** A link's CA key to pin with the save of a new server, which linkKey found a match for (contract version 12; save only). */
+  link_ca?: string;
   /** The offset in seconds while the server's last check found the phone's time off. */
   clock_off?: number;
 }
@@ -280,6 +282,29 @@ export interface Bridge {
   followLink?(url: string): Promise<Link>;
   takeLink?(): Promise<Link>;
   appLink?(id: string, url: string): Promise<AppLinkAnswer | null>;
+  /** Compares a link's CA key with the one the signed answer at url proves; null for an address the app does not ask (AP AppPages v2.2, Block 34). */
+  linkKey?(url: string, node: string, ca: string): Promise<{ match: boolean } | null>;
+  /** The public address a server's link lists, to offer it (AP ServerTrust v1.4, Block 13, D57-B). */
+  remoteOffer?(id: string, url: string): Promise<RemoteOffer | null>;
+  /** Saves the address offered as the server's remote with yes, or notes it declined. */
+  remoteAnswer?(id: string, address: string, yes: boolean, url: string): Promise<Server | null>;
+}
+
+/** A public address the app offers for a server (remoteOffer): the address, its host, and the host in its own letters where it has others. */
+export interface RemoteOffer {
+  address?: string;
+  host?: string;
+  unicode?: string;
+}
+
+/** What one of the three sheets is: the id of its dialog (queue.ts). */
+export type SheetId = "fp-dialog" | "move-dialog" | "link-dialog";
+
+/** A failure the settings wrote on a line, for failureGone to take back (failures.ts): the server, the action and what takes the text back. */
+export interface LineFailure {
+  id: string;
+  action: string;
+  takeBack: () => void;
 }
 
 /** What the fingerprint sheet is asked (askTrust): the address, the old and the new fingerprint, whether the new one is a CA key's, and a redirect's. */
@@ -335,6 +360,10 @@ export interface Conn {
   moveAsking: boolean;
   /** "<id> <url>": a move answered Not now, not asked again until the page loads again. */
   moveNo: Set<string>;
+  /** The ids of the servers whose link was read for a public address this page load (askRemote). */
+  remoteTried: Set<string>;
+  /** The question of a public address shows or waits (askRemote). */
+  remoteAsking: boolean;
   /** By node: the name discovery heard for it, "" for none. */
   heard: Record<string, string>;
   /** The servers discovery found that are not in the list. */
@@ -373,6 +402,12 @@ export interface Conn {
   listed: boolean;
   /** Counts the moments an open settings panel is drawn at (fillFacts): the panel's parts follow it (connect/drawn.ts). */
   drawn: number;
+  /** By server id: the running sign-out (signOut). */
+  signingOut: Map<string, Promise<void>>;
+  /** Sign out of all runs, and waits for those running (signedOutAll). */
+  signingOutAll: boolean;
+  /** By a settings line: the failure failed wrote there (failures.ts). */
+  lineFailures: Map<HTMLElement, LineFailure>;
 }
 
 declare global {

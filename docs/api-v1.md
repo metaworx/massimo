@@ -312,7 +312,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -1231,7 +1231,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_proof_unvouched` | 403 | – | no signed answer for the way the request came: plain HTTP with no header of a trusted proxy, or a server without a store ("The signed answer") |
 | `server_proof_origin_foreign` | 403 | – | through a trusted proxy without certificate files, and the `origin` asked is none of the server's own host names; an address by number never is |
 | `server_proof_no_proxy_certificate` | 503 | – | through a trusted proxy, and there is no certificate to name: no file of `MASSIMO_PROXY_CERTS` gives a server certificate, and none did within the last seven days |
-| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
+| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired (a session that a handover took over is `session_moved`); and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
 | `user_account_disabled` | 403 | `user` | the token's or the sign-in's user is disabled |
@@ -1252,6 +1252,10 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_wrong` | 401 | – | a wrong name or password |
 | `login_not_started` | 401 | – | no sign-in by OPAQUE was started under `login`, or it took too long |
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
+| `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
+| `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
+| `handover_not_home` | 403 | – | a handover token is exchanged from the home network only, at one of the box's home addresses, straight to the box, with no proxy between ("A session taken to the home address") |
+| `session_moved` | 401 | – | the token is the session's that an exchange of its handover token ended, taking it over at the home address; it is `token_wrong` in every other respect, same status, nothing counted against the address, and only a request that presents that token is told ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -1465,6 +1469,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no usable host name or IP address: malformed, the loopback, the unspecified address, an IPv6 link-local address or `localhost` ("GET /api/v1/app-link") |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -2160,6 +2165,141 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+
+A browser signed in at an address it loses at home, such as a public one,
+takes its session to the box's home address
+(the web page's "Open at home address").
+The browser keeps each address's storage apart,
+so the page at home has no session of its own:
+the page asks for a handover token while it is connected,
+puts it into the link's fragment at the click,
+and the page at home exchanges it.
+
+`POST /api/v1/me/handover`, without a body,
+answers `{"token": "…", "expires_at": "…"}`:
+a handover token for the session that calls,
+in the place of any it holds, good once and for four hours.
+Only a session of a sign-in gets one:
+an API key, a session made from a key, an integration's call,
+on a user's behalf or not, and a session handed over are `403`
+`handover_refused`.
+The store keeps the token's hash alone, on the session's row.
+Every change of the user's password empties it:
+one's own, another's, a reset, a new key, a restore and the command line;
+a sign-in's upgrade of a stored password record changes no password
+and leaves it.
+The call is not audited.
+
+`POST /api/v1/login/handover` with `{"token": "…"}`, without a bearer,
+ends the session that holds the token
+and answers a new session of its user, as `POST /api/v1/login` does,
+in one transaction: of two exchanges at once one succeeds.
+The old session ends as a sign-out ends it,
+its push subscriptions with it, so that the browser subscribes anew.
+The new one is an ordinary session,
+with the old one's second-factor mark and no password or code entered on it,
+so that its first change that gives access answers `403` `password_needed`
+(or asks for the factor's code, as for any session),
+and a label that names the old one.
+It gets no handover token of its own.
+
+The exchange is taken at home alone; anything else is `403`
+`handover_not_home`, which uses the token up not and counts nothing:
+
+- the request comes over TLS, its connection from a private or link-local
+  address, or a global IPv6 one inside a prefix of 64 bits or more of one of
+  the box's own interfaces that is up and no tunnel (the browsers of an IPv6
+  home network have such addresses; a public IPv4 prefix, an IPv6 prefix
+  shorter than 64 bits or of 127 bits or more, a tunnel and any address
+  of 6to4 (`2002::/16`) or Teredo (`2001::/32`) do not count),
+  that is neither the loopback, one of the box's own interface
+  addresses nor one of `MASSIMO_TRUSTED_PROXIES`
+  (where the box cannot read its own addresses, it takes no exchange);
+- the name in TLS's SNI, where the client sends one, is the `Host`'s,
+  as a browser's is; it sends none for an IP address;
+- it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
+  `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
+- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`;
+- its TLS handshake offered an ALPN protocol, which the box negotiated
+  (`h2` or `http/1.1`); a handshake with none is refused,
+  and the box logs `api: handover refused, no ALPN in the TLS handshake`
+  with the peer's address.
+
+The rule's width, for global IPv6 addresses: every address of a network of
+64 to 126 bits of an interface that is up and no tunnel counts, so a box with
+a public IPv6 prefix of that length on such an interface (a hosting
+provider's network, say) takes the other hosts of that prefix for home.
+One IPv6 subnet is what works: a browser with a global IPv6 address in
+another subnet than the box's interface, as in a routed IPv6 home, is refused,
+which fails closed (the user signs in once more).
+A unique local IPv6 address (`fc00::/7`) counts as private, as a private IPv4
+address does, from any subnet, and so do two private IPv4 subnets.
+No setting widens the rule.
+
+A forwarder that passes the TCP connection through unread adds no header:
+one that routes by a public name is refused by the SNI,
+another, from an address of the home network not named as a trusted proxy,
+is not told apart from a browser at home,
+and nor is a container's port publishing that rewrites the source address;
+so is a proxy that ends TLS and sends no `X-Forwarded-For`,
+unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
+The ALPN test is a net for such a proxy, no proof:
+it catches one whose TLS greeting offers no ALPN, and a browser that offers
+none; it does not catch a proxy that offers ALPN, or a TCP forwarder, which
+pass.
+Which proxies send no ALPN is from memory and not run here:
+nginx at its default is thought to send none, and the project's browser
+checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
+a Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+The box logs a refusal for no ALPN at warn once in five minutes for an
+address, and at debug otherwise.
+"Refused" proves no proxy, and "not refused" no browser.
+Browsers are expected to offer `h2` and `http/1.1`;
+that is not yet verified in Chrome, Firefox and Safari.
+The discard route has the same test.
+At the exchange every token the box does not know is `401` `handover_gone`
+and counts toward the address's lockout, as a wrong bearer does:
+a wrong one, one replaced by a newer one,
+one emptied by a password change and one discarded.
+One the box knows that ended (past its time, with its session,
+or by its exchange) is the same answer and does not count:
+a try again after a lost answer counts nothing,
+and a password change forgets an ended one too.
+`POST /api/v1/login/handover/discard` with `{"token": "…"}`,
+without a bearer, ends a token unexchanged,
+as the page at home does where its user does not take the session.
+It is taken at home alone, as the exchange is (`403` `handover_not_home`),
+ends the token and nothing else, and answers `204`
+for a token the box does not know too, counting nothing.
+It is not audited.
+
+The exchange's audit action is `session.handover`,
+whose detail names the two sessions, `from_token` and `to_token`,
+never the token.
+
+The session the exchange ended is marked in its row (`handed_over` 2), in the
+exchange's transaction.
+A later request that presents that session's own token, from the page that
+held it, is `401` `session_moved` in place of `token_wrong`:
+the same status, so that a client that reads the status alone ends its
+session as it did; the words say that the session was taken over at the home
+address (the exchange proves a client there, normally the user's own browser,
+and no more), that the user signs in again, and, if that was not them, changes
+the password in My profile with its box "End my other sessions and API keys"
+ticked, which ends the other sessions and API keys (`end_others` of
+`PUT /api/v1/users/{name}`, "Users");
+nothing is counted against the address, as for any token that ended.
+It does not say who moved the session or from where.
+The box logs the request at info (`api: a session taken over at the home address
+is used again`), with the address it came from and the session's id, never a token.
+Only a request that presents the moved token itself is told:
+a token nobody holds, one past its time and one logged out stay `token_wrong`,
+and a guess never hits a hash that was issued.
+The web page says it once, on the sign-in card, where it drops the token, and
+asks nothing more of it.
+
 ### The sign-in by OPAQUE: POST /api/v1/login/start, POST /api/v1/login/finish
 
 A user of `auth_version` 2 signs in without sending the password,
@@ -2664,6 +2804,37 @@ before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
+Every password stored, one's own or another's, a plain one or a record,
+also voids what was given or begun with the old one:
+the user's proofs of the password, and the sign-ins by OPAQUE started and not
+finished (`login/start` without its `login/finish`), whose `login/finish`
+answers `401` afterwards.
+
+**`end_others`** beside a user's **own** new `password` or `record`
+ends the user's other sessions and API keys once the password is stored,
+as the second factor's `end_others` does (below; AP ServerTrust v1.6, Block 18,
+D70-A).
+The calling token stays, a session or an API key,
+and so do the key a calling session was made from and the settings file's key.
+The answer is the user as above with `ended`, the ids of what ended
+(`[]` where nothing else was there),
+or with `end_failed` true in its place where the others could not be ended:
+the new password stands then,
+and the user signs in again
+and revokes them in the list of its sessions and keys.
+It is `400` on any other request, before anything of it is written:
+another user's password or record, one's own password removed,
+a request that sets none, and `POST /api/v1/users`.
+`false` and absent end nothing.
+It comes after the proofs the change asks for (`current_password` and `code`,
+the ask), so a refused change ends nothing.
+The box logs one line at info, `own password set, other sessions and keys
+ended`, with the user, the count and the address, and no token.
+The web page's My profile offers it as a box ticked by default
+(`docs/ui.md`);
+the password step of a sign-in with a one-time code
+(`POST /api/v1/login/second`) is no change from a session
+and takes no `end_others`.
 
 **Key only** is another regular user's password removed (`"password": ""`,
 no `record`; AP Dropdowns v1.6, Block 17, D56-D):
@@ -7572,7 +7743,13 @@ A room setpoint's warning, its re-send's included, is settled by a later
 `resend_confirmed` of the same room,
 and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/settle).
 The server's sign-ins, source `server`, only on the pages and streams of a
-user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
+user with `audit`: `login` (`user`, `remote`, and `second` where a second step
+was answered: how the factor passed, `code`, `recovery`, `setup` or `skip`),
+`login_pending` (`user`, `remote`, `step`: what a sign-in that waits for its
+second step asks, `code`, `setup_code`, `setup` or `password`; one line for the
+sign-in, written when the step is held, none for a proof of the password and
+none for the move from one step to the next; at `info`, no alert, and it counts
+nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
@@ -7758,7 +7935,9 @@ and `massimo link` prints on the box:
 {
   "link": "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&a=https://192.0.2.7:62910/&a=https://massimo-00000001.local:62910/&name=massimo",
   "qr": "data:image/png;base64,…",
-  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"]
+  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"],
+  "lan": ["https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"],
+  "proxy_lan": []
 }
 ```
 
@@ -7772,6 +7951,27 @@ certificate files give no address, `why` says it:
 `proxy_cert_several` for certificates that name several hosts,
 `proxy_cert_wildcard` for ones that name a wildcard alone;
 the field is absent otherwise.
+
+`lan` are the `https://` addresses the box itself is reached at
+in the home network, six at most:
+those `MASSIMO_LAN_ADDRESSES` names,
+at the port the server listens on where one names none;
+else, unless the server listens on a loopback address alone,
+the addresses and the announced name of "The link" below.
+`MASSIMO_PUBLIC_URL` is none of them.
+The app keeps them beside the server's saved addresses,
+and the web page offers the first `https://` one that is not its own
+while the server cannot be reached ("Open at home address"),
+with its session's handover token
+("A session taken to the home address").
+`proxy_lan` is the reverse proxy's address in the home network,
+as `MASSIMO_PROXY_LAN_ADDRESS` names it,
+at port 443 where it names none, else empty.
+The link does not hold it.
+The app dials it under the public address's name,
+where only the system's check for that name counts
+(docs/app.md, "The way at home").
+Both are empty without a store.
 
 #### The link
 
@@ -7789,6 +7989,14 @@ which a browser does not send to the page's host:
 An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
+The app takes `ca` as the confirmation of the server's key:
+where only an address of a publicly trusted certificate answers,
+it asks that address for the signed answer (an address that is plain, or
+written as a number, is not asked, and adds the server as before)
+and adds the server only if the CA key the answer carries has that hash,
+and then pins the key and saves all the addresses
+(docs/app.md, "The link that adds a server").
+
 The addresses are the server's own, never a request's `Host`:
 `MASSIMO_PUBLIC_URL`, over `https`,
 or, where it is not set and the proxy's certificate files
@@ -7797,14 +8005,29 @@ in the DNS names of their Subject Alternative Names, no wildcard among them,
 `https://` and that host as the host's root, on port 443,
 read each time the link is, so that a renewed certificate is followed;
 then, unless the server listens on a loopback address alone,
-the host names of its public certificate at the port it listens on,
+the host names of its public certificate at the port it listens on;
+then the addresses `MASSIMO_LAN_ADDRESSES` names,
+or without it, unless the server listens on a loopback address alone,
 the addresses it listens on
 (those of its interfaces where it listens on every address,
 without the loopback, the link-local ones
 and those of containers' and virtual machines' bridges,
-IPv6 only where there is no IPv4),
+IPv6 only where there is no IPv4);
 and the name it announces itself by, `massimo-<id>.local`,
 where it listens on every address.
+
+`MASSIMO_LAN_ADDRESSES` is for a box whose addresses the server
+does not see, in a container say:
+host names or IP addresses, each with a port or none,
+or `https://` URLs without a path, separated by commas.
+`MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
+The start refuses what is no usable address:
+the loopback, the unspecified address, an IPv6 link-local address and `localhost`,
+and a text that is no host name, IP address or `https://` URL of those forms.
+It checks no more: a value is not checked to lie in the home network,
+so that a public name or address, an IPv4 link-local address
+and a multicast or broadcast value are taken as they are;
+the app proves every address by the server's signed answer before it uses it.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,

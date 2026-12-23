@@ -359,6 +359,50 @@ ANIMATIONS_DONE = """async ([sel, ms, but]) => {
 }"""
 
 
+# HOLD_TRANSITIONS makes every CSS transition that starts under an element
+# wait at its start, paused as its `transitionrun` event is dispatched, in
+# the same task and before a frame of it is drawn: no transition moves
+# until a test sets where it stands (TRANSITIONS_AT).
+HOLD_TRANSITIONS = """(sel) => {
+  const el = document.querySelector(sel);
+  window.__held = [];
+  el.addEventListener('transitionrun', (e) => {
+    for (const a of e.target.getAnimations()) {
+      if (a.transitionProperty === e.propertyName && !window.__held.includes(a)) {
+        a.pause();
+        window.__held.push(a);
+      }
+    }
+  }, true);
+}"""
+
+# TRANSITIONS_AT sets every transition held to a fraction of its time (its
+# delay included in neither: the time of its effect, its easing applied by
+# the browser), and returns how many there are.
+TRANSITIONS_AT = """(fraction) => {
+  for (const a of window.__held) a.currentTime = fraction * a.effect.getComputedTiming().endTime;
+  return window.__held.length;
+}"""
+
+
+def hold_transitions(page, sel):
+    """Every CSS transition that starts under the element sel from now on is
+    held where it starts, paused as it is created (the page's own task,
+    `transitionrun`), so that it moves by no real time: a test sets how far it
+    has come with transitions_at, and reads a box that follows what moves.
+    For the frames the page draws by `requestAnimationFrame`, which the
+    paused clock (pause_clock) runs by page.clock.run_for."""
+    page.evaluate(HOLD_TRANSITIONS, sel)
+
+
+def transitions_at(page, fraction):
+    """The transitions held by hold_transitions put at a fraction (0 to 1) of
+    their time, and how many are held; the page's style and layout read after
+    it are the ones of that moment of the transition, whatever the host's
+    speed."""
+    return page.evaluate(TRANSITIONS_AT, fraction)
+
+
 def animations_done(page, sel, seconds=3, but=None):
     """Waits until the finite CSS transitions and animations of the element
     sel, of what is under it and of their pseudo-elements have ended, for
@@ -1402,6 +1446,48 @@ def safe_route(page, pattern, handler):
 
     page.route(pattern, routed)
     return routed
+
+
+class Refusal:
+    """A route on pattern that counts every request of method in `sent` and
+    answers the next `armed` ones with status and {"error": error} (a 401
+    unauthorized unless asked otherwise); the others go to the server, or are
+    answered by answer, a route's handler. match narrows the requests of the
+    method that count to those it accepts. The test sets `armed` again whenever
+    the next ones are to be refused: a save the server does not take, and the
+    one after it that it does. With watch the status is listed there as
+    expected (the browser writes a refused request to the console, which the
+    guard fails else)."""
+
+    def __init__(self, page, pattern, method, armed=1, answer=None, match=None, status=401, error="unauthorized", watch=None):
+        self.method = method
+        self.match = match
+        self.sent = []
+        self.armed = armed
+        self.answer = answer
+        self.status = status
+        self.error = error
+        if watch is not None:
+            watch.expected.append((pattern.lstrip("*"), status))
+        safe_route(page, pattern, self.handle)
+
+    def handle(self, route):
+        if route.request.method != self.method or (self.match and not self.match(route.request)):
+            route.continue_()
+            return
+        self.sent.append(route.request.url)
+        if self.armed > 0:
+            self.armed -= 1
+            route.fulfill(status=self.status, content_type="application/json", body=json.dumps({"error": self.error}))
+        elif self.answer:
+            self.answer(route)
+        else:
+            route.continue_()
+
+
+def message_line(page):
+    """The page's message line, "" while it is hidden."""
+    return page.evaluate("(() => { const m = document.getElementById('message'); return !m || m.classList.contains('hidden') ? '' : m.textContent; })()")
 
 
 def stub_for_life(page, pattern, answer="[]", status=200, handler=None):
@@ -2686,6 +2772,90 @@ def lacking_tooltip(page, where):
     return seen, wrong
 
 
+# The headings the page shows now, in the order of the page, each with the
+# level its element has, the kind of title it is by the model of the
+# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# and, for a caption, whether it stands inside a group (a box of groupBoxes),
+# and its look as the style gives it (font size, weight and the line above):
+# the product's name (h1, the header's), a page's title (h2: the page bar's,
+# Rooms' own, the log's and the app's Servers'), a card's (the head of a
+# section card, a tile's, the app's Add page), a group's (.group-title), a
+# caption (.caption), a title of a dialog, the box of the messages' help
+# and what a dialog's steps title, whose outline is its own, or the name of
+# a panel or of the scheme editor, which stay what they are; anything else
+# is "none". A heading that is not drawn (display, visibility, a closed
+# fold, a hidden ancestor) is left out, one that only a screen reader meets
+# is not. The outlines: the page's, and each open dialog's apart.
+HEADINGS = """(groupBoxes) => {
+  const H = 'h1, h2, h3, h4, h5, h6';
+  const PAGE = '.page-bar > *, .page-bar .page-title > *, #rooms-title, #logview > .tile-head > *, #servers > .tile-head > *';
+  const CARD = '.section-head > *, .tile-head > *, .tile-head button > *, #add .connect-sub, #cube-page-body > .cube-page-name';
+  const OWN = '.server-panel-title, #scheme-editor-title';
+  const kindOf = (h) => {
+    if (h.matches('.group-title')) return 'group';
+    if (h.matches('.caption')) return 'caption';
+    if (h.closest('dialog, [role="dialog"]')) return 'dialog';
+    if (h.matches('.brand-name')) return 'product';
+    if (h.matches(PAGE)) return 'page';
+    if (h.matches(CARD)) return 'card';
+    if (h.matches(OWN)) return 'own';
+    return 'none';
+  };
+  const out = [];
+  for (const h of document.querySelectorAll(H)) {
+    if (!h.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }) || h.closest('[hidden], .hidden')) continue;
+    const dlg = h.closest('dialog, [role="dialog"]');
+    const cs = getComputedStyle(h);
+    out.push({
+      tag: h.tagName.toLowerCase(), level: Number(h.tagName[1]), kind: kindOf(h), text: (h.querySelector('.group-title-text') || h).textContent.trim().slice(0, 40),
+      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
+      outline: dlg ? (dlg.id || dlg.className || 'dialog') : 'page',
+    });
+  }
+  return out;
+}"""
+
+# The level each kind of title has by the model of the headers.
+HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4}
+
+
+def heading_levels(page, where, group_boxes=(".repair-box",)):
+    """The headings the page shows now (HEADINGS) as (what it saw, what is
+    wrong with each), the one walk of the headers' levels (AP UiCleanup,
+    Block 8): the product's name is an h1, a page's title an h2, a card's
+    an h3, a group's an h4 and a caption an h4, or an h5 inside a group
+    (a box of group_boxes, where a GroupTitle heads it); a heading that is
+    none of these, a dialog's, a panel's and the scheme editor's aside,
+    has no level of the model; and, in each outline (the page's, a
+    dialog's), a level falls by any steps and rises by one at most, so
+    that none is skipped, the page's outline starting at its h1. where
+    names the page's state in each line of the second list; the first has
+    a dict for each heading seen: its kind, tag, level, text and look
+    (font size, weight and the width of the line above), for a test that
+    compares the looks of a kind."""
+    seen, wrong = [], []
+    last = {}
+    for h in page.evaluate(HEADINGS, list(group_boxes)):
+        said = f'{h["tag"]} "{h["text"]}"'
+        seen.append({"kind": h["kind"], "tag": h["tag"], "level": h["level"], "text": h["text"], "look": tuple(h["look"])})
+        want = HEADING_LEVEL.get(h["kind"])
+        if h["kind"] == "caption":
+            want = 5 if h["grouped"] else 4
+            if h["level"] != want:
+                wrong.append(f'{where}: a caption is an h{want} {"inside" if h["grouped"] else "outside"} a group, not an {h["tag"]}: {said}')
+        elif h["kind"] == "none":
+            wrong.append(f"{where}: a heading of no level of the model: {said} ({h['outline']})")
+        elif want is not None and h["level"] != want:
+            wrong.append(f'{where}: a {h["kind"]} title is an h{want}, not an {h["tag"]}: {said}')
+        before = last.get(h["outline"])
+        if before is None and h["outline"] == "page" and h["level"] != 1:
+            wrong.append(f"{where}: the page's first heading is an h1, not {said}")
+        elif before is not None and h["level"] > before + 1:
+            wrong.append(f"{where}: a level skipped in {h['outline']}: {said} after an h{before}")
+        last[h["outline"]] = h["level"]
+    return seen, wrong
+
+
 def tooltip(page):
     """The page's tooltip while it shows (TOOLTIP), None while it does
     not."""
@@ -2838,11 +3008,9 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     try:
         page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
-        line = page.evaluate("(() => { const m = document.getElementById('message'); "
-                             "return m && !m.classList.contains('hidden') ? m.textContent : ''; })()")
         raise AssertionError(f"the page's start: no {selector} {state} within {scaled(seconds):g} s; "
                              f"the API reads still open: {', '.join(api.pending()) or 'none'}; "
-                             f"the message line: {line or 'empty'}") from None
+                             f"the message line: {message_line(page) or 'empty'}") from None
 
 
 def wait_rooms(page, selector=".room", state="visible"):
@@ -3860,6 +4028,18 @@ def toast_look(page):
 def toast_card(page, text):
     """The look (toast_look) of the card whose text starts with text, None where there is none."""
     return next((c for c in toast_look(page)["cards"] if c["text"].startswith(text)), None)
+
+
+def toast_aside(page, text, aside=True):
+    """Waits until the column of messages has stepped aside for a question box (the class `aside` of #toasts; with aside False, until it has come
+    back), for 3 s (scaled), and checks that the message that starts with text is in the store all the while, and has a time: a question drops
+    nothing, the messages that have a time included (AP UiCleanup, D107-A). Reads the store, so the clock may run or be paused; a message that
+    has a time can go by it, so the caller holds it (held_timers "toast")."""
+    assert wait_until(page, f"document.getElementById('toasts').classList.contains('aside') === {json.dumps(aside)}", 3), \
+        f"the column {'steps aside for' if aside else 'comes back from'} the question box: {toast_look(page)}"
+    card = toast_card(page, text)
+    assert card is not None, f"the question dropped nothing, yet {text!r} is gone: {[c['text'] for c in toast_look(page)['cards']]}"
+    assert card["time"] > 0, f"{text!r} has a time, the kind of message a question once dropped: {card}"
 
 
 def motion(page, setting):

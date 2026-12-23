@@ -16,7 +16,7 @@ import { renderServers } from "./list";
 import { maybeMoveLan } from "./move";
 import { keepServer } from "./probe";
 import { conn, SEARCH_MS, serverById } from "./state";
-import type { FoundService, Server } from "./types";
+import type { FoundServer, FoundService, Server } from "./types";
 
 // search asks the app to look for servers on the LAN; they arrive as
 // found events while it runs.
@@ -69,12 +69,26 @@ export function onFound(svc: FoundService) {
     conn.heard = { ...conn.heard, [node]: name };
   }
   if (saved) {
+    // an entry left at this address, or for this node, is a server saved now
+    // (AP AppPages v2.2, Block 32, D43-A)
+    const left = (x: FoundServer) => x.node === node || x.url === url;
+    if (conn.found.some(left)) {
+      conn.found = conn.found.filter((x) => !left(x));
+      renderFound();
+    }
     takeHeardName(saved, name).then(maybeMoveLan);
     return;
   }
   const f = { name: name || hostOf(url), url, node };
-  const i = conn.found.findIndex((x) => (node && x.node === node) || x.url === url);
-  conn.found = i >= 0 ? conn.found.map((x, k) => (k === i ? f : x)) : [...conn.found, f];
+  // One entry an address and one a server (AP AppPages v2.2, Block 32,
+  // D43-A): what is heard replaces the entry with its node or its address
+  // where the list has one, and an entry left at that address by an older
+  // announcement goes.
+  const same = (x: FoundServer) => (node && x.node === node) || x.url === url;
+  const at = conn.found.findIndex(same);
+  const found = conn.found.filter((x) => !same(x));
+  found.splice(at < 0 ? found.length : at, 0, f);
+  conn.found = found;
   renderFound();
 }
 

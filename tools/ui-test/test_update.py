@@ -214,7 +214,7 @@ def test_last_updates(page):
     }""")
     assert texts == expect, "the lines: %r, not %r" % (texts, expect)
     assert "v0.0.3 (devel)" in texts[0] and "v0.0.2 (alpha)" in texts[1], "the channel in brackets: %r" % texts
-    assert page.locator("#update-history h4").is_visible(), "the heading"
+    assert page.locator("#update-history h4.group-title").is_visible(), "the heading"
 
     page.unroute("**/api/v1/update*")
     safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
@@ -254,11 +254,19 @@ def test_update_backup_line(page):
     page.locator("#update-check").click()
     line_is("update.backup.ready")
     assert not page.locator("#update-no-backup").is_visible(), "no Update without a backup while the backup works"
+    # a hint under the version, drawn as every state is (D128-A): its words in a result line's text, neither green nor red, no ×
+    shape = page.evaluate("""() => { const p = document.getElementById('update-backup');
+        return [p.tagName, [...p.classList].sort().join(' '), p.querySelectorAll(':scope > .result-text').length, p.querySelectorAll('.result-x').length]; }""")
+    assert shape == ["P", "muted small", 1, 0], f"the backup's line is a state line: {shape}"
 
     body["backup"] = {"state": "no_key"}
     page.locator("#update-check").click()
     line_is("update.backup.noKey")
     assert not page.locator("#update-no-backup").is_visible(), "none without a key either"
+
+    body.pop("backup")
+    page.locator("#update-check").click()
+    assert wait_until(page, "document.getElementById('update-backup').classList.contains('hidden')", 5), "no backup to say, no line"
 
     body["backup"] = {"state": "failed", "error": "no space left on device", "at": "2026-11-27T10:00:00Z"}
     body["history"] = [

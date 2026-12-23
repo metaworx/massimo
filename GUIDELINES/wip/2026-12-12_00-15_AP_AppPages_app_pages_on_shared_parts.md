@@ -1,4 +1,4 @@
-# AP AppPages v2.1: The app's page in TSX
+# AP AppPages v2.2: The app's page in TSX
 
 ## TL;DR
 
@@ -9,7 +9,9 @@ its design kept: the same functions and the bridge's calls in the same order
 Cases run before and after the move show that nothing changed.
 Then its state becomes signals and its drawing moves into parts,
 a section a block, as the server's page is drawn.
-What a user sees stays as it is, but for the two last blocks.
+What a user sees stays as it is, but in Blocks 30 to 35.
+Four faults of the old page are fixed on the way (D40, D42 to D44),
+three of them in `maint/0.17` first and merged up.
 
 - port: plain `connect.js` → typed modules, one commit a module (Block 23)
 - state: `conn` → signals, under the same name (D37-A)
@@ -19,6 +21,9 @@ What a user sees stays as it is, but for the two last blocks.
   (D39-A); its Block 11 is this plan's Block 31 (D36-B)
 - built on one branch off `main`, checked by manual CI runs;
   merged after 0.19 is cut (D38-A)
+- old faults: Block 32 on `maint/0.17` (D42, D43, D44-A), Block 33 on `main`
+  (D40-D); the branch carries them by hand (Block 34) and then drops the
+  parts' copying of the old drawing (D41-A, Block 35)
 - v1.4: Blocks 1 to 22 merged; its phone checks and F6's retry carried
 
 ### Blocks
@@ -57,11 +62,21 @@ What a user sees stays as it is, but for the two last blocks.
 29. The cards are parts
 30. The server's warning that it cannot be reached gets ServerTrust's buttons
 31. The password confirms the server at the first sign-in
+32. A save, the found list and Sign out are fixed on the old lines
+    (on `maint/0.17`, merged up)
+33. Two sheets asked at once wait their turn, and the open one shows them
+    (on `main`)
+34. The branch carries Blocks 32 and 33 into the modules
+35. The parts follow the data, as the data changes
 
-State on 2026-12-20, read against `main` at the merge of #826 (AP UiCleanup's
-Block 13): Blocks 1 to 22 are merged.
-Blocks 23 to 31 are new in v2.0 and v2.1, and none is built.
-D34 to D39 are taken; the next is D40.
+State on 2026-12-21: Blocks 1 to 22 are merged.
+Blocks 23 to 29 are built on `claude/apppages-v2`, each reviewed and green on
+manual CI runs.
+Block 30 waits for ServerTrust's Blocks 13 and 14 on `main`,
+Block 31 for the owner's confirmation of ServerTrust.D4-B and ServerTrust's
+hand-over.
+Blocks 32 to 35 are new in v2.2.
+D34 to D44 are taken; the next is D45.
 
 ## Discussion
 
@@ -188,11 +203,11 @@ Recorded here, as v1.4 asked:
 
 ### Decisions
 
-The owner's, on 2026-12-11 to 2026-12-20; the next is D40.
+The owner's, on 2026-12-11 to 2026-12-21; the next is D45.
 The full text of D1 to D32 is in v1.4; D33 is recorded here.
 Each is a line, with the block it went into.
 Code and documents cite D7, D10, D14 to D18, D21 to D23, D25,
-D27 and D29 to D33 (`git grep "AppPages.*D[0-9]"`).
+D27, D29 to D33, D41 and D43 (`git grep "AppPages.*D[0-9]"`).
 
 **Taken, D1 to D33:**
 
@@ -367,6 +382,80 @@ New letters never reuse old ones.
   ServerTrust.D44-A's retry, as it is: no second item, no new text.
   Cost: D44-A's words "Retry now" are not used.
   Not taken: B ("Retry now" while the server is down), C (a second item).
+
+**Taken on 2026-12-21, D40 to D44**
+(by the owner's `PLAN++` of v2.2; D44 was asked then).
+New letters never reuse old ones.
+
+- **D40-D.
+  Two sheets asked at once: the second waits its turn,
+  and the open sheet shows the ones waiting.**
+  Old defect: the page's sheets (fingerprint, link, move) are modal;
+  a second ask of a sheet replaces the first, whose flow never settles,
+  so linking stays stuck;
+  and Back closes the sheets in a fixed order, not the top one.
+  Two meet only when a link comes in from outside while one is open;
+  each has a flow waiting on its answer.
+  Options:
+  A (the second waits its turn),
+  B (it answers the open one "no"),
+  C (as it is),
+  D (new, 2026-12-21: A, and the open sheet shows the ones waiting).
+  D: the asks are queued, one open at a time
+  (the move sheet keeps its rule of not being asked while another is;
+  Back answers the open one as its Cancel does, and the next opens);
+  behind the open sheet a frame for each one waiting, two at most,
+  as the message pile's, drawn by the same shared part;
+  a line in the sheet says how many wait (six languages);
+  the frames pulse once as one joins, and not where motion is reduced.
+  Not a steady blink: it draws the eye from the fingerprints the sheet asks
+  to compare, and a blink past five seconds needs a way to stop it.
+  No switching between sheets: each is modal,
+  and each has a flow waiting on its answer.
+  Taken: D (Block 33, on `main`).
+- **D41-A.
+  The parts follow the data after the move, not before.**
+  Up to Block 29 the parts copy the old drawing:
+  a key over what the old code compared rebuilds a part where it rebuilt it,
+  at the moments it drew (Rules, Blocks 26 to 29);
+  then one commit of its own (Block 35) drops the copying,
+  with a changelog fragment:
+  a busy Sign out stays busy, an open question stays open and the focus stays
+  put through a redraw.
+  Options: A (this), B (copy for good), C (draw in place inside the move
+  commits).
+  Taken: A.
+- **D42-A.
+  A slow Save closes another server's panel opened meanwhile (old defect).**
+  Fixed in a commit of its own with a fragment (Block 32).
+  Option B: left.
+  Taken: A.
+- **D43-A.
+  The found list's old defects.**
+  A found row's Add sends the name the row was made with, not the one heard
+  since;
+  while two found servers share an address each drawing leaves one more row
+  behind, and a left-behind row's Add adds another server.
+  Fixed in a commit of its own with a fragment (Block 32).
+  Option B: left.
+  Taken: A.
+- **D44-A (asked 2026-12-21).
+  The double sign-out.**
+  Sign out's busy state is the button's, and a redraw while it runs draws a new
+  button that a second tap signs out with again;
+  on `maint/0.17`, `maint/0.18` and `main` alike.
+  A: fixed on `maint/0.17` with D42 and D43, merged up (Block 32).
+  B: the old lines keep it, and only D41-A ends it on the branch.
+  Taken: A.
+- **Lines checked for D42 to D44**
+  (the lowest-line rule, `AGENTS.md`: a fix goes to the lowest line whose code
+  has the fault, as a pull request into that maint line, merged upward):
+  the faults of D42, D43 and D44 are in `connect.js` on `maint/0.17`,
+  `maint/0.18` and `main`.
+  D40's needs the link sheet, which only `main` has:
+  on 0.17 and 0.18 the trust sheet is asked from the page's own buttons,
+  which a modal sheet covers,
+  and the move sheet is not asked while a dialog is open.
 
 ### Not this plan's
 
@@ -560,17 +649,27 @@ so a test runner outside a browser cannot load today's file.
 The UI suite can:
 `test_connect.py` already calls ten of its functions by name in the page,
 on `fake_bridge.js`.
-A rough scan finds 68 of its 136 functions that touch neither the page nor the
-bridge.
+The cases built cover about 38 functions with about 380 rows,
+those that touch neither the page nor the bridge.
 AP ServerTrust's rules lead them: `plainOutside` (197), `plainHTTP` (209),
 `hasCA` (219), `probeState` (294), `rowMenuState` (608), `caNotGoneOn` (784),
 and `firstPage` (1911).
-`moveableLan` and `knownPlain` are inner functions,
-reached through the functions around them.
+`moveableLan` (402) is a top-level async function that calls the bridge's probe:
+the cases reach it in its branches before the probe.
+`knownPlain` and `caOverPlain` are inner functions of `addServer`, whose first
+statement awaits the bridge, so no case reaches them.
 Block 23's first commit writes table-driven cases over them,
 inputs and the answer expected, and runs them against today's file;
 each later commit runs them unchanged.
-They show what the page does now, its quirks too.
+They show what the page does now, its quirks too:
+`isPrivateHost` is true for "", null and 5 and false for
+`::ffff:192.168.1.1`; `plainHTTP("ftp://…")` is true;
+`parseURL` appends "/" to a file path; `keyForm(":")` is true;
+`hasCA` takes any truthy `ca_learned`; `connectionDiffers` returns
+`form.differs()`'s value; `certOf` drops `ca_addresses` without `ca_names`;
+`rowMenuState` says "fingerprint" for an unknown rule; `caNotGoneOn` gives the
+learned-key text for a server with no CA; `probeState` takes the first answer.
+None is changed.
 The drawing stays covered as it is, by `test_connect.py` and the Android
 classes.
 A runner of TypeScript tests outside a browser could come later,
@@ -783,9 +882,12 @@ So Block 30 prefers the fragment route, where the connect page searches itself.
   so that a missing element throws as it does today;
   no check is added that skips instead.
 - Blocks 24 to 29 move drawing only: the logic a part calls stays in its module.
+  Where a part keeps what the hand-drawn code rebuilt, the move keeps the old
+  rebuild and its moments, and says so (D41-A);
+  Block 35 drops them.
   Each block that takes markup out of `connect.html` rewrites, in that block,
   every user of that markup, and says so.
-- No change a user sees but in Blocks 30 and 31:
+- No change a user sees but in Blocks 30 to 35:
   the same texts and keys, the same ids and classes,
   the bridge's calls in the same order, the same answers to the tests.
   A defect found on the way, a type's finding too, is told to the owner and
@@ -817,7 +919,8 @@ So Block 30 prefers the fragment route, where the connect page searches itself.
   "The calls of the connect page" (755), "How the page uses it" (957);
   `docs/ui.md` "Header" (1247), "How the page is built" (5043),
   "The parts" (5106).
-- Code comments cite `AP AppPages v2.1, Block N`.
+- Code comments cite `AP AppPages v2.1, Block N`;
+  those of Blocks 32 to 35 cite `AP AppPages v2.2, Block N`.
 - A Sonnet sub-agent builds, an Opus sub-agent reviews from the code alone.
   The owner merges.
 
@@ -842,6 +945,19 @@ commit, stacked in order (`merge(AppPages/Block-<n>)`); the owner merges.
 This revision, v2.0 before it, and the roadmap's pointer
 (`docs(roadmap): The app's page in TSX is AP AppPages v2.1`)
 ride in Block 23's pull request.
+
+v2.2 adds Blocks 32 to 35.
+Blocks 32 and 33 are built at once, outside the branch:
+Block 32 on `maint/0.17`, one pull request, merged up line by line into
+`maint/0.18` and `main` by the session after the owner's merge;
+Block 33 on `main`, one pull request.
+This revision rides in Block 32's pull request (the plan's commits go to the
+branch its work merges into while a block ships in that line)
+and reaches `main` by the upward merge;
+Block 33's branch carries its commit too, which drops out once `main` has it.
+Block 34 comes after both are on `main`, Block 35 after Block 34,
+Blocks 30 and 31 as before.
+The branch still opens no pull request before the 0.19 cut (D38-A).
 
 Blocks 1 to 22 are merged; v1.4 has their text,
 and each heading below is one line.
@@ -951,6 +1067,9 @@ and the bridge's connect calls, typed from `connectCalls`
 `fake_bridge.js` answers as it does.
 `serverhead.tsx`, `connection.tsx` and `listmenu.tsx` move into `src/connect/`
 too.
+As built: `ListTest` reads `back.told` by bare name, so `back` stays on `window`
+(D37-A's list); the bundle carries `"use strict"`, as the old file did;
+the app's CI gate missed `src/connect*` on `main` (#836).
 
 Commits, in order, each passing the checks:
 
@@ -1017,12 +1136,18 @@ not signals.
 
 `connect.html` and `components.js` lose nothing.
 
+As built: some fields stay plain: `bridge`, `toast` (handles `say` and
+`takeBack` write in place), `moveNo` (a `Set`), `linking` and `linkWaits`
+(`takeLinks`' loop).
+An adopted field's item properties (`s.session`) are a blind spot of
+`TestStateWrittenWhole`, so they are written whole by hand.
+
 Docs: `docs/ui.md` ("How the page is built"), `docs/app.md` ("The connect page").
 Commit: `refactor(app): The app's page keeps its state in signals`.
 
 **Verification:**
 `TestStateWrittenWhole`; the cases before and after;
-a case that writes a field whole and reads it through its signal;
+a check in `test_connect_logic.py` that each adopted field is an accessor;
 the manual CI run.
 
 ### Block 25: The sheets are parts
@@ -1041,7 +1166,16 @@ and the fingerprint helpers `showFingerprint`, `fingerprintCopy`,
 `askTrust`, `askLink` and `askMove` stay promises in their modules over them,
 and every ServerTrust rule beside them stays.
 The sheet's fingerprints and Info's `Fingerprint` (`src/connect.tsx` 239-249)
-become one part.
+become one part, `shared/fingerprint.tsx`.
+As built: the sheets are plain modal `<dialog>`s in `src/connect/sheets.tsx`,
+mounted into `#sheets` at init, which throws where it is missing
+(`TestUIPage` holds every mount to an id of `connect.html`);
+`shared/dialog.tsx`'s `Modal` is not used (it makes `useId` ids and joins the
+popup stack, which would change Back's order).
+An open sheet does not follow a change of language (the old one did in part,
+by `data-i18n`); unreachable, as the page sets its language once at start.
+`askMove` is dropped where a sheet is asked (`sheetAsked`) as well as where
+`dialog[open]` holds.
 
 Users of the markup rewritten here: `anyOpen` reads `$("fp-dialog").open`,
 `$("move-dialog").open` and `$("link-dialog").open` (`connect.js:2111-2113`);
@@ -1083,6 +1217,14 @@ Its buttons call the plain `signOut`, `turnOff`,
 `storeLogin`, the password's host (`askHost`), `makeProof`, `signOut`,
 `forgetLogin`, `showInProfile` and `probed` (1169) stay in their module.
 The panel, until Block 27, is hand-made and mounts the part.
+As built: the part draws the section anew as its key changes (session, login,
+`login_key`, Store login, down, keys left, sessions left, bind, clock),
+where `fillLogin` rebuilt it, and patches in place otherwise (D41-A):
+a busy Sign out, Forget login's question and the focus go with the old
+rebuild, as before.
+The part keeps no empty title on Show in My profile.
+The open server gone from `conn.servers` draws nothing until `renderServers`
+drops the panel.
 
 Block 31 adds ServerTrust's sign-in form beside these parts (D36-B).
 This block builds no sign-in form.
@@ -1091,8 +1233,8 @@ This block builds no sign-in form.
 
 Tests: `CodesTest`, `KeepTest`, `SessionsTest`,
 `HeldTest` and `ListTest` (`.server-login-*`, `.server-key-*`) run unchanged;
-`test_connect.py`'s Login and Store login cases get a wait where they read the
-section at once; its two calls of `askPassword` stay (the function stays logic).
+`test_connect.py`'s Login and Store login cases need no wait (every test read is
+a later task); its two calls of `askPassword` stay (the function stays logic).
 
 Docs: `docs/ui.md`, `docs/app.md` ("A server's settings").
 Commit: `refactor(app): The Login section is a part`.
@@ -1116,6 +1258,23 @@ the take-on (`fillTakeOn`) and Certificate (`fillCert`, 1665).
 
 - The panel is one part: head, tabs, the Connection form (`connection`),
   the Login part (Block 26) and Info.
+  As built: `MassimoParts.settingsPanel` replaces `MassimoParts.connection`
+  (`settingspanel.tsx`, `infosection.tsx`); the `display:contents` host and the
+  `data-key` attributes are gone.
+  The panel is drawn at `fillFacts`' moments (D41-A): `fillFacts` writes
+  `conn.drawn` by `drawnWrite()` (`src/connect/drawn.ts`), which has every part
+  on the page work out what it draws then, from the data as it stands then;
+  `useDrawn` works a part's content out at its first drawing and at those
+  moments only.
+  Info's boxes are kept by the old `dataset.key`; Server, the link and
+  Certificate read the server by its id at the moment (the kept server where it
+  is gone), the take-on stays while another server answers, with what is typed
+  in it, and Info and the panel keep what the last moment drew where the server
+  has left `conn.servers`.
+  The head's name, the ✕ label and Info's headings are frozen per panel as
+  built.
+  `dropResult` stays: the Login line is a plain `<p>` that `showResult` writes,
+  and its call moved into the part's cleanup.
   `.server-panel`, `.server-close`, `.server-tab[data-tab]`,
   `.server-section[data-section]`,
   `.server-certificate` and `.cert-ca` are kept.
@@ -1123,13 +1282,13 @@ the take-on (`fillTakeOn`) and Certificate (`fillCert`, 1665).
   `fillAppLink`'s ServerTrust citation (its Block 10, contract 12) moves with it.
 - `saveSettings` takes the Connection form's draft through the handle, as today.
 
-Tests changed here: `test_connect.py`'s calls of `showSection` (5) and its reads
-of `conn.panel` (2123-2299),
-which become a wait for the part and then the same reads.
+Tests changed here: `test_connect.py`'s five calls of `showSection`,
+which wait for `section_shown` as the part hides and shows the sections a
+microtask later;
+its reads of `conn.panel` (2123-2299) are as they were.
 `toggleSettings` stays logic; its seven calls are not touched.
 
-`components.js` loses `dropResult`'s direct call if it is the last (D11-A,
-read at this block).
+`components.js` loses nothing here: `dropResult` keeps its caller (D11-A).
 
 Docs: `docs/ui.md`, `docs/app.md` ("A server's settings").
 Commit: `refactor(app): A server's settings panel and its Info are parts`.
@@ -1146,8 +1305,19 @@ D34-D.
 Moves: the drawing of the list: `serverRow` (567), `fillRow` (640),
 `renderServers`' drawing (680) and the badges, from the signals.
 The list is a part mounted into an emptied `#server-list` (`#servers-body`
-already holds `#server-list` and `#servers-empty`, `connect.html` 110-113);
-rows follow their server and probe without `renderServers`' row-by-row update.
+already holds `#server-list` and `#servers-empty`, `connect.html` 110-113),
+drawn by `drawList` synchronously with `render()` where `renderServers` drew,
+from what it worked out of servers and probes then (D41-A: no signal of the
+data).
+As built: a row is kept by its server's id and made anew where there is none,
+placed in the order of the names by the old steps (a row's focus is lost where
+the old moved it and nowhere else);
+`drawList` takes the rows that went out of the list before it renders, in the
+page's order, as `renderServers` did, so that the focus goes on from the same
+neighbours; `serverRow`'s actions are `rowActions`, `fillRow`'s head state is
+`rowState`, its settings step is `settle`.
+The row's head is `MassimoParts.serverHead`, made with the row and destroyed
+with it.
 `.server-row[data-id]`, `.server-open`, `.session-badge`,
 `#server-list` and `#servers-empty` are kept.
 
@@ -1157,8 +1327,8 @@ and `serverRow`'s `fromTemplate` with it.
 `askRemove` and `removeServer` stay in their module, with ServerTrust's rules beside them,
 so `hideToast` keeps its callers.
 
-Tests changed here: `test_connect.py`'s calls of `renderServers` (4)
-and `renderMenu` (2), which call the part's redraw and wait for it.
+Tests changed here: none; `test_connect.py`'s calls of `renderServers` (4) and
+`renderMenu` (2) need no wait, as the list draws in their own task.
 `EmulatorTest.kt`'s `LIST_READY` reads the same selectors and waits as before.
 
 Docs: `docs/ui.md`, `docs/app.md` ("A server's row").
@@ -1179,6 +1349,22 @@ the submit), the found list (`#found-list`, `#found-state`, `#search-btn`,
 `#app-msg`) and the server on the phone (`#core-card`, `#core-status`,
 `#core-stop`, `#core-start`, `renderCore`).
 `<template id="tpl-found">` (234-236) goes.
+As built: the Add card (the found list and the Add form), App settings and the
+server on the phone (`#add`, `#app-card`, `#core-card`) are drawn into emptied
+sections by `mountCards` at the page's start, each asserted present and empty.
+The Add form and App settings are drawn once and their elements are the
+page's for as long as it lives; the Add card is drawn again at each
+`renderFound` and `renderCore` at each of theirs, in the same task, from what
+they are given then (D41-A);
+`coreDo` and `initCore` stay in `core.ts`, `found.ts` keeps `search`, `onFound`
+and `plainState`.
+The found list is kept as the old one drew it, defect included (D43-A):
+rows taken by address as the old `Map` took them from the DOM's children,
+new rows last and none moved;
+while two found servers share an address, each drawing leaves one more row
+behind (a search draws twice), which shows the last name drawn into it while
+its Add adds the server it was made for;
+a row's Add adds the server as found when the row was made.
 The logic (`addServer`, `addAddress`, `search`, `onFound`, `saveNew`, `initApp`,
 `saveAppearance`, `coreDo`, `initCore`) stays in its modules and calls the parts.
 
@@ -1190,13 +1376,15 @@ move into the parts.
 `components.js` loses the builders left without a caller (D11-A):
 `setOff` (last caller `renderCore` 2673-2674),
 `fromTemplate` (last callers `serverRow` and `foundRow`),
-`dropResult` and others as checked then, never from the survey alone.
+and others as checked then, never from the survey alone;
+`setOff` and `dropResult` keep their callers.
 
 The contract's sentence on the page cloning the templates
 (`AGENTS.md:787-794`) changes to match; the owner sees it in the pull request.
 `docs/ui.md` and `docs/app.md` describe how the app's page is built.
 
-Tests changed here: `test_connect.py`'s calls of `showPage` (2) get a wait;
+Tests changed here: none; `test_connect.py`'s calls of `showPage` need no wait,
+as `showPage`, `renderFound` and `renderCore` draw in their own task;
 the Add form's and the found list's cases run unchanged otherwise.
 
 Docs: `docs/ui.md` ("How the page is built"),
@@ -1302,6 +1490,90 @@ check; that a relay which changes the CA fails it,
 and has read no session token and nothing that opens one;
 the emulator on CI; the owner's phone check.
 
+### Block 32: A save, the found list and Sign out are fixed on the old lines
+
+D42-A, D43-A, D44-A.
+On `maint/0.17`, one pull request, merged up line by line into `maint/0.18` and
+`main` by the session after the owner's merge (the lowest-line rule, `AGENTS.md`).
+The faults are in `connect.js` on all three lines.
+Three commits of their own, each with a fragment in `CHANGELOG.d/0.17/Fixed/`:
+
+1. D42-A: a save closes its server's panel only while that panel is the open
+   one (0.17: the `conn.open = null; conn.panel = null` after the await;
+   0.18 and `main`: the `settingsClosed()` there).
+   Test: a slow save, another server's panel opened meanwhile stays open.
+2. D43-A: the found list holds one entry an address and one a server:
+   what is heard replaces the entry with its node or its address,
+   and an entry left at that address by an older announcement goes;
+   rows are matched by address;
+   a row's Add takes the entry the list holds at the tap (name and node).
+   Tests: a name heard again is the one Add sends;
+   two servers heard at one address leave one row through several drawings,
+   and its Add adds the server it shows.
+3. D44-A: a server's sign-out runs once at a time:
+   a second one while it runs is not started
+   (the ⋯ menu's too, on lines that have it),
+   and a Sign out drawn while it runs is drawn busy.
+   Test: a slow sign-out, a redraw in between,
+   a second tap does not call the bridge.
+
+This revision rides in this pull request.
+Code comments cite `AP AppPages v2.2, Block 32`.
+
+**Verification:**
+the three tests fail before their commit and pass after;
+`test_connect.py` in one case; CI on the pull request into `maint/0.17`.
+
+### Block 33: Two sheets asked at once wait their turn, and the open one shows them
+
+D40-D.
+On `main`, one pull request (the link sheet is `main`'s alone).
+Two commits:
+
+1. No visible change: the pile's two frames become a shared part
+   that `PileFront` (`src/shared/pilefront.tsx`) draws with its markup
+   unchanged.
+2. The fix: the three sheets' asks are queued, one open at a time;
+   the move sheet keeps its rule of not being asked while another is;
+   Back answers the open one as its Cancel does, and the next opens.
+   Behind the open sheet, the frames for the ones waiting, two at most;
+   a line in the sheet saying how many wait,
+   in all six languages (de en fr it nl pl);
+   one pulse of the frames as one joins, none where motion is reduced.
+   Fragment in `CHANGELOG.d/0.19/Fixed/`.
+
+Its branch carries this revision's commit too, which drops out once `main` has
+it.
+Code comments cite `AP AppPages v2.2, Block 33`.
+
+**Verification:**
+a second ask while a sheet is open waits and opens after the first is answered,
+with both flows settled; Back answers the open one and the next opens;
+frames and line show with one and two waiting and not with none;
+no pulse under reduced motion; the pile's markup unchanged by commit 1.
+
+### Block 34: The branch carries Blocks 32 and 33
+
+D40-D, D42-A, D43-A, D44-A.
+On `claude/apppages-v2`, once Blocks 32 and 33 are on `main`:
+a merge of `main`, and the four fixes carried by hand into the modules that
+hold that code now (settings, the found list, Sign out, the sheets);
+the found list's copied defect (Block 29) is removed with it.
+The cases (`tools/ui-test/test_connect_logic.py`) and the comparison against
+`main`'s `connect.js` rerun; a manual CI run.
+Code comments cite `AP AppPages v2.2, Block 34`.
+
+### Block 35: The parts follow the data
+
+D41-A.
+On the branch, after Block 34: one commit drops the copying of the old drawing:
+the keys over what the old code compared, `conn.drawn` and `useDrawn`,
+and the synchronous renders; the parts follow the data's signals.
+Fragment for the next line's changelog: an open question stays open and the
+focus stays put through a redraw.
+Tests for what a user sees.
+Code comments cite `AP AppPages v2.2, Block 35`.
+
 ### Before the retirement
 
 The plan does not retire until each of these is settled.
@@ -1309,17 +1581,19 @@ The plan does not retire until each of these is settled.
 - The owner's phone checks carried from v1.4: Block 5's; Blocks 6 and 13 again;
   Blocks 15 to 22 from the nightly app.
 - F6's retry.
-- The phone round after Block 29, and the phone checks of Blocks 30 and 31.
+- The phone round after Block 35, and the phone checks of Blocks 30 and 31.
 - AP ServerTrust's plan records Block 11's hand-over (D36-B).
 - The roadmap's item 22 removed.
 - The analyses of 2026-12-11 kept or removed at the retirement.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v2.0, the app's page in TSX` and
+- The plan: `chore(aps): +AppPages v2.0, the app's page in TSX`,
   `chore(aps): +AppPages v2.1, connect.js as typed modules first`,
   riding in Block 23's pull request with
-  `docs(roadmap): The app's page in TSX is AP AppPages v2.1`.
+  `docs(roadmap): The app's page in TSX is AP AppPages v2.1`;
+  `chore(aps): +AppPages v2.2, the old faults fixed on the old lines` rides in
+  Block 32's.
 - Block 23: `test(ui): The app page's logic has cases to hold it through its move`,
   `refactor(app): The app page's <section> is a typed module` a section,
   and `refactor(app): The app's page is typed modules, connect.js removed`.
@@ -1331,10 +1605,30 @@ The plan does not retire until each of these is settled.
 - Block 29: `refactor(app): The cards of the app's page are parts`.
 - Block 30: `feat(ui): The warning that the server cannot be reached offers the way back`.
 - Block 31: `feat(app): The password confirms the server at the first sign-in`.
+- Block 32: `fix(app): A save closes only the panel it was made for`,
+  `fix(app): The found list holds one entry an address and one a server`,
+  `fix(app): A server's sign-out runs once at a time`.
+- Block 33: `refactor(ui): The pile's frames are a shared part` and
+  `fix(app): Two sheets asked at once wait their turn, and the open one shows them`.
+- Block 34: `merge(AppPages/Block-34): The fixes of the old lines are in the modules`.
+- Block 35: `refactor(app): The parts follow the data, as the data changes`.
 - Pull request titles: `merge(AppPages/Block-<n>): <headline>`.
 
 ## Change History
 
+- v2.2 (2026-12-21): by `PLAN++`.
+  D40-D (new option), D41-A, D42-A and D43-A taken; D44-A asked and taken.
+  New: Blocks 32 to 35: the old faults of a save, the found list and Sign out
+  fixed on `maint/0.17` (Block 32), two sheets asked at once on `main`
+  (Block 33), the branch carries both (Block 34), and the parts follow the data
+  after the move (Block 35).
+  Rule added: where a part keeps what the hand-drawn code rebuilt, the move
+  keeps the old rebuild and says so.
+  Folded in from building Blocks 23 to 29: the cases' real size and the
+  quirks they record, the fields left plain, the sheets as plain modal
+  dialogs, the panel's moments (`conn.drawn`, `useDrawn`), the list's and
+  cards' drawing as built, and the waits that were not needed.
+  Next decision: D45.
 - v2.1 (2026-12-20): by `PLAN++`.
   D34-D, a new option the owner asked about, taken:
   `connect.js` moves whole into typed modules first (Block 23),

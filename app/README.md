@@ -10,7 +10,7 @@ tested and put on a phone.
 |---|---|
 | `android/` | the Gradle project of the Android app, the module `app` |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
-| `android/signing/` | the public certificates of the app's signing keys and of the F-Droid repository's key (below, "The signing keys") |
+| `android/signing/` | the public certificates of the app's signing keys and of the two F-Droid repositories' keys (below, "The signing keys") |
 
 ## The Android app
 
@@ -22,7 +22,7 @@ and behaves as an app made for Android 16.
 Three flavours: `foss`, the F-Droid build, and `play`, the Google Play build,
 the same app until Block 11 gives `play` Google's push distributor,
 both with the application id `ch.metaworx.massimo`; and `nightly`,
-`foss` as the nightly build publishes it on GitHub,
+`foss` as the devel and the nightly build publish it on GitHub,
 `ch.metaworx.massimo.nightly`, "Massimo nightly",
 an app of its own that installs beside the release (AP MobileApp, D18-A).
 Its icon is the mark's one-colour layer,
@@ -138,32 +138,39 @@ the nearest tag of the branch's own release line (`packaging/line`) where it has
 so that an older line's release merged upward,
 which `git describe` would find nearer, cannot bring the code down,
 and Android refuses a lower one; else the nearest tag there is.
-The nightly build gives its version to Gradle as `-Pmassimo.version` and
-`-Pmassimo.versionCode`; a debug build's versionName ends in `-dev`.
+The nightly and the devel build give their version to Gradle as `-Pmassimo.version` and
+`-Pmassimo.versionCode`, the same for both builds of one commit;
+a debug build's versionName ends in `-dev`.
 `packaging/app-version.sh check` says whether the file is its tag's,
 and the CI job Android app runs it.
 
 ### The signing keys
 
 The app is signed in the release workflow alone (`GUIDELINES/project/CI.md`,
-"Releases"), with three keys the owner makes and keeps, and a fourth key signs the
-index of the project's own F-Droid repository, never an app:
+"Releases"), with three keys the owner makes and keeps,
+and two more keys sign the indexes of the project's two F-Droid repositories,
+never an app:
 
 | Key | Signs | Secrets, environment | Certificate |
 |---|---|---|---|
 | the app signing key, alias `massimo` | the released APK, which every phone and F-Droid's `AllowedAPKSigningKeys` know it by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
 | Google Play's upload key, alias `upload` | the AAB for Play; Play can reset it | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD`, `signing` | `android/signing/upload-cert.pem` |
-| the rolling key, alias `rolling` | the nightly APK | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
+| the rolling key, alias `rolling` | the nightly app's APK, of the devel and the nightly build; the one signer of every APK in the rolling F-Droid repository | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
 | the F-Droid repository's key, alias `fdroid` | the index of the repository at `https://massimo.metaworx.ch/fdroid/repo`, never an app (`packaging/README.md`, "The F-Droid repository"); its address and its key are for good | `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD`, `signing` | `android/signing/fdroid-cert.pem` |
+| the F-Droid rolling repository's key, alias `fdroid-rolling` | the index of the repository at `https://massimo.metaworx.ch/fdroid/rolling/repo`, which holds the nightly app and no release (`packaging/README.md`, "The rolling F-Droid repository"); a key of its own, never the numbered repository's and never an app's; its address and its key are for good | `MASSIMO_FDROID_ROLLING_KEYSTORE`, `MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/fdroid-rolling-cert.pem` |
 
 Each is a PKCS#12 keystore with an RSA key of 4096 bits,
 in base64 as its secret, with its password beside it.
 `packaging/app-sign.sh` signs with one and checks the signer against its
 certificate before a file is handed on;
 without a key's secrets or its certificate the release warns and carries no app.
-The F-Droid key is used by `packaging/fdroid/sign.sh` the same way: a keystore whose
-certificate is not the committed one signs nothing,
-and without its secrets or its certificate the release warns and the repository is not signed.
+The two F-Droid keys are used by `packaging/fdroid/sign.sh` the same way,
+with `--kind rolling` for the rolling one:
+a keystore whose certificate is not the committed one signs nothing,
+and without its secrets or its certificate
+the release (the devel or nightly build, for the rolling one) warns
+and the repository is not signed.
+The two refuse each other's key and certificate.
 The keys never enter the repository, a log or a chat;
 the certificates are public and committed.
 A lost app signing key cannot be registered again for Android's developer verification,
@@ -208,6 +215,29 @@ base64 -w0 massimo-fdroid.p12 | gh secret set MASSIMO_FDROID_KEYSTORE --env sign
 
 ```bash
 gh secret set MASSIMO_FDROID_KEYSTORE_PASSWORD --env signing
+```
+
+The rolling repository's key is made once more the same way,
+with its alias, a name of its own, the `signing-rolling` environment
+and the committed certificate `android/signing/fdroid-rolling-cert.pem`.
+Its fingerprint is on the same page, in the part for the rolling repository,
+and its QR code is committed in the same commit as the certificate
+(`packaging/README.md`, "The rolling F-Droid repository"):
+
+```bash
+keytool -genkeypair -alias fdroid-rolling -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 20000 -dname "CN=Massimo rolling F-Droid repository, O=The Massimo Authors" -storetype PKCS12 -keystore massimo-fdroid-rolling.p12
+```
+
+```bash
+keytool -exportcert -rfc -alias fdroid-rolling -keystore massimo-fdroid-rolling.p12 -file fdroid-rolling-cert.pem
+```
+
+```bash
+base64 -w0 massimo-fdroid-rolling.p12 | gh secret set MASSIMO_FDROID_ROLLING_KEYSTORE --env signing-rolling
+```
+
+```bash
+gh secret set MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD --env signing-rolling
 ```
 
 A downloaded APK is checked against the committed certificate with the

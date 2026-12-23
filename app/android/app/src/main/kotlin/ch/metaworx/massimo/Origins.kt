@@ -83,6 +83,10 @@ object Origins {
         "hello", "servers", "save", "remove", "discover", "probe", "trust", "open", "forget", "forgetAll",
         "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode", "backOpen",
         "proofSecond", "secondFactor", "oneTimeCode", "readLink", "followLink", "takeLink", "appLink",
+        // within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server added from the LAN may be asked to use
+        "remoteOffer", "remoteAnswer",
+        // within version 12 (AP ServerTrust, the link's `ca`): whether the signed answer at a link's address carries the key the link names
+        "linkKey",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)

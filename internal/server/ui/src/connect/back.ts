@@ -11,6 +11,7 @@
 
 import { untracked } from "@preact/signals";
 import { firstPage, focusLinks, pageNow, showPage } from "./pages";
+import { sheets } from "./queue";
 import { closeSettingsAsked } from "./settings";
 import { closeSheet, sheetOpen } from "./sheets";
 import { back, can, conn } from "./state";
@@ -33,10 +34,12 @@ function boxes(): number {
 
 // anyOpen reports whether anything is open that Back closes: a box (the ☰
 // is one), a dialog (the fingerprint, move and link sheets; the password's is
-// a box of the shared parts), a panel, the settings' question among them, a
-// page other than the first.
+// a box of the shared parts), a sheet asked or waiting (the queue, AP
+// AppPages v2.2, Block 33: one that closed leaves it open until the next has
+// opened, so that Back is never told nothing is open between two sheets), a
+// panel, the settings' question among them, a page other than the first.
 function anyOpen(): boolean {
-  return boxes() > 0 || sheetOpen() || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || sheetOpen() || sheets.active || sheets.waiting.length > 0 || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -62,9 +65,12 @@ export function onBack() {
   syncBack();
 }
 
-// closeTop closes what Back closes, the topmost first: the fingerprint
-// sheet, as its Cancel does (askTrust resolves false), the move sheet as
-// its Not now does and the link sheet as its Cancel does; then a floating box, among them the password's dialog
+// closeTop closes what Back closes, the topmost first: the sheet that is
+// open (one at a time, AP AppPages v2.2, Block 33), the fingerprint sheet as
+// its Cancel does (askTrust resolves false), the move sheet as its Not now
+// does, the link's as its Cancel does, the next that waits then opening;
+// while one closes and the next is not open yet, Back does nothing more; then
+// a floating box, among them the password's dialog
 // and the ☰, as Escape closes it (MassimoParts.closeTop; askPassword
 // resolves null), the focus going back to the button where it was in the box
 // or on the button, a held one staying, before the panel under it (D3-A,
@@ -74,6 +80,7 @@ export function onBack() {
 // where its own close puts it.
 export function closeTop() {
   if (closeSheet()) return;
+  if (sheets.active) return; // the hand-over: a sheet closed, the next not open yet
   if (boxes() > 0) {
     window.MassimoParts.closeTop();
     return;

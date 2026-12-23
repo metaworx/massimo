@@ -76,6 +76,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   before a test reads the style a change leads to;
   those of what `but` names are not waited for.
   ("A style read after a change")
+- `hold_transitions`, `transitions_at`:
+  hold the transitions that start under an element where they start, and put
+  them at a fraction of their time, so that what follows a moving thing is read
+  in the middle of its move, with no real time counting.
+  ("A style read after a change")
 - `toasts_placed`:
   waits until every message at the page's foot is drawn and placed
   and the column's transitions and animations have ended
@@ -116,6 +121,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the icon-only buttons and summaries the page shows now, each with the page's
   tooltip (`data-tip`), a name and no `title`, and what is wrong with any that has not
   ("The tooltip of an icon-only button").
+- `heading_levels`:
+  the headings the page shows now, each of its kind of title by the headers'
+  model (the product's, a page's, a card's, a group's, a caption), with what is wrong
+  with a title that is not the element of its level, a heading of no level of
+  the model, and a level skipped in the page's outline or a dialog's
+  ("The levels of the page's headings").
 - `found_text`:
   the text of the found-Cubes line in a language.
 - `open_found`:
@@ -190,6 +201,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `safe_route`:
   `page.route` with a handler that lets a request go on its failure.
   ("One safe route")
+- `Refusal`:
+  a route that answers the next `armed` requests of a method to a pattern with
+  an error status (401 by default), the others going to the server: a write
+  the server does not take, and the one after it that it does.
+  ("A save the server does not take")
 - `stub_for_life`:
   a pattern answered for the page's whole life, its route never removed.
   ("A stub for the page's whole life")
@@ -374,6 +390,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+- `message_line`:
+  the text of the page's message line, empty while it is hidden.
+  ("A save the server does not take")
 
 **helpers.py, the sign-in**
 
@@ -1051,6 +1070,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   (`resolved`) and whether it flashes (`flash`).
 - `toast_card`:
   the look of the card whose text starts with a text, none where it is gone.
+- `toast_aside`:
+  waits until the column has stepped aside for a question box
+  (or come back, with `aside` false) and checks that a message that has a time
+  is still in the store, which a question drops nothing of;
+  the message is raised by `show_toast` and held by `held_timers(page, "toast")`.
+  ("A timed state held")
 - `motion`:
   emulates the system's setting for motion and waits until the store follows it
   (see "A setting the page follows by an event").
@@ -1184,8 +1209,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.
+- `HOLD_TRANSITIONS`, `TRANSITIONS_AT`: the page scripts of `hold_transitions`
+  and `transitions_at`.
 - `TOOLTIP`, `TOOLTIP_AT`, `ICON_ONLY`: the page scripts of `tooltip`,
   `tooltip_at` and `lacking_tooltip`.
+- `HEADINGS`, `HEADING_LEVEL`: the page script of `heading_levels`, and the level
+  each kind of title has.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
 - `ASKED_FROM`:
@@ -1225,6 +1254,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `Stream.mark`, `Stream.since`, `Stream.wait`: the number of events so far,
   the events since a mark, and the wait for an event of a kind.
   ("The stream watched")
+- `Refusal.handle`: the route's handler, which counts a request and refuses it
+  while it is armed.
+  ("A save the server does not take")
 - `RepairStub.handle`, `RepairStub.close`: the repairs' route handler,
   and the routes answered by the server again.
   ("The repairs' routes")
@@ -1884,6 +1916,20 @@ Block 7):
   A test reads a computed style that a change leads to after it,
   never straight after the click;
   a style that no transition leads to is read at once.
+  What follows a thing that moves by a transition, as the help's box follows
+  the bar frame by frame (`requestAnimationFrame`), is read in the middle of
+  the move: `hold_transitions(page, sel)` pauses each transition that starts
+  under `sel` as its `transitionrun` is dispatched, before a frame of it is
+  drawn, so that it moves by no real time,
+  and `transitions_at(page, fraction)` puts every one held at that fraction of
+  its time and returns how many there are (the browser applies the easing);
+  the frames are the paused clock's, run one at a time by `page.clock.run_for`,
+  so that no wait counts on the host's speed
+  (`test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves` of
+  `test_toast_help.py`, which the loop of `requestAnimationFrame` taken out of
+  `toasthelp.tsx`, with only `transitionend` left, fails).
+  The page's clock fakes `requestAnimationFrame`, so that no frame runs
+  between the calls: a frame is one `run_for(16)`.
 - **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
   of `helpers.py`, AP SteadyTests v1.4, Block 23):
   a field the page saves or pushes at its `change`, as a person leaves it,
@@ -1947,6 +1993,33 @@ Block 7):
   A test of a button reads its tooltip from `data-tip`, never from `title`.
   The browser's own hover follows a scroll a moment after it
   (`:hover` waited for with `wait_until`), and its scroll event comes with its next frame.
+- **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
+  `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
+  and the help of the messages in `test_toast_help.py`):
+  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  and `heading_levels(page, where)` is the one walk of them:
+  it reads every heading the page draws now, in the order of the page
+  (a heading in a closed fold or not drawn is left out, one that only a screen
+  reader meets is not), takes each for its kind by the page's own classes
+  and places (the product's `h1`, a page's `h2`, a card's `h3`, a group's `.group-title`,
+  a caption's `.caption`; a dialog's, a panel's and the scheme editor's own are
+  a page apart or stay what they are), and answers what it saw (a dict a heading:
+  kind, tag, level, text and its look, for a test that compares the looks of a kind)
+  and what is wrong with it:
+  a title that is not the element of its level (a caption is an `h4`, an `h5`
+  inside a box of `group_boxes`, the repair box), a heading of no kind (a new plain
+  `h4` fails here until it takes `GroupTitle` or `Caption`), a first heading
+  of the page that is not its `h1`, and a level that rises by more than one
+  within the page's outline or a dialog's, where a level may fall by any steps.
+  `test_headings.py` walks the states that show each kind
+  (Rooms with and without the House tile, a room's configuration and repairs,
+  every page of the main area with a user's and an integration's panel open and
+  the update's history, the Cube's repairs open on Cube settings, where the panel
+  stands in no card, and under Cubes, the sign-in card, the app's page with a
+  server's Info) and, in each,
+  runs axe's own rule of the order beside it:
+  `axe_results(page, options={"runOnly": {"type": "rule", "values": ["heading-order"]}})`.
+  A test of a new title walks it there and not by a selector of its own.
 - **The stream watched** (`Stream`, the fixture `stream`):
   every page of the page fixture has `PAGE_KIT` before its own scripts,
   which records each event the page's listeners take,
@@ -2016,6 +2089,25 @@ the server's and the test's, in order,
   is not removed at all ("A stub for the page's whole life");
   the three `test_integrations.py` stubs of `GET integrations/{GUARD_IG}`
   still remove theirs, and wait with `taken`.
+- **A save the server does not take** (`Refusal`, `message_line` of
+  `helpers.py`):
+  `Refusal(page, pattern, method, armed=1, answer=None, match=None,
+  status=401, error="unauthorized", watch=None)` is a `safe_route` that
+  counts the requests of the method in `sent` and answers the next `armed`
+  of them with the status and `{"error": …}`, the others going to the server
+  or to the test's `answer`; the test sets `armed` again for the next ones it
+  wants refused, and `match` narrows which requests count.
+  A refusal that is not a 401 is written to the console by the browser, which
+  the guard fails unless the test lists it: `watch` does.
+  The page says the error as the server worded it,
+  and `message_line(page)` reads what it says on the message line, `""` while
+  that line is hidden, which `settled` waits on.
+  A failed save's line and what takes it back (AP UiCleanup, D127-A) are read
+  so in `test_preferences.py` and `test_log_alerts.py`,
+  where the next push or mark is the one that works:
+  a take-back is read once the page has taken the answer (the store's own
+  state, or `frames(page)` after the response), never after a fixed time.
+  The refusals of a 401 (`test_sign_in_resend.py`) are the same class.
 - **A stub for the page's whole life** (`stub_for_life`,
   `stub_integration_users` of `helpers.py`):
   a stub of what the server does not have,

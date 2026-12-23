@@ -12,6 +12,9 @@
  * promise resolves, true at the sheet's button that goes on, false at any other close: Cancel, Escape, or Back (closeSheet).
  * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). What the sheet drew
  * last stays in it once it is closed. The fingerprints are the shared part's (shared/fingerprint.tsx), as Info's are.
+ * One sheet is asked at a time and the others wait in the queue (queue.ts, AP AppPages v2.2, Block 33): each dialog's content
+ * lies on a .sheet-card with a .sheet-waiting slot, where the open one shows a frame for each that waits and a line that says
+ * how many (shared/sheetwait.tsx; drawn from the signal paintWaiting writes, Block 34).
  * The dialog is plain, not dialog.tsx's Modal: Back closes it through closeSheet before the floating boxes
  * (closeTop of back.ts), where a Modal joins their stack.
  */
@@ -22,33 +25,42 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Fingerprint } from "../shared/fingerprint";
 import { tParts } from "../shared/lang";
 import { mounter } from "../shared/region";
+import { SheetWait } from "../shared/sheetwait";
 import { TlsCommand } from "../shared/tlscommand";
 import { syncBack } from "./back";
+import type { SheetId } from "./types";
 
-/** One sheet: what it shows, whether it is asked, its dialog and the ask under way. */
-class Sheet<T> {
+/** One sheet: what it shows, whether it is asked, its dialog and the ask under way; A is what the ask is answered with. */
+class Sheet<T, A = boolean> {
   /** What the sheet shows, the last asked even after it closes. */
   data: Signal<T | null> = signal(null);
   /** Whether it is asked: true from the ask, before the part opens the dialog; false from the dialog's close event (closed()). */
   shown: Signal<boolean> = signal(false);
   /** The sheet's dialog, once drawn. */
   box: HTMLDialogElement | null = null;
-  private answer = false;
-  private resolve: ((yes: boolean) => void) | null = null;
+  private none: A;
+  private answer: A;
+  private resolve: ((answer: A) => void) | null = null;
 
-  /** ask shows what, and resolves true at the button that goes on, false at any other close. */
-  ask(what: T): Promise<boolean> {
+  /** none is the answer of a close that no button made: Cancel's, Escape's, Back's. */
+  constructor(none: A) {
+    this.none = none;
+    this.answer = none;
+  }
+
+  /** ask shows what, and resolves what the button pressed answers, none at any other close. */
+  ask(what: T): Promise<A> {
     return new Promise((resolve) => {
-      this.answer = false;
+      this.answer = this.none;
       this.resolve = resolve;
       this.data.value = what;
       this.shown.value = true;
     });
   }
 
-  /** close closes the dialog, with the answer: true at the button that goes on. */
-  close(yes: boolean) {
-    this.answer = yes;
+  /** close closes the dialog, with the answer. */
+  close(answer: A) {
+    this.answer = answer;
     this.box?.close();
   }
 
@@ -82,29 +94,34 @@ export interface LinkView {
   addresses: string[];
 }
 
-/** What the move sheet draws: its title and text. */
+/** What the move sheet draws: its title, its text and its two buttons' words. */
 export interface MoveView {
   title: string;
   text: string;
+  yes: string;
+  no: string;
 }
 
-const trust = new Sheet<TrustView>();
-const link = new Sheet<LinkView>();
-const move = new Sheet<MoveView>();
+/** The move sheet's answer: the button pressed, "" for Escape or Back. */
+export type MoveAnswer = "yes" | "no" | "";
+
+const trust = new Sheet<TrustView>(false);
+const link = new Sheet<LinkView>(false);
+const move = new Sheet<MoveView, MoveAnswer>("");
 
 /** showTrust asks the fingerprint sheet; it resolves true at Trust. */
 export const showTrust = (v: TrustView) => trust.ask(v);
 /** showLink asks the link sheet; it resolves true at Add. */
 export const showLink = (v: LinkView) => link.ask(v);
-/** showMove asks the move sheet; it resolves true at Use it. */
+/** showMove asks the move sheet; it resolves "yes" or "no" for the button pressed, "" for Escape or Back. */
 export const showMove = (v: MoveView) => move.ask(v);
 
-/**
- * sheetAsked reports whether a sheet is asked: its signal is set, which is before the part has drawn and opened its dialog
- * (sheetOpen is false then). Read untracked, as it is read by code that is not drawing.
- */
-export function sheetAsked(): boolean {
-  return trust.shown.peek() || move.shown.peek() || link.shown.peek();
+/** The sheet that has others waiting behind it, how many, and the asks that have joined the queue so far (queue.ts). */
+const waiting = signal({ id: "" as SheetId | "", n: 0, joined: 0 });
+
+/** paintWaiting tells the open sheet id that n others wait, and every sheet how many asks have joined, which pulse the frames. */
+export function paintWaiting(id: SheetId | "", n: number, joined: number) {
+  waiting.value = { id, n, joined };
 }
 
 /** sheetOpen reports whether a sheet is open, which Back closes (anyOpen); false while the part is not drawn. */
@@ -130,9 +147,9 @@ export function closeSheet(): boolean {
  * Box is a sheet's modal dialog: opened in the drawing that shows it, focus on focus's element, the app told what is
  * open, as shown goes true. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
  */
-function Box<T>({ sheet, id, label, described, cls, focus, children }: {
-  sheet: Sheet<T>;
-  id: string;
+function Box<T, A>({ sheet, id, label, described, cls, focus, children }: {
+  sheet: Sheet<T, A>;
+  id: SheetId;
   label: string;
   described?: string;
   cls?: string;
@@ -140,6 +157,10 @@ function Box<T>({ sheet, id, label, described, cls, focus, children }: {
   children: ComponentChildren;
 }) {
   const shown = sheet.shown.value;
+  // the sheet's data too: the next ask of the same dialog, from the queue, may set it shown again before a drawing saw it closed
+  const data = sheet.data.value;
+  const w = waiting.value;
+  const n = w.id === id ? w.n : 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: sheet and focus are fixed handles, read as the dialog opens
   useLayoutEffect(() => {
     const el = sheet.box;
@@ -149,10 +170,15 @@ function Box<T>({ sheet, id, label, described, cls, focus, children }: {
       focus.current?.focus();
       syncBack(); // Back closes the sheet as its Cancel does (closeSheet)
     }
-  }, [shown]);
+  }, [shown, data]);
   return (
     <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={() => sheet.closed()}>
-      {children}
+      <div class="sheet-card">
+        {children}
+        <div id={id.replace("-dialog", "-wait")} class="sheet-waiting">
+          <SheetWait n={n} text={n ? tn("connect.sheetWaits", n) : ""} joined={w.joined} />
+        </div>
+      </div>
     </dialog>
   );
 }
@@ -212,15 +238,17 @@ function LinkSheet() {
 
 /** The move sheet (H7-move: A): a saved server found at another LAN address, which its pinned certificate does not prove its own, takes it only at Use it. */
 function MoveSheet() {
-  const v = move.data.value || { title: "", text: "" };
+  const v = move.data.value || { title: "", text: "", yes: "", no: "" };
+  // the buttons' words are the move sheet's own again once it closed, as before a question of another kind
+  const asked = move.shown.value;
   const no = useRef<HTMLButtonElement>(null);
   return (
     <Box sheet={move} id="move-dialog" label="move-title" focus={no}>
       <h3 id="move-title">{v.title}</h3>
       <p id="move-text">{v.text}</p>
       <div class="actions">
-        <button type="button" id="move-no" ref={no} onClick={() => move.close(false)}>{t("connect.moveNo")}</button>
-        <button type="button" id="move-yes" class="primary" onClick={() => move.close(true)}>{t("connect.moveYes")}</button>
+        <button type="button" id="move-no" ref={no} onClick={() => move.close("no")}>{asked ? v.no : t("connect.moveNo")}</button>
+        <button type="button" id="move-yes" class="primary" onClick={() => move.close("yes")}>{asked ? v.yes : t("connect.moveYes")}</button>
       </div>
     </Box>
   );

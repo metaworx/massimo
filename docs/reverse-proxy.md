@@ -235,6 +235,93 @@ This changes the link alone:
 the signed answer, the announcement's `url`
 and the origins the server vouches for stay as they are.
 
+## At home, past the proxy
+
+A phone at home need not go the public way.
+The Android app and the web page learn from the server
+where things are at home (docs/api-v1.md, "GET /api/v1/app-link"),
+and the app keeps the public address for its page on every way
+(docs/app.md, "The way at home"):
+
+- the box itself, where the app pinned the box's CA,
+  and which the page offers in a browser while the server cannot be reached;
+- the reverse proxy, where it runs in the home network:
+  the app connects to it there under the public name,
+  with the public certificate and the phone's normal check of it,
+  for a server of any kind.
+
+The server finds its own addresses, unless it listens on the loopback alone,
+as it does behind a proxy on the same computer:
+there the box is not reached at home past the proxy,
+and it listens on the network for that
+(`-listen` or `MASSIMO_LISTEN`, the port the proxy passes to,
+with `-trusted-proxies` naming the proxy as before).
+Where the server cannot see its addresses, in a container say,
+name them in the settings file.
+The proxy's address it never finds by itself:
+
+```bash
+MASSIMO_LAN_ADDRESSES=192.0.2.7:62910
+MASSIMO_PROXY_LAN_ADDRESS=192.0.2.5
+```
+
+The first is the box itself, the second the proxy, at port 443 where it names
+none.
+Set the second where the reverse proxy is in your home network,
+so that the app gets there when the public name does not lead there from home:
+with no internet, or behind a router that does not loop back.
+A proxy on the internet needs none.
+The box tells both to signed-in users.
+
+In a browser, "Open at home address" takes the page's session along:
+the page at home asks "Continue as <name>?"
+and, on Continue, the box moves the session there
+(docs/api-v1.md, "A session taken to the home address").
+The box does that only for a request that came to it straight
+from the home network, under one of the addresses it names:
+a request with a header a proxy adds, or from `-trusted-proxies`,
+is refused, and the user signs in as before.
+A request counts as from the home network where its address is private or
+link-local, or a global IPv6 one inside the network of an interface of the box
+that is up and no tunnel: the whole network counts, so a wide public IPv6
+prefix (64 to 126 bits) on such an interface makes its neighbours home.
+For global IPv6 addresses one subnet is what works: a browser in another
+IPv6 subnet than the box's (a routed IPv6 home) is refused, which fails
+closed, the user signing in once more.
+A unique local IPv6 address (`fc00::/7`) counts as private from any subnet,
+and two private IPv4 subnets pass.
+A proxy or forwarder that passes the TCP or TLS connection through unread
+adds no header.
+One that routes by the public name is refused,
+since the browser's TLS greeting (SNI) still says that name.
+Any other in the home network in front of the box's own address
+belongs in `-trusted-proxies`,
+or the box cannot tell its requests from a browser's at home.
+A proxy that ends TLS and forwards over HTTPS adds no forwarding header either
+where it is left as it is
+(nginx with `proxy_pass https://…` and no `proxy_set_header`):
+the box sees the proxy's own address as the peer,
+so a client of that proxy anywhere on the internet passes for one at home
+and the check is defeated;
+have the proxy pass `X-Forwarded-For` and name it in `-trusted-proxies`,
+of which either alone makes the box refuse the exchange.
+As a net, the box also refuses an exchange whose TLS greeting offered no ALPN
+protocol (it logs `api: handover refused, no ALPN in the TLS handshake`
+and the peer, at warn once in five minutes for an address): that catches a
+TLS-ending proxy that offers none.
+It does not catch a proxy that offers ALPN or a TCP forwarder, so "refused"
+proves no proxy and "not refused" no browser.
+Which proxies send none is from memory and not run here:
+nginx at its default is thought to send none, which the project's browser
+checks run; Caddy and Traefik are thought to offer ALPN; Envoy, HAProxy and a
+Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+The browsers' own ALPN is unverified until those checks have run.
+Where the box runs in a container,
+Docker's or Podman's port publishing can rewrite a connection's source
+address to one of the container's network, which the box does not detect:
+where a request comes from then says nothing about it.
+
 ## nginx
 
 ```nginx

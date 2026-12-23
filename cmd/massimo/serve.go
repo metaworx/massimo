@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/env"
@@ -158,6 +159,14 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
+	lanHosts, err := applink.ParseHosts(os.Getenv(env.LANAddresses))
+	if err != nil {
+		return fmt.Errorf("serve: %s: %w", env.LANAddresses, err)
+	}
+	proxyLANHosts, err := applink.ParseHosts(os.Getenv(env.ProxyLANAddress))
+	if err != nil {
+		return fmt.Errorf("serve: %s: %w", env.ProxyLANAddress, err)
+	}
 	restartFor, restartBlocked, err := restartBy(*restartMode, currentProcess())
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
@@ -282,7 +291,7 @@ func runServe(args []string) error {
 
 	cfg := serve.Config{Listen: *listen, Addr: *addr, DataDir: dataDir(), Version: versionString(), SettingsFile: env.File(), SettingsNotes: noteTexts(startNotes), Serial: selectedSN, SerialGiven: snExplicit,
 		Proxies: proxies, ProxySerial: *proxySerial, ShowHidden: showAll || showHidden, Token: *token, DiscoveryTargets: discoverTargets, DiscoveryListen: *discoverListen, NoBackupCatchUp: !*backupCatchUp,
-		TLS: tlsCfg, HSTSDays: hsts, TrustedProxies: trusted, ProxyCerts: certs.ParseProxyCerts(*proxyCerts), PlainHTTP: plain, AllowedHosts: os.Getenv(env.AllowedHosts), Update: upd, Reboot: reboot, Install: installKind(pkg, packaged, currentProcess()),
+		TLS: tlsCfg, HSTSDays: hsts, TrustedProxies: trusted, ProxyCerts: certs.ParseProxyCerts(*proxyCerts), PlainHTTP: plain, AllowedHosts: os.Getenv(env.AllowedHosts), LAN: lanHosts, ProxyLAN: proxyLANHosts, Update: upd, Reboot: reboot, Install: installKind(pkg, packaged, currentProcess()),
 		Restart: server.RestartOptions{By: restartFor, Blocked: restartBlocked, Restart: rs.restart}, LogAttrs: []any{"sighup", hup}, Logger: root,
 		Announce: serve.Announce{On: announceOn.on, Auto: !announceOn.set, FixedBy: announceBy, Version: buildVersion(), PublicURL: os.Getenv(env.PublicURL)}, CubeHold: *cubeHold,
 		KeyInBackups: keyInBackups.on, AppContractMin: appContractMinOf(*appContractMin)}

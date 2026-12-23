@@ -46,14 +46,24 @@ function List() {
 /** pageLoaded is the serial Cube settings has loaded the pairing and the devices for since it was last shown: its showing loads them, and its panel where another Cube is chosen while it is shown. */
 let pageLoaded = "";
 
-/** PagePanel is Cube settings' panel of a Cube, which loads what it shows once per Cube and showing of the page. */
+/**
+ * PagePanel is Cube settings' panel of a Cube, which loads what it shows once per Cube and showing of the page.
+ * The panel stands under the page's h2 in no card, so its title is a card's h3 that only a screen reader meets
+ * (the class visually-hidden), the Cube's name as the panel names it, so that the repairs' group (an h4) and
+ * their entries (h5) that open in it follow an h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels").
+ */
 function PagePanel({ c }: { c: Cube }) {
   useEffect(() => {
     if (pageLoaded === c.serial) return;
     pageLoaded = c.serial;
     panelLoads(c.serial);
   });
-  return <Panel c={c} page />;
+  return (
+    <>
+      <h3 class="cube-page-name visually-hidden">{c.name || c.serial}</h3>
+      <Panel c={c} page />
+    </>
+  );
 }
 
 /** Page is Cube settings: the panel of the Cube chosen in the header, open, or that no Cube is configured. */

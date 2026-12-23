@@ -284,6 +284,20 @@ function pageBase() {
 // the sign-in card to say; null for none.
 let oidcError = null;
 
+// movedSaid is the words of a refusal session_moved, for the sign-in's card
+// to say once: the session that was dropped was taken over at the home
+// address by an exchange of its handover token (app.js dropRefused; AP
+// ServerTrust, Block 17, D63-A). askLogin takes it, and so says it at one opening only.
+let movedSaid = "";
+
+// noteMoved keeps text for the card that opens next. A card that is open
+// already stays as it is and the words are dropped; they are dropped too
+// where a provider's refusal takes the card's line at that opening
+// (askLogin).
+function noteMoved(text) {
+  movedSaid = loginPromise ? "" : text;
+}
+
 // oidcLinked is a link of the user's own account come back, for My
 // profile (loadProfile, ui/src/profile/send.ts), which sets it back to
 // null once taken: {confirm} its code, to show it before it is stored,
@@ -328,6 +342,37 @@ async function oidcReturn() {
   } catch (e) {
     oidcError = "failed";
   }
+}
+
+// --- a session handed over to the home address --------------------------
+
+// takeHandover asks about the session the page was opened with (handedOver,
+// boot.js; AP ServerTrust, Block 14, D46-B, D52-A): "Continue as <name>?",
+// also where this browser has a session of its own, and only on Continue is
+// the token exchanged. The name only says what is asked: where the server
+// answers another user's session, that session is ended and the handover no
+// longer works. A session the page held is ended as a new token replaces it.
+// A dialog left without the exchange's answer discards the token, so that it
+// is not good for its four hours. Nothing in the app, which takes its own way
+// home.
+async function takeHandover() {
+  const link = handedOver;
+  handedOver = null;
+  if (!link || appBridge()) return;
+  endLoading(); // the question is the page's next state
+  let answered = false;
+  await MassimoParts.askHandover(link.user, async () => {
+    const made = await apiRequest("POST", "api/v1/login/handover", { token: link.token }, { auth: false });
+    answered = true;
+    if (!made.user || made.user.name !== link.user) {
+      endSession(made.token);
+      throw Object.assign(new Error(t("err.handover_gone")), { status: 401 });
+    }
+    const old = state.token;
+    setToken(made.token);
+    endSession(old);
+  });
+  if (!answered) apiRequest("POST", "api/v1/login/handover/discard", { token: link.token }, { auth: false }).catch(() => {});
 }
 
 // renderLoginProviders hands the sign-in's card the enabled providers,
@@ -460,6 +505,8 @@ async function forgetSession(synced) {
   heldNow = null; // and what a sign-in on this page held of them
   forgetLines(); // what the lines said is of the user who left, a success's time too, which runs only while its line is seen
   forgetNotSent();
+  state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
+  dropHandover(); // header.js: the handover token of the session that ended
   MassimoParts.rooms.closeHouse();
   clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
@@ -567,6 +614,8 @@ function askLogin(on) {
       said = t(key) === key ? t("login.oidcError.failed") : t(key);
       oidcError = null;
     }
+    if (!owner && !said) said = movedSaid;
+    movedSaid = ""; // said once: at this opening alone
     const done = (ok) => {
       if (ask.closed) return; // closed already: a late answer closes nothing of a later opening
       ask.closed = true;
@@ -842,6 +891,7 @@ function afterLogin(read = true) {
     .then(() => {
       MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
+      loadHomeAddress().then(keepHandover); // header.js
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
         store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
@@ -918,8 +968,10 @@ function canSync() {
 // settings and schemes that hold: as the server took them last or gave
 // them (pushPreferences, loadPreferences), else as the browser kept them
 // before the first change since (noteHeld); null where the page knows
-// none. A change whose push met a 401 goes back to them (takeBack).
-const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null } };
+// none. A change whose push met a 401 goes back to them (takeBack). failed
+// is, by preference, what takes back the message line's failure of its last
+// push (showMessage's return), which a later push of it that works does (D127-A).
+const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null }, failed: { ui: null, schemes: null } };
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
 // the server, so that a poll interval typed digit by digit is one write.
@@ -1003,18 +1055,24 @@ function preferenceBody(key) {
 
 // pushPreferences sends the preferences scheduled. The settings and the
 // schemes sent are then the ones that hold; a 401 takes their change back
-// (takeBack).
+// (takeBack). A push that fails says so on the message line, and a later push
+// of the same preference that works takes that line back, and no other
+// message the line has been given since.
 async function pushPreferences() {
   for (const key of takeScheduled()) {
     const n = MassimoParts.session();
     const body = preferenceBody(key);
     try {
       await api("PUT", "api/v1/me/preferences/" + key, body);
-      if (MassimoParts.stillSession(n)) prefsSync.held[key] = body;
+      if (MassimoParts.stillSession(n)) {
+        prefsSync.held[key] = body;
+        if (prefsSync.failed[key]) prefsSync.failed[key]();
+        prefsSync.failed[key] = null;
+      }
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
       if (e.status === 401) await takeBack(key, body); // said not sent (app.js notSent), and not sent later
-      showMessage(t("prefs.saveFailed", { error: e.message }), false);
+      prefsSync.failed[key] = showMessage(t("prefs.saveFailed", { error: e.message }), false);
     }
   }
 }

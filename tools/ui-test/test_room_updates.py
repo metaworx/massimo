@@ -516,7 +516,7 @@ def test_house_named_after_the_cube(page, case):
     name; its tooltip and its name for a screen reader say that it is all
     the Cube's rooms (AP GlobalMenu, D193-A)."""
     name = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()")
-    title = page.locator("#house .tile-head h2")
+    title = page.locator("#house .tile-head h3.house-title")
     assert title.inner_text().strip() == name, f"the Cube's name: {title.inner_text()!r}"
     assert title.locator(".cube-icon use[href='#icon-cube3d']").count() == 1, "the cube before it"
     whole = page.evaluate("(n) => t('house.roomsOf', {cube: n})", name)

@@ -32,7 +32,7 @@ class ClockOff(val offset: Long) : IOException("clock_off: $offset") {
  */
 interface Proofs {
     /** header is the value of `X-Massimo-Key-Proof` for a request now, or null where the login kept for that server is not bound; [BindGone] where it is and its key is not given. */
-    fun header(base: String): String?
+    fun header(server: String, base: String): String?
 
     /** make is the proof of purpose `make` for the key of [alias] (`bind_proof` of the request that makes a bound key), computed anew at each call. */
     fun make(alias: String, base: String): String
@@ -46,7 +46,7 @@ interface Proofs {
     companion object {
         /** NONE signs nothing and learns nothing: the tests' of what is not bound. */
         val NONE = object : Proofs {
-            override fun header(base: String): String? = null
+            override fun header(server: String, base: String): String? = null
 
             override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
 
@@ -63,8 +63,8 @@ interface Proofs {
  * the server reads without regard to it, takes the header as it takes none).
  */
 class LoginProofs(private val servers: ServerStore, private val logins: LoginStore, val proof: KeyProof, private val keys: BindSource) : Proofs {
-    override fun header(base: String): String? {
-        val bound = boundOf(base) ?: return null
+    override fun header(server: String, base: String): String? {
+        val bound = boundOf(server, base) ?: return null
         if (!keys.has(bound.alias)) throw BindGone()
         return try {
             proof.header(bound.alias, base, bound.keyId)
@@ -82,9 +82,15 @@ class LoginProofs(private val servers: ServerStore, private val logins: LoginSto
     /** Bound is the signing key of a bound login: the server's id, its alias and the key's id at the server. */
     data class Bound(val serverId: String, val alias: String, val keyId: Long)
 
-    /** boundOf is the signing key of the bound login kept for the server with the address [base], null where there is none. */
-    fun boundOf(base: String): Bound? {
-        val s = servers.list().firstOrNull { it.has(base) } ?: return null
+    /**
+     * boundOf is the signing key of the bound login kept for the server
+     * [server], whose request to its address [base] it is, null where there
+     * is none. Where no server is named, the one server that has the address,
+     * none where two have it: one server's proof never goes with another's
+     * request.
+     */
+    fun boundOf(server: String, base: String): Bound? {
+        val s = (if (server.isEmpty()) servers.list().singleOrNull { it.has(base) } else servers.get(server)?.takeIf { it.has(base) }) ?: return null
         return boundOfServer(s.id)
     }
 

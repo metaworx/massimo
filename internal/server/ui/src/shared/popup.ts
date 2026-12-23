@@ -13,7 +13,8 @@
  * One box is open at a time, but for one opened from a button inside
  * another, which stays: a box that opens closes the others, and so does the
  * click that opens it. A click outside a box closes it, and, for a box that
- * takes the focus (leave), the focus moving out of it. Escape closes the one
+ * takes the focus (leave), the focus moving out of it, or a Tab without Shift
+ * on its last control (which may leave the page, and so no focus event). Escape closes the one
  * opened last and nothing else, seen on its way down, before any other
  * listener of the page, it goes no further, and the focus goes back to the
  * box's button where it was in the box. Under a modal dialog that the box is
@@ -99,7 +100,7 @@ export interface Floating {
   close: () => void;
   /** While true, nothing closes it but a sign-out: something is being sent. */
   held?: () => boolean;
-  /** Closes it where the focus moves out of it too, for a box that takes the focus. */
+  /** Closes it where the focus moves out of it too, or a Tab without Shift is pressed on its last control, for a box that takes the focus. */
   leave?: boolean;
   /** Puts it under its button, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
   under?: boolean;
@@ -276,11 +277,33 @@ function focused(ev: Event): void {
   }
 }
 
+/** A control the Tab key stops at: a link, a button, a field, a summary or an element given a tabindex. */
+const TABBABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
+
+/** lastTabbable is the last control of a box that the Tab key stops at, in the page's order: not a disabled one, one with a negative tabindex, one that is not shown or one in an inert part. */
+function lastTabbable(box: HTMLElement): Element | undefined {
+  return [...box.querySelectorAll<HTMLElement>(TABBABLE)].reverse().find((c) => c.tabIndex >= 0 && !(c as HTMLButtonElement).disabled && !c.closest("[inert]") && c.getClientRects().length);
+}
+
+// A Tab, without Shift, on the last control of a box that closes where the
+// focus leaves it (leave) closes it, the Tab going on as it does: where the
+// Tab leaves the page for the browser's own controls no focus event reaches
+// the page, so that focused() would leave the box open. Shift+Tab off its
+// first control stays in the page and is focused()'s.
+function tabbed(ev: KeyboardEvent): void {
+  if (ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  for (const o of floats()) {
+    const box = o.f.box();
+    if (o.f.leave && box && lastTabbable(box) === ev.target) dismiss(o);
+  }
+}
+
 // Marked and stopped, so that no listener after it takes the Escape too: not
 // the room tiles' open panels (closePanels of rooms.js), nor a card or a
 // field that Escape leaves. A modal dialog that the box is not in lies over
 // it and keeps its Escape: the password prompt that a held box's send opens.
 function pressed(ev: Event): void {
+  if ((ev as KeyboardEvent).key === "Tab") tabbed(ev as KeyboardEvent);
   if ((ev as KeyboardEvent).key !== "Escape") return;
   // the one opened last that is seen: one left on a page not shown, a held one, is not
   const o = floats().reverse().find((x) => x.f.box()?.getClientRects().length);

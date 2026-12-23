@@ -26,7 +26,7 @@ FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
 
 # The order of what a sessions-and-keys box holds, by what each child is: its title, the box of the key just made, the fold New API key, the list.
 ORDER = """(sel) => [...document.querySelector(sel).children].map((c) =>
-  c.matches('h3.group-title') ? 'title' : c.matches('.user-key-box') ? 'key' : c.matches('details.key-new') ? 'fold' : c.matches('ul.user-tokens') ? 'list' : ''
+  c.matches('h4.group-title') ? 'title' : c.matches('.user-key-box') ? 'key' : c.matches('details.key-new') ? 'fold' : c.matches('ul.user-tokens') ? 'list' : ''
 ).filter(Boolean)"""
 
 

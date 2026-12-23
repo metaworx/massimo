@@ -34,8 +34,9 @@ var (
 )
 
 // The settings of the log, HSTS, the trusted proxies, the callers of
-// plain HTTP, the restart, SIGHUP, the switches and the Cubes' hidden devices: a value the
-// start's parser does not take.
+// plain HTTP, the addresses of the home network, the restart, SIGHUP, the
+// switches and the Cubes' hidden devices: a value the start's parser does
+// not take.
 var (
 	codeStartLogFormatBad        = errorCode("start_log_format_bad", "%s %q: want json or plain", "variable", "value")
 	codeStartLogProcessFormatBad = errorCode("start_log_process_format_bad", "%s %q: want json, plain or none", "variable", "value")
@@ -49,6 +50,7 @@ var (
 	codeStartSighupBad           = errorCode("start_sighup_bad", "%s %q: want auto, reload or stop", "variable", "value")
 	codeStartSwitchBad           = errorCode("start_switch_bad", "%s %q: want on or off", "variable", "value")
 	codeStartCubeHiddenBad       = errorCode("start_cube_hidden_bad", "%s: %q is no radio address of six hex digits", "variable", "value")
+	codeStartLANAddressBad       = errorCode("start_lan_address_bad", "%s: %q is no usable host name or IP address", "variable", "value")
 )
 
 // The settings of TLS: a mode the start does not take, settings that do
@@ -138,6 +140,10 @@ const (
 	// StartTLSPairUnusable is TLS from files whose certificate and key do
 	// not load otherwise, as PEM that is none.
 	StartTLSPairUnusable
+	// StartLANAddress is an entry of MASSIMO_LAN_ADDRESSES or
+	// MASSIMO_PROXY_LAN_ADDRESS, the value, that is no usable host name or
+	// IP address.
+	StartLANAddress
 )
 
 // startCheckCodes are the codes of the start's refusals.
@@ -166,6 +172,7 @@ var startCheckCodes = map[StartCheck]*errCode{
 	StartFileUnusable:         codeStartFileUnusable,
 	StartTLSKeyMismatch:       codeStartTLSKeyMismatch,
 	StartTLSPairUnusable:      codeStartTLSPairUnusable,
+	StartLANAddress:           codeStartLANAddressBad,
 }
 
 // StartCheckError is a refusal of one of the start's checks that the

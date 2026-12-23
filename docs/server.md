@@ -74,8 +74,10 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
 ## A stolen key
 
 Whoever has the key file, `identity.key`, can pose as the server to every app
-that pinned its CA and, to a browser that installed the CA certificate,
-as any host inside the CA's limit.
+that pinned its CA, as any host, whatever its name, and, to a browser that
+installed the CA certificate, as any host inside the CA's limit:
+the app takes any certificate this CA's key signed, the name limit being
+for browsers and protecting nothing inside the app (docs/ca.md).
 With a copy of the store they also open the sealed secrets
 and can guess passwords without asking the server.
 Whoever took it with a backup or a copy of the data directory
@@ -115,6 +117,14 @@ Afterwards:
   At a public or a proxied address alone it says that it cannot check the server
   until it has reached it at home, or the server is removed and added again.
   The same goes for an app that never reached the box since it got its CA.
+  A phone that holds only a learned key, one it took at the server's public
+  address with no CA key pinned, never follows the new key, at home or away:
+  it follows statements only from a pinned CA, and the box's own certificate
+  is refused at the LAN address for a learned key.
+  Its Server info shows no CA key fingerprint,
+  and its row says to remove the server and add it again;
+  do that at the LAN address, where the first-time sheet pins the new CA key.
+  A phone whose Server info shows a CA key fingerprint follows by itself.
   Someone with the old key can sign such a statement too,
   and lead an app that has not moved yet to a CA of their own
   where they stand between it and the server:
@@ -184,6 +194,33 @@ Boxes that share a key file, after a restore of users with another box's key,
 each need the command.
 A theft of the running box is more than a theft of the key:
 whoever had root there had the data.
+
+## One name at home and away
+
+A box with a public address, behind a reverse proxy or with a public
+certificate, is best opened by that name everywhere:
+one origin, one sign-in, one page.
+The Android app does that by itself at home, by the box's address there
+or the reverse proxy's (docs/app.md, "The way at home").
+A browser can too, without any change of Massimo,
+where the home network's DNS answers the public name with the box's address:
+
+- the box must listen on the public address's port there, commonly 443,
+  and present a certificate the browser takes for the name:
+  its public certificate (`-tls files` or `-tls acme`),
+  or the box's own where its CA is installed;
+- an open server, one without users, answers only names it knows:
+  set `MASSIMO_PUBLIC_URL` to the public address;
+- a phone or browser that asks a DNS server of its own choosing,
+  Android's Private DNS set to a named provider among them,
+  does not see the home network's answer and goes the public way.
+
+Without such a DNS entry a browser at home reaches the box by its own
+address while the public one cannot be reached:
+the page offers "Open at home address" (docs/ui.md),
+a new origin, which takes the page's session along after a question
+(docs/api-v1.md, "A session taken to the home address")
+or else asks for its own sign-in.
 
 ## The key scheme
 

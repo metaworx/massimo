@@ -51,6 +51,8 @@ def test_the_card_asks_at_the_start(new_context, case, watch, guard):
     assert page.locator("main").is_hidden(), "the page hidden"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'setup-user'", 3), "the name in focus"
     assert_login_card_centred(page, "the first owner's card")
+    # a server gone and back behind the card: nothing of the page read for that either
+    page.evaluate("async () => { serverReached(false); serverReached(true); await loadHomeAddress(); }")
     api = sorted({u.split("?")[0].split("/api/v1/")[-1] for m, u in page.requests if "/api/v1/" in u or "/events" in u})
     assert set(api) <= {"me", "update"}, f"behind the card only who is in and the update's state, none of the page's data: {api}"
     page.locator("#setup-skip").click()

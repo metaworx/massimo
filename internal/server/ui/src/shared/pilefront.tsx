@@ -13,9 +13,10 @@
  * so is the wrapper's place and height (a cell of the column, toasts.tsx).
  *
  *   behind  at most two kinds, those of the pile's second and third card, in
- *           order: a frame for each, a card's look stepped up and to the right
- *           behind the card at its height, with its kind's colour as its left
- *           mark; none or an empty array: no frames
+ *           order: a frame for each (PileFrames, pileframes.tsx), a card's
+ *           look stepped up and to the right behind the card at its height,
+ *           with its kind's colour as its left mark; none or an empty array:
+ *           no frames
  *   card    the card slot: the card itself, its time line along its foot
  *           included; it stands above the bar's room
  *   bar     the bar slot: handed in as it is; none draws no bar, and the card
@@ -34,21 +35,14 @@
  */
 
 import type { ComponentChildren } from "preact";
+import { PileFrames } from "./pileframes";
 import type { ToastKind } from "./toastkinds";
-
-/** The two frames of a pile behind its front card, the far one drawn first. */
-const FRAMES = ["far", "near"] as const;
 
 /** PileFront draws the wrapper of a card: see the file's comment. */
 export function PileFront({ behind = [], card, bar }: { behind?: readonly ToastKind[]; card: ComponentChildren; bar?: ComponentChildren }) {
   return (
     <>
-      <span class="toast-shadow" aria-hidden="true">
-        {FRAMES.map((name) => {
-          const tone = behind[name === "near" ? 0 : 1];
-          return <i key={name} class={"toast-strip " + name + (tone ? " on" : "")} data-kind={tone} />;
-        })}
-      </span>
+      <PileFrames behind={behind} />
       <div class="toast-under pile-under" aria-hidden="true" />
       {bar ? <div class="toast-barslot">{bar}</div> : null}
       <div class="toast-slot">{card}</div>

@@ -235,6 +235,62 @@ def test_log_room_check_held_lines(page, case, reads):
     show_view(page, "tiles")
 
 
+SIGN_IN_SAYS = {
+    "en": {
+        "kind": "sign-in waiting",
+        "steps": {"code": "the app's code", "setup_code": "the one-time code", "setup": "the second factor to be set up", "password": "a new password"},
+        "pending": "anna signed in from 192.0.2.7, waiting for {step}",
+        "second": {"code": "the app's code", "recovery": "a recovery code", "setup": "a newly set up second factor", "skip": "the setup put off"},
+        "with": "anna signed in from 192.0.2.7, with {second}",
+        "plain": "anna signed in from 192.0.2.7",
+    },
+    "de": {
+        "kind": "Anmeldung wartet",
+        "steps": {"code": "den Code der App", "setup_code": "den Einmalcode", "setup": "die Einrichtung des zweiten Faktors",
+                  "password": "ein neues Passwort"},
+        "pending": "anna angemeldet von 192.0.2.7, wartet auf {step}",
+        "second": {"code": "dem Code der App", "recovery": "einem Wiederherstellungscode", "setup": "der Einrichtung des zweiten Faktors",
+                   "skip": "aufgeschobener Einrichtung"},
+        "with": "anna angemeldet von 192.0.2.7, mit {second}",
+        "plain": "anna angemeldet von 192.0.2.7",
+    },
+}
+
+
+def test_log_sign_in_lines(page, case, reads):
+    """The log's lines of a sign-in (AP SecondFactor v1.23, Block 33): the
+    kind choice lists login_pending, a line of one that waits for its
+    second step says what it waits for, a sign-in's line says how its
+    factor passed where it has a second, and one without reads as it did,
+    as does a pending line of a step the page has no words for."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    says = SIGN_IN_SAYS[case.lang]
+    opts = page.evaluate("[...document.querySelectorAll('#log-kind option')].map((o) => [o.value, o.textContent])")
+    assert ["login_pending", says["kind"]] in opts, f"the kind choice lists the new kind: {opts}"
+    page.evaluate("""() => {
+      const send = (kind, summary) => state.events.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify({
+        kind, source: "server", level: "info", time: new Date().toISOString(), summary: Object.assign({ user: "anna", remote: "192.0.2.7" }, summary) }) }));
+      for (const step of ["code", "setup_code", "setup", "password", "new_step"]) send("login_pending", { step });
+      for (const second of ["code", "recovery", "setup", "skip"]) send("login", { second });
+      send("login", {});
+    }""")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-login').length >= 5", 5), "the lines"
+    pending = page.locator("#log-lines .log-line.kind-login_pending")
+    assert pending.count() == 5, "the five pending lines"
+    got = [pending.nth(i).locator(".log-text").inner_text() for i in range(5)]  # newest first
+    want = [says["pending"].format(step=says["steps"][k]) for k in ("password", "setup", "setup_code", "code")]
+    assert got[1:] == want, f"the steps: {got[1:]}, want {want}"
+    assert got[0] == says["pending"].format(step="new_step"), f"an unknown step: {got[0]}"
+    assert pending.first.locator(".log-kind").inner_text().strip() == says["kind"]
+    login = page.locator("#log-lines .log-line.kind-login")
+    got = [login.nth(i).locator(".log-text").inner_text() for i in range(5)]
+    want = [says["plain"]] + [says["with"].format(second=says["second"][k]) for k in ("skip", "setup", "recovery", "code")]
+    assert got == want, f"the sign-ins: {got}, want {want}"
+    show_view(page, "tiles")
+
+
 def test_log_names_devices_by_serial(page, case, reads):
     """A line names a device without a name by its S/N, the radio address
     in expert mode only; the Cube's own configuration is the Cube's; a

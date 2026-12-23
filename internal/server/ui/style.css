@@ -619,7 +619,6 @@ body.scrolled #pending { display: none !important; }
 .settings .settings-note { margin: 4px 0 8px; }
 .settings .update p { margin: 4px 0; overflow-wrap: anywhere; }
 /* the last updates under the version lines (update.js renderHistory) */
-.update-history h4 { margin: 10px 0 2px; font-size: 0.9rem; }
 .update-history ul { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .update-history li { margin: 2px 0; overflow-wrap: anywhere; }
 /* a row of an action, what it does at the left and its button at the
@@ -790,16 +789,24 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .section-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px 8px 12px; }
 .section-head h3 { flex: 1 1 11em; min-width: 0; margin: 0; font-size: 1.08rem; }
 .section-head .help-text { flex-basis: 100%; }
-/* A section's title inside a card (shared/grouptitle.tsx; AP Dropdowns
-   v1.3, Block 8): Sessions and keys, Linked accounts, Notifications'
-   groups, Appearance, the server backups' groups. One h3, muted, a line
-   above it, its ⓘ or ⋯ at the right end of its row; none above the first
-   of Notifications' groups, and none in a column's group row (.col-group),
-   which draws its own. */
+/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui.md
+   "Headers and their levels"): the page's title h2 (.page-bar), the card's
+   h3 (.section-head h3, a tile's title: .tile-head), the group's h4
+   (.group-title) and the caption (.caption), an h4, an h5 inside a group.
+   A group's title (shared/grouptitle.tsx; AP Dropdowns v1.3, Block 8):
+   Sessions and keys, Linked accounts, Notifications' groups, Appearance,
+   the server backups' groups, Integrations' Waiting and Found, Update
+   history, the repair box's title. One h4, muted, a line above it, its ⓘ
+   or ⋯ at the right end of its row; none above the first of
+   Notifications' groups, nor of a repair box, and none in a column's
+   group row (.col-group), which draws its own. */
 .group-title { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
 .group-title-text { min-width: 0; overflow-wrap: anywhere; }
 .group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
 .group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
+/* A caption (shared/caption.tsx, and the plain scripts' h4.caption): the small title over a list or a set of fields, in a group, a panel, a
+   form or a box. One look: 0.9 rem, weight 600, no line; the context's rule below gives it its place, never another look. */
+.caption { margin: 0; font-size: 0.9rem; font-weight: 600; }
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 /* A card's menu ⋯ (ui/src/chrome/Cards.tsx, shared/card.ts cardMenu; AP
    Dropdowns v1.4, Block 18): the head's right-most item, the help's ? left
@@ -1075,13 +1082,15 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .new-code-value { font-size: 1.4rem; text-align: center; letter-spacing: 0.05em; user-select: all; }
 /* the dialog that unlocks a session (signin/Unlock.tsx), and the fields of
    a one-time code there and in the password's dialog */
-dialog.unlock-ask { width: min(92vw, 440px); }
+dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 .unlock-ask h3 { margin: 0 0 8px; }
-.unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.handover-ask h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask p, .handover-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .unlock-ask .unlock-error:not(.bad) { margin: 0; }
 .unlock-ask .unlock-error.bad { color: var(--bad); }
+.handover-ask .handover-error:empty { display: none; }
 .unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.unlock-ask .actions { flex-wrap: wrap; }
+.unlock-ask .actions, .handover-ask .actions { flex-wrap: wrap; }
 .factor-provider { margin-top: 12px; }
 /* the setup of a second factor inside a sign-in (shared/second.tsx): its
    words, and the field, as the code's form has them */
@@ -1310,8 +1319,11 @@ button.subtle { color: var(--muted); }
   border-radius: 11px 11px 0 0;
 }
 .tile-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a tile's title is a card's, an h3 (AP UiCleanup, Block 8): the House tile, a room's, Devices without a room, the app's server tile; as the h2
+   it was drawn, which the page's h2 and h3 rules above would not (a card's own head, .section-head, has its h3 at the top of this file) */
+.tile-head:not(.section-head) h3 { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the House tile named after the chosen Cube, the cube before its name */
-.tile-head h2.house-title { display: flex; align-items: center; gap: 8px; }
+.tile-head h3.house-title { display: flex; align-items: center; gap: 8px; }
 .house-title .cube-icon { flex: none; }
 .house-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .room-name-btn {
@@ -1324,7 +1336,7 @@ button.subtle { color: var(--muted); }
   color: inherit;
   cursor: pointer;
 }
-.room-name-btn:hover h2 { color: var(--accent); }
+.room-name-btn:hover h3 { color: var(--accent); }
 
 .menu { position: relative; }
 .menu summary {
@@ -2301,7 +2313,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .config-tabs .tab.close { margin-left: auto; font-weight: 400; }
 /* the reason in the tabs' place where none can be used (Config.tsx) */
 .config-tabs .config-why { flex: 1 1 0; min-width: 0; margin: 0; align-self: center; font-size: 0.9rem; }
-.config-body h4 { margin: 12px 0 6px; font-size: 0.95rem; }
+.config-body .caption { margin: 12px 0 6px; }
 .cfg-form { display: flex; flex-direction: column; gap: 8px; }
 /* The week editor (week-program.js) lays its parts out in the form, as if
    they were the form's own. */
@@ -2373,7 +2385,7 @@ massimo-week-program { display: contents; }
 .day-bar.week { flex-wrap: nowrap; }
 .day-bar.week .day { flex: 1 1 0; min-width: 0; padding: 4px 2px; }
 .day-copy { display: flex; flex-direction: column; gap: 6px; }
-.day-copy h4 { margin: 4px 0 0; }
+.day-copy .caption { margin: 4px 0 0; }
 .day-copy .day.copy { margin-left: auto; }
 .cfg-form p { margin: 0; }
 /* resets at the left end of an actions row, Cancel and Send at the right */
@@ -2524,7 +2536,7 @@ massimo-week-program { display: contents; }
    configuration's Copy tab has them */
 .choices { display: flex; flex-direction: column; gap: 6px; }
 .choices-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.choices-head h4 { margin: 8px auto 6px 0; }
+.choices-head .caption { margin: 8px auto 6px 0; }
 .choices-head button { padding: 4px 10px; font-size: 0.85rem; }
 .choices-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); gap: 8px 16px; }
 .choices-list .switch { color: var(--fg); }
@@ -2656,7 +2668,7 @@ massimo-week-program { display: contents; }
 .provider-form { display: flex; flex-direction: column; gap: 6px; }
 .providers-callback .mono { overflow-wrap: anywhere; }
 /* System settings → Integrations (integrations.js) */
-.integrations-settings h4 { font-size: 0.95rem; margin: 12px 0 6px; }
+.integrations-settings .caption { margin: 12px 0 6px; }
 .integration-caps { border: none; padding: 0; margin: 8px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
 .integration-caps legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
 .integration-users, .integrations-found-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -2896,6 +2908,23 @@ massimo-week-program { display: contents; }
 /* a CA key's fingerprint is base64, with no colons to break after (ui/src/connect/trust.ts keyForm) */
 .fp-row .copy-pair > .tls-fp.ca-key, .server-info .kv .copy-pair > .tls-fp.ca-key { word-break: break-all; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
+/* the sheets that wait behind the open one (AP AppPages v2.2, Block 33; src/shared/sheetwait.tsx): the message pile's frames behind the sheet, as behind its front card, their steps (6 and 12 px) showing above the sheet and to its right. A modal dialog clips what lies outside it, so the room is 12 px of the dialog's own padding above and to the right, which the dialog takes as one sheet waits, and the dialog is 12 px wider for it where its max-width allows, so that the text keeps its column; on a phone it does not (the dialog is at its max-width), the column is 12 px narrower, and a text may take one more line; the dialog is then bare and its .sheet-card, in the flow so that it scrolls with the sheet's text, takes the sheet's look and lies over the frames. Nothing waiting, .sheet-card has no style of its own and the sheet is as it was */
+.sheet-card { position: relative; }
+dialog:has(.sheet-wait.waits) { background: transparent; border-color: transparent; padding: 12px 12px 0 0; width: calc(min(92vw, 380px) + 12px); }
+dialog:has(.sheet-wait.waits) .sheet-card { padding: 19px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+dialog .sheet-wait .toast-shadow { inset: 0; --s1: 6px; --s2: 12px; transition: none; }
+dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-shadow: none; }
+.sheet-wait-line { display: block; margin-top: 8px; text-align: end; }
+.sheet-wait:not(.waits) .sheet-wait-line { margin-top: 0; }
+/* an ask that joins: the frames pulse once; less motion asked for: they do not */
+.sheet-wait.pulse .toast-strip { animation: sheet-pulse 0.8s ease-out 1; }
+@keyframes sheet-pulse {
+  from { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+  to { box-shadow: 0 0 0 3px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-wait.pulse .toast-strip { animation: none; }
+}
 /* the question of a link that adds a server: its name and addresses, which the link's maker chose, wrap anywhere */
 .link-name { font-weight: 600; overflow-wrap: anywhere; overflow: hidden; } /* a name's marks stay off the addresses under it */
 .link-addresses { overflow-wrap: anywhere; margin: 4px 0 12px; padding-left: 20px; }
@@ -3241,7 +3270,7 @@ massimo-week-program { display: contents; }
 .float.toast-help { width: calc(var(--toast-w) - 16px); max-width: calc(100vw - 32px); z-index: 800; pointer-events: auto; font-size: 0.9rem; }
 .toast-help .float-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .toast-help h3 { margin: 0 0 6px; font-size: 1.05rem; }
-.toast-help h4 { margin: 14px 0 6px; font-size: 0.95rem; }
+.toast-help .caption { margin: 14px 0 6px; }
 .toast-help p { margin: 0 0 6px; }
 .toast-help ul { display: flex; flex-direction: column; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
 /* a list with samples is a grid, its first column as wide as its widest sample but 44 px at least (the label of the Show sample is wider than 44 px in most
@@ -3284,10 +3313,8 @@ massimo-week-program { display: contents; }
 /* the repairs of a room, a device or a Cube (ui/src/shared/repair.tsx): a box under the
    tile, the device's row or the panel's actions, a repair per block */
 .repair-box { margin-top: 8px; display: flex; flex-direction: column; gap: 10px; }
-.repair-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.repair-title { margin: 0; font-size: 1rem; }
+.repair-box > .group-title { border-top: 0; padding-top: 0; } /* the box's own line is its border; the title is its first, as Notifications' first group's */
 .repair-item { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.repair-name { margin: 0; font-size: 0.95rem; }
 .repair-item p { margin: 0; overflow-wrap: anywhere; }
 .repair-lines pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-all; }
 .repair-lines summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }

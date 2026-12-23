@@ -205,6 +205,12 @@
   <div id="update-ask-slot" class="part-slot"></div>
   <p id="message" class="message hidden"></p>
 
+  <!-- Rooms' title, which only a screen reader meets: the page's one h2, above the home notice (a screen reader that jumps to
+       it passes no reason why the page is empty), the House tile and the room tiles and Devices without a room, which are
+       cards, h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels"), so that no level is skipped where the House
+       tile is not shown (a Cube without a thermostat) -->
+  <h2 id="rooms-title" class="visually-hidden" data-i18n="nav.roomsTitle">Rooms</h2>
+
   <!-- The home notice on Rooms: why it shows nothing, or only what the server last had, shown by home.js renderHomeNotice, its content a part (ui/src/header/HomeNotice.tsx). -->
   <div id="home-notice" class="notice home-notice hidden" role="status"></div>
 
@@ -335,6 +341,7 @@
      (ui/src/shared/passwordask.tsx, AP KeyLife v1.3) -->
 <div id="password-ask"></div>
 <div id="unlock-ask"></div>
+<div id="handover-ask"></div>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

@@ -107,6 +107,10 @@ def run_tables(page, tables):
     assert not problems, f"{len(problems)} row(s) answered otherwise:\n" + "\n".join(problems)
 
 
+# rowMenuState of a[0] with a sign-out of it running: conn.signingOut is a Map, which a row cannot set as JSON
+SIGNING_OUT = "(() => { conn.signingOut.set(a[0].id, Promise.resolve()); try { return rowMenuState(a[0]); } finally { conn.signingOut.delete(a[0].id); } })()"
+
+
 def ready_page(new_context, guard, watch):
     """The connect page on a bridge with no server, its start done."""
     page = own_page(new_context, guard, watch, bridge={"servers": []})
@@ -193,12 +197,15 @@ def test_connect_logic_trust_probe(new_context, case, watch, guard):
     pinned = saved(ca_fingerprint=CA_KEY)
     learned = saved(ca_learned=True)
     plain_cert = {"url": LAN, "ok": False, "trusted": False, "fingerprint": FP}
-    run_tables(page, {"probeState": ("probeState(...a)", [
+    # asked, the third argument, is the addresses probed: the server's two where a row gives none (probeServer)
+    run_tables(page, {"probeState": ("probeState(a[0], a[1], a[2] || [a[0]?.lan, a[0]?.remote].filter(Boolean))", [
         row("the LAN address answers", [saved(), [answer(LAN, version="1.2.3")]], state("lan", LAN, version="1.2.3")),
         row("the remote address answers", [saved(), [answer(REMOTE)]], state("remote", REMOTE)),
         row("the first answer in the list wins, not the LAN's", [saved(), [answer(REMOTE), answer(LAN)]], state("remote", REMOTE)),
         row("a LAN answer first", [saved(), [answer(LAN), answer(REMOTE)]], state("lan", LAN)),
-        row("an answer at neither saved address is remote", [saved(), [answer("https://other.example.invalid/")]], state("remote", "https://other.example.invalid/")),
+        # AP ServerTrust, D45-A: a result at an address the page did not ask is one of the box's in the home network
+        row("an answer at an address not asked is the LAN's", [saved(), [answer("https://other.example.invalid/")]], state("lan", "https://other.example.invalid/")),
+        row("an asked address that is not the LAN's is remote", [saved(), [answer("https://other.example.invalid/")], ["https://other.example.invalid/"]], state("remote", "https://other.example.invalid/")),
         row("a server without a node takes any answer", [saved(node=""), [answer(LAN, node=NODE2)]], state("lan", LAN)),
         row("a redirect's target is opened and sent to, the state by the address asked", [saved(), [answer(LAN, moved_to=REMOTE)]], state("lan", REMOTE)),
         row("the certificate of an answer", [saved(), [answer(REMOTE, fingerprint=FP, self_signed=True, subject="home", issuer="home")]],
@@ -269,6 +276,9 @@ def test_connect_logic_trust_rows(new_context, case, watch, guard):
     plain, tls = probe(LAN), probe(LAN_TLS)
     menu = lambda **kw: {"as": False, "user": "", "how": "", "signOut": False, "forget": False, "capabilities": None, **kw}  # noqa: E731
     run_tables(page, {
+        "rowMenuState while a sign-out runs": (SIGNING_OUT, [
+            row("its own: no Sign out, the rest as it was", [{"id": "s1", "session": "alice", "login": "alice"}], menu(**{"as": True, "user": "alice", "forget": True})),
+        ]),
         "rowMenuState": ("rowMenuState(...a)", [
             row("nothing kept", [{"id": "s1"}], menu()),
             row("a session, the rule open, https: the person's own", [{"id": "s1", "session": "alice", "opening": "open"}], menu(**{"as": True, "user": "alice", "how": "person", "signOut": True}), probes=tls),
@@ -298,6 +308,9 @@ def test_connect_logic_trust_rows(new_context, case, watch, guard):
                 menu(**{"as": True, "user": "alice", "how": "person", "signOut": True}), probes=tls),
             row("an empty list of capabilities is kept", [{"id": "s1", "session": "alice", "opening": "open", "capabilities": []}],
                 menu(**{"as": True, "user": "alice", "how": "person", "signOut": True, "capabilities": []}), probes=tls),
+            # AP AppPages v2.2, Block 32, D44-A: no Sign out while Sign out of all runs (a sign-out of the one server: the row below)
+            row("Sign out of all runs: no Sign out", [{"id": "s1", "session": "alice", "opening": "open"}], menu(**{"as": True, "user": "alice", "how": "person"}), probes=tls,
+                signingOutAll=True),
         ]),
         "caNotGoneOn": ("(() => { const text = caNotGoneOn(a[0], a[1]); "
                         f"return {{other: text.includes({other!r}), learned: text.includes({learned!r}), address: text.includes(a[2])}}; }})()", [
@@ -504,6 +517,12 @@ def test_connect_logic_servers(new_context, case, watch, guard):
                 {"fingerprint": FP, "self_signed": False, "subject": "5", "issuer": "", "names": [], "not_before": "", "not_after": "", "ca": "", "ca_names": [], "ca_excluded": ["1", "z"]}),
             row("null fields are empty", [{"fingerprint": FP, "subject": None, "issuer": None, "ca": None}],
                 {"fingerprint": FP, "self_signed": False, "subject": "", "issuer": "", "names": [], "not_before": "", "not_after": "", "ca": "", "ca_names": [], "ca_excluded": []}),
+        ]),
+        "savedAt": ("savedAt(...a)", [
+            row("the public address first", [{"lan": LAN, "remote": REMOTE}], REMOTE + ", " + LAN),
+            row("the LAN address alone", [{"lan": LAN, "remote": ""}], LAN),
+            row("the public address alone", [{"lan": "", "remote": REMOTE}], REMOTE),
+            row("none", [{"lan": "", "remote": ""}], ""),
         ]),
         "shownName": ("shownName(...a)", [
             row("the name", [{"name": "Home", "lan": LAN}], "Home"),
@@ -715,7 +734,7 @@ def test_connect_logic_words(new_context, case, watch, guard):
 # they are written out here, and a field moved from one list to the other in state.ts moves here too (AP AppPages v2.1, Block 24).
 SIGNAL_FIELDS = ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open",
                  "opening", "panels", "can", "version", "listed", "drawn"]
-PLAIN_FIELDS = ["bridge", "links", "panel", "form", "menu", "toast", "moveNo", "linking", "linkWaits"]
+PLAIN_FIELDS = ["bridge", "links", "panel", "form", "menu", "toast", "moveNo", "linking", "linkWaits", "remoteTried", "remoteAsking", "signingOut", "signingOutAll", "lineFailures"]
 
 
 def test_connect_logic_model_fields(new_context, case, watch, guard):

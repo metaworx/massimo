@@ -258,9 +258,9 @@ function certRows(s: Server, p: Probe, c: ProbeCert | null | undefined, kind: st
 export function InfoSection({ s, id, label, hidden, words }: { s: Server; id: string; label: string; hidden: boolean; words: { server: string; certificate: string } }) {
   return (
     <div class={"server-section server-info" + (hidden ? " hidden" : "")} id={id} data-section="info" role="tabpanel" aria-labelledby={label}>
-      <h4 class="connect-sub server-info-head">{words.server}</h4>
+      <h4 class="caption server-info-head">{words.server}</h4>
       <div class="server-node-facts"><ServerFacts s={s} /></div>
-      <h4 class="connect-sub server-info-head">{words.certificate}</h4>
+      <h4 class="caption server-info-head">{words.certificate}</h4>
       <div class="server-certificate"><Certificate s={s} /></div>
       <div class="server-app-link"><AppLink s={s} /></div>
     </div>

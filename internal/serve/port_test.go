@@ -240,6 +240,19 @@ func TestPortPlainHTTP(t *testing.T) {
 				t.Errorf("%s: a plain connection speaks of TLS: %+v %q", c.what, h.TLS, resp.Header.Get("Strict-Transport-Security"))
 			}
 		}
+		if c.what == "a trusted proxy" {
+			// a request from a trusted proxy is told nothing of the box's certificate (D36-B)
+			resp, err := p.client("", nil).Get("https://" + p.addr + "/healthz")
+			if err != nil {
+				t.Fatal(c.what, err)
+			}
+			var h healthz
+			if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || !h.OK || h.TLS != nil {
+				t.Errorf("%s over TLS: healthz %v %+v, want no tls", c.what, err, h)
+			}
+			resp.Body.Close()
+			continue
+		}
 		p.shows(t, p.client("", nil), c.what+" over TLS", "self-signed", p.box, "")
 	}
 }
@@ -329,5 +342,59 @@ func TestPortHeaderWait(t *testing.T) {
 		if err != nil || string(body) != "first\nsecond\n" {
 			t.Errorf("%s: the stream read %q, %v", scheme, body, err)
 		}
+	}
+}
+
+// A request through the server's own listener reaches its handler with the
+// protocol its TLS handshake negotiated: h2 and http/1.1 for the clients that
+// offer them, none for one that offers no ALPN, which the handover's refusal
+// of such a handshake reads (internal/server, atHome).
+func TestPortNegotiatedProtocol(t *testing.T) {
+	t.Parallel()
+	src, err := sourceFor(TLS{}, "127.0.0.1:0", t.TempDir(), boxIdentity{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs, ln := portServer(inner, src, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil {
+			io.WriteString(w, "no TLS")
+			return
+		}
+		io.WriteString(w, "["+r.TLS.NegotiatedProtocol+"]")
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveHTTP(ctx, hs, ln) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	for name, c := range map[string]struct {
+		tr   *http.Transport
+		want string
+	}{
+		// a transport with its own TLS configuration offers no ALPN unless told to
+		"no ALPN":         {&http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, "[]"},
+		"http/1.1":        {&http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}}}, "[http/1.1]"},
+		"h2 and http/1.1": {&http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}, "[h2]"},
+	} {
+		client := &http.Client{Transport: c.tr, Timeout: testkit.Scale(10 * time.Second)}
+		resp, err := client.Get("https://" + inner.Addr().String() + "/")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || string(body) != c.want {
+			t.Errorf("%s: the handler saw %q, %v, want %q", name, body, err, c.want)
+		}
+		c.tr.CloseIdleConnections()
 	}
 }

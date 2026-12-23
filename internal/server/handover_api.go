@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// A browser takes its session to the home address (AP ServerTrust, Block
+// 14, D46-B, D52-A; docs/api-v1.md, "Taking a session to the home
+// address"). A session of a sign-in is given a handover token, which the
+// page puts into the link "Open at home address"; the page at home
+// exchanges it for a session of its own, and the exchange ends the one it
+// came from. The token is exchanged at the box's home address alone: from
+// the home network, straight to the box, under one of the names the app's
+// link lists (atHome). The page at home discards one its user does not
+// take, by the same rule.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/applink"
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// noALPNLogEvery is how long a handover refused for no ALPN is not logged at
+// warn again for the same address.
+const noALPNLogEvery = 5 * time.Minute
+
+// postMyHandover handles POST /api/v1/me/handover: a handover token for the
+// session that calls, in the place of any it holds. It is given to a session
+// of a sign-in alone: an API key, a session made from a key, a call of an
+// integration, on a user's behalf or not, and a session handed over are
+// refused. It is not audited: the page renews the token while it is
+// connected, and a token is audited as it is exchanged.
+func (s *Server) postMyHandover(w http.ResponseWriter, r *http.Request) error {
+	p := principalOf(r)
+	if !p.named() || p.token.Kind != store.TokenSession || p.token.ParentID != 0 || p.integration != nil || p.actsFor != nil {
+		return refuse(http.StatusForbidden, codeHandoverRefused)
+	}
+	secret, until, err := s.opts.Store.SetHandover(r.Context(), p.token.ID)
+	if errors.Is(err, store.ErrNoToken) {
+		return refuse(http.StatusForbidden, codeHandoverRefused)
+	}
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": secret, "expires_at": until})
+	return nil
+}
+
+// handoverRequest is the body of POST /api/v1/login/handover. The token is
+// named token, which an audit row never keeps (secretFields).
+type handoverRequest struct {
+	Token string `json:"token"`
+}
+
+// atHome reports whether a request came from the home network straight to
+// one of the box's addresses there: over TLS, from a private or link-local
+// address, or a global IPv6 one inside the prefix of one of the box's own
+// interfaces (an IPv6 network of the box's has its global addresses at
+// home too), that is neither the loopback, one of the box's own nor a
+// trusted proxy, with no header a proxy adds, its Host one of the LAN addresses the
+// app's link lists and the name in TLS's SNI, where it sends one, the
+// Host's. A forwarder that passes the TCP connection through unread adds no
+// header: one routing by a public name is told by the SNI, another is not
+// told apart, nor is a container's port publishing that rewrites the source
+// address (docs/reverse-proxy.md). A handshake that negotiated no protocol
+// (no ALPN) is refused too, being what a proxy that ends TLS may send.
+func (s *Server) atHome(r *http.Request) bool {
+	if r.TLS == nil || proxyHeader(r) || !sniNames(r.TLS.ServerName, r.Host) {
+		return false
+	}
+	peer := peerIP(r.RemoteAddr)
+	a, err := netip.ParseAddr(peer)
+	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast() || s.inOwnIPv6Prefix(a)) || s.trustedProxy(peer) || s.ownAddress(a) {
+		return false
+	}
+	reach, link := s.appLink()
+	if link.Node == "" || !applink.AtHome(reach, r.Host) {
+		return false
+	}
+	// A net for a proxy that ends TLS and sends no ALPN: every browser
+	// offers h2 or http/1.1 (from memory, not verified), and the listener
+	// offers both (certs.Config). Which proxies send none is from memory
+	// too and unverified (nginx's default is the one the browser checks
+	// run). A proxy that offers ALPN and a TCP forwarder pass, so a refusal
+	// proves a proxy no more than a pass proves a browser (D61-B;
+	// docs/api-v1.md). The last test, so that the
+	// line names the one refusal nothing else explains. The request needs
+	// no sign-in, so the line is a warning once for an address in
+	// noALPNLogEvery and a debug line for the rest.
+	if r.TLS.NegotiatedProtocol == "" {
+		const msg = "api: handover refused, no ALPN in the TLS handshake (a proxy that ends TLS may send none)"
+		if s.noALPNRefusals.due(peer, time.Now()) {
+			s.log.Warn(msg, "peer", peer, "host", r.Host)
+		} else {
+			s.log.Debug(msg, "peer", peer, "host", r.Host)
+		}
+		return false
+	}
+	return true
+}
+
+// sniNames reports whether the name a TLS client sent (SNI) is the host of
+// the request: a browser sends the name it connects to, and none for an IP
+// address.
+func sniNames(sni, host string) bool {
+	if sni == "" {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.EqualFold(strings.TrimSuffix(sni, "."), strings.TrimSuffix(host, "."))
+}
+
+// ownAddress reports whether a is an address of one of the box's
+// interfaces, whose connections are the box's own as the loopback's are;
+// true where they cannot be read.
+func (s *Server) ownAddress(a netip.Addr) bool {
+	nets := s.hostNetworks()
+	ip := net.IP(a.AsSlice())
+	for _, n := range nets {
+		if n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return len(nets) == 0
+}
+
+// tunnelPrefixes are the IPv6 prefixes of the tunnels that give every host of
+// the internet an address of them: 6to4 and Teredo. No peer in them is at
+// home, whatever an interface says.
+var tunnelPrefixes = []netip.Prefix{netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("2001::/32")}
+
+// inOwnIPv6Prefix reports whether a is a global IPv6 address inside the
+// prefix of one of the box's interfaces: on an IPv6 home network the
+// browsers have global addresses of the network's prefix, which no private
+// range names. Only a prefix of 64 bits or more, which a home network is
+// (the far end of a /127 is the box's own link and a /128 is the box
+// alone), of an interface that is up and no tunnel (homeNetworks), counts,
+// and no address of 6to4 or Teredo. An IPv4 prefix does not count, a public
+// one being a hosting provider's, not a home.
+func (s *Server) inOwnIPv6Prefix(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.Is6() || !a.IsGlobalUnicast() {
+		return false
+	}
+	for _, t := range tunnelPrefixes {
+		if t.Contains(a) {
+			return false
+		}
+	}
+	ip := net.IP(a.AsSlice())
+	for _, n := range s.homeNetworks() {
+		if ones, bits := n.Mask.Size(); n.IP.To4() == nil && bits == 128 && ones >= 64 && ones < 127 && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// proxyHeader reports whether a request carries a header a proxy adds.
+func proxyHeader(r *http.Request) bool {
+	for name := range r.Header {
+		switch n := strings.ToLower(name); n {
+		case "x-real-ip", "forwarded", "cf-connecting-ip", "true-client-ip", "via":
+			return true
+		default:
+			if strings.HasPrefix(n, "x-forwarded-") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// discardHandover handles POST /api/v1/login/handover/discard: the token
+// the body holds is good no longer, as the page at home asks where its user
+// does not take the session. It needs the token alone, is taken from home as
+// the exchange is, and ends the token and nothing else. It answers the same
+// for a token the box does not know, so that it says nothing and counts
+// nothing.
+func (s *Server) discardHandover(w http.ResponseWriter, r *http.Request) error {
+	req, err := s.handoverAtHome(r)
+	if err != nil {
+		return err
+	}
+	if err := s.opts.Store.DiscardHandover(r.Context(), req.Token); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// handoverAtHome reads the token of a request without a sign-in: where the
+// request does not come from home the token is not read, so that it is
+// neither used up nor counted.
+func (s *Server) handoverAtHome(r *http.Request) (handoverRequest, error) {
+	var req handoverRequest
+	if err := s.loginMode(r.Context()); err != nil {
+		return req, err
+	}
+	if !s.atHome(r) {
+		return req, refuse(http.StatusForbidden, codeHandoverNotHome)
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, fail(http.StatusBadRequest, "the body has \"token\"")
+	}
+	return req, nil
+}
+
+// loginHandover handles POST /api/v1/login/handover: a session of the user
+// whose handover token the body holds, in place of the session that was
+// given it, which ends (D52-A). It is answered as a sign-in is. The new
+// session has the second factor's mark of the old one and neither a password
+// nor a code entered on it, so that its first change that gives access asks
+// for the password, and it gets no handover token of its own.
+func (s *Server) loginHandover(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	req, err := s.handoverAtHome(r)
+	if err != nil {
+		return err
+	}
+	ip := s.clientIP(r)
+	addrKey := store.LockoutAddr(ip)
+	if err := s.lockedOut(w, ctx, addrKey, ""); err != nil {
+		return err
+	}
+	st := s.opts.Store
+	now := time.Now()
+	got, err := st.ExchangeHandover(ctx, req.Token, now.Add(SessionLifetime), func(old string) string {
+		if old == "" {
+			return "Moved home"
+		}
+		return cutLabel("Moved home from " + old)
+	}, func(u store.User) error { return mayOpen(u, now) })
+	var refused *httpError
+	switch {
+	case errors.Is(err, store.ErrNoHandover):
+		// A token the box does not know counts against the address, as a
+		// wrong bearer does.
+		if s.limiter.fail(ctx, addrKey) {
+			s.logLockout(ip, "tokens")
+		}
+		return refuse(http.StatusUnauthorized, codeHandoverGone)
+	case errors.Is(err, store.ErrHandoverEnded):
+		return refuse(http.StatusUnauthorized, codeHandoverGone)
+	case errors.As(err, &refused):
+		return refused
+	case err != nil:
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	s.limiter.succeed(ctx, addrKey)
+	s.forgetMarks(got.From.ID)
+	auditHandover(r, got)
+	if err := st.TouchToken(ctx, got.To.ID, ip, time.Time{}, ""); err != nil {
+		logFailed(ctx, s.log, slog.LevelWarn, "api: session not touched", err)
+	}
+	s.log.Info("api: session handed over", "user", got.User.Name, "from", got.From.ID, "to", got.To.ID, "remote", ip)
+	s.logSignIn("login", got.User.Name, got.User.ID, ip)
+	// The session is made and the old one ended: the answer goes out whatever
+	// the request's context says by now.
+	answer, err := s.sessionAnswer(r.WithContext(context.WithoutCancel(ctx)), got.User, got.To, got.Secret)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, answer)
+	return nil
+}

@@ -126,7 +126,10 @@ function Line({ line }: { line: { current: HTMLElement | null } }) {
     line.current = el.current;
     return () => {
       // the detached element holds no part and runs no time (dropResult, components.js)
-      if (el.current) dropResult(el.current);
+      if (el.current) {
+        dropResult(el.current);
+        conn.lineFailures.delete(el.current); // the record would keep the panel alive
+      }
       line.current = null;
     };
   }, [line]);

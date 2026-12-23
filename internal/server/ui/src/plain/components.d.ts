@@ -56,9 +56,11 @@ declare global {
    * an error has a × and stays, a state (a read that failed, a hint under a field) has neither; from is the control that
    * caused it, which the × gives the focus back to, the one last used where it is not given (a function finds it when the × is pressed, for
    * a control that is drawn after the line or in place of the one that was pressed, as an Outcome's `from` may be); plain is a state's neutral
-   * line, with neither the green nor the red of a result; no text hides it.
+   * line, with neither the green nor the red of a result; no text hides it. It returns what takes this text back, and only while the line
+   * still says it: a failed save's line is taken back by a later save of the same thing that works, and never another message the line has
+   * been given meanwhile, nor a line the × or its time has closed.
    */
-  function showResult(el: HTMLElement, text: string, ok?: boolean, state?: boolean, from?: HTMLElement | null | (() => HTMLElement | null), plain?: boolean): void;
+  function showResult(el: HTMLElement, text: string, ok?: boolean, state?: boolean, from?: HTMLElement | null | (() => HTMLElement | null), plain?: boolean): () => void;
   /** Takes back the line of el where it says a state, as a read that worked does; a result is not taken back. */
   function takeBackState(el: HTMLElement): void;
   /** Takes back every line showResult shows, a success, an error or a state, for a user who is gone. */

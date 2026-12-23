@@ -6,10 +6,12 @@
  *
  * The apps' connect page's fingerprint sheet (AP AppPages v2.1, Block 23; moved whole from connect.js's section "adding a
  * server"): whether a fingerprint is a CA key's (keyForm) and the question whether to trust a certificate (askTrust),
- * which the sheet part draws and answers (src/connect/sheets.tsx, Block 25; it drew the sheet itself before).
+ * which the sheet part draws and answers (src/connect/sheets.tsx, Block 25; it drew the sheet itself before), at its turn in
+ * the sheets' queue (queue.ts, AP AppPages v2.2, Block 33).
  */
 
 import { hostOf } from "./addresses";
+import { inSheets } from "./queue";
 import { showTrust } from "./sheets";
 import type { TrustSheet } from "./types";
 
@@ -28,8 +30,14 @@ export function keyForm(fp: string | undefined): boolean {
 // the app then pins; from is the address a redirect led here from, which
 // the sheet names beside url; with trusted, a redirect's target whose
 // certificate the phone trusts, where the question is the address. While
-// it shows, Back closes it as Cancel does (syncBack, closeTop).
-export function askTrust({ url, old, fresh, ca, from, trusted }: TrustSheet): Promise<boolean> {
+// it shows, Back closes it as Cancel does (syncBack, closeTop). A sheet that
+// is asked while another is asked or open waits its turn (inSheets).
+export function askTrust(ask: TrustSheet): Promise<boolean> {
+  return inSheets("fp-dialog", () => trustSheet(ask));
+}
+
+// trustSheet draws and shows askTrust's sheet, at its turn in the queue.
+function trustSheet({ url, old, fresh, ca, from, trusted }: TrustSheet): Promise<boolean> {
   const params = { address: hostOf(url) };
   const text = trusted ? "connect.movedText" : old ? (ca ? "connect.fpCaChangedText" : "connect.fpChangedText") : ca ? "connect.fpCaText" : "connect.fpText";
   const moved = from ? t("connect.fpMoved", { from, address: url! }) + " " : "";

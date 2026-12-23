@@ -27,7 +27,7 @@ def test_profile_help(page, case):
             btn = page.locator(f".help-btn[aria-controls^='help-{k}-']")
             assert btn.count() == 1, f"one ⓘ for {k}"
             titled = k in ("profileTokens", "profileLinked")
-            assert btn.locator("xpath=ancestor::h3[contains(@class, 'group-title')]").count() == (1 if titled else 0), \
+            assert btn.locator("xpath=ancestor::h4[contains(@class, 'group-title')]").count() == (1 if titled else 0), \
                 f"{k}: the ⓘ in the title's row of Sessions and keys and of Linked accounts alone"
             if k == "profilePassword":
                 page.locator("#me-password summary").click()

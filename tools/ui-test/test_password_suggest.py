@@ -52,16 +52,23 @@ ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"
 WORD_LIMIT = (2 ** 32 // 7776) * 7776
 SUGGESTED = "password.suggested"
 
-# crypto.getRandomValues of the page replaced by one that fills each array
-# it is given from values, one number an element, and then, where always is
-# a number, with it, else with the browser's own; window.__draws counts the
-# calls. REAL_RANDOM puts the browser's back.
-STUB_RANDOM = """([values, always]) => {
+# crypto.getRandomValues of the page replaced for the dice's draws alone
+# (ui/src/shared/suggest.ts: a 32-bit number for a word, twenty bytes for
+# characters) by one that fills each array it is given from values, one
+# number an element, and then, where always is a number, with it, else with
+# the browser's own; where fail, the draw throws. window.__draws counts the
+# dice's calls. Every other draw of the page, as a key it gives a write, gets
+# the browser's numbers, takes none of values and is not counted: it comes
+# whenever the page sends. REAL_RANDOM puts the browser's back.
+STUB_RANDOM = """([values, always, fail]) => {
   if (!window.__realRandom) window.__realRandom = crypto.getRandomValues.bind(crypto);
   const queue = values.slice();
   window.__draws = 0;
   crypto.getRandomValues = (a) => {
+    const dice = (a instanceof Uint32Array && a.length === 1) || (a instanceof Uint8Array && a.length === 20);
+    if (!dice) return window.__realRandom(a);
     window.__draws++;
+    if (fail) throw new Error('no random numbers');
     if (!queue.length && always === null) return window.__realRandom(a);
     for (let i = 0; i < a.length; i++) a[i] = queue.length ? queue.shift() : always;
     return a;
@@ -888,7 +895,9 @@ def test_the_dice_alternates_and_the_keyboard_reaches_it(page, case):
     page.keyboard.press("Tab")
     assert page.evaluate(FOCUSED, "#me-new-shown .copy-icon"), "then its icon"
     page.keyboard.press("Tab")
-    assert page.evaluate(FOCUSED, "#me-password-form .form-reset"), "then, the repetition hidden, the form's buttons, Reset first"
+    assert page.evaluate(FOCUSED, "#me-end-others"), "then, the repetition hidden, the switch that ends the others (AP ServerTrust, Block 18)"
+    page.keyboard.press("Tab")
+    assert page.evaluate(FOCUSED, "#me-password-form .form-reset"), "then the form's buttons, Reset first"
     page.evaluate("localStorage.setItem('massimo.suggest', 'chars')")
     try:
         page.reload()
@@ -1136,6 +1145,7 @@ def test_a_name_that_is_a_word_is_drawn_again(page, case):
     page.locator("#user-new input[name=name]").fill(name)
     page.evaluate(STUB_RANDOM, [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], None])
     try:
+        page.evaluate("crypto.getRandomValues(new Uint8Array(16))")  # a draw that is not the dice's, as a write's key
         v = press(page, "user-new-password", "")
         draws = page.evaluate("window.__draws")
     finally:
@@ -1329,7 +1339,7 @@ def test_a_list_of_another_form_is_refused(new_context, case, watch, guard):
         dice_of(page, "setup-password").click()
         assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.noList')", 5), f"{what}: not loaded"
         assert value(page, "setup-password") == "", f"{what}: nothing filled"
-    page.evaluate("() => { crypto.getRandomValues = () => { throw new Error('no random numbers'); }; }")
+    page.evaluate(STUB_RANDOM, [[], None, True])
     says_next(page, "setup-password", "chars", "after the list refused")
     dice_of(page, "setup-password").click()
     assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.noSuggestion')", 5), \

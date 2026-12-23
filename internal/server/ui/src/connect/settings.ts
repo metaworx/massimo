@@ -15,6 +15,7 @@ import { hostOf, parseURL } from "./addresses";
 import { askCan } from "./app";
 import { panelShown, syncBack } from "./back";
 import { drawnWrite } from "./drawn";
+import { failed, lineSeen } from "./failures";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { nextSection } from "./settingspanel";
 import { keepServer, loadServers, probeServer } from "./probe";
@@ -182,9 +183,15 @@ async function saveSettings(id: string) {
     // Open at start on here is off at every other server
     if (want.start && !s.start) await loadServers();
   } catch (e: any) {
+    // the settings this save was made for may have closed meanwhile, others
+    // opened, or another tab shown: the toast names the server (AP AppPages
+    // v2.2, Block 32, D46-A, D48-A)
+    if (conn.form !== form || !lineSeen(conn.panel!.querySelector(".server-connection"))) return failed(null, s, "save", null, "connect.saveFailedOf", e.message);
     return form.say(t("connect.saveFailed", { error: e.message }), false);
   }
-  settingsClosed();
+  // Only the settings this save was made for close: those of another server
+  // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
+  if (conn.open === id) settingsClosed();
   say(t("connect.saved", { name }));
   probeServer(serverById(id));
 }

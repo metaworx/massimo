@@ -10,6 +10,7 @@
  * loginsection.tsx), whose buttons call these and signOut and turnOff (signout.ts).
  */
 
+import { failed, failureGone } from "./failures";
 import { renderServers, shownName } from "./list";
 import { openServer, sayDown } from "./open";
 import { askPassword, asksPassword, storeAsked } from "./password";
@@ -84,7 +85,8 @@ export async function showInProfile(id: string, keyId: number, btn: HTMLElement)
 // dialog cannot answer at once, keep nothing, the refusal said in plain
 // words, as a server's page's askedAgain ends (app.js). The list read again
 // shows the login kept; the toast says how it went, and a failure is said
-// in the settings.
+// in the settings while they are open as they were, else in a toast naming
+// the server (AP AppPages v2.2, Block 32, D48-A).
 export async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement | null) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -108,14 +110,19 @@ export async function storeLogin(id: string, btn: HTMLElement, msg: HTMLElement 
       }
     });
   } catch (e: any) {
-    showResult(msg!, e.said || t("login.keepError", { error: e.message }), false);
+    // a text already worded (e.said) is the line's as it stands, and the
+    // toast's after the server's name; any other error has login.keepError
+    if (e.said) failed(msg, s, "keep", null, "connect.keepSaidOf", e.said);
+    else failed(msg, s, "keep", "login.keepError", "connect.keepFailedOf", e.message);
     return;
   }
   if (kept === undefined) return; // a second tap while the first runs
   await loadServers();
   renderServers();
-  if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
-  else say(t("login.keepFailed"), { kind: "error" });
+  if (kept === true) {
+    failureGone(["keep"], id);
+    say(t("connect.storeLoginDone", { name: shownName(s) }));
+  } else say(t("login.keepFailed"), { kind: "error" });
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.

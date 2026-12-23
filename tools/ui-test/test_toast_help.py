@@ -26,8 +26,8 @@ import re
 import pytest
 
 from conftest import HEIGHT
-from helpers import (TOAST, ax_name, axe_results, click_in, has_focus, motion, page_text, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay,
-                     toast_unguarded, toasts_placed, wait_until)
+from helpers import (TOAST, ax_name, axe_results, click_in, has_focus, heading_levels, motion, page_text, settled, toast_calm, toast_look, toast_pile, toast_settle, toast_stay,
+                     toast_unguarded, toasts_placed, wait_until, hold_transitions, transitions_at)
 
 BAR = "#toasts .toast-bar"
 HELP = "#toasts .toast-bar .help-btn"
@@ -339,6 +339,52 @@ def test_the_focus_leaving_the_box_by_the_keyboard_closes_it_and_is_not_taken_ba
     where = page.evaluate("() => { const a = document.activeElement; return { box: !!a.closest('#toast-help'), help: !!a.closest('.help-btn'), body: a === document.body }; }")
     assert not where["box"] and not where["help"] and not where["body"], f"the focus went on, and was not taken back: {where}"
     assert not toast_look(page)["help"], "the times are released"
+
+
+# A listener of the document's in the bubble phase, after the page's own (popup.ts is in the capture phase): it notes for each Tab whether the page
+# held its move back (defaultPrevented), and holds the move back itself while window.__holdTab is set, as where Tab goes on to the browser's own
+# controls and no focus event reaches the page.
+HOLD_TAB = """() => {
+  window.__tabs = [];
+  window.__holdTab = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.shiftKey) return;
+    window.__tabs.push(e.defaultPrevented);
+    if (window.__holdTab) e.preventDefault();
+  });
+}"""
+
+
+def test_tab_from_the_last_control_of_the_box_closes_it_where_it_leaves_the_page(column):
+    """Where Tab goes on from the box's last control to the browser's own controls, no focus event reaches the page, so that the focus leaving
+    could not close the box: the Tab itself does, and the page leaves its move alone (AP UiCleanup, D129-A). The box holds one control, its
+    scrolling body; the test holds the Tab's move back, so that the focus does not go anywhere and only the key is there to close the box."""
+    page = column
+    with_bar(page)
+    page.locator(HELP).focus()
+    page.keyboard.press("Enter")
+    assert wait_until(page, "MassimoParts.toast.inspect().help === true", 5) and has_focus(page, BODY, 3), "opened by the keyboard"
+    page.evaluate(HOLD_TAB)
+    page.keyboard.press("Tab")
+    is_closed(page, "Tab on the box's last control")
+    assert page.evaluate("window.__tabs") == [False], "the page left the Tab's own move alone"
+
+
+def test_tab_goes_on_inside_the_box_to_its_own_question_mark_and_from_there_closes_it(column):
+    """A box that takes the whole window has a "?" of its own in its foot, after its body: Tab from the body goes on to it and the box stays open;
+    Tab from it, the last control, closes the box (AP UiCleanup, D129-A)."""
+    page = column
+    with_bar(page)
+    opened(page)
+    short_window(page)
+    assert has_focus(page, BODY, 3), f"the focus in the box's body: {page.evaluate(ACTIVE)}"
+    page.keyboard.press("Tab")
+    assert has_focus(page, OWN, 3), f"Tab went on to the box's own ?: {page.evaluate(ACTIVE)}"
+    assert toast_look(page)["help"], "the box is open still"
+    page.evaluate(HOLD_TAB)
+    page.keyboard.press("Tab")
+    is_closed(page, "Tab on the box's own ?")
+    assert page.evaluate("window.__tabs") == [False], "the page left the Tab's own move alone"
 
 
 def test_a_focus_in_the_box_goes_back_where_it_came_from_as_the_bar_goes(column):
@@ -656,6 +702,23 @@ def pile_in(page, theme):
     page.mouse.move(0, 0)
 
 
+def test_the_help_has_its_title_an_h3_and_six_captions_of_the_one_look(column):
+    """The box is a dialog with a title of its own, an h3 (a dialog keeps its title, AP UiCleanup, Block 8), and its six sections are captions,
+    h4 of the class caption, with the look every caption has (0.9 rem, weight 600, no line): its headings are walked apart from the page's and no
+    level is skipped in either."""
+    page = column
+    with_bar(page)
+    opened(page)
+    seen, wrong = heading_levels(page, "the help of the messages")
+    assert not wrong, "the headers' levels:\n" + "\n".join(wrong)
+    title = [h for h in seen if h["kind"] == "dialog"]
+    assert [(h["tag"], h["text"]) for h in title] == [("h3", page_text(page, "toast.help.title"))], f"the box's own title, an h3: {title}"
+    captions = [h for h in seen if h["kind"] == "caption"]
+    keys = ("toast.help.kinds", "toast.help.stay", "toast.help.do", "toast.help.line", "toast.help.pile", "toast.help.buttons")
+    assert [h["text"] for h in captions] == [page_text(page, k) for k in keys], f"the six sections, in order: {captions}"
+    assert {(h["tag"], h["look"]) for h in captions} == {("h4", ("14.4px", "600", "0px"))}, f"h4 of the caption's look: {captions}"
+
+
 @pytest.mark.parametrize("theme", ("light", "dark"))
 def test_every_text_of_the_help_has_its_contrast(page, theme):
     """The open box, its text, its samples and its "?" have the contrast axe asks for, light and dark, at each width of the cases.
@@ -699,3 +762,34 @@ def test_a_front_card_the_app_takes_back_while_the_help_is_open_leaves_the_box_b
     ok, got = settled(page, lambda: look(page), lambda g: g["shown"] and abs(g["box"]["x"] - g["button"]["x"]) <= 0.5 and 2 <= g["button"]["y"] - g["box"]["bottom"] <= 8)
     assert ok, f"the box above its button, in line with it: {got}"
     assert toast_look(page)["help"] and page.locator(HELP).get_attribute("aria-expanded") == "true", "open still, every time held"
+
+
+def test_the_box_follows_the_bar_frame_by_frame_while_the_bar_moves(column):
+    """The bar moves by a CSS transition (about 350 ms) when the app takes the front card back; the box follows it by the page's frames
+    (requestAnimationFrame, which the paused clock runs by run_for), and once more where the transition ends. The transitions are held at 30
+    and at 70 per cent of their time and the clock is run by one frame each time: the box's foot is on the bar's top and its left edge in line
+    with the "?" there, which only the frames can bring about, since the transition does not end while it is held and no real time counts
+    (AP UiCleanup, D130-A)."""
+    page = column
+    page.evaluate("() => { window.__hs = ['error', 'question', 'warning', 'success'].map((k, i) => showToast(`H${i} ${k}.`, { kind: k, timeout: 0 })); }")
+    toast_settle(page)
+    page.locator(".toast-hide").click()
+    page.mouse.move(0, 0)
+    toast_settle(page)
+    opened(page)
+    front = toast_look(page)["front"]
+    hold_transitions(page, "#toasts")
+    page.evaluate("() => { window.__hs[0].cancel(); }")
+    assert wait_until(page, f"MassimoParts.toast.inspect().front !== {front}", 5), f"the front card went: {toast_look(page)}"
+    assert wait_until(page, "window.__held.length > 0", 5), "the bar's transitions started and are held"
+    assert transitions_at(page, 0) > 0, "the transitions are held"
+    page.clock.run_for(16)
+    start = look(page)["button"]  # where the bar steps in from
+    for fraction in (0.3, 0.7):
+        assert transitions_at(page, fraction) > 0, "the transitions are held"
+        page.clock.run_for(16)
+        got = look(page)
+        moved = abs(got["button"]["x"] - start["x"]) + abs(got["button"]["y"] - start["y"])
+        assert moved > 4, f"the bar is on its way at {fraction:.0%} of its time: {start} to {got['button']}"
+        assert got["shown"] and abs(got["box"]["x"] - got["button"]["x"]) <= 0.5, f"the box in line with the ? at {fraction:.0%}: {got}"
+        assert 2 <= got["button"]["y"] - got["box"]["bottom"] <= 8, f"the box's foot on the bar's top at {fraction:.0%}: {got}"

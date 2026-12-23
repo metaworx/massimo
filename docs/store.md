@@ -251,6 +251,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
 | `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
 | `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server"); the link that adds the server to the app carries it, else the one host `MASSIMO_PROXY_CERTS` names (docs/reverse-proxy.md) |
+| `MASSIMO_LAN_ADDRESSES`, `MASSIMO_PROXY_LAN_ADDRESS` | the box's and the reverse proxy's addresses in the home network, which the box tells signed-in users (docs/api-v1.md, "GET /api/v1/app-link"); settings of the file, never of the store, so that no account can point an app elsewhere |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
 Moves into the store, editable in the UI and through the API afterwards:
@@ -469,12 +470,16 @@ CREATE TABLE tokens (
     bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
     refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
     refused_at     TEXT,                         -- migration 0200: the time of that request, written at most once a minute per key
-    factor         INTEGER NOT NULL DEFAULT 0    -- migration 0201: 1 for a token that gave a second factor, 0 else
+    factor         INTEGER NOT NULL DEFAULT 0,   -- migration 0201: 1 for a token that gave a second factor, 0 else
+    handover_hash  TEXT,                         -- migration 0204: SHA-256 of a session's handover token, hex; NULL while it holds none
+    handover_expires_at TEXT,                    -- migration 0204: when that token ends; NULL with it
+    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token; 2 for the session an exchange ended (Block 17: it is revoked in the same transaction)
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
 CREATE UNIQUE INDEX tokens_revoke ON tokens (revoke_hash) WHERE revoke_hash IS NOT NULL;  -- migration 0100
 CREATE INDEX tokens_made_by ON tokens (made_by) WHERE made_by IS NOT NULL;  -- migration 0101
+CREATE UNIQUE INDEX tokens_handover_hash ON tokens (handover_hash) WHERE handover_hash IS NOT NULL;  -- migration 0204
 
 CREATE TABLE settings (
     key        TEXT    NOT NULL,   -- 'stale_after', 'poll_interval', 'log.keep_days', 'backups.keep_days_auto', 'auth.key_idle_days', …
@@ -1532,6 +1537,18 @@ which the API does not give for a user without a password.
 Its down part, `0203_password_changed_at.down.sql`, drops the column,
 taking the file back to 202;
 it loses when each password was set, and only that.
+`0204_session_handover.sql`, the fifth of 0.19's block,
+after 0203 (AP ServerTrust, Block 14, D46-B, D52-A),
+adds `tokens.handover_hash`, `handover_expires_at` and `handed_over`
+with their index, additively, keeping `min_reader` 202
+("A session taken to the home address").
+A binary for 202 ignores them; it has no exchange,
+and writes passwords without emptying a hash,
+so after a rollback to one and back a handover token of before
+lives out its four hours at most.
+Its down part, `0204_session_handover.down.sql`, drops them,
+taking the file back to 203;
+it loses the handover tokens held, and which sessions were moved home.
 
 Rules:
 
@@ -2041,6 +2058,7 @@ wherever a token is let in, counted or sent to:
 `TokenByHash` and `TokenAlive` give a token under it,
 and `TokenAliveAs` too while it holds the secret it was let in with,
 `TokenEnded` says a token the store issued is not,
+(`TokenEnding` also says whether an exchange of a handover token ended it),
 `Tokens` lists the sessions under it and the keys while not revoked,
 a key past its end staying listed, to be revoked,
 `PushSubscriptions` sends to a session's devices under it,
@@ -2102,6 +2120,50 @@ whoever made it, as the API revokes it neither by a revoke nor with its user
 `massimo user`, which runs no bootstrap, knows no such hash.
 A key's end, by its end date, takes none:
 an heir lives past its maker's end, and only a revoke reaches it.
+
+### A session taken to the home address
+
+A session of a sign-in may hold one handover token,
+with which a browser takes it to the box's home address
+(docs/api-v1.md, "A session taken to the home address").
+The store keeps its hash alone, on the session's row (`handover_hash`),
+and its end four hours on (`handover_expires_at`).
+A new one replaces it.
+Every function that sets or removes a password empties the user's hashes:
+`SetPassword` and `SetOpaqueRecord` with their kin,
+a password chosen at a one-time code's sign-in, a rename, Key only,
+a one-time code in a password's place, a new key and a restore.
+A sign-in's rehash of a hash or upgrade of a record changes no password
+and leaves them.
+The exchange checks the session again by the rule alive,
+ends it as a revoke does and makes the new one, in one transaction,
+so that of two at once one succeeds.
+The ended row keeps the hash,
+so that a token tried again after a lost answer is known as ended,
+not as a wrong one.
+A discard empties the hash of a session that lives, and of no other.
+A new token and its end are written in a transaction of their own,
+so that of two the one that ends later is the one the row holds.
+The new session has `handed_over` 1, the old one's `factor`
+and a label that names the old one's;
+it is otherwise a session of a sign-in,
+and it holds no handover token.
+The old session's row is marked `handed_over` 2 in the same transaction
+(AP ServerTrust, Block 17, D63-A), with the revoke that ends it:
+no migration, the column is an `INTEGER` without a `CHECK`, and every reader
+of it on a row that lives tests `= 0` (`SetHandover`, the exchange), so a 2
+never reads as a session that may hold a handover token.
+`TokenEnding` reads the mark, only of a token that is not live, and says
+`Moved` for it, `Ended` for any other end (`TokenEnded` is its yes or no):
+the server answers `401` `session_moved` to a request that presents that
+token, in place of `token_wrong`.
+A revoked row is never live again, so the mark lets nothing in.
+No store code deletes a token row, so the mark lasts as long as the row; a
+restore never brings sessions back (`scopeTables`), and a new key revokes
+them without touching the mark.
+Rows replicate whole, by `version` (docs/server.md, "Sync"; no code of it
+exists yet), and the revoke has raised the version, so a node that follows
+the row gets the mark with the end.
 
 ### A token's revoke code
 
@@ -2558,6 +2620,12 @@ The order is what makes a stop half-way harmless:
    and such a build makes itself another;
    `identity.key.new` becomes `identity.key`.
 
+A phone follows the new key by the statement of the kind `ca` only where it
+pins the old CA key: Server info shows that CA key's fingerprint.
+A phone that holds only a key it learned at the server's public address
+follows no statement, and must remove the server and add it again
+(docs/server.md, "A stolen key"; docs/app.md, "A learned key only narrows").
+
 A store opened for writing that finds `identity.key.new` settles it before it
 reads the key file: where the record names its key,
 step 3 is done again, each part without effect the second time;
@@ -2887,6 +2955,9 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+  A user's own new password may end them the same way (`end_others` of
+  `PUT /api/v1/users/{name}`, AP ServerTrust v1.6, Block 18, D70-A): the
+  password is stored first, and a failed ending leaves it stored.
 - **Turned on, off and reset** under the user's name
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.
@@ -3862,6 +3933,9 @@ A restore, in this order:
      the sessions of a user removed among them.
      A target that holds a copy of a pinned backup stays whatever the backup says,
      so that the backup taken first keeps its copy and undoes the restore by its id.
+   - Whatever the scopes, every session's handover token is emptied
+     (section 6, "A session taken to the home address"),
+     since the restore may bring other passwords.
    - With users and sign-in or the integrations,
      a push subscription made through an integration whose identity no longer acts
      for its user once the scopes are replaced goes,

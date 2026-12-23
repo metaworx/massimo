@@ -48,7 +48,10 @@ func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p N
 	now := s.nowText()
 	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
-	return err
+	if err != nil {
+		return err
+	}
+	return endHandovers(ctx, tx, userID)
 }
 
 // AddCodeUser adds a user without a password, with a one-time code in its
@@ -123,6 +126,9 @@ func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string,
 	if err := s.revokeSessions(ctx, tx, userID); err != nil {
 		return "", SetupCode{}, err
 	}
+	if err := endHandovers(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
 	}
@@ -144,7 +150,9 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 
 // setCredential runs the one UPDATE of a user's password and, where it sets
 // one, takes the code that stood in its place away, in one transaction.
-func (s *Store) setCredential(ctx context.Context, name string, sets bool, update string, args ...any) error {
+// changes says that the password changes, which empties the user's handover
+// tokens; the upgrade of a stored record changes none.
+func (s *Store) setCredential(ctx context.Context, name string, sets, changes bool, update string, args ...any) error {
 	failed := func(err error) error { return fmt.Errorf("store: user %s: %w", name, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -160,6 +168,15 @@ func (s *Store) setCredential(ctx context.Context, name string, sets bool, updat
 	}
 	if sets {
 		if err := passwordSet(ctx, tx, name); err != nil {
+			return failed(err)
+		}
+	}
+	if changes {
+		var id int64
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id); err != nil {
+			return failed(err)
+		}
+		if err := endHandovers(ctx, tx, id); err != nil {
 			return failed(err)
 		}
 	}

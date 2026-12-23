@@ -19,6 +19,7 @@
 
 import type { ComponentChildren } from "preact";
 import { Badge } from "./badge";
+import { Caption } from "./caption";
 import { Switch } from "./field";
 
 /**
@@ -90,7 +91,7 @@ export function Choices({ title, legend, label, id, cls, options, chosen, set, a
   }
   const head = (title || all) && (
     <div class="choices-head">
-      {title && <h4>{title}</h4>}
+      {title && <Caption title={title} />}
       {all && <button type="button" disabled={every} onClick={() => set(free)}>{all.all}</button>}
       {all?.none && <button type="button" disabled={chosen.length === 0} onClick={() => set([])}>{all.none}</button>}
     </div>

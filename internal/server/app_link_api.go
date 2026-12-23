@@ -18,10 +18,14 @@ import (
 
 // appLinkView is the answer of GET /api/v1/app-link. Link and QR are ""
 // where the server has no address a phone could reach it at, or no node.
+// LAN are the addresses the box itself is reached at in the home network
+// (applink.Home), ProxyLAN the reverse proxy's there.
 type appLinkView struct {
 	Link      string   `json:"link"`
 	QR        string   `json:"qr"`
 	Addresses []string `json:"addresses"`
+	LAN       []string `json:"lan"`
+	ProxyLAN  []string `json:"proxy_lan"`
 	// Why says, where Link is "" because the proxy's certificates give no
 	// address, why: certs.ProxyHostSeveral or certs.ProxyHostWildcard.
 	Why string `json:"why,omitempty"`
@@ -30,8 +34,14 @@ type appLinkView struct {
 // getAppLink handles GET /api/v1/app-link. The addresses are the server's
 // own: nothing of the request, its Host among it, is in the link.
 func (s *Server) getAppLink(w http.ResponseWriter, _ *http.Request) error {
-	l := s.appLink()
-	v := appLinkView{Link: l.String(), Addresses: []string{}}
+	r, l := s.appLink()
+	v := appLinkView{Link: l.String(), Addresses: []string{}, LAN: []string{}, ProxyLAN: []string{}}
+	if l.Node != "" {
+		v.LAN = append(v.LAN, applink.Home(r)...)
+		for _, h := range s.opts.ProxyLAN {
+			v.ProxyLAN = append(v.ProxyLAN, h.URL("443"))
+		}
+	}
 	if v.Link != "" {
 		qr, err := qrcode.PNGURL(v.Link)
 		if err != nil {
@@ -45,11 +55,13 @@ func (s *Server) getAppLink(w http.ResponseWriter, _ *http.Request) error {
 	return nil
 }
 
-// appLink is what the link says of this server now.
-func (s *Server) appLink() applink.Link {
+// appLink is what the link says of this server now, and what its addresses
+// are taken from.
+func (s *Server) appLink() (applink.Reach, applink.Link) {
 	var l applink.Link
+	var r applink.Reach
 	if s.opts.Store == nil {
-		return l // no node: no server to add by a link
+		return r, l // no node: no server to add by a link
 	}
 	l.Node = s.opts.Store.NodeID()
 	// the CA is the box's, also beside a public certificate
@@ -62,7 +74,7 @@ func (s *Server) appLink() applink.Link {
 	host, _ := hostName()
 	l.Name = announce.InstanceName(host)
 	publicURL, _ := s.linkPublicURL()
-	r := applink.Reach{PublicURL: publicURL, Node: l.Node}
+	r = applink.Reach{PublicURL: publicURL, Node: l.Node, LAN: s.opts.LAN}
 	if src, ok := s.opts.TLS.(interface{ PublicHosts() []string }); ok {
 		r.PublicHosts = src.PublicHosts()
 	}
@@ -77,7 +89,7 @@ func (s *Server) appLink() applink.Link {
 		}
 	}
 	l.Addresses = applink.Addresses(r)
-	return l
+	return r, l
 }
 
 // linkPublicURL is the public address the link carries: MASSIMO_PUBLIC_URL,

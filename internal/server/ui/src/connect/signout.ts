@@ -11,6 +11,7 @@
  */
 
 import { hostOf } from "./addresses";
+import { failed, failureGone } from "./failures";
 import { renderServers } from "./list";
 import { loadServers, probeServer } from "./probe";
 import type { ServerHeadHandle } from "./serverhead";
@@ -28,6 +29,37 @@ import type { ForgetAllAnswer, ForgetAnswer, SignOutAnswer } from "./types";
 // the row's ⋯ (no button, no line) the ⋯ shows the work and a failure goes
 // to the toast.
 export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElement | null): Promise<void> {
+  // one at a time for a server, whichever button or call asks again, and
+  // not while Sign out of all runs (AP AppPages v2.2, Block 32, D44-A): the
+  // busy state is the button's, and a redraw makes another
+  if (conn.signingOut.has(id) || conn.signingOutAll) return;
+  const run = signOutRun(id, btn, msg);
+  conn.signingOut.set(id, run);
+  // the ⋯'s Sign out is drawn off while any sign-out of the server runs, and
+  // from the ⋯ the open settings' own is busy; drawn in a task of its own, for
+  // a ⋯'s item taken out of the page in its own click is not seen by the menu
+  // that closes on it (shared/menu.tsx)
+  setTimeout(() => {
+    if (conn.signingOut.has(id)) renderServers();
+  }, 0);
+  if (!btn && conn.open === id) signOutBusy(true);
+  try {
+    await run;
+  } finally {
+    conn.signingOut.delete(id);
+    renderServers();
+    // the button on the page now, drawn busy meanwhile, is free again, but
+    // while Sign out of all runs
+    if (conn.open === id) signOutBusy(conn.signingOutAll);
+  }
+}
+
+// signOutBusy turns the open settings' Sign out busy or free.
+function signOutBusy(on: boolean) {
+  if (conn.panel) setBusy(conn.panel.querySelector<HTMLButtonElement>(".server-sign-out"), on);
+}
+
+async function signOutRun(id: string, btn: HTMLElement | null, msg: HTMLElement | null): Promise<void> {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.send : "";
@@ -35,14 +67,14 @@ export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElem
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge!.signOut(id, url!)) : conn.bridge!.signOut(id, url!));
   } catch (e: any) {
-    if (msg) showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
-    else say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
+    failed(msg, s, "signOut", "connect.signOutFailed", "connect.signOutFailedOf", e.message);
     return;
   }
   const name = s ? s.name : "";
   if (s) conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: null } : x));
   await loadServers();
   renderServers();
+  failureGone(["signOut", "keep"], id);
   if (res && res.ended) say(t("connect.signedOut", { name }));
   else if (res && res.pending === true) say(t("connect.signedOutPending", { name }), { kind: "info" });
   else say(t("connect.signedOutLocal", { name }), { kind: "info" });
@@ -54,7 +86,6 @@ export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElem
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 export function signOutAll() {
-  hideToast();
   window.MassimoParts.confirm(menuButton()!, {
     kind: "warning",
     text: t("connect.signOutAllQuestion"),
@@ -64,17 +95,31 @@ export function signOutAll() {
 }
 
 // signedOutAll is signOutAll's action: the sessions dropped, the list drawn again.
+// Once at a time, and after the sign-outs that run (AP AppPages v2.2,
+// Block 32, D44-A); none starts while it runs.
 async function signedOutAll() {
+  if (conn.signingOutAll) return;
+  conn.signingOutAll = true;
+  renderServers(); // the ⋯'s Sign out is drawn off
+  signOutBusy(true);
   try {
-    await conn.bridge!.signOutAll();
-  } catch (e: any) {
-    say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
-    return;
+    await Promise.allSettled([...conn.signingOut.values()]);
+    try {
+      await conn.bridge!.signOutAll();
+    } catch (e: any) {
+      say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
+      return;
+    }
+    conn.servers = conn.servers.map((x) => ({ ...x, session: null }));
+    await loadServers();
+    renderServers();
+    failureGone(["signOut", "keep"]);
+    say(t("connect.signedOutAll"));
+  } finally {
+    conn.signingOutAll = false;
+    renderServers();
+    signOutBusy(false);
   }
-  conn.servers = conn.servers.map((x) => ({ ...x, session: null }));
-  await loadServers();
-  renderServers();
-  say(t("connect.signedOutAll"));
 }
 
 // turnOff asks, in the shared box under its button, a warning, whether to
@@ -86,7 +131,6 @@ async function signedOutAll() {
 // toast.
 export function turnOff(id: string, btn: HTMLElement | null, msg: HTMLElement | null, menu?: ServerHeadHandle | null) {
   const s = serverById(id);
-  hideToast(); // the box may reach the window's foot, where the toast would cover it
   window.MassimoParts.confirm(menu ? menu.button()! : btn!, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
@@ -115,12 +159,12 @@ async function forgetLogin(id: string, btn: HTMLElement | null, msg: HTMLElement
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge!.forget(id, url!)) : conn.bridge!.forget(id, url!));
   } catch (e: any) {
-    if (msg) showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
-    else say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
+    failed(msg, s, "forget", "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
     return;
   }
   await loadServers();
   renderServers();
+  failureGone(["forget"], id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
@@ -148,7 +192,6 @@ export function menuButton(): HTMLElement | null {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 export function forgetAll() {
-  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton()!, { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s): [string, string] => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids: string[]) => ids.map((id) => names.get(id) || id).join(", ");
@@ -164,6 +207,7 @@ export function forgetAll() {
     }
     await loadServers();
     renderServers();
+    failureGone(["forget"]);
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));
       return;
@@ -179,3 +223,6 @@ export function forgetAll() {
     say(text, { kind: "warning" });
   } });
 }
+
+// The names the tests call by name stay on window (AP AppPages v2.2, Block 34; D37-A): test_connect.py.
+Object.assign(window, { signOut, signedOutAll });

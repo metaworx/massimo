@@ -16,7 +16,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import AlertsStub, answered, named_buttons, scroll_width, show_view, undo, wait_until, alerts_route
+from helpers import AlertsStub, answered, frames, message_line, named_buttons, Refusal, scroll_width, settled, show_view, undo, wait_until, alerts_route
 
 
 # ☰'s Log entry's sign in a tone, as wait_until takes it
@@ -120,6 +120,20 @@ def test_menu_sign_and_count_share_one_badge(page, case):
     show_view(page, "tiles")
 
 
+def two_open_lines(page):
+    """The log shown and two of its lines with ids made the open alerts that
+    GET /api/v1/log/alerts says (alerts_route): a warning, the newer, and an
+    error, the older; returns the older id, the newer id, the list of alerts
+    the route serves and the list of its questions."""
+    show_view(page, "log")
+    assert wait_until(page, "MassimoParts.log.state.lines.filter((l) => l.id && MassimoParts.log.matches(l)).length >= 2", 10), "two lines with ids"
+    ids = page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id && MassimoParts.log.matches(l)).slice(-2).map((l) => l.id)")
+    older, newer = min(ids), max(ids)
+    alerts = [{"id": newer, "kind": "state", "level": "warn", "time": "2026-11-14T20:01:00Z"},
+              {"id": older, "kind": "restart", "level": "error", "time": "2026-11-14T20:00:00Z"}]
+    return older, newer, alerts, alerts_route(page, alerts)
+
+
 def test_log_marks(page):
     """Two lines of the log are open alerts, a warning and an error: both
     are highlighted, the error red. Opening the log and asking again marks
@@ -130,13 +144,7 @@ def test_log_marks(page):
     ones too, after no id."""
     puts = []
     page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" and "log.seen" in r.url else None)
-    show_view(page, "log")
-    assert wait_until(page, "MassimoParts.log.state.lines.filter((l) => l.id && MassimoParts.log.matches(l)).length >= 2", 10), "two lines with ids"
-    ids = page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id && MassimoParts.log.matches(l)).slice(-2).map((l) => l.id)")
-    older, newer = min(ids), max(ids)
-    alerts = [{"id": newer, "kind": "state", "level": "warn", "time": "2026-11-14T20:01:00Z"},
-              {"id": older, "kind": "restart", "level": "error", "time": "2026-11-14T20:00:00Z"}]
-    asked = alerts_route(page, alerts)
+    older, newer, alerts, asked = two_open_lines(page)
     # the mark of all the page started with: the page fixture marks seen
     # every warning an earlier test left on the server (clear_preferences)
     floor = page.evaluate("MassimoParts.log.alerts.seen.all")
@@ -179,6 +187,54 @@ def test_log_marks(page):
         assert "seen=true" in asked[-1] and "after=" not in asked[-1], f"asked for the seen ones too, after no id ({asked[-1]})"
     finally:
         page.unroute("**/api/v1/log/alerts*")
+    show_view(page, "tiles")
+
+
+def failed_mark(page, watch):
+    """A mark the server does not keep: the log's two open alerts, the error
+    marked and its save refused (one PUT of a Refusal, the saves after it go
+    to the server), the message line saying so (log.markFailed)."""
+    two_open_lines(page)
+    assert page.evaluate("canSync()"), "the owner's marks are kept on the server"
+    page.evaluate("MassimoParts.log.loadAlerts()")
+    Refusal(page, "**/api/v1/me/preferences/log.seen", "PUT", status=500, error="disk full", watch=watch)
+    said = page.evaluate("t('log.markFailed', { error: 'disk full' })")
+    page.locator("#log-lines .log-line.log-alert-bad .log-mark").click()
+    ok, got = settled(page, lambda: message_line(page), lambda got: got == said)
+    assert ok, f"the failed save said {got!r}, not {said!r}"
+
+
+def test_a_failed_save_of_the_marks_is_taken_back_by_a_later_one_that_works(page, watch):
+    """A mark the server does not keep says so on the message line, where it
+    stays; a later save of the marks that works takes that line back (AP
+    UiCleanup, D127-A)."""
+    try:
+        failed_mark(page, watch)
+        page.locator("#log-seen-all").click()
+        ok, got = settled(page, lambda: message_line(page), lambda got: got == "")
+        assert ok, f"the later save that works took the failure's line back: the line says {got!r}"
+    finally:
+        page.unroute("**/api/v1/log/alerts*")
+        page.unroute("**/api/v1/me/preferences/log.seen")
+    show_view(page, "tiles")
+
+
+def test_a_save_of_the_marks_that_works_leaves_another_message_on_the_line(page, watch):
+    """The message line is shared: after a failed save, another message it is
+    given stays when a later save of the marks works; only the failure's own
+    line is taken back (AP UiCleanup, D127-A)."""
+    other = "Another thing failed."
+    try:
+        failed_mark(page, watch)
+        page.evaluate("(text) => { showMessage(text, false); }", other)
+        assert message_line(page) == other, "another message took the line"
+        with page.expect_response(lambda r: "log.seen" in r.url and r.request.method == "PUT" and r.status == 200):
+            page.locator("#log-seen-all").click()
+        frames(page)
+        assert message_line(page) == other, "a save that works left it alone"
+    finally:
+        page.unroute("**/api/v1/log/alerts*")
+        page.unroute("**/api/v1/me/preferences/log.seen")
     show_view(page, "tiles")
 
 

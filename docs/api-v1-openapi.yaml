@@ -584,6 +584,111 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/handover:
+    post:
+      summary: A handover token for the session that makes the call
+      x-capability: read
+      description: |
+        For "Open at home address" (docs/api-v1.md, "A session taken to
+        the home address"): a token good once and for four hours, in the
+        place of any the session holds. Only a session of a sign-in gets
+        one: an API key, a session made from a key, an integration's call
+        and a session handed over are 403.
+      responses:
+        "200":
+          description: The token, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/login/handover:
+    post:
+      summary: A session in the place of the one that holds a handover token
+      x-capability: none
+      security: []
+      description: |
+        From the home network only, at one of the box's home addresses,
+        straight to the box (docs/api-v1.md,
+        "A session taken to the home address"): over TLS that negotiated
+        an ALPN protocol, from a private or link-local
+        address that is no loopback, address of the box's own or trusted
+        proxy, without a header a proxy adds, with a Host that is one of
+        the app-link's lan addresses and an SNI, where sent, that is the
+        Host's name; else 403 handover_not_home, the token not used. The
+        session that holds the token ends, in the transaction that makes
+        the new one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "200":
+          description: The new session
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Session"}
+        "400":
+          description: The body is not JSON with a token
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401":
+          description: The token is no longer good (handover_gone)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/login/handover/discard:
+    post:
+      summary: A handover token ended unexchanged
+      x-capability: none
+      security: []
+      description: |
+        Taken from the home network only, at one of the box's home addresses,
+        straight to the box, with an ALPN
+        protocol negotiated, as the exchange is. It ends
+        the token and nothing else, and answers the same for a token the
+        box does not know.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "204":
+          description: The token is good no longer
+        "400":
+          description: The body is not JSON with a token
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/logout:
     post:
       summary: End the session that makes the call
@@ -1250,7 +1355,10 @@ paths:
         maximum (403 beyond). An integration's user is enabled again, or
         given a later end, only by a caller who has what its role gives it
         within that maximum (403 capability_required). A
-        password set by someone else ends the user's sessions. The last
+        password set by someone else ends the user's sessions; end_others
+        true beside a user's own new password or record ends the user's other
+        sessions and API keys, the calling token kept, and is 400 on any other
+        request. The last
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
         or record (403): it acts through its integration alone. A
@@ -1267,10 +1375,10 @@ paths:
             schema: {$ref: "#/components/schemas/UserChange"}
       responses:
         "200":
-          description: The user as changed
+          description: The user as changed, with ended or end_failed where end_others was sent
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/User"}
+              schema: {$ref: "#/components/schemas/UserEnded"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -4665,7 +4773,10 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out,
+        user with audit alone: login (with second where a second step was
+        answered: code, recovery, setup or skip), login_pending (a sign-in
+        that waits for its second step: user, remote and step, code,
+        setup_code, setup or password), login_failed, locked_out,
         second_factor_reset (a second factor reset, at warn: user, and by
         with remote, or via cli), and the settled line of a failed sign-in
         or a reset;
@@ -6737,7 +6848,11 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Unauthorized:
-      description: Missing or wrong token
+      description: >-
+        Missing or wrong token (code token_wrong), or the token of a session
+        that an exchange of its handover token ended, taking it over at the
+        home address (code session_moved, the same status; only the request
+        that presents that token is told).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
@@ -6989,6 +7104,7 @@ components:
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         proof: {type: string, description: "A proof of the current password from POST /api/v1/login/finish with the purpose proof, in place of current_password"}
+        end_others: {type: boolean, description: "With the user's own new password or record: end the user's other sessions and API keys once it is stored, the calling token kept. 400 on any other request"}
     Role:
       type: object
       required: [key, builtin, disabled, users, second_factor, without_second_factor, created_at, updated_at]
@@ -7406,6 +7522,13 @@ components:
           properties:
             open_setup: {$ref: "#/components/schemas/OpenSetup"}
             setup_code: {type: string, description: "With one_time_code: the code, shown once; setup_code_expires_at is its end", example: abcde-fghij}
+    UserEnded:
+      allOf:
+        - {$ref: "#/components/schemas/User"}
+        - type: object
+          properties:
+            ended: {type: array, items: {type: integer}, description: "With end_others: the ids of the sessions and keys ended, [] for none"}
+            end_failed: {type: boolean, description: "The new password is stored, but the others could not be ended"}
     OpenSetup:
       type: object
       description: >-
@@ -7850,11 +7973,13 @@ components:
     AppLink:
       type: object
       description: The link that adds the server to the Android app, GET /api/v1/app-link
-      required: [link, qr, addresses]
+      required: [link, qr, addresses, lan, proxy_lan]
       properties:
         link: {type: string, description: "The app's page with the server in the fragment; empty where the server has no address a phone could reach it at, or no store", example: "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&name=massimo"}
         qr: {type: string, description: "The link's QR code, a data URL of a PNG; empty where link is"}
         addresses: {type: array, items: {type: string}, description: "The addresses the link holds, in its order", example: ["https://heating.example.invalid/"]}
+        lan: {type: array, items: {type: string}, description: "The https:// addresses the box itself is reached at in the home network: those MASSIMO_LAN_ADDRESSES names, else those the server finds itself; empty without a store", example: ["https://192.0.2.7:62910/"]}
+        proxy_lan: {type: array, items: {type: string}, description: "The https:// address of the reverse proxy in the home network, as MASSIMO_PROXY_LAN_ADDRESS names it; the link does not hold it", example: ["https://192.0.2.3/"]}
         why:
           type: string
           enum: [proxy_cert_several, proxy_cert_wildcard]

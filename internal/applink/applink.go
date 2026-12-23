@@ -12,8 +12,10 @@ package applink
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,6 +124,118 @@ type Reach struct {
 	Node string
 	// Interfaces are this computer's.
 	Interfaces []Interface
+	// LAN are the box's addresses in the home network as
+	// MASSIMO_LAN_ADDRESSES names them (ParseHosts). Where it names any,
+	// they stand in the place of those the server finds itself (Home),
+	// also where it listens on the loopback alone: a container knows none
+	// that another computer reaches.
+	LAN []Host
+}
+
+// Host is an address of the home network as a setting names it: a host
+// name or an IP address, and its port, "" for none named.
+type Host struct {
+	Name, Port string
+}
+
+// URL is h's https:// URL, ending in "/", at defaultPort where h names no
+// port; the port 443, the scheme's own, is left out.
+func (h Host) URL(defaultPort string) string {
+	port := h.Port
+	if port == "" {
+		port = defaultPort
+	}
+	if port == "" || port == "443" {
+		if strings.Contains(h.Name, ":") {
+			return "https://[" + h.Name + "]/"
+		}
+		return "https://" + h.Name + "/"
+	}
+	return "https://" + net.JoinHostPort(h.Name, port) + "/"
+}
+
+// hostName matches a host name a setting may hold, one a URL of the Android
+// app can name: letters, digits and inner hyphens in each label, and the
+// last of several labels beginning with a letter. The app drops an address
+// with any other host, so a setting with one is refused at the start.
+var hostName = regexp.MustCompile(`^(?:(?:` + hostLabel + `\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?|` + hostLabel + `)\.?$`)
+
+// hostLabel is one label of hostName.
+const hostLabel = `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
+
+// HostError is an entry of a setting of ParseHosts that is no usable host
+// name or IP address: malformed, or one no address of the home network can
+// be (the loopback, the unspecified address, an IPv6 link-local one,
+// localhost). A public name or address is usable and taken as it is.
+type HostError struct{ Entry string }
+
+func (e *HostError) Error() string {
+	return fmt.Sprintf("%q is no usable host name or IP address: want a host name or an IP address, with a port or none, or an https:// URL of one without a path", e.Entry)
+}
+
+// ParseHosts parses a setting that names addresses of the home network
+// (MASSIMO_LAN_ADDRESSES, MASSIMO_PROXY_LAN_ADDRESS), comma-separated:
+// each a host name or an IP address with a port or none (an IPv6 address
+// with a port in brackets), or an https:// URL of one without a path. An
+// address of the loopback or the unspecified one, which no other computer
+// reaches, is refused, as is one that is no address of those forms.
+func ParseHosts(s string) ([]Host, error) {
+	var out []Host
+	for _, e := range strings.Split(s, ",") {
+		if e = strings.TrimSpace(e); e == "" {
+			continue
+		}
+		h, ok := parseHost(e)
+		if !ok {
+			return nil, &HostError{Entry: e}
+		}
+		if !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// parseHost is ParseHosts of one entry.
+func parseHost(e string) (Host, bool) {
+	if strings.Contains(e, "://") {
+		u, err := url.Parse(e)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.Path != "" && u.Path != "/" {
+			return Host{}, false
+		}
+		e = u.Host
+	}
+	name, port := e, ""
+	switch {
+	case net.ParseIP(e) != nil: // an IPv6 address without brackets
+	case strings.HasPrefix(e, "[") && strings.HasSuffix(e, "]"):
+		name = e[1 : len(e)-1]
+		if !strings.Contains(name, ":") {
+			return Host{}, false
+		}
+	case strings.Contains(e, ":"):
+		var err error
+		if name, port, err = net.SplitHostPort(e); err != nil {
+			return Host{}, false
+		}
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return Host{}, false
+		}
+		port = strconv.Itoa(n)
+	}
+	if ip := net.ParseIP(name); ip != nil {
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.To4() == nil && ip.IsLinkLocalUnicast() {
+			return Host{}, false
+		}
+		return Host{Name: ip.String(), Port: port}, true
+	}
+	name = strings.ToLower(name)
+	// a text of digits and dots is a mistyped IP address, not a name
+	if !hostName.MatchString(name) || strings.Trim(name, "0123456789.") == "" || name == "localhost" || strings.HasSuffix(name, ".localhost") {
+		return Host{}, false
+	}
+	return Host{Name: name, Port: port}, true
 }
 
 // Interface is a network interface of this computer.
@@ -160,71 +274,148 @@ var virtual = []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "vmne
 
 // Addresses are the https:// URLs a link names for a server, each once:
 // the public URL; then, unless the server listens on a loopback address
-// alone, the names of its public certificate at the port it listens on, the
-// addresses it listens on, IPv4 before IPv6, which is left out where there
-// is an IPv4 one, and, where it listens on every address, the name it
-// announces itself by. Six at most.
+// alone, the names of its public certificate at the port it listens on;
+// then its addresses in the home network (Home). Six at most.
 func Addresses(r Reach) []string {
 	var out []string
-	hosts := map[string]bool{}
 	add := func(u string) {
 		if u == "" || slices.Contains(out, u) || len(out) == maxAddresses {
 			return
 		}
 		out = append(out, u)
 	}
+	hosts := map[string]bool{}
 	if a, host := address(r.PublicURL); a != "" {
 		add(a)
 		hosts[host] = true
 	}
-	host, port, err := net.SplitHostPort(r.Listen)
+	if port, network := listening(r.Listen); network {
+		for _, h := range r.PublicHosts {
+			if h = strings.ToLower(h); !hosts[h] {
+				add(Host{Name: h}.URL(port))
+			}
+		}
+	}
+	lan, announced := homeOf(r)
+	for _, a := range lan {
+		add(a)
+	}
+	if announced != "" && !slices.Contains(out, announced) {
+		// one place is kept for the announced name, which outlives a
+		// change of address
+		if len(out) == maxAddresses {
+			out = out[:maxAddresses-1]
+		}
+		add(announced)
+	}
+	return out
+}
+
+// Home are the https:// URLs the box itself is reached at in the home
+// network, each once, six at most: those MASSIMO_LAN_ADDRESSES names
+// (Reach.LAN), at the port the server listens on where one names none;
+// else, unless the server listens on a loopback address alone, the
+// addresses it listens on, IPv4 before IPv6, which is left out where
+// there is an IPv4 one; and, where it listens on every address, the name
+// it announces itself by. The public URL is none of them.
+func Home(r Reach) []string {
+	lan, announced := homeOf(r)
+	if announced != "" {
+		lan = append(lan, announced)
+	}
+	public, _ := address(r.PublicURL)
+	var out []string
+	for _, a := range lan {
+		if a != public && !slices.Contains(out, a) && len(out) < maxAddresses {
+			out = append(out, a)
+		}
+	}
+	// the announced name keeps its place, as in a link
+	if announced != "" && !slices.Contains(out, announced) && announced != public {
+		out[len(out)-1] = announced
+	}
+	return out
+}
+
+// AtHome reports whether host, a request's Host, is the host and port of
+// one of the addresses of Home(r): the name in any case, with or without
+// the dot at its end, port 443 where it names none.
+func AtHome(r Reach, host string) bool {
+	want := hostPort(host)
+	return want != "" && slices.ContainsFunc(Home(r), func(a string) bool {
+		u, err := url.Parse(a)
+		return err == nil && hostPort(u.Host) == want
+	})
+}
+
+// hostPort is a Host as AtHome compares it, "" for none.
+func hostPort(host string) string {
+	name, port, err := net.SplitHostPort(host)
 	if err != nil {
-		return out
+		name, port = host, "443"
+		if strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]") {
+			name = name[1 : len(name)-1]
+		}
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return out
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if ip := net.ParseIP(name); ip != nil {
+		name = ip.String()
 	}
+	if name == "" {
+		return ""
+	}
+	return net.JoinHostPort(name, port)
+}
+
+// homeOf are the addresses of Home, the announced name apart, "" for
+// none.
+func homeOf(r Reach) (lan []string, announced string) {
+	port, network := listening(r.Listen)
+	host, _, _ := net.SplitHostPort(r.Listen)
 	ip := net.ParseIP(host)
-	if strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback() {
-		return out
-	}
-	at := func(h string) string {
-		hp := net.JoinHostPort(h, port)
-		if port == "443" {
-			hp = strings.TrimSuffix(hp, ":443")
-		}
-		return "https://" + hp + "/"
-	}
-	for _, h := range r.PublicHosts {
-		if !hosts[strings.ToLower(h)] {
-			add(at(strings.ToLower(h)))
-		}
+	every := network && (host == "" || ip != nil && ip.IsUnspecified())
+	if every && r.Node != "" {
+		announced = Host{Name: announce.HostName(r.Node)}.URL(port)
 	}
 	switch {
-	case host == "" || ip != nil && ip.IsUnspecified():
+	case len(r.LAN) > 0:
+		for _, h := range r.LAN {
+			lan = append(lan, h.URL(port))
+		}
+	case !network:
+	case every:
 		v4, v6 := hostIPs(r.Interfaces)
 		if len(v4) == 0 && (ip == nil || ip.To4() == nil) {
 			v4 = v6
 		}
 		for _, a := range v4 {
-			add(at(a.String()))
-		}
-		if r.Node != "" {
-			// one place is kept for the announced name, which outlives a
-			// change of address
-			if len(out) == maxAddresses {
-				out = out[:maxAddresses-1]
-			}
-			add(at(announce.HostName(r.Node)))
+			lan = append(lan, Host{Name: a.String()}.URL(port))
 		}
 	case ip != nil:
 		if !ip.IsLinkLocalUnicast() {
-			add(at(ip.String()))
+			lan = append(lan, Host{Name: ip.String()}.URL(port))
 		}
 	default:
-		add(at(strings.ToLower(host)))
+		lan = append(lan, Host{Name: strings.ToLower(host)}.URL(port))
 	}
-	return out
+	return lan, announced
+}
+
+// listening is the port of the listen address, "" where it names none, and
+// whether another computer reaches what listens there.
+func listening(listen string) (string, bool) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", false
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return "", false
+	}
+	ip := net.ParseIP(host)
+	if strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback() {
+		return port, false
+	}
+	return port, true
 }
 
 // hostIPs are the addresses of the interfaces that are up, neither the

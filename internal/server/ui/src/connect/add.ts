@@ -12,7 +12,7 @@
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } from "./addresses";
 import { addLink } from "./link";
-import { shownName, renderServers } from "./list";
+import { savedAt, shownName, renderServers } from "./list";
 import { showPage } from "./pages";
 import { renderFound } from "./addcard";
 import { addEls } from "./addform";
@@ -121,7 +121,7 @@ async function fillsKnown(known: Server, where: "lan" | "remote", url: string): 
 // never with keep), and says where its address and certificate are
 // changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-export async function saveNew({ name, url, node, fp, movedFp, keep, urls }: { name?: string; url: string; node?: string; fp?: string; movedFp?: string; keep?: boolean; urls?: { lan: string; remote: string } }): Promise<boolean> {
+export async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls }: { name?: string; url: string; node?: string; fp?: string; linkCa?: string; movedFp?: string; keep?: boolean; urls?: { lan: string; remote: string } }): Promise<boolean> {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
@@ -129,13 +129,13 @@ export async function saveNew({ name, url, node, fp, movedFp, keep, urls }: { na
   try {
     if (known) {
       if (keep || !(await fillsKnown(known, where, url))) {
-        say(t("connect.knownNotChanged", { name: known.name }), { kind: "error" });
+        say(t("connect.knownNotChanged", { name: known.name, address: savedAt(known) }), { kind: "error" });
         return false;
       }
       saved = await conn.bridge!.save(Object.assign({}, known, { [where]: url }));
     } else {
       const at = urls || { lan: where === "lan" ? url : "", remote: where === "remote" ? url : "" };
-      saved = await conn.bridge!.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      saved = await conn.bridge!.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0, ...(linkCa ? { link_ca: linkCa } : {}) });
       if (fp) await conn.bridge!.trust(saved.id, fp, true);
       if (movedFp) await conn.bridge!.trust(saved.id, movedFp);
     }

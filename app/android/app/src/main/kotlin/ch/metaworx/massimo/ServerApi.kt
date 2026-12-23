@@ -48,8 +48,9 @@ class ServerApi(
     private val proven: Proven = Proven(),
     learnt: Learnt = Learnt.NONE,
     private val now: () -> Date = { Date() },
+    private val dialer: Dialer = Dialer(),
 ) {
-    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now)
+    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now, dialer = dialer)
 
     /**
      * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
@@ -185,9 +186,11 @@ class ServerApi(
     /**
      * appLink is the link that adds the server to an app, with its QR code's
      * address (`GET /api/v1/app-link`, AP ServerTrust, Block 10), asked with
-     * [session]: the fields `link` and `qr`, "" where the server has none, or
-     * `unsupported` alone for a server before the link, which has no such
-     * route (404).
+     * [session]: the fields `link` and `qr`, "" where the server has none, and
+     * `addresses`, the `https://` addresses the link names, and `lan` and
+     * `proxy_lan`, those the box and the reverse proxy are reached at in the
+     * home network, each an array of strings (see [stringsAt]), or `unsupported` alone for a server before the
+     * link, which has no such route (404).
      */
     fun appLink(base: String, pin: Pin, session: String): JSONObject {
         val o = try {
@@ -196,7 +199,27 @@ class ServerApi(
             if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
             return JSONObject().put("unsupported", true)
         }
-        return JSONObject().put("link", ServerStore.str(o, "link")).put("qr", ServerStore.str(o, "qr"))
+        return JSONObject().put("link", ServerStore.str(o, "link")).put("qr", ServerStore.str(o, "qr")).put("addresses", JSONArray(stringsAt(o, "addresses")))
+            .put("lan", JSONArray(stringsAt(o, "lan"))).put("proxy_lan", JSONArray(stringsAt(o, "proxy_lan")))
+    }
+
+    /** HomeAddresses are the addresses in the home network a server tells of: the [box]'s own and the reverse [proxy]'s. */
+    data class HomeAddresses(val box: List<String>, val proxy: List<String>)
+
+    /**
+     * home is the addresses in the home network that the server tells a signed-in user (`GET /api/v1/app-link`'s `lan`
+     * and `proxy_lan`; AP ServerTrust, D45-A, D53-A), null from a server that tells none, one before this.
+     */
+    fun home(base: String, pin: Pin, session: String): HomeAddresses? {
+        val o = try {
+            request("GET", base, "api/v1/app-link", pin, session, null, HttpURLConnection.HTTP_OK)
+        } catch (e: Failed) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            return null
+        }
+        fun list(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }
+        val box = list("lan") ?: return null
+        return HomeAddresses(box, list("proxy_lan").orEmpty())
     }
 
     /** me is the name of the user whose [session] it is (`GET /api/v1/me`). */
@@ -502,6 +525,16 @@ class ServerApi(
         }
     }
 
+    /**
+     * linkKey is the CA key the signed answer at [base] carries for the server
+     * of [node] ([Asker.key]); nothing is kept. It throws [Unproven] where the
+     * address does not prove it, and an [IOException] where it is not reached.
+     */
+    fun linkKey(base: String, node: String): String {
+        if (stopped()) throw StoppedIO() // D134-A: after the list's Exit nothing connects
+        return asker.key(base, node)
+    }
+
     // learned is [pin] with the CA key of a server nothing is pinned of,
     // where [base] gives it: asked before anything held goes there, and kept
     // as a key that only narrows what is accepted (D37-A).
@@ -554,8 +587,9 @@ class ServerApi(
         made: (PinningTrustManager) -> Unit,
     ): Answer {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
-        val proof = if (bearer != null) proofs.header(base) else null
-        val conn = URL(target).openConnection() as HttpURLConnection
+        val proof = if (bearer != null) proofs.header(pin.id, base) else null
+        val dialled = dialer.open(URL(target))
+        val conn = dialled.connection as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS
         conn.readTimeout = TIMEOUT_MS
         conn.instanceFollowRedirects = false
@@ -577,6 +611,7 @@ class ServerApi(
                 pass = origin?.let { proven.pass(pin, it) },
                 now = now,
                 learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
+                publicOnly = dialled.publicOnly,
             )
             https.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }.socketFactory
             https.hostnameVerifier = HostnameVerifier { name, session -> tm.verifyHost(name, session) }
@@ -614,6 +649,16 @@ class ServerApi(
 
         /** PASSWORD_NEEDED is the code of the server's refusal that asks for the password first (`403`, AP KeyLife v1.3, D30-A). */
         const val PASSWORD_NEEDED = "password_needed"
+
+        /** MAX_ADDRESSES is how many of the link's addresses are read (the server tells six at most). */
+        private const val MAX_ADDRESSES = 12
+
+        /** stringsAt is the strings among the array [name] of an answer of `GET /api/v1/app-link`, twelve at most; none where it has none. */
+        fun stringsAt(o: JSONObject, name: String): List<String> =
+            o.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String }.take(MAX_ADDRESSES) }.orEmpty()
+
+        /** addressesOf is the strings among the `addresses` of that answer. */
+        fun addressesOf(o: JSONObject): List<String> = stringsAt(o, "addresses")
 
         /** segment is [s] as one segment of a URL's path. */
         fun segment(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

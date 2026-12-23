@@ -56,6 +56,8 @@ export const conn: Conn = {
   seen: {}, // by node: the URL discovery found it at
   moveAsking: false, // the move sheet shows (askMove)
   moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
+  remoteTried: new Set(), // the ids of the servers whose link was read for a public address this page load (askRemote)
+  remoteAsking: false, // the question of a public address shows or waits (askRemote)
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -76,6 +78,9 @@ export const conn: Conn = {
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
   drawn: 0, // counts the moments an open settings panel is drawn at (fillFacts): the panel's parts follow it (connect/drawn.ts)
+  signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
+  signingOutAll: false, // Sign out of all runs, and waits for those running (signedOutAll)
+  lineFailures: new Map(), // by a settings line (its element): the failure failed wrote there, {id, action, takeBack}, for failureGone to take back (AP AppPages v2.2, Block 32, D49-A, D51-A)
 };
 
 // conn's data fields are signals underneath (AP AppPages v2.1, Block 24; shared/adopt.ts, as the server page's state

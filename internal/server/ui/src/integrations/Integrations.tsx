@@ -24,6 +24,7 @@ import type { Integration, IntegrationUser } from "../api";
 import { capLabel, includedHint } from "../model/cap";
 import { session } from "../shared/session";
 import { Age, Badge, ResultLine } from "../shared/badge";
+import { Caption } from "../shared/caption";
 import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { Copy, CopyPair } from "../shared/copy";
@@ -31,6 +32,7 @@ import { Field, FormFooter, Meanwhile, Select, Switch, TextField, useDraft } fro
 import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
+import { GroupTitle } from "../shared/grouptitle";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
 import { MenuItem } from "../shared/menu";
@@ -380,7 +382,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
           onChange={(v) => enabled.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { state: on ? "active" : "disabled" }),
             t(on ? "integrations.enabledOn" : "integrations.enabledOff", { name: i.name })))} />
         <MaxForm i={i} />
-        <h4>{t("integrations.users")}</h4>
+        <Caption title={t("integrations.users")} />
         <ul class="integration-users">
           {users && !users.length && <li class="muted small">{t("integrations.usersNone")}</li>}
           {(users || []).map((u) => <UserRow key={u.id} i={i} u={u} />)}
@@ -492,14 +494,14 @@ export function IntegrationsCard() {
       <Switch id="integration-requests" rowCls="needs-settings" label={t("integrations.requests")} checked={asking.value}
         disabled={asking.unread} onChange={(v) => asking.set(v, setRequests)} />
       <div id="integration-requests-list">
-        {waiting.length > 0 && <h4>{t("integrations.waiting")}</h4>}
+        {waiting.length > 0 && <GroupTitle title={t("integrations.waiting")} />}
         {waiting.map((r) => <RequestPanel key={r.uuid} r={r} />)}
       </div>
       <div id="integrations-list" ref={shown}>
         {data.loaded && !registered.length && <p class="muted small">{t("integrations.none")}</p>}
         {registered.map((i) => <IntegrationPanel key={i.uuid} i={i} />)}
       </div>
-      <h4 class="integrations-found-h">{t("integrations.found")}</h4>
+      <GroupTitle title={t("integrations.found")} />
       <div id="integrations-found">
         {data.seen && !data.looks && <NotLooking />}
         {data.looks && !data.found.length && <p class="muted small">{t("integrations.foundNone")}</p>}

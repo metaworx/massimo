@@ -5,7 +5,9 @@
 # Builds the project's site, https://massimo.metaworx.ch (packaging/README.md,
 # "The site"), without a key: the apt repository under apt/, the F-Droid
 # repository under fdroid/repo/ with its page fdroid/ and the page at its
-# address, fdroid/repo/index.html, the pages of packaging/site at the root, and the documentation of every channel under
+# address, fdroid/repo/index.html, the rolling F-Droid repository of the nightly
+# app under fdroid/rolling/repo/ with its page at its address and its part of
+# the page fdroid/, the pages of packaging/site at the root, and the documentation of every channel under
 # docs/<channel>/, made by site.py with the guidelines' md_html.py.
 # site.yml runs it for every run of release.yml; make site,
 # packaging/apt/test.sh and packaging/fdroid/test.sh run it too. The site has
@@ -17,6 +19,8 @@ usage() {
 usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                 (--fdroid <dir> | --fdroid-index <file|newest> | --no-fdroid)
                 [--fdroid-cert <pem>] [--fdroid-qr <svg>]
+                [--fdroid-rolling <dir> | --fdroid-rolling-index <file|newest>]
+                [--fdroid-rolling-cert <pem>] [--fdroid-rolling-qr <svg>]
                 [--rolling-index <flavour>=<file>... | --no-rolling]
                 [--ref <channel>=<git ref>... | --no-docs] [--strict <channel>] [--repo <owner/name>]
 
@@ -43,12 +47,29 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                        release carries one the site is built without the repository and the exit is 0,
                        since there is nothing to take offline; one that is carried and cannot be had or does
                        not check out fails the build
-  --no-fdroid          no F-Droid repository: never to be deployed
+  --no-fdroid          no F-Droid repository, none of the rolling one either: never to be deployed
   --fdroid-cert <pem>  the repository's certificate (default app/android/signing/fdroid-cert.pem): the jars
                        of the repository must be signed by it, and the page /fdroid/, which a site with the
                        repository has, shows its SHA-256 fingerprint; a site that holds the repository
                        fails without it
   --fdroid-qr <svg>    the page's QR code, drawn once (default packaging/site/fdroid-qr.svg); the page needs it
+  --fdroid-rolling <d> the rolling F-Droid repository (the nightly app: its fdroid/repo as sign.sh --kind rolling made it,
+                       the APKs in it), checked as the numbered one is, under the rolling profile (its certificate, its package
+                       ch.metaworx.massimo.nightly), and copied to fdroid/rolling/repo/
+  --fdroid-rolling-index <f>
+                       the signed index of a rolling release (massimo-fdroid-rolling-index.tar.gz), checked the same way, its
+                       APKs inside it and held to apks.tsv and to the signed index one for one, no network; "newest" takes
+                       the index made last of release/nightly and release/devel. Without one of the two rolling options the
+                       site has no rolling repository. A rolling repository that is missing or has a fault of any kind (no
+                       release yet, no asset, a check that fails, no certificate committed yet, no numbered repository on
+                       the site) is left out with a ::warning:: line and does not change the exit status, as a rolling apt
+                       suite is left out: a faulty rolling build takes no site offline. The one exit of 1: the rolling
+                       certificate is committed and its QR code is not
+  --fdroid-rolling-cert <pem>
+                       the rolling repository's certificate (default app/android/signing/fdroid-rolling-cert.pem): its jars
+                       must be signed by it, and the page /fdroid/ shows its SHA-256 fingerprint
+  --fdroid-rolling-qr <svg>
+                       the rolling repository's QR code, drawn once (default packaging/site/fdroid-rolling-qr.svg)
   --ref <ch>=<ref>     the docs of channel <ch> from <ref>, repeatable; default every
                        release/<channel> branch or tag of origin there is, and main=origin/main
   --no-docs            no documentation: the apt repository and the pages alone (packaging/apt/test.sh)
@@ -76,6 +97,10 @@ fdroid_index=""
 no_fdroid=0
 fdroid_cert=""
 fdroid_qr=""
+fdroid_rolling_dir=""
+fdroid_rolling_index=""
+fdroid_rolling_cert=""
+fdroid_rolling_qr=""
 no_rolling=0
 rolling_indexes=()
 no_docs=0
@@ -93,6 +118,10 @@ while [ $# -gt 0 ]; do
 	--no-fdroid) no_fdroid=1; shift ;;
 	--fdroid-cert) fdroid_cert=$2; shift 2 ;;
 	--fdroid-qr) fdroid_qr=$2; shift 2 ;;
+	--fdroid-rolling) fdroid_rolling_dir=$2; shift 2 ;;
+	--fdroid-rolling-index) fdroid_rolling_index=$2; shift 2 ;;
+	--fdroid-rolling-cert) fdroid_rolling_cert=$2; shift 2 ;;
+	--fdroid-rolling-qr) fdroid_rolling_qr=$2; shift 2 ;;
 	--rolling-index) rolling_indexes+=("$2"); shift 2 ;;
 	--no-rolling) no_rolling=1; shift ;;
 	--ref) refs+=("$2"); shift 2 ;;
@@ -106,7 +135,9 @@ done
 modes=$(( (${#apt_dir} > 0) + (${#apt_index} > 0) + no_apt ))
 fdroid_modes=$(( (${#fdroid_dir} > 0) + (${#fdroid_index} > 0) + no_fdroid ))
 if [ -z "$out" ] || [ "$modes" -ne 1 ] || [ "$fdroid_modes" -ne 1 ] || { [ "$no_docs" = 1 ] && [ ${#refs[@]} -gt 0 ]; } ||
-	{ [ "$no_rolling" = 1 ] && [ ${#rolling_indexes[@]} -gt 0 ]; }; then
+	{ [ "$no_rolling" = 1 ] && [ ${#rolling_indexes[@]} -gt 0 ]; } ||
+	{ [ -n "$fdroid_rolling_dir" ] && [ -n "$fdroid_rolling_index" ]; } ||
+	{ [ "$no_fdroid" = 1 ] && { [ -n "$fdroid_rolling_dir" ] || [ -n "$fdroid_rolling_index" ]; }; }; then
 	usage
 fi
 if [ -e "$out" ]; then
@@ -115,6 +146,8 @@ if [ -e "$out" ]; then
 fi
 fdroid_cert=${fdroid_cert:-$root/app/android/signing/fdroid-cert.pem}
 fdroid_qr=${fdroid_qr:-$root/packaging/site/fdroid-qr.svg}
+fdroid_rolling_cert=${fdroid_rolling_cert:-$root/app/android/signing/fdroid-rolling-cert.pem}
+fdroid_rolling_qr=${fdroid_rolling_qr:-$root/packaging/site/fdroid-rolling-qr.svg}
 md_html=$root/GUIDELINES/shared/tools/md_html.py
 [ "$no_docs" = 1 ] || [ -f "$md_html" ] || {
 	echo "build.sh: no $md_html (the guidelines submodule)" >&2
@@ -270,15 +303,18 @@ PY
 # index_apks says whether index-v2.json is the file the repository's
 # entry.json names, by its SHA-256 and its size, and prints the APKs it lists,
 # each a name and its SHA-256 on a line (packages, versions, file). entry.json
-# is what entry.jar signs, so the sums are the signed ones.
+# is what entry.jar signs, so the sums are the signed ones. The one package of
+# the repository's profile ($FD_PACKAGE) is the only one either index lists:
+# index-v1.json, which the other jar signs and nothing here ties to index-v2.json,
+# holds it to the same.
 index_apks() { # <repository directory>
-	python3 -I - "$1" <<'PY'
+	python3 -I - "$1" "$FD_PACKAGE" <<'PY'
 import hashlib
 import json
 import re
 import sys
 
-repo = sys.argv[1]
+repo, only = sys.argv[1:3]
 
 
 def fail(message):
@@ -302,6 +338,18 @@ if hashlib.sha256(raw).hexdigest() != named.get("sha256") or len(raw) != named.g
 packages = index.get("packages") if isinstance(index, dict) else None
 if not isinstance(packages, dict):
     fail("index-v2.json lists no packages")
+if set(packages) != {only}:
+    fail("index-v2.json lists the packages %s, not %s alone" % (", ".join(sorted(packages)) or "none", only))
+try:
+    with open(repo + "/index-v1.json", encoding="utf-8") as f:
+        v1 = json.load(f)
+except (OSError, ValueError) as e:
+    fail("index-v1.json of the F-Droid repository is not read: %s" % e)
+v1_apps = v1.get("apps") if isinstance(v1, dict) else None
+v1_packages = v1.get("packages") if isinstance(v1, dict) else None
+if not isinstance(v1_apps, list) or not isinstance(v1_packages, dict) or set(v1_packages) != {only} or \
+        [a.get("packageName") if isinstance(a, dict) else None for a in v1_apps] != [only]:
+    fail("index-v1.json does not list the package %s alone" % only)
 apks = {}
 for package in packages.values():
     versions = package.get("versions") if isinstance(package, dict) else None
@@ -505,8 +553,10 @@ check_fdroid() { # <repository directory> [apks]
 # Of a directory (dir <directory> [apks]): the five index files and the images
 # (PNG and JPEG under icons*/ and the package's directory, in the directories
 # sign.sh copies them from), and with "apks" the APKs, plain files at the top
-# and nowhere else.
-fdroid_layout() { # tar <index tarball> | dir <repository directory> [apks]
+# and nowhere else. A tarball with "apks" (tar <file> apks) is held to the same,
+# the APKs in repo/ in it: the rolling repository's index holds them (sign.sh
+# --kind rolling), and a numbered one does not, which refuses an APK there.
+fdroid_layout() { # tar <index tarball> [apks] | dir <repository directory> [apks]
 	python3 -I - "$@" "$FD_PACKAGE" <<'PY'
 import os
 import re
@@ -515,7 +565,7 @@ import tarfile
 
 mode, path = sys.argv[1:3]
 package = sys.argv[-1]
-apks_ok = mode == "dir" and len(sys.argv) > 4 and sys.argv[3] == "apks"
+apks_ok = len(sys.argv) > 4 and sys.argv[3] == "apks"
 SUB = r"(icons(-[0-9]+)?|" + re.escape(package) + ")"
 REPO_DIRS = re.compile(SUB + r"(/[A-Za-z0-9._-]+)*")
 REPO_FILES = [
@@ -550,7 +600,7 @@ if mode == "tar":
     for m in members:
         if not (m.isfile() or m.isdir()):
             fail("%s holds something that is no file (%s)" % (path, m.name))
-        if m.name.endswith(".apk"):
+        if m.name.endswith(".apk") and not apks_ok:
             fail("%s holds APKs, which it only lists (%s)" % (path, m.name))
         if m.name in ("fdroid", "fdroid/repo") and m.isdir() or m.name == "fdroid/apks.tsv" and m.isfile():
             continue
@@ -577,17 +627,25 @@ PY
 # release, a numbered tag, massimo-android.apk), over https alone, redirects
 # included, and checked against the sum the index names. apks.tsv is beside
 # repo/, not in it, and so stays out of the site.
+# Under the rolling profile (fd_profile rolling) the index holds its APKs, no
+# release's address keeps one good (sign.sh): they are in repo/, checked with
+# the rest (check_fdroid ... apks: each by the sum the signed index names, no
+# other, none missing), apks.tsv gives a path and a sum and no address, and
+# nothing is fetched.
 unpack_fdroid() { # <index tarball> <dir>
-	local index=$1 dir=$2 path sum url tag n=0 name
+	local index=$1 dir=$2 path sum url tag n=0 name apks=""
 	local -A index_sum=() listed=()
+	if [ "$FD_KIND" = rolling ]; then
+		apks=apks
+	fi
 	mkdir -p "$dir"
-	fdroid_layout tar "$index" || return 1
+	fdroid_layout tar "$index" ${apks:+apks} || return 1
 	tar -C "$dir" -xzf "$index" || return 1
 	if [ ! -s "$dir/fdroid/apks.tsv" ] || [ ! -d "$dir/fdroid/repo" ]; then
 		echo "build.sh: $index has no fdroid/apks.tsv and fdroid/repo" >&2
 		return 1
 	fi
-	check_fdroid "$dir/fdroid/repo" || return 1
+	check_fdroid "$dir/fdroid/repo" ${apks:+apks} || return 1
 	while IFS=$'\t' read -r name sum; do
 		index_sum[$name]=$sum
 	done <"$work/index-apks.tsv"
@@ -615,6 +673,14 @@ unpack_fdroid() { # <index tarball> <dir>
 			echo "build.sh: apks.tsv gives $path the SHA-256 $sum, the signed index ${index_sum[$path]}" >&2
 			return 1
 		}
+		if [ -n "$apks" ]; then
+			[ -z "$url" ] || {
+				echo "build.sh: apks.tsv names the address $url for $path: the rolling index holds its APKs, and none is fetched" >&2
+				return 1
+			}
+			n=$((n + 1))
+			continue
+		fi
 		tag=${url#"https://github.com/$repo/releases/download/"}
 		tag=${tag%"/$FD_APK"}
 		{ [[ "$tag" =~ $FD_TAG_RE ]] && [ "$url" = "$(fd_asset_url "$repo" "$tag")" ]; } || {
@@ -650,20 +716,28 @@ unpack_fdroid() { # <index tarball> <dir>
 # again makes it the newest, as F-Droid's app, which leaves aside an index
 # that is not newer than the one it has seen, would have it. A listing that
 # fails is an error, never "none".
+# Under the rolling profile (fd_profile rolling) the releases are the two
+# rolling ones, release/nightly and release/devel, and the asset is
+# massimo-fdroid-rolling-index.tar.gz: the index made last of the two wins,
+# whichever flavour it is of, for the same reason.
 newest_fdroid_index() { # <dir>
-	local rows tag
+	local rows tag tag_re='^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$' what="F-Droid index"
+	if [ "$FD_KIND" = rolling ]; then
+		tag_re='^release/(nightly|devel)$'
+		what="rolling F-Droid index"
+	fi
 	# shellcheck disable=SC2016
 	# The jq filter is single-quoted on purpose: its $t is jq's, not the shell's.
-	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | .tag_name as $t | .assets[] | select(.name == "massimo-fdroid-index.tar.gz") | [.created_at, $t] | @tsv') || {
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("'"$tag_re"'")) | .tag_name as $t | .assets[] | select(.name == "'"$FD_INDEX_ASSET"'") | [.created_at, $t] | @tsv') || {
 		echo "build.sh: the releases of $repo not listed" >&2
 		return 1
 	}
 	tag=$(printf '%s\n' "$rows" | sort -r | sed -n 1p | cut -f2)
 	[ -n "$tag" ] || return 0
-	echo "build.sh: the F-Droid index of $tag" >&2
+	echo "build.sh: the $what of $tag" >&2
 	mkdir -p "$1"
-	gh release download "$tag" --repo "$repo" --pattern massimo-fdroid-index.tar.gz --dir "$1" >&2 &&
-		printf '%s\n' "$1/massimo-fdroid-index.tar.gz"
+	gh release download "$tag" --repo "$repo" --pattern "$FD_INDEX_ASSET" --dir "$1" >&2 &&
+		printf '%s\n' "$1/$FD_INDEX_ASSET"
 }
 
 # 1. The apt repository: the numbered suites, from --apt's directory or a
@@ -751,16 +825,114 @@ elif [ -n "$fdroid_index" ]; then
 	fi
 fi
 
+# 1c. The rolling F-Droid repository, fdroid/rolling/repo/: the app
+# ch.metaworx.massimo.nightly, from the signed repository a run of
+# release.yml has made (--fdroid-rolling) or from the newest rolling release's
+# index (--fdroid-rolling-index), and only where one of the two is asked for.
+# The checks are 1b's, the same functions under the rolling profile (lib.sh's
+# fd_profile): the rolling certificate for the two jars, the one package id
+# ch.metaworx.massimo.nightly, the layout, the images and the links, and the
+# APKs, which the index tarball holds (no network): each against the sum the
+# signed index names and against apks.tsv, one for one.
+# The failure policy differs from 1b's: where 1b fails the build, so that a
+# deploy never replaces the repository with a site without it, the rolling
+# repository is a testing repository, and a fault of any kind (no release yet,
+# no index asset, a listing that fails, a check that fails, no certificate
+# committed yet, no numbered repository on the site, which the page /fdroid/
+# of its address, fingerprints and QR code belongs to) leaves fdroid/rolling/
+# out of the site with a ::warning:: line and lets the build go on, with the
+# exit status of the rest, as a rolling apt suite is left out: a faulty rolling
+# build takes no site offline. The one exit of 1 is a repository's own fault
+# and no input's: the certificate is committed and its QR code is not, found
+# even where there is no index to serve yet, since the build is the place the
+# deploy would find out too late.
+rolling_page=0
+rolling_fp=""
+rolling_app_fp=""
+rolling_app_cert=$root/app/android/signing/rolling-cert.pem
+# rolling_check <dir|tar> <repository directory | index tarball> <destination>:
+# the rolling repository checked and put at <destination>, in a subshell so that
+# the profile and the certificate it sets do not stay.
+rolling_check() (
+	fd_profile rolling
+	# shellcheck disable=SC2030  # the subshell is the point: the numbered certificate is the page's below
+	fdroid_cert=$fdroid_rolling_cert
+	if [ "$1" = dir ]; then
+		check_fdroid "$2" apks || return 1
+		cp -R "$2" "$3" || return 1
+	else
+		unpack_fdroid "$2" "$work/fdroid-rolling" || return 1
+		mv "$work/fdroid-rolling/fdroid/repo" "$3" || return 1
+	fi
+)
+rolling_newest() (
+	fd_profile rolling
+	newest_fdroid_index "$work/fdroid-rolling-index"
+)
+if [ -n "$fdroid_rolling_dir" ] || [ -n "$fdroid_rolling_index" ]; then
+	if [ -f "$fdroid_rolling_cert" ] && [ ! -s "$fdroid_rolling_qr" ]; then
+		echo "build.sh: $fdroid_rolling_cert is committed and the QR code of the rolling repository's page, $fdroid_rolling_qr, is missing; it is drawn once from main's internal/qrcode and committed in the same commit as the certificate (packaging/README.md, \"The F-Droid repository\")" >&2
+		exit 1
+	fi
+	rolling_why=""
+	rolling_src=""
+	rolling_mode=dir
+	if [ ! -d "$site/fdroid/repo" ]; then
+		rolling_why="the site has no numbered F-Droid repository, whose page /fdroid/ carries the address, the fingerprints and the QR code of the rolling one"
+	elif [ ! -f "$fdroid_rolling_cert" ]; then
+		rolling_why="$fdroid_rolling_cert does not exist: the certificate of the rolling repository's key is not committed yet"
+	elif ! rolling_fp=$(cert_sha256 "$fdroid_rolling_cert"); then
+		rolling_why="$fdroid_rolling_cert is no certificate"
+	elif ! rolling_app_fp=$(cert_sha256 "$rolling_app_cert"); then
+		rolling_why="$rolling_app_cert is missing or no certificate (the page /fdroid/ names its fingerprint)"
+	fi
+	rolling_fp=${rolling_fp^^}
+	if [ -z "$rolling_why" ]; then
+		if [ -n "$fdroid_rolling_dir" ]; then
+			rolling_src=$fdroid_rolling_dir
+			[ -d "$rolling_src" ] || rolling_why="$rolling_src is no directory"
+		else
+			rolling_mode=tar
+			rolling_src=$fdroid_rolling_index
+			if [ "$rolling_src" = newest ]; then
+				if rolling_src=$(rolling_newest 2>"$work/rolling.err"); then
+					cat "$work/rolling.err" >&2
+					[ -n "$rolling_src" ] || rolling_why="no rolling release carries massimo-fdroid-rolling-index.tar.gz yet"
+				else
+					cat "$work/rolling.err" >&2
+					rolling_why="the index of the rolling releases is not had ($(tr '\n' ' ' <"$work/rolling.err" | sed 's/ *$//'))"
+				fi
+			elif [ ! -s "$rolling_src" ]; then
+				rolling_why="$rolling_src is no file"
+			fi
+		fi
+	fi
+	if [ -z "$rolling_why" ]; then
+		if rolling_check "$rolling_mode" "$rolling_src" "$work/rolling-repo" 2>"$work/rolling.err"; then
+			mkdir -p "$site/fdroid/rolling"
+			mv "$work/rolling-repo" "$site/fdroid/rolling/repo"
+			rolling_page=1
+			echo "build.sh: the rolling F-Droid repository"
+		else
+			cat "$work/rolling.err" >&2
+			rolling_why="it does not check out ($(tr '\n' ' ' <"$work/rolling.err" | sed 's/ *$//'))"
+		fi
+	fi
+	if [ "$rolling_page" = 0 ]; then
+		echo "::warning::build.sh: the site has no rolling F-Droid repository: $rolling_why"
+	fi
+fi
+
 # 2. The pages, the suites in place of the home's placeholder.
 suites=none
 if [ -d "$site/apt/dists" ]; then
 	suites=$(find "$site/apt/dists" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | paste -sd, - | sed 's/,/, /g')
 fi
 for f in "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/packaging/site/*.js; do
-	# fdroid.html and fdroid-repo.html are not pages of the root: the pages
-	# /fdroid/ and /fdroid/repo/ below.
+	# fdroid.html, fdroid-repo.html and fdroid-rolling-repo.html are not pages
+	# of the root: the pages /fdroid/, /fdroid/repo/ and /fdroid/rolling/repo/ below.
 	case "$(basename "$f")" in
-	fdroid.html | fdroid-repo.html) ;;
+	fdroid.html | fdroid-repo.html | fdroid-rolling-repo.html) ;;
 	*) cp "$f" "$site/" ;;
 	esac
 done
@@ -771,10 +943,16 @@ done
 # (check_fdroid fails without it), and so must be the QR code, drawn from the
 # certificate's fingerprint and committed beside the certificate
 # (packaging/README.md, "The F-Droid repository"). A site without the
-# repository has none of them.
+# repository has none of them. The page /fdroid/ has a part for the rolling
+# repository, between BEGIN ROLLING and END ROLLING in each language, with its
+# own fingerprints and its QR code: kept where the site has the rolling
+# repository (1c), dropped, markers and all, where it has none, so that a site
+# without it has the page as it was before there was one.
 fdroid_page=0
 if [ -d "$site/fdroid/repo" ]; then
+	# shellcheck disable=SC2031  # fdroid_cert is the numbered certificate here: rolling_check's change stays in its subshell
 	fdroid_fp=$(cert_sha256 "$fdroid_cert") || {
+		# shellcheck disable=SC2031
 		echo "build.sh: $fdroid_cert is no certificate" >&2
 		exit 1
 	}
@@ -788,12 +966,25 @@ if [ -d "$site/fdroid/repo" ]; then
 		echo "build.sh: the page /fdroid/ needs its QR code, $fdroid_qr, which is missing; it is drawn once from main's internal/qrcode and committed (packaging/README.md, \"The F-Droid repository\")" >&2
 		exit 1
 	}
-	sed -e "s/{{FINGERPRINT}}/$fdroid_fp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g" "$root/packaging/site/fdroid.html" >"$site/fdroid/index.html"
+	page_sed=(-e "s/{{FINGERPRINT}}/$fdroid_fp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g")
+	if [ "$rolling_page" = 1 ]; then
+		page_sed+=(-e "s/{{ROLLING_FINGERPRINT}}/$rolling_fp/g" -e "s/{{ROLLING_APP_FINGERPRINT}}/$rolling_app_fp/g")
+	else
+		page_sed+=(-e '/<!-- BEGIN ROLLING/,/<!-- END ROLLING/d')
+	fi
+	sed "${page_sed[@]}" "$root/packaging/site/fdroid.html" >"$site/fdroid/index.html"
 	if grep -q '{{' "$site/fdroid/index.html"; then
 		echo "build.sh: packaging/site/fdroid.html keeps a placeholder" >&2
 		exit 1
 	fi
 	cp "$fdroid_qr" "$site/fdroid/fdroid-qr.svg"
+	if [ "$rolling_page" = 1 ]; then
+		cp "$fdroid_rolling_qr" "$site/fdroid/fdroid-rolling-qr.svg"
+		# The page at the rolling repository's own address: the site's file,
+		# written after the checks as the numbered one's is, and none of the
+		# repository's (the layout check refuses an index.html of its own).
+		cp "$root/packaging/site/fdroid-rolling-repo.html" "$site/fdroid/rolling/repo/index.html"
+	fi
 	# The page at the repository's own address, in place of a 404 for a browser
 	# that opens it. It is the site's file and none of the repository's: it is
 	# written here, after check_fdroid has held the repository to the signed
@@ -859,4 +1050,8 @@ mkdir -p "$(dirname "$out")"
 mv "$site" "$out"
 fdroid_apks=0
 [ ! -d "$out/fdroid/repo" ] || fdroid_apks=$(find "$out/fdroid/repo" -maxdepth 1 -name '*.apk' | wc -l)
-echo "build.sh: $out holds the site (suites: $suites; F-Droid: $fdroid_apks APKs, page $([ "$fdroid_page" = 1 ] && echo yes || echo no))"
+rolling_note=""
+if [ "$rolling_page" = 1 ]; then
+	rolling_note="; rolling F-Droid: $(find "$out/fdroid/rolling/repo" -maxdepth 1 -name '*.apk' | wc -l) APKs"
+fi
+echo "build.sh: $out holds the site (suites: $suites; F-Droid: $fdroid_apks APKs, page $([ "$fdroid_page" = 1 ] && echo yes || echo no)$rolling_note)"

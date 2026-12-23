@@ -137,9 +137,11 @@ jobs:
   # index.html, partials/, src/, parts.js and vendor/, as BundleUi in
   # app/android/app/build.gradle.kts leaves them out), what the app's own
   # bundle, connect-parts.js, is made from (its entry point
-  # src/connect.tsx, the shared parts in src/shared/, the bundler in
-  # tools/uibundle/ and Preact in third_party/preact/; AP Dropdowns,
-  # Block 6), the app's scripts
+  # src/connect.tsx and what that imports: src/connect* (connection.tsx,
+  # a connect/ directory), listmenu.tsx, serverhead.tsx and the shared
+  # parts in src/shared/, which packaging's test holds to the entry's
+  # imports; the bundler in tools/uibundle/ and Preact in
+  # third_party/preact/; AP Dropdowns, Block 6), the app's scripts
   # under packaging/, the emulator suite's (tools/app-emulator/) and the
   # suites' work-directory helper (tools/workdir/), the action that builds
   # the bundle in the emulator job (.github/actions/ui-bundle/), or this
@@ -423,7 +425,7 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
             [ -n "${appfiles}${bundled}" ] || app=false
             # The backup targets against real servers: the targets, their
@@ -1383,7 +1385,10 @@ jobs:
   # upgrade from v0.12.0-alpha.1 with the service running. The F-Droid
   # repository's own test (packaging/fdroid/test.sh) runs here too, once, on
   # trixie, since its paths are code and this is the job that tests the
-  # release's other repository. The job's own Go cache, as Vet and test's
+  # release's other repository, and so do the rolling F-Droid repository's
+  # (packaging/fdroid/test-rolling.sh) and the site's built with both
+  # (packaging/fdroid/test-rolling-site.sh): packaging/ is among this job's
+  # reach, so a change to their files runs them. The job's own Go cache, as Vet and test's
   # (AP SteadyTests, D141-D): in a full run `make packages` downloaded about
   # 80 modules, its own and nfpm's, on each of the two entries, and a
   # download the proxy cut failed the job twice in 400 runs. Both entries
@@ -1465,11 +1470,17 @@ jobs:
       # The F-Droid repository (packaging/README.md, "The F-Droid
       # repository"; AP MobileApp v2.0, Block 23) made and signed with
       # throwaway keys from the releases of a gh of the test's own, and read
-      # back (packaging/fdroid/test.sh). Once, on the newer image: it runs on
-      # the runner, not in the container, with the runner's JDK 17 for
+      # back (packaging/fdroid/test.sh), and the rolling one of Block 24 the
+      # same way from the two rolling releases
+      # (packaging/fdroid/test-rolling.sh), and the site built with both
+      # (packaging/fdroid/test-rolling-site.sh). Once, on the newer image: it
+      # runs on the runner, not in the container, with the runner's JDK 17 for
       # keytool and jarsigner, the SDK's build-tools for aapt2 and apksigner,
-      # and fdroidserver, installed from its hashed requirements.
-      - name: Make and sign an F-Droid repository with throwaway keys
+      # and fdroidserver, installed from its hashed requirements into one
+      # virtual environment that the three tests share (FDROID_VENV; each
+      # still makes its own where it is run alone). Each make fails the step
+      # by itself, in this order.
+      - name: Make and sign the F-Droid repositories with throwaway keys
         if: matrix.image == 'debian:trixie-slim'
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
@@ -1477,7 +1488,13 @@ jobs:
             echo "::error::the runner image's Android SDK lacks build-tools/36.0.0"
             exit 1
           fi
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 \
+            --require-hashes -r packaging/fdroid/requirements.txt
+          export FDROID_VENV="$RUNNER_TEMP/fdroid-venv"
           make fdroid-test
+          make fdroid-rolling-test
+          make fdroid-rolling-site-test
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.image == 'debian:trixie-slim'

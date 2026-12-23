@@ -43,6 +43,28 @@
 <pre><code>{{APP_FINGERPRINT}}</code></pre>
 <p>Compute it from the committed certificate with <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> has the details.</p>
 
+<!-- BEGIN ROLLING - the rolling repository's part of this page, kept by packaging/site/build.sh, in both languages, where the site has that repository (fdroid/rolling/repo/) and left out, these markers too, where it has none. the placeholder of the repository's fingerprint is the SHA-256 of its certificate (app/android/signing/fdroid-rolling-cert.pem), the one of the app's that of the nightly app's certificate (app/android/signing/rolling-cert.pem), both computed there; fdroid-rolling-qr.svg, drawn once, is the QR code of the link. -->
+<h2 id="rolling">The rolling repository: the nightly app</h2>
+<p>The project has a second F-Droid repository, for testing. It holds <em>Massimo nightly</em>, an app of its own with the package name <code>ch.metaworx.massimo.nightly</code>, which installs beside the release app and does not replace it. It is built from the newest code and signed with a key of its own, not the release app's. The nightly build is the suggested version. A devel build that is newer than the nightly build is offered above it only to someone who has turned on beta versions in F-Droid's app, for Massimo nightly or for all apps. The repository is no source of stable releases: the releases are in the repository above.</p>
+
+<h3>Add the rolling repository</h3>
+<p>The host <code>massimo.metaworx.ch</code>, typed into F-Droid's app, reaches the release repository alone. This one needs its full address. In F-Droid's app, add a repository and type:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
+<p>Before you trust it, compare the fingerprint F-Droid's app shows for the repository with this one, the SHA-256 of the rolling repository's certificate, which is not the release repository's:</p>
+<pre><code>{{ROLLING_FINGERPRINT}}</code></pre>
+<p>Or open this link on the phone, which carries the address and the fingerprint:</p>
+<p><a href="https://fdroid.link/#https://massimo.metaworx.ch/fdroid/rolling/repo?fingerprint={{ROLLING_FINGERPRINT}}">https://fdroid.link/#https://massimo.metaworx.ch/fdroid/rolling/repo?fingerprint={{ROLLING_FINGERPRINT}}</a></p>
+<p>Or scan it, the same link as a QR code:</p>
+<p><img src="/fdroid/fdroid-rolling-qr.svg" alt="QR code of the link above" width="256"></p>
+
+<h3>Check the nightly app's signer</h3>
+<p>The nightly app is signed with a key of its own, which is not the release app's key. To check an APK, from this repository or from the GitHub release <code>release/nightly</code>, run the Android build-tools' <code>apksigner</code> on it:</p>
+<pre><code>apksigner verify --print-certs massimo-android-nightly.apk</code></pre>
+<p>The SHA-256 digest it prints for the signer must be the one of the certificate <code>app/android/signing/rolling-cert.pem</code> in the project's repository, which differs from the release app's:</p>
+<pre><code>{{ROLLING_APP_FINGERPRINT}}</code></pre>
+<p>Compute it from the committed certificate with <code>openssl x509 -in app/android/signing/rolling-cert.pem -outform DER | sha256sum</code>.</p>
+
+<!-- END ROLLING -->
 <h3>For good</h3>
 <p>The address and the repository's key are for good: every phone that adds the repository keeps both. If the key ever had to be replaced, everyone would add the repository again by hand. How the repository is made: <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#the-f-droid-repository">The F-Droid repository</a>.</p>
 </section>
@@ -71,6 +93,28 @@
 <pre><code>{{APP_FINGERPRINT}}</code></pre>
 <p>Berechnen Sie ihn aus dem eingecheckten Zertifikat mit <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; Einzelheiten stehen unter <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> (englisch).</p>
 
+<!-- BEGIN ROLLING - der Teil dieser Seite für das Rolling-Repository, derselbe wie im englischen Teil: packaging/site/build.sh behält ihn, in beiden Sprachen, wo die Site dieses Repository hat (fdroid/rolling/repo/), und lässt ihn samt diesen Markierungen weg, wo sie keines hat. -->
+<h2 id="rolling-de">Das Rolling-Repository: die Nightly-App</h2>
+<p>Das Projekt hat ein zweites F-Droid-Repository, zum Testen. Es enthält <em>Massimo nightly</em>, eine eigene App mit dem Paketnamen <code>ch.metaworx.massimo.nightly</code>, die neben der Release-App installiert wird und sie nicht ersetzt. Sie wird aus dem neuesten Code gebaut und mit einem eigenen Schlüssel signiert, nicht mit dem der Release-App. Die Nightly-Version ist die vorgeschlagene Version. Eine Devel-Version, die neuer ist als die Nightly-Version, bietet die F-Droid-App darüber nur jemandem an, der in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo nightly oder für alle Apps. Das Repository ist keine Quelle für stabile Versionen: Die Releases liegen im Repository oben.</p>
+
+<h3>Das Rolling-Repository hinzufügen</h3>
+<p>Der Host <code>massimo.metaworx.ch</code>, in die F-Droid-App eingegeben, führt nur zum Release-Repository. Dieses hier braucht seine vollständige Adresse. Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie ein:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
+<p>Vergleichen Sie, bevor Sie ihm vertrauen, den Fingerabdruck, den die F-Droid-App für das Repository zeigt, mit diesem, dem SHA-256 des Zertifikats des Rolling-Repositorys, das nicht das des Release-Repositorys ist:</p>
+<pre><code>{{ROLLING_FINGERPRINT}}</code></pre>
+<p>Oder öffnen Sie diesen Link auf dem Telefon; er enthält die Adresse und den Fingerabdruck:</p>
+<p><a href="https://fdroid.link/#https://massimo.metaworx.ch/fdroid/rolling/repo?fingerprint={{ROLLING_FINGERPRINT}}">https://fdroid.link/#https://massimo.metaworx.ch/fdroid/rolling/repo?fingerprint={{ROLLING_FINGERPRINT}}</a></p>
+<p>Oder scannen Sie ihn, derselbe Link als QR-Code:</p>
+<p><img src="/fdroid/fdroid-rolling-qr.svg" alt="QR-Code des Links oben" width="256"></p>
+
+<h3>Den Signierer der Nightly-App prüfen</h3>
+<p>Die Nightly-App ist mit einem eigenen Schlüssel signiert, der nicht der Schlüssel der Release-App ist. Eine APK, aus diesem Repository oder aus dem GitHub-Release <code>release/nightly</code>, prüfen Sie mit <code>apksigner</code> aus den Android Build-Tools:</p>
+<pre><code>apksigner verify --print-certs massimo-android-nightly.apk</code></pre>
+<p>Der SHA-256-Digest, den es für den Signierer ausgibt, muss der des Zertifikats <code>app/android/signing/rolling-cert.pem</code> im Repository des Projekts sein, das sich von dem der Release-App unterscheidet:</p>
+<pre><code>{{ROLLING_APP_FINGERPRINT}}</code></pre>
+<p>Berechnen Sie ihn aus dem eingecheckten Zertifikat mit <code>openssl x509 -in app/android/signing/rolling-cert.pem -outform DER | sha256sum</code>.</p>
+
+<!-- END ROLLING -->
 <h3>Für immer</h3>
 <p>Die Adresse und der Schlüssel des Repositorys gelten für immer: Jedes Telefon, das das Repository hinzufügt, behält beide. Müsste der Schlüssel je ersetzt werden, würden alle das Repository von Hand neu hinzufügen. Wie das Repository entsteht (englisch): <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#the-f-droid-repository">The F-Droid repository</a>.</p>
 </section>

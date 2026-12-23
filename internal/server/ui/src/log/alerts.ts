@@ -148,7 +148,10 @@ async function loadLogSeen(): Promise<boolean> {
   return true;
 }
 
-/** saveLogSeen keeps the marks: as the user's preference, else in this browser. */
+/** What takes back the message line's failure of the last save of the marks, once a later save of them works (saveLogSeen), and never another message the line has been given since. */
+let markFailed: (() => void) | null = null;
+
+/** saveLogSeen keeps the marks: as the user's preference, else in this browser. A save that fails says so on the message line; the next one that works takes that line back. */
 async function saveLogSeen(): Promise<void> {
   const doc = { all: logAlerts.seen.all, lines: logAlerts.seen.lines };
   if (!logAlerts.seenOf) {
@@ -158,8 +161,10 @@ async function saveLogSeen(): Promise<void> {
   const n = session();
   try {
     await api("PUT", "api/v1/me/preferences/log.seen", doc);
+    markFailed?.();
+    markFailed = null;
   } catch (e) {
-    if (stillSession(n)) showMessage(t("log.markFailed", { error: (e as Error).message }), false);
+    if (stillSession(n)) markFailed = showMessage(t("log.markFailed", { error: (e as Error).message }), false);
   }
 }
 

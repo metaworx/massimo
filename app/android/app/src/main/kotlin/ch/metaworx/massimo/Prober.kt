@@ -172,6 +172,7 @@ class Prober(
     private val proven: Proven = Proven(),
     private val learnt: Learnt = Learnt.NONE,
     private val now: () -> Date = { Date() },
+    private val dialer: Dialer = Dialer(),
 ) {
     /** SystemTrust checks a chain as the system does, for [host]. */
     fun interface SystemTrust {
@@ -179,14 +180,20 @@ class Prober(
         fun check(chain: Array<X509Certificate>, authType: String, host: String)
     }
 
-    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS.toInt(), now)
+    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS.toInt(), now, dialer = dialer)
 
-    /** probe asks each of [urls] at once, answering in their order; [pin] is what is trusted of their server beside the system's authorities. */
-    fun probe(urls: List<String>, pin: Pin?): List<ProbeResult> {
+    /**
+     * probe asks each of [urls] at once, answering in their order; [pin] is
+     * what is trusted of their server beside the system's authorities. With
+     * [via], the reverse proxy's address in the home network, each is dialled
+     * there under its own name, only the system's check for that name counts
+     * for the certificate, and a redirect is not followed.
+     */
+    fun probe(urls: List<String>, pin: Pin?, via: String? = null): List<ProbeResult> {
         if (urls.isEmpty()) return emptyList()
         val pool = Executors.newFixedThreadPool(urls.size)
         try {
-            val futures = urls.map { u -> pool.submit(Callable { one(u, pin) }) }
+            val futures = urls.map { u -> pool.submit(Callable { one(u, pin, via) }) }
             // an address may take several requests, each with its own time: a redirect, a statement, a signed answer
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STEPS * TIMEOUT_MS + GRACE_MS)
             return futures.mapIndexed { i, f ->
@@ -225,7 +232,7 @@ class Prober(
     // one probes [url] and follows its redirects, five in a row at most
     // (D25-C): never to a plain address, so that nothing moves from https://
     // to http://, and no target without the check of its own.
-    internal fun one(url: String, pin: Pin?): ProbeResult {
+    internal fun one(url: String, pin: Pin?, via: String? = null): ProbeResult {
         // D134-A: after the list's Exit nothing connects
         if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         var at = url
@@ -236,9 +243,11 @@ class Prober(
         val pointer = p.signer.isNotEmpty() && Origins.plain(url)
         var permanent = true
         for (hop in 0..MAX_REDIRECTS) {
-            val step = ask(at, p)
+            val step = ask(at, p, via)
             p = step.pin
             val location = step.location
+            // the reverse proxy's address at home is asked for the one name alone
+            if (location != null && via != null) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_redirect_bad))
             if (location == null) {
                 // answering for itself, it counts for nothing; not reached, it says so
                 if (pointer && hop == 0) {
@@ -301,30 +310,32 @@ class Prober(
     // ask asks the one address [at]: what the server's CA or fingerprint
     // does not prove is followed up by the hand-over, a new key's statements
     // or the signed answer, and then asked once more.
-    private fun ask(at: String, pin: Pin): Step {
-        var step = connect(at, pin)
+    private fun ask(at: String, pin: Pin, via: String?): Step {
+        var step = connect(at, pin, via)
         // a redirect of anyone's leads only to a target that passes the check itself
         if (step.location != null) return step
         val tm = step.tm ?: return step
         val origin = Origins.of(at) ?: return step
+        // nothing follows a certificate refused at the reverse proxy's address: no statement read there, no answer asked
+        if (via != null && tm.refused) return step
         var p = pin
         // the server's own certificate outside its dates: nothing to ask the server, and no question a trust could answer
         tm.outdated?.let { return outdated(at, step, it) }
         if (p.ca.isNotEmpty()) {
             if (tm.refused) {
-                val followed = statements(at) { list, leaf -> KeyStatements.newKey(list, p.ca, p.node, leaf, now()) }
+                val followed = statements(at, via) { list, leaf -> KeyStatements.newKey(list, p.ca, p.node, leaf, now()) }
                 if (followed != null) {
                     if (p.id.isNotEmpty()) learnt.newKey(p.id, followed)
                     p = p.copy(ca = followed)
-                    step = connect(at, p)
+                    step = connect(at, p, via)
                 }
             }
             // refused still, or trusted by the system alone: the server's signed answer proves the address, or nothing does
             val now = step.tm
             if (now != null && (now.refused || now.by == PinningTrustManager.By.SYSTEM) && step.location == null && !Origins.plain(at)) {
                 step = try {
-                    asker.answer(at, p)
-                    connect(at, p)
+                    asker.answer(at, p, via)
+                    connect(at, p, via)
                 } catch (e: IOException) {
                     unproven(at, step, e)
                 }
@@ -336,19 +347,19 @@ class Prober(
             // question and no loosening (AP ServerTrust, D40-A)
             if (tm.by == PinningTrustManager.By.SYSTEM && !Origins.plain(at)) {
                 step = try {
-                    asker.answer(at, p)
-                    connect(at, p)
+                    asker.answer(at, p, via)
+                    connect(at, p, via)
                 } catch (e: IOException) {
                     unproven(at, step, e)
                 }
                 if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate"))
             }
         } else if (p.fp.isNotEmpty() && p.node.isNotEmpty() && tm.refused) {
-            val ca = statements(at) { list, leaf -> KeyStatements.handOver(list, p.fp, p.node, leaf, now()) }
+            val ca = statements(at, via) { list, leaf -> KeyStatements.handOver(list, p.fp, p.node, leaf, now()) }
             if (ca != null) {
                 if (p.id.isNotEmpty()) learnt.pinned(p.id, ca)
                 p = p.copy(ca = ca)
-                step = connect(at, p)
+                step = connect(at, p, via)
             }
         }
         val got = step.tm
@@ -377,8 +388,8 @@ class Prober(
 
     // statements reads [at]'s key statements and lets [follow] judge them
     // against the certificate they came over.
-    private fun statements(at: String, follow: (List<KeyStatement>, X509Certificate) -> String?): String? {
-        val (list, leaf) = asker.statements(at) ?: return null
+    private fun statements(at: String, via: String?, follow: (List<KeyStatement>, X509Certificate) -> String?): String? {
+        val (list, leaf) = asker.statements(at, via) ?: return null
         return follow(list, leaf)
     }
 
@@ -393,14 +404,15 @@ class Prober(
     }
 
     // connect asks [at]'s /healthz once, trusting what [pin] and the system do.
-    private fun connect(at: String, pin: Pin): Step {
+    private fun connect(at: String, pin: Pin, via: String?): Step {
         fun failed(error: String) = Step(ProbeResult(at, ok = false, error = error), pin)
         val target = healthz(at) ?: return failed(texts.get(R.string.err_bad_address, at))
-        val conn = try {
-            URL(target).openConnection() as HttpURLConnection
+        val dialled = try {
+            dialer.open(URL(target), via)
         } catch (e: IOException) {
             return failed(texts.get(R.string.probe_unreachable, reason(e)))
         }
+        val conn = dialled.connection as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS.toInt()
         conn.readTimeout = TIMEOUT_MS.toInt()
         conn.instanceFollowRedirects = false
@@ -418,6 +430,7 @@ class Prober(
                 learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
                 systemToo = true,
                 now = now,
+                publicOnly = dialled.publicOnly,
             )
             https.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }.socketFactory
             https.hostnameVerifier = HostnameVerifier { name, session -> tm.verifyHost(name, session) }
@@ -525,7 +538,11 @@ class Prober(
  * nobody confirmed (D37-A), a certificate counts only where the system
  * trusts it for [host] and a signed answer proved it, never by that key
  * alone; the probe reads one the system alone trusts, which proves nothing.
- * It records what it saw, so that a refused
+ * With [publicOnly], an address of the reverse proxy in the home network
+ * (Dialled), a chain the system does not trust for [host] is refused before
+ * anything else is asked of it, and its name must hold: no CA, key or
+ * certificate the app holds widens what is taken there, the rules above
+ * only narrowing it. It records what it saw, so that a refused
  * certificate is still reported with its fingerprint. Refusing throws in the
  * handshake: nothing is sent.
  */
@@ -540,6 +557,7 @@ internal class PinningTrustManager(
     private val systemToo: Boolean = false,
     private val now: () -> Date = { Date() },
     private val learned: Boolean = false,
+    private val publicOnly: Boolean = false,
 ) : X509TrustManager {
     /** By is what made the certificate count. */
     enum class By { PIN, CA, PASS, SYSTEM }
@@ -587,6 +605,7 @@ internal class PinningTrustManager(
 
     private fun judge(leaf: X509Certificate, fp: String, chain: Array<X509Certificate>, authType: String): By {
         if (CaTrust.isProofCertificate(leaf)) throw CertificateException("the signed answer's certificate")
+        if (publicOnly) system.check(chain, authType, host)
         if (learned) {
             // a certificate the user trusted at a redirect's target was confirmed, and counts as before
             if (Fingerprint.same(fp, also)) return By.PIN
@@ -616,8 +635,8 @@ internal class PinningTrustManager(
      * the server's whatever their names.
      */
     fun verifyHost(name: String, session: SSLSession): Boolean {
-        // under a key nobody confirmed the name holds as for any server
-        if (by == By.PIN || (!learned && (by == By.CA || (by == By.PASS && pass?.vouched != Vouched.ORIGIN)))) return true
+        // under a key nobody confirmed, and at the reverse proxy's address, the name holds as for any server
+        if (!publicOnly && (by == By.PIN || (!learned && (by == By.CA || (by == By.PASS && pass?.vouched != Vouched.ORIGIN))))) return true
         val ok = HttpsURLConnection.getDefaultHostnameVerifier().verify(name, session)
         if (!ok) refused = true
         return ok

@@ -90,6 +90,12 @@ class ServerApiTest {
                             answer(ex, 403, """{"error":"wrong code","code":"2fa_setup_code_wrong"}""")
                         }
                     }
+                // the link: its addresses, a public one among them, and one that is no string (D57-B); a server before it has no route
+                ex.requestMethod == "GET" && path == "/api/v1/app-link" && bearer == "session-1" ->
+                    answer(ex, 200, """{"link":"https://massimo.metaworx.ch/a#n=x","qr":"data:image/png;base64,AAAA","addresses":["https://box.example.invalid/",7,"https://192.168.1.10:8099/"],"lan":["https://massimo.fritz.example.invalid:8099/",7],"proxy_lan":["https://proxy.example.invalid/"]}""")
+                ex.requestMethod == "GET" && path == "/api/v1/app-link" && bearer == "session-none" ->
+                    answer(ex, 200, """{"link":"","qr":"","addresses":[],"lan":[],"proxy_lan":[]}""")
+                ex.requestMethod == "GET" && path == "/api/v1/app-link" && bearer == "session-old" -> answer(ex, 404, """{"error":"not found"}""")
                 ex.requestMethod == "GET" && path == "/api/v1/me" && bearer == "session-1" ->
                     answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator"}}""")
                 ex.requestMethod == "POST" && path == "/api/v1/users/anna%20maria/tokens" && bearer == "session-1" ->
@@ -229,7 +235,7 @@ class ServerApiTest {
     fun aStepCarriesTheServersClockLessThePhonesAsTheAppNotedIt() {
         // AP AppPages, Block 13 (D25-A): the step's `skew` is the offset the app noted for the server (Proofs.offsetMs), 0 where none is known
         val noted = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = object : Proofs {
-            override fun header(base: String): String? = null
+            override fun header(server: String, base: String): String? = null
 
             override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
 
@@ -400,5 +406,33 @@ class ServerApiTest {
         assertTrue("no connection reached the server: $seen", seen.isEmpty())
         exited.set(false)
         assertEquals("not stopped: asked as before", "anna maria", stopped.me(base, Pin(), "session-1"))
+    }
+
+    @Test
+    fun theLinkTellsItsAddresses() {
+        // D57-B: appLink keeps the strings among the link's addresses, in the server's order, beside the link and its code
+        val o = api.appLink(base, Pin(), "session-1")
+        assertEquals("https://massimo.metaworx.ch/a#n=x", o.getString("link"))
+        assertEquals(listOf("https://box.example.invalid/", "https://192.168.1.10:8099/"), ServerApi.addressesOf(o))
+        assertEquals(2, o.getJSONArray("addresses").length())
+        // the box's places at home are passed on, the strings among them: the offer leaves them out
+        assertEquals(listOf("https://massimo.fritz.example.invalid:8099/"), ServerApi.stringsAt(o, "lan"))
+        assertEquals(listOf("https://proxy.example.invalid/"), ServerApi.stringsAt(o, "proxy_lan"))
+        assertEquals("GET /api/v1/app-link session-1", seen.last())
+        // a server with no address to give: an empty list, never null; one before the link: only `unsupported`
+        val none = api.appLink(base, Pin(), "session-none")
+        assertEquals(emptyList<String>(), ServerApi.addressesOf(none))
+        assertEquals(emptyList<String>(), ServerApi.stringsAt(none, "lan") + ServerApi.stringsAt(none, "proxy_lan"))
+        val old = api.appLink(base, Pin(), "session-old")
+        assertTrue(old.getBoolean("unsupported"))
+        assertEquals(emptyList<String>(), ServerApi.addressesOf(old))
+    }
+
+    @Test
+    fun addressesOfReadsStringsOnlyAndAFewOfThem() {
+        assertEquals(emptyList<String>(), ServerApi.addressesOf(JSONObject("""{"addresses":"https://box.example.invalid/"}""")))
+        assertEquals(emptyList<String>(), ServerApi.addressesOf(JSONObject("""{"link":"x"}""")))
+        val many = (1..30).joinToString(",", "[", "]") { "\"https://h$it.example.invalid/\"" }
+        assertEquals(12, ServerApi.addressesOf(JSONObject("""{"addresses":$many}""")).size)
     }
 }

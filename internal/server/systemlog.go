@@ -194,9 +194,26 @@ func (s *Server) LogRotated(why, previous string, kept int, removed []string, er
 // warn), as a line of the server's that only a user with audit sees: the
 // login name, the user where known, and the address it came from.
 func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
+	s.logSignInWith(kind, name, userID, remote, "", "")
+}
+
+// logSignInWith is logSignIn with the two fields a second step adds:
+// step, what a sign-in that waits for it asks (login_pending: code,
+// setup_code, setup or password), and second, how the factor of a sign-in
+// that ended passed (login: code, recovery, setup or skip). Neither is
+// written where it is empty. The line is built from these fields alone,
+// never from the request, so that no code or password gets into it (AP
+// SecondFactor, Block 33, D130-A).
+func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, second string) {
 	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": name, "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
+	}
+	if step != "" {
+		ev.Summary["step"] = step
+	}
+	if second != "" {
+		ev.Summary["second"] = second
 	}
 	s.logServer(ev)
 }

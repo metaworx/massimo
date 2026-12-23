@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Massimo: the address of the rolling F-Droid repository</title>
+<meta name="description" content="The address of the rolling F-Droid repository of the Massimo nightly app: F-Droid's app reads it, a browser has nothing to show here, and the repository's page is /fdroid/.">
+<!-- The page at the address of the rolling F-Droid repository (packaging/README.md,
+     "The F-Droid repository"), English then German: packaging/site/build.sh
+     writes it as fdroid/rolling/repo/index.html of the site, where the site has
+     the rolling repository, so that a browser that opens the address finds a
+     page and not a 404. It is the site's own file and no part of the signed
+     repository: the build writes it after the repository has been checked,
+     and refuses a repository that brings an index.html of its own. It has no
+     placeholder, and no fingerprint is here: /fdroid/ is their one place. Its
+     links are root-relative, so that they hold with the address typed without
+     its trailing slash too, and site.py check follows them, the ids of the
+     page /fdroid/ included. -->
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+<h1>Massimo: rolling F-Droid repository address · Adresse des Rolling-F-Droid-Repositorys</h1>
+<p><a href="#en">English</a> · <a href="#de">Deutsch</a></p>
+</header>
+<main>
+<section id="en">
+<h2>The address of the rolling F-Droid repository</h2>
+<p>This is the address of the rolling F-Droid repository, the repository of the nightly app, <em>Massimo nightly</em> (<code>ch.metaworx.massimo.nightly</code>), which is built from the newest code and meant for testing:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
+<p>F-Droid's app reads the repository from here. A browser has nothing to show at this address: the files it holds are for the app. The releases of the Massimo app are in <a href="/fdroid/">the release repository</a>.</p>
+
+<h3>Add it</h3>
+<p>In F-Droid's app, add a repository and type the full address above: the host <code>massimo.metaworx.ch</code> alone reaches the release repository. <a href="/fdroid/#rolling">The page of the rolling repository</a> has its fingerprint, which you compare with the one F-Droid's app shows before you trust the repository, a link that adds it on the phone, and a QR code.</p>
+</section>
+
+<section id="de" lang="de">
+<h2>Die Adresse des Rolling-F-Droid-Repositorys</h2>
+<p>Dies ist die Adresse des Rolling-F-Droid-Repositorys, des Repositorys der Nightly-App, <em>Massimo nightly</em> (<code>ch.metaworx.massimo.nightly</code>), die aus dem neuesten Code gebaut wird und zum Testen dient:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>
+<p>Die F-Droid-App liest das Repository von hier. Ein Browser hat unter dieser Adresse nichts anzuzeigen: Die Dateien sind für die App bestimmt. Die Releases der Massimo-App liegen im <a href="/fdroid/">Release-Repository</a>.</p>
+
+<h3>Hinzufügen</h3>
+<p>Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie die vollständige Adresse oben ein: Der Host <code>massimo.metaworx.ch</code> allein führt zum Release-Repository. Auf <a href="/fdroid/#rolling-de">der Seite des Rolling-Repositorys</a> stehen sein Fingerabdruck, den Sie mit dem vergleichen, den die F-Droid-App zeigt, bevor Sie dem Repository vertrauen, ein Link, der es auf dem Telefon hinzufügt, und ein QR-Code.</p>
+</section>
+</main>
+<footer>
+<p><a href="https://massimo.metaworx.ch/">Massimo</a> · <a href="https://massimo.metaworx.ch/privacy.html">Privacy policy · Datenschutzerklärung</a> · <a href="https://github.com/metaworx/massimo">Source on GitHub</a></p>
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_trademark.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+<p>&quot;MAX!&quot; and &quot;eQ-3&quot; are trademarks of eQ-3 AG.
+This project is not affiliated with or endorsed by eQ-3.</p>
+<!-- END GENERATED PARTIAL docs/fragments/_trademark.md -->
+</footer>
+</body>
+</html>

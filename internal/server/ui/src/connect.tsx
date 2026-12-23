@@ -59,11 +59,14 @@
  * at the end of its module:
  *   state.ts: conn, serverById, back; addresses.ts: parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP,
  *   hasCA, serviceURL; probe.ts: loadServers, keepServer, APP_NEEDS, certOf, versionNote, probeState, probeServer;
- *   move.ts: moveableLan; list.ts: rowBadge, stateBadge, shownName, byName, rowMenuState, shownDown, renderMenu,
- *   renderServers; open.ts: caNotGoneOn; settings.ts: toggleSettings, showSection, keptValues, connectionDiffers;
+ *   move.ts: moveableLan; list.ts: rowBadge, stateBadge, shownName, savedAt, byName, rowMenuState, shownDown, renderMenu,
+ *   renderServers; queue.ts: sheets; signout.ts: signOut, signedOutAll (AP AppPages v2.2, Block 34); open.ts: caNotGoneOn; settings.ts: toggleSettings, showSection, keptValues, connectionDiffers;
  *   login.ts: keysLeft, sessionsLeft, hasPending; password.ts: askPassword, storeAsked, stepFailed, refusalSaid;
  *   info.ts: fmtWhen, seenProbe; pages.ts: firstPage, pageNow, showPage; trust.ts: keyForm; add.ts: takes; found.ts:
  *   namedByAddress.
+ *
+ * A server's sheet that others wait behind says so with frames and a line (shared/sheetwait.tsx, AP AppPages v2.2,
+ * Block 33), which the sheets' part draws into each sheet (src/connect/sheets.tsx).
  */
 
 "use strict";

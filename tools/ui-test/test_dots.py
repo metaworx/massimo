@@ -429,7 +429,7 @@ def test_a_linked_accounts_row_menu(page, case, reads):
         links = box.locator(".profile-link-buttons button[data-provider]")
         assert links.evaluate_all("(bs) => bs.map((b) => b.dataset.provider)") == ["second"], "Link under the list for the provider with no linked account alone"
         assert links.first.inner_text() == page.evaluate("t('profile.link', { name: 'Second' })"), "named by its provider"
-        title = box.locator(":scope > h3.group-title")
+        title = box.locator(":scope > h4.group-title")
         asking = title.locator(".help-btn")
         assert asking.count() == 1 and box.locator(".profile-link-buttons .help-btn").count() == 0, "the group's ⓘ in the title's row, not behind the buttons"
         assert title.evaluate("(h, id) => h.nextElementSibling.id === id", asking.get_attribute("aria-controls")), "its text under the title"
@@ -540,7 +540,7 @@ def test_a_linked_account_that_goes_leaves_the_focus_on_the_next_row(page, case,
     question.wait_for()
     question.locator(".confirm-yes").click()
     second.wait_for(state="detached")
-    assert has_focus(page, f"{own} .user-identities-box > h3.group-title"), "the last row gone, the focus on the section's title"
+    assert has_focus(page, f"{own} .user-identities-box > h4.group-title"), "the last row gone, the focus on the section's title"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     show_view(page, "tiles")
 
@@ -607,7 +607,7 @@ def two_devices(page, case, after_pages):
 
 def device_title(page):
     """The title of Your devices."""
-    return page.locator("#notify-body > h3.group-title", has_text=page.evaluate("t('notify.devices')"))
+    return page.locator("#notify-body > h4.group-title", has_text=page.evaluate("t('notify.devices')"))
 
 
 def test_a_device_that_goes_leaves_the_focus_on_the_next_row(page, case, after_pages):
@@ -673,7 +673,7 @@ def test_a_devices_row_menu(page, case, after_pages):
         unhold(page, url, held)
     choose_dots(device(second), ".remove-device")
     device(second).wait_for(state="detached")
-    title = page.locator("#notify-body > h3.group-title", has_text=page.evaluate("t('notify.devices')"))
+    title = page.locator("#notify-body > h4.group-title", has_text=page.evaluate("t('notify.devices')"))
     assert title.evaluate("(h) => h === document.activeElement"), "the last device gone, the focus on the section's title"
     show_view(page, "tiles")
 

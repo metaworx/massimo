@@ -34,8 +34,9 @@ name: Release
 # and `app-publish` waits for both signing jobs, adds the app to the
 # release and its lines to SHA256SUMS, which it signs again with the
 # release key; both start beside `sign` under its approval. `rolling`
-# signs the nightly build's APK itself, before it publishes; `attest`,
-# without a key, attests what these signed. The F-Droid repository (AP
+# signs the APK of the devel or the nightly build, the nightly app's,
+# itself, before it publishes; `attest`, without a key, attests what these
+# signed. The F-Droid repository (AP
 # MobileApp, Block 23): `fdroid-index`, with no key and no environment,
 # makes it from the releases once `app-publish` has added the app
 # (packaging/fdroid/publish.sh, with fdroidserver), and `fdroid-sign`
@@ -43,11 +44,19 @@ name: Release
 # environment, without fdroidserver (packaging/fdroid/sign.sh); it starts
 # beside `sign` under its approval and waits for `fdroid-index` inside, and
 # attaches the signed index to the release. Neither holds back a binary,
-# apt or the app: only `site` takes what they make. `site`
+# apt or the app: only `site` takes what they make. The rolling F-Droid
+# repository (Block 24), the nightly app's, is made the same way after
+# `rolling` for a devel or a nightly build that `rolling` published:
+# `fdroid-rolling-index`, with no key, from the two rolling releases, and
+# `fdroid-rolling-sign`, which checks it again and signs it with its own
+# key, `fdroid-rolling`, through signing-rolling, which has no approval, so
+# that plain needs let it follow; it attaches the signed index to the
+# build's own release. `site`
 # (site.yml) builds the site around it, with the docs of every channel,
 # and puts it on GitHub Pages, also for a run that releases nothing, from
 # the newest release's signed index, with each rolling release's index
-# beside it, and the F-Droid repository's the same way. The tag's message
+# beside it, and the F-Droid repositories' the same way, the rolling one
+# from the newest rolling index, after the two jobs above. The tag's message
 # is the release's CHANGELOG.md section, which is also the GitHub
 # release's notes; the tag message's channel: line no longer counts.
 on:
@@ -384,7 +393,7 @@ jobs:
 
   # GitHub's build provenance of the files signed in this run (D15-D): a
   # release's APK and AAB with the SHA256SUMS that names them, or the
-  # nightly APK with its build's; build.yml attested everything else. No
+  # rolling app's APK with its build's; build.yml attested everything else. No
   # key here, and nothing but the attestation action runs.
   attest:
     name: Attest the signed files
@@ -429,6 +438,11 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+    # published: whether this run's Publish step made or moved the release
+    # (the jobs that follow a published build take it; a run that found a
+    # newer build there, or whose Publish failed, leaves it empty).
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     env:
       FLAVOUR: ${{ inputs.flavour }}
       RELEASE: ${{ inputs.release }}
@@ -469,25 +483,27 @@ jobs:
             grep -qF "$want" dist/massimo-release.json || { echo "::error::the manifest lacks ${want}"; exit 1; }
           done
 
-      # The nightly build's Android app (AP MobileApp, D18-A, D19-A):
-      # build.yml's unsigned nightly APK, signed here with the rolling app
-      # key and checked against app/android/signing/rolling-cert.pem
-      # (packaging/app-sign.sh), joins the build's files with its line in
-      # SHA256SUMS before they are signed and published. A devel build
-      # carries none. Without the key's two secrets, its certificate or the
+      # The Android app of the devel and the nightly build, the nightly app
+      # (AP MobileApp, D18-A, D19-A; Block 24): build.yml's unsigned APK,
+      # massimo-android-<flavour>-unsigned.apk, signed here with the rolling
+      # app key and checked against app/android/signing/rolling-cert.pem
+      # (packaging/app-sign.sh), joins the build's files as
+      # massimo-android-<flavour>.apk with its line in SHA256SUMS before
+      # they are signed and published. Both builds of one commit make the
+      # same version. Without the key's two secrets, its certificate or the
       # build's file, or where the signing fails, the build goes out
       # without it, and the step after says so.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         id: app
-        if: inputs.kind == 'nightly'
+        if: inputs.kind == 'nightly' || inputs.kind == 'devel'
         continue-on-error: true
         with:
           name: release-app
           path: app-dist
 
-      - name: Sign the nightly app
+      - name: Sign the rolling app
         id: app-sign
-        if: inputs.kind == 'nightly' && steps.app.outcome == 'success' && env.HAS_APP_KEY == 'true'
+        if: (inputs.kind == 'nightly' || inputs.kind == 'devel') && steps.app.outcome == 'success' && env.HAS_APP_KEY == 'true'
         continue-on-error: true
         env:
           APP_KEYSTORE: ${{ secrets.MASSIMO_APP_ROLLING_KEYSTORE }}
@@ -503,14 +519,17 @@ jobs:
           keys="$(mktemp -d)"
           trap 'rm -rf "${keys:?}"' EXIT
           printf '%s' "$APP_KEYSTORE" | base64 -d > "${keys}/rolling.p12"
-          APP_KS_PASS="$APP_KEYSTORE_PASSWORD" packaging/app-sign.sh apk app-dist/massimo-android-nightly-unsigned.apk \
-            "${keys}/massimo-android-nightly.apk" "${keys}/rolling.p12" rolling "$cert"
-          mv "${keys}/massimo-android-nightly.apk" dist/
-          (cd dist && sha256sum massimo-android-nightly.apk >> SHA256SUMS)
+          # FLAVOUR is devel or nightly: the step Check the manifest's
+          # version, flavour and release refuses any other.
+          apk="massimo-android-${FLAVOUR}.apk"
+          APP_KS_PASS="$APP_KEYSTORE_PASSWORD" packaging/app-sign.sh apk "app-dist/massimo-android-${FLAVOUR}-unsigned.apk" \
+            "${keys}/${apk}" "${keys}/rolling.p12" rolling "$cert"
+          mv "${keys}/${apk}" dist/
+          (cd dist && sha256sum "$apk" >> SHA256SUMS)
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      - name: No nightly app
-        if: inputs.kind == 'nightly' && steps.app-sign.outputs.signed != 'true'
+      - name: No rolling app
+        if: (inputs.kind == 'nightly' || inputs.kind == 'devel') && steps.app-sign.outputs.signed != 'true'
         run: echo "::warning::the ${FLAVOUR} build carries no Android app; the steps above say why (build.yml's Android app, MASSIMO_APP_ROLLING_KEYSTORE and its password in signing-rolling, app/android/signing/rolling-cert.pem)."
 
       # The manifest, which boxes install from, and SHA256SUMS, which
@@ -615,8 +634,11 @@ jobs:
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE}" -f sha="$SHA" -F force=true >/dev/null
           fi
           gh release edit "$RELEASE" --target "$SHA" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false
-          # The apt index stays until the next step replaces it.
-          keep="$(for f in "${files[@]}" massimo-apt-index.tar.gz; do basename "$f"; done)"
+          # The apt index stays until the next step replaces it, and the
+          # rolling F-Droid index (Block 24) until its job does: neither is
+          # among the build's files. A name in the list that the release does
+          # not hold is never looked up.
+          keep="$(for f in "${files[@]}" massimo-apt-index.tar.gz massimo-fdroid-rolling-index.tar.gz; do basename "$f"; done)"
           # A failed listing fails the step: a pipe would read it as no assets.
           assets="$(gh release view "$RELEASE" --json assets --jq '.assets[].name')"
           while read -r name; do
@@ -627,14 +649,14 @@ jobs:
           echo "${RELEASE} moved from ${cur} to ${SHA}"
           echo "published=true" >> "$GITHUB_OUTPUT"
 
-      # The nightly APK and the SHA256SUMS that names it, for Attest the
-      # signed files; only where this run published them.
+      # The rolling app's APK and the SHA256SUMS that names it, for Attest
+      # the signed files; only where this run published them.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.app-sign.outputs.signed == 'true' && steps.publish.outputs.published == 'true'
         with:
           name: signed
           path: |
-            dist/massimo-android-nightly.apk
+            dist/massimo-android-${{ inputs.flavour }}.apk
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
@@ -1026,27 +1048,225 @@ jobs:
         if: steps.sign.outcome == 'success'
         run: echo "built=true" >> "$GITHUB_OUTPUT"
 
+  # The rolling F-Droid repository (packaging/README.md, "The F-Droid
+  # repository"; AP MobileApp, Block 24): the app of the devel and the
+  # nightly build, ch.metaworx.massimo.nightly, made without a key from the
+  # two rolling releases, release/nightly and release/devel, as Index the
+  # F-Droid repository makes the numbered one: fdroidserver from its hashed
+  # requirements, in a virtual environment (packaging/fdroid/publish.sh
+  # --kind rolling), each APK checked against its release's SHA256SUMS,
+  # signed by the rolling key. The repository goes to Sign the rolling
+  # F-Droid repository as the artifact fdroid-rolling-index, with the APKs in
+  # it: the releases are replaced in place by every build, so no address of
+  # an APK stays good. It comes after `rolling` by needs and only where
+  # `rolling` published this run's build (its output published): a run that
+  # found a newer build there leaves the repository to that one's run, and a
+  # `rolling` that failed before it published has nothing to index (one that
+  # failed in a step after Publish has replaced the release, and its index
+  # is made by the next run's job); and only for a
+  # devel or a nightly build, the two kinds `rolling` runs for. It holds
+  # back nothing and fails no run (continue-on-error, as Index the F-Droid
+  # repository), and without the certificate it makes nothing, as the signing
+  # job signs nothing.
+  fdroid-rolling-index:
+    name: Index the rolling F-Droid repository
+    needs: rolling
+    if: ${{ !cancelled() && (inputs.kind == 'devel' || inputs.kind == 'nightly') && needs.rolling.result == 'success' && needs.rolling.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the rolling certificate
+        id: cert
+        run: |
+          if [ ! -f app/android/signing/fdroid-rolling-cert.pem ]; then
+            echo "::warning::app/android/signing/fdroid-rolling-cert.pem is not committed: no rolling F-Droid repository is made, and the site keeps the one of the newest rolling index."
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install fdroidserver from its hashed requirements
+        if: steps.cert.outputs.present == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 \
+            --require-hashes -r packaging/fdroid/requirements.txt
+
+      # The runner's JDK 17 for keytool and jar, and the Android SDK's
+      # build-tools 36.0.0 for aapt2 and apksigner, as Index the F-Droid
+      # repository has them.
+      - name: Make the repository from the rolling releases
+        if: steps.cert.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?the runner image has no JDK 17}"
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          if [ ! -d "${ANDROID_HOME:?the runner image has no Android SDK}/build-tools/36.0.0" ]; then
+            echo "::error::the runner image's Android SDK lacks build-tools/36.0.0"
+            exit 1
+          fi
+          export FDROID="${RUNNER_TEMP}/fdroid-venv/bin/fdroid"
+          packaging/fdroid/publish.sh --kind rolling --out fdroid-rolling-out --cert app/android/signing/fdroid-rolling-cert.pem --repo "$GITHUB_REPOSITORY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.cert.outputs.present == 'true'
+        with:
+          name: fdroid-rolling-index
+          path: fdroid-rolling-out
+          if-no-files-found: error
+          retention-days: 1
+
+  # The rolling F-Droid repository signed (packaging/fdroid/sign.sh --kind
+  # rolling): what Index the rolling F-Droid repository made is checked
+  # again here, where the key is, trusting nothing of it, and signed with the
+  # rolling repository's key (MASSIMO_FDROID_ROLLING_KEYSTORE, with its
+  # password, in the signing-rolling environment; its certificate is
+  # committed as app/android/signing/fdroid-rolling-cert.pem, and a keystore
+  # of another key signs nothing). The index goes onto this build's own
+  # release, release/devel or release/nightly, as
+  # massimo-fdroid-rolling-index.tar.gz, with the APKs in it, replacing an
+  # older one, so that a site rebuilt from main serves the repository without
+  # the key; rolling's Publish keeps it among the release's files. The
+  # environment has no reviewers, so that the job follows by plain needs, and
+  # waits for nothing by polling (packaging/wait-for-job.sh is for the
+  # signing environment's approval). One signing at a time, devel's and
+  # nightly's together, none cancelled once it runs (the group is on this
+  # job alone: GitHub keeps one waiting job in a group and cancels an older
+  # for a newer, so that a group over `rolling` too could cancel a nightly
+  # build's publishing for a devel's; a signing that is cancelled while it
+  # waits leaves its index to the next run's, which is made from the
+  # releases as they are). Where the releases
+  # have moved on since the index was made (a newer push replaced an APK),
+  # sign.sh warns and signs nothing, and no asset is attached: the next
+  # run's index is made from the finished releases. A refusal of sign.sh
+  # (a tamper: an APK, a sum, a signer or a field no run could make, a
+  # SHA256SUMS the rolling key did not sign, a keystore that is not the
+  # committed certificate's) fails the job: that is what the owner must see.
+  # Without the key's two secrets or its certificate, or where Index the
+  # rolling F-Droid repository did not succeed and left no artifact, the job
+  # warns and signs nothing. It runs where `rolling` published, as the index
+  # job does, and whatever the index job answered: a failed or skipped one
+  # leaves no artifact, which this job warns about itself.
+  fdroid-rolling-sign:
+    name: Sign the rolling F-Droid repository
+    needs: [ rolling, fdroid-rolling-index ]
+    if: ${{ !cancelled() && (inputs.kind == 'devel' || inputs.kind == 'nightly') && needs.rolling.result == 'success' && needs.rolling.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    environment: signing-rolling
+    concurrency:
+      group: fdroid-rolling
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      HAS_FDROID_ROLLING_KEY: ${{ secrets.MASSIMO_FDROID_ROLLING_KEYSTORE != '' && secrets.MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD != '' }}
+      RELEASE: ${{ inputs.release }}
+    steps:
+      # The script, the certificates and the release key; nothing from here
+      # is built.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the rolling key and certificate
+        id: ready
+        run: |
+          if [ "$HAS_FDROID_ROLLING_KEY" != true ]; then
+            echo "::warning::MASSIMO_FDROID_ROLLING_KEYSTORE or its password is not set in signing-rolling: the rolling F-Droid repository is not signed, and the site keeps the one of the newest rolling index."
+            exit 0
+          fi
+          if [ ! -f app/android/signing/fdroid-rolling-cert.pem ]; then
+            echo "::warning::app/android/signing/fdroid-rolling-cert.pem is not committed: the rolling F-Droid repository's signer cannot be checked, and it is not signed."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      # A download that fails (the index job did not succeed, was skipped, or
+      # its artifact is gone) is a warning and nothing signed, and does not
+      # fail the job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        if: steps.ready.outputs.ready == 'true'
+        continue-on-error: true
+        with:
+          name: fdroid-rolling-index
+          path: fdroid-rolling-index
+
+      - name: No rolling index
+        if: steps.ready.outputs.ready == 'true' && steps.download.outcome == 'failure'
+        run: |
+          echo "::warning::The repository of Index the rolling F-Droid repository is not there (the job did not succeed, was skipped, or its artifact was not had): the rolling F-Droid repository is not signed, and the site keeps the one of the newest rolling index."
+
+      # The signed index is a file of the runner's temp directory that
+      # sign.sh writes only where it signed: the output signed follows the
+      # file, so that a drift (sign.sh's warning and exit status 0, nothing
+      # written) attaches nothing.
+      - name: Check the rolling repository again and sign it
+        id: sign
+        if: steps.download.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FDROID_KEYSTORE: ${{ secrets.MASSIMO_FDROID_ROLLING_KEYSTORE }}
+          FDROID_KS_PASS: ${{ secrets.MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD }}
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          export PATH="${JAVA_HOME:+${JAVA_HOME}/bin:}${PATH}"
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf "${keys:?}"' EXIT
+          printf '%s' "$FDROID_KEYSTORE" | base64 -d > "${keys}/fdroid-rolling.p12"
+          # The keystore is in a file now, which is all sign.sh needs: its
+          # base64 form is not left in the environment of sign.sh and of the
+          # programs it starts (gh, python3, aapt2). The password keeps its
+          # route: sign.sh takes it out of its environment at once and gives
+          # it to the three programs that open the keystore.
+          unset FDROID_KEYSTORE
+          asset="${RUNNER_TEMP}/massimo-fdroid-rolling-index.tar.gz"
+          packaging/fdroid/sign.sh --kind rolling --in fdroid-rolling-index --out fdroid-rolling-signed \
+            --keystore "${keys}/fdroid-rolling.p12" --cert app/android/signing/fdroid-rolling-cert.pem \
+            --repo "$GITHUB_REPOSITORY" --index-asset "$asset"
+          if [ -s "$asset" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::nothing was signed (sign.sh's warning above says why): no index is attached, and the site keeps the one of the newest rolling index."
+          fi
+
+      - name: Attach the signed rolling index to the release
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "${RUNNER_TEMP}/massimo-fdroid-rolling-index.tar.gz"
+
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
   # published; the apt repository apt-build has just signed, or else the
   # newest release's signed index, and the F-Droid repository Sign the
   # F-Droid repository has just signed, or else the newest signed index of
-  # that too. For every run, so that a push to main
+  # that too, and the rolling F-Droid repository from the newest rolling
+  # index, which Sign the rolling F-Droid repository has just attached. For
+  # every run, so that a push to main
   # brings its docs onto the site (one of the site's documents alone has no
   # build and no release, and ci.yml's Deploy site calls site.yml for it
   # instead); not where apt-build or the rolling build failed, nor where
   # the caller says so: a nightly build at a release commit leaves the
   # deploy to the tag's run, since Pages keeps the first deploy of a commit.
-  # It waits for both F-Droid jobs and runs whatever they answer: where
-  # either one FAILS as a job, the site takes the newest index there is
-  # (site.yml), and the apt repository and the docs are deployed all the
-  # same. A fault that build.sh finds in the repository once a release
+  # It waits for the four F-Droid jobs, the numbered repository's two and the
+  # rolling one's, and runs whatever they answer: where
+  # any one FAILS as a job, is skipped or signs nothing, the site takes the
+  # newest index there is (site.yml), and the apt repository and the docs are
+  # deployed all the same, as a tamper of the rolling index, which fails
+  # its job, stops no deploy either: the rolling repository is left out of
+  # the site, with a warning, where it does not check out. A fault that
+  # build.sh finds in the numbered F-Droid repository once a release
   # carries an index (one that cannot be had, or does not check out) is
   # another matter: the site's build ends in exit 1 and nothing is deployed,
   # as is meant, since the repository must not go offline unseen.
   site:
     name: Site
-    needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling ]
+    needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling, fdroid-rolling-index, fdroid-rolling-sign ]
     if: >-
       ${{ !cancelled() && inputs.site != 'false'
       && contains(fromJSON('["success","skipped"]'), needs.sign.result)

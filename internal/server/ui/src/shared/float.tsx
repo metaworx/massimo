@@ -40,8 +40,10 @@ import { signOuts, useFloating } from "./popup";
  * before the box is placed, and the page would scroll to where it is not yet.
  * placed is told after every placing whether the box takes the whole window, over its button (popup.ts, Floating.placed).
  * leave closes it where the focus moves out of it too, to anything but its
- * button (a box that takes the focus, and the keyboard can leave while it
- * stays over what it explains); the focus is not given back then.
+ * button, or a Tab without Shift is pressed on its last control, which may
+ * leave the page for the browser's own controls (a box that takes the focus,
+ * and the keyboard can leave while it stays over what it explains); the focus
+ * is not given back then.
  * scrolls puts the box's body in the Tab order, for content without a
  * control of its own, which a keyboard could not scroll else; quiet keeps a
  * screen reader from telling the content as the box opens in a live region

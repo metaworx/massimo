@@ -27,8 +27,9 @@ name: Build
 # (massimo-build.txt, its log among it), which the signed manifest lists,
 # attests the provenance of every file it built (GitHub's build
 # provenance, through Sigstore), and hands the files to release.yml as
-# the run's artifact `release`; `app` builds the Android app of a tag or
-# of the nightly build, unsigned, as the artifact `release-app`.
+# the run's artifact `release`; `app` builds the Android app of a tag,
+# of the devel build or of the nightly build, unsigned, as the artifact
+# `release-app`.
 on:
   workflow_call:
     # nightly.yml's answers, which the nightly build ships; ci.yml gives
@@ -250,23 +251,30 @@ jobs:
           if-no-files-found: error
 
   # The Android app (AP MobileApp, Block 4): a version tag's foss APK and
-  # play AAB, and the nightly build's nightly APK (D13-B, D18-A), built
-  # unsigned; release.yml signs them, a tag's in the signing environment,
-  # the nightly one in rolling. A tag's app/version.json must be the tag's,
+  # play AAB, and the nightly app's APK (D13-B, D18-A) of the nightly build
+  # and of the devel build (Block 24), built unsigned; release.yml signs
+  # them, a tag's in the signing environment, the nightly app's in rolling.
+  # A tag's app/version.json must be the tag's,
   # with the tag's versionCode (packaging/app-version.sh, D12-A, which make
-  # release wrote); a nightly build's version is packaging/version.sh's name
-  # for the commit, given to Gradle. The image's JDK 17 and Android SDK, Gradle through the
+  # release wrote); a rolling build's version is packaging/version.sh's name
+  # for the commit, given to Gradle, and its versionCode
+  # packaging/app-version.sh's for the commit: both are functions of the
+  # commit alone, so that a devel and a nightly build of one commit make the
+  # same version, the APK named for its build (massimo-android-<kind>-unsigned.apk).
+  # The image's JDK 17 and Android SDK, Gradle through the
   # committed wrapper, Go for the connect page's bundle, which the app
   # carries and Gradle makes itself (its task makeUi runs the bundler; AP
   # Dropdowns, Block 6), no cache, no secret. The files are attested
   # unsigned and handed over as the artifact release-app, apart from
   # release, whose files sign publishes as they are. Its failure fails no
   # release (continue-on-error): the boxes' files go out, and the signing
-  # jobs say that the release carries no app. A devel build has none.
+  # jobs say that the release carries no app. It runs beside the binaries'
+  # job, for every devel build too: a push whose tests fail makes one, as
+  # it makes the binaries, and the run throws both away.
   app:
     name: Android app
     needs: meta
-    if: needs.meta.outputs.kind == 'release' || needs.meta.outputs.kind == 'nightly'
+    if: needs.meta.outputs.kind == 'release' || needs.meta.outputs.kind == 'nightly' || needs.meta.outputs.kind == 'devel'
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -305,9 +313,9 @@ jobs:
           else
             v="$(packaging/app-version.sh describe "$SHA")"
             read -r name code <<<"$v"
-            echo "the nightly app: ${name}, versionCode ${code}"
+            echo "the ${KIND} build's app, the nightly app: ${name}, versionCode ${code}"
             gradle :app:assembleNightlyRelease -Pmassimo.version="$name" -Pmassimo.versionCode="$code"
-            cp "${out}/apk/nightly/release/app-nightly-release-unsigned.apk" app-dist/massimo-android-nightly-unsigned.apk
+            cp "${out}/apk/nightly/release/app-nightly-release-unsigned.apk" "app-dist/massimo-android-${KIND}-unsigned.apk"
           fi
           sha256sum app-dist/*
 

@@ -416,15 +416,14 @@ SOFTWARE = {
 }
 
 
-def software_says(page, element, want, lined=True):
+def software_says(page, element, want):
     """Check for updates pressed on the Software page; the text of element
     once it reads want, or what it reads after waiting for it, and how
-    many elements it holds: those of its text span where it is a result
-    line (lined), else of the paragraph itself."""
+    many elements its text span holds: each line of the page is a result
+    line."""
     page.locator("#update-check").click()
     wait_until(page, "(document.getElementById(%s)?.textContent || '') === %s" % (json.dumps(element), json.dumps(want)), 5)
-    return page.evaluate("([id, lined]) => { const el = document.getElementById(id); return [el.textContent, (lined ? el.querySelector(':scope > .result-text') : el).children.length]; }",
-                         [element, lined])
+    return page.evaluate("(id) => { const el = document.getElementById(id); return [el.textContent, el.querySelector(':scope > .result-text').children.length]; }", element)
 
 
 def test_software_errors_by_cause(page, case):
@@ -462,8 +461,7 @@ def test_software_errors_by_cause(page, case):
             body.clear()
             body.update(plain)
             body.update(change)
-            # the backup's line (#update-backup) is a plain paragraph, the other two are result lines
-            text, elements = software_says(page, element, want, lined=element != "update-backup")
+            text, elements = software_says(page, element, want)
             assert text == want, f"{what}: {text!r}"
             assert elements == 0, f"{what}: the line is text"
     finally:

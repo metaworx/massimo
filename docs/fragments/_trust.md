@@ -20,7 +20,10 @@ so what is left to trust is the first install.
 The F-Droid repository's first install is the adding of the repository:
 the fingerprint F-Droid's app shows for it must be the SHA-256
 of the certificate `app/android/signing/fdroid-cert.pem`,
-which the page `/fdroid/` of the site shows too.
+which the page `/fdroid/` of the site shows too;
+the rolling repository of the nightly app has a key and a certificate of its own,
+`app/android/signing/fdroid-rolling-cert.pem`, whose fingerprint that page shows
+where the site has the repository.
 Android takes an update of the app only from the signer of the app installed.
 To trust no build but your own, build it from the signed source:
 [From source](https://github.com/metaworx/massimo#from-source).
