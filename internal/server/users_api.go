@@ -1129,9 +1129,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// checked, moved to version 2, so that the date it was set stays.
 	upgrading := false
 	// checked is the password that one's own change expects the user to
-	// have still when it writes: the one its proof or current_password was
-	// checked against, or none for a first password. nil where the caller
-	// may set the password whatever it is.
+	// have still when it writes: the one its proof, current_password or
+	// the session's mark was checked against, or none for a first
+	// password. nil where the caller may set the password whatever it is.
 	var checked *store.PasswordState
 	// refused is the answer where the password has changed since that check.
 	var refused error
@@ -1156,8 +1156,8 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if !ok {
 				return refused
 			}
-			s.provedOwn(r, spent.entered())
 			state := spent.password
+			s.provedOwn(r, spent.entered(), state)
 			asked, checked = true, &state
 			upgrading = spent.upgrade
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
@@ -1186,7 +1186,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err := s.currentCode(w, r, u, req.Code); err != nil {
 				return err
 			}
-			s.provedOwn(r, s.askNow())
+			s.provedOwn(r, s.askNow(), state)
 			asked, checked = true, &state
 		case !a.all:
 			// A first password: there is none to give, and the write
@@ -1199,14 +1199,30 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if !asked {
+		var by *store.PasswordState
 		switch {
 		case gives:
-			err = s.asks(r, k)
+			by, err = s.asksBy(r, k)
 		case setsPassword && (req.Record != nil || *req.Password != ""):
-			err = s.asksWayIn(r, k)
+			by, err = s.asksWayInBy(r, k)
+		case setsPassword && a.self:
+			// One's own password removed asks nothing; a mark it has
+			// still holds the write to the password it is of.
+			if p.named() && p.token.Kind == store.TokenSession {
+				_, state, ok, merr := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
+				if merr != nil {
+					return userFail(merr)
+				}
+				if ok {
+					by = &state
+				}
+			}
 		}
 		if err != nil {
 			return err
+		}
+		if setsPassword && a.self && checked == nil && by != nil {
+			checked, refused = by, s.passwordNeeded(ctx, u)
 		}
 	}
 	// A switched key let through by askManage alone is judged again on the
@@ -1218,6 +1234,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		by = p.user.ID
 	}
 	writePassword := func() error {
+		var written store.PasswordState
 		var err error
 		if req.Record != nil {
 			rec, rerr := req.record()
@@ -1228,9 +1245,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if upgrading {
 				set = st.UpgradeOpaqueRecordIf
 			}
-			err = set(ctx, u.Name, rec, req.KSF, checked, by)
+			written, err = set(ctx, u.Name, rec, req.KSF, checked, by)
 		} else {
-			err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
+			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
 		}
 		switch {
 		case errors.Is(err, store.ErrPasswordChanged):
@@ -1242,6 +1259,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return refused
 		case err != nil:
 			return passwordFail(err)
+		}
+		// The session that wrote its own password stays marked.
+		if checked != nil && p.named() && p.token.Kind == store.TokenSession {
+			s.marks.follow(p.token.ID, *checked, written)
 		}
 		return nil
 	}
@@ -1754,11 +1775,14 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	// The key passed the second factor where the token that makes it did
 	// (D61-A).
 	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: manages, BindKey: bind, Factor: p.token.Factor}
-	if p.named() && p.token.Kind == store.TokenAPI {
+	if p.named() {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
 	var tok store.Token
 	var secret string
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	if refused := s.byOwnFactor(r.Context(), p, func() {
 		tok, secret, err = st.AddKey(r.Context(), u.ID, opts)
 	}); refused != nil {
@@ -1982,13 +2006,20 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers,
+		By: principalOf(r).token}
 	if setEnd {
 		life.Expires = &end
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	got, err := st.SetTokenLife(r.Context(), id, life)
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
+	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}
@@ -2114,10 +2145,16 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	// (AP SecondFactor, D61-A).
 	var got store.Token
 	var secret string
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	if refused := s.byOwnFactor(r.Context(), p, func() {
-		got, secret, err = st.RekeyToken(r.Context(), id, manages, p.token.Factor)
+		got, secret, err = st.RekeyTokenAs(r.Context(), p.token, id, manages, p.token.Factor)
 	}); refused != nil {
 		return refused
+	}
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
 	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above

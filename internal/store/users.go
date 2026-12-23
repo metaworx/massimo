@@ -605,33 +605,36 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 // are the caller's to revoke (RevokeSessions). An integration's user gets
 // none (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
-	return s.SetPasswordIf(ctx, name, password, nil, by)
+	_, err := s.SetPasswordIf(ctx, name, password, nil, by)
+	return err
 }
 
 // SetPasswordIf is SetPassword that, with expect, writes only while the
 // user's password is the one of that state (ErrPasswordChanged): one's
 // own change, checked against the password it had. The hash is made
-// before the comparison, which is one with the write.
-func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) error {
+// before the comparison, which is one with the write. It returns the
+// state of the password it wrote, read in the write's transaction.
+func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) (PasswordState, error) {
+	var none PasswordState
 	if err := s.writable(); err != nil {
-		return err
+		return none, err
 	}
 	hash := ""
 	if password != "" {
 		if err := noWayIn(ctx, s.db, "name = ?", NormalName(name)); err != nil {
-			return err
+			return none, err
 		}
 		// No hash for a user that is not there.
 		var live int
 		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&live); err != nil {
-			return fmt.Errorf("store: user %s: %w", name, err)
+			return none, fmt.Errorf("store: user %s: %w", name, err)
 		}
 		if live == 0 {
-			return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+			return none, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
 		}
 		var err error
 		if hash, err = s.hashPassword(ctx, password); err != nil {
-			return err
+			return none, err
 		}
 	}
 	now := s.nowText()

@@ -179,13 +179,14 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 // code that stood in the password's place goes (passwordSet). An
 // integration's user gets none (ErrIntegrationUser).
 func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
-	return s.SetOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+	_, err := s.SetOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+	return err
 }
 
 // SetOpaqueRecordIf is SetOpaqueRecord that, with expect, writes only
 // while the user's password is the one of that state (ErrPasswordChanged),
 // as SetPasswordIf.
-func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) error {
+func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) (PasswordState, error) {
 	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, false)
 }
 
@@ -194,27 +195,29 @@ func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byt
 // version 2 (the page's upgradePassword): the password is the same, so
 // the date it was set stays.
 func (s *Store) UpgradeOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
-	return s.UpgradeOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+	_, err := s.UpgradeOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+	return err
 }
 
 // UpgradeOpaqueRecordIf is UpgradeOpaqueRecord that, with expect, writes
 // only while the user's password is the one of that state
 // (ErrPasswordChanged), as SetPasswordIf.
-func (s *Store) UpgradeOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) error {
+func (s *Store) UpgradeOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) (PasswordState, error) {
 	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, true)
 }
 
 // setOpaqueRecord writes a record as SetOpaqueRecordIf, keeping the date
 // the password was set where kept.
-func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, kept bool) error {
+func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, kept bool) (PasswordState, error) {
+	var none PasswordState
 	if err := s.writable(); err != nil {
-		return err
+		return none, err
 	}
 	if err := noWayIn(ctx, s.db, "name = ?", NormalName(name)); err != nil {
-		return err
+		return none, err
 	}
 	if err := s.checkRecord(record, ksf); err != nil {
-		return err
+		return none, err
 	}
 	now := s.nowText()
 	var changed any = now

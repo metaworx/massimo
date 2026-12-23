@@ -1386,7 +1386,8 @@ paths:
         "409":
           description: >-
             The last enabled owner without an end date; or the role makes the user need a second factor
-            (2fa_choose_first, 2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
+            (2fa_choose_first, 2fa_affects; docs/api-v1.md, "A change that asks for confirmation"); or the
+            user changed more than once meanwhile, its fields not written
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Affects"}
@@ -7694,7 +7695,7 @@ components:
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
-        password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none, for a key and once the password is another"}
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}

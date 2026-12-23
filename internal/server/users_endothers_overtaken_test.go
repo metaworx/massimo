@@ -166,10 +166,10 @@ func TestOvertakenOwnChangeForgetsMarksAndEndsNothing(t *testing.T) {
 		t.Fatalf("the overtaken change: %d %s", code, text)
 	}
 	now := r.s.askNow()
-	if _, ok := r.s.marks.until(ids.caller, now); ok {
+	if _, _, ok := r.s.marks.until(ids.caller, now); ok {
 		t.Error("the session keeps the mark of a password that is gone")
 	}
-	if _, ok := r.s.codeMarks.until(ids.caller, now); ok {
+	if _, _, ok := r.s.codeMarks.until(ids.caller, now); ok {
 		t.Error("the session keeps the mark of the code given beside it")
 	}
 	if other, key, caller := e.alive(t, r); !other || !key || !caller {
