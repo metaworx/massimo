@@ -1526,6 +1526,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the app's refusal to sign the request among them.
   The connect page probes each server and searches the network as it loads,
   and takes there, or asks for, a saved server's new address on the LAN
+  where its rules allow
   (AP AppPages v2.2, Block 30, D53-A).
   In a browser the list's second item is then **Open at home address**,
   the box's address at home (the first `https://` one of `lan` of

@@ -57,10 +57,10 @@ function openSoftware(): void {
  * ServerItem is what the server's state offers, an item of the pile's
  * list: while an update is out, Software update; once the server runs a
  * new version, the page's reload; while it cannot be reached, in the app
- * "Back to the server list" (connect()), whatever kept the server from
- * answering, the app's refusal to sign the request among it, since it is
- * the way out (AP AppPages v2.2, Block 30, D53-A); in a browser "Open at
- * home address" where the page has learned one, in a new tab that keeps no
+ * "Back to the server list" (connect()). That is the way out, so it stands
+ * for whatever kept the server from answering, the app's refusal to sign
+ * the request among it (AP AppPages v2.2, Block 30, D53-A). In a browser
+ * the item is then "Open at home address" where the page has learned one, in a new tab that keeps no
  * hold of this one (header.js loadHomeAddress, which reads none in the
  * app), with the session's handover token where the page holds one
  * (homeLink); nothing otherwise, where Refresh now is what there is to do.
