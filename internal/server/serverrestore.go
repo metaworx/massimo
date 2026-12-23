@@ -321,6 +321,15 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}
 	}
+	// TLS files put in place may hold another box's certificate, which the
+	// server would show at once: without a restart, whose start would
+	// check it, it is checked now, so that the next handshake shows one of
+	// this server's CA. Not where the restore took the backup's keys, after
+	// a restart that did not start: the server holds the old CA key still,
+	// and the check would write its certificate over the restored one.
+	if o.TLS && !ans.Restart.Started && !takesKeys(o) && s.opts.CheckBoxCert != nil {
+		s.opts.CheckBoxCert()
+	}
 	status := http.StatusOK
 	if err != nil {
 		status, ans.failure = http.StatusInternalServerError, sbResult(err)
@@ -329,12 +338,18 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	return nil
 }
 
+// takesKeys is whether a restore takes keys the server holds in memory:
+// users and sign-in the backup's key file, the identity its node id.
+func takesKeys(o serverbackup.RestoreOptions) bool {
+	sel, _ := serverbackup.ParseScopes(o.Scopes)
+	return sel.Has(serverbackup.ScopeUsers) || o.Identity
+}
+
 // restartNeeded is why a restore cannot go without the restart v
 // allows: users and sign-in take the backup's key file, the identity its
 // node id, and the server holds both in memory; "" where it can.
 func restartNeeded(o serverbackup.RestoreOptions, v restartView) string {
-	sel, _ := serverbackup.ParseScopes(o.Scopes)
-	if v.Available || !sel.Has(serverbackup.ScopeUsers) && !o.Identity {
+	if v.Available || !takesKeys(o) {
 		return ""
 	}
 	return "this server cannot restart itself (" + v.Blocked + "), and a restore of users and sign-in or of the identity needs it: " +

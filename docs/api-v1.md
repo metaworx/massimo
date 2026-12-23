@@ -9099,6 +9099,11 @@ and so is a backup whose store is newer than this server's: update first.
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
+  Where no restart follows a restore of TLS files,
+  the server checks its own certificate before it answers,
+  so that one of another box's CA is made again under its own;
+  not where the restore took users and sign-in or the identity
+  (a restart that did not start).
   It names the backup taken first (`before_backup`), the `report`, the `files`,
   and the `cubes` restored,
   each with the Cube backup the Cube restore could write onto it (`backup`;
