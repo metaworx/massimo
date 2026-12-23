@@ -25,6 +25,8 @@ class ClientsTest {
     fun someClientInFrontIsTheAppInFront() {
         val a = FakeListener()
         val b = FakeListener()
+        // a is attached, so that it stays a client when it is no longer in front
+        clients.attach(a)
         clients.foreground(a, true)
         assertEquals(true, front())
         clients.foreground(b, true)
@@ -32,7 +34,8 @@ class ClientsTest {
         assertEquals("b is still in front", true, front())
         clients.foreground(b, false)
         assertEquals(false, front())
-        assertEquals("nobody is watched who says nothing", 0, a.binder.linked + b.binder.linked)
+        assertEquals("a client that says nothing more and is told nothing is watched no more", 0, b.binder.linked)
+        assertEquals("the attached one is", 1, a.binder.linked)
     }
 
     @Test
