@@ -134,7 +134,7 @@ func (s *Server) proofByCode(w http.ResponseWriter, r *http.Request, u store.Use
 		return nil, err
 	}
 	now := s.askNow()
-	if proof, end := s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: has}, now); proof != "" {
+	if proof, end := s.logins.issue(passwordProof{user: u.ID, password: store.NoPassword, expires: now.Add(proofTTL), factor: has}, now); proof != "" {
 		answer["proof"], answer["expires_at"] = proof, end
 	}
 	return answer, nil

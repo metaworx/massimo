@@ -550,6 +550,43 @@ func (s *Store) EndPassed(end time.Time) bool {
 	return endPassed(end, s.now())
 }
 
+// AddPasswordSession makes the session of a password sign-in of the user
+// userID, with a label and an end, while its password is still the one of
+// state: compared in the inserting transaction, so that no session is made
+// with a password that a change has replaced, and one made before the
+// change is there for the change to end. ErrPasswordChanged otherwise.
+// factor marks it as AddSession does.
+func (s *Store) AddPasswordSession(ctx context.Context, userID int64, state PasswordState, label string, expires time.Time, factor bool) (Token, string, error) {
+	if err := s.writable(); err != nil {
+		return Token{}, "", err
+	}
+	secret, err := NewSecret()
+	if err != nil {
+		return Token{}, "", err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Token{}, "", fmt.Errorf("store: session of user %d: %w", userID, err)
+	}
+	defer tx.Rollback()
+	stands, err := passwordStands(ctx, tx, "id = ?", userID, state)
+	if err != nil {
+		return Token{}, "", err
+	}
+	if !stands {
+		return Token{}, "", fmt.Errorf("%w: user %d", ErrPasswordChanged, userID)
+	}
+	id, err := s.insertToken(ctx, tx, lifeRule{}, userID, TokenSession, HashToken(secret), revokeHashOf(secret), expires, KeyOptions{Label: label, Factor: factor}, false)
+	if err != nil {
+		return Token{}, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return Token{}, "", fmt.Errorf("store: session of user %d: %w", userID, err)
+	}
+	t, _, err := s.Token(ctx, id)
+	return t, secret, err
+}
+
 // AddTokenHash creates a token whose secret the caller holds, as the
 // bootstrap does with MASSIMO_API_TOKEN; an integration's user is
 // ErrIntegrationUser, as with AddToken. The store never sees the

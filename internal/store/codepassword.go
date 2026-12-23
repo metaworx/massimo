@@ -151,14 +151,27 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 // setCredential runs the one UPDATE of a user's password and, where it sets
 // one, takes the code that stood in its place away, in one transaction.
 // changes says that the password changes, which empties the user's handover
-// tokens; the upgrade of a stored record changes none.
-func (s *Store) setCredential(ctx context.Context, name string, sets, changes bool, update string, args ...any) error {
+// tokens; the upgrade of a stored record changes none. With expect, the
+// row's password is compared first, in the same transaction: it holds the
+// file's one write lock from its start (_txlock immediate), so that nobody,
+// another process neither, writes between the two. ErrPasswordChanged where
+// it is another.
+func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, update string, args ...any) error {
 	failed := func(err error) error { return fmt.Errorf("store: user %s: %w", name, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return failed(err)
 	}
 	defer tx.Rollback()
+	if expect != nil {
+		stands, err := passwordStands(ctx, tx, "name = ?", NormalName(name), *expect)
+		if err != nil {
+			return err
+		}
+		if !stands {
+			return fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+		}
+	}
 	res, err := tx.ExecContext(ctx, update, args...)
 	if err != nil {
 		return failed(err)

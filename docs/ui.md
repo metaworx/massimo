@@ -1363,7 +1363,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   While the server's sign offers something to do,
   that is the list's second item: **Software update** with the version,
   the reload for the server's new version,
-  or **Open at home address** while the server cannot be reached.
+  or, while the server cannot be reached,
+  **Back to the server list** in the app and **Open at home address** in a browser.
   The second factor is listed first, under your name,
   as **Set up your second factor** or **Enter code**, which open its dialog
   (see "The second factor's warning and its dialog").
@@ -1516,7 +1517,17 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the open plug, blinking, the pill filled red, after a poll without an answer:
   the page's other signs are greyed, their state not known,
   Cube read says how long ago the last update came,
-  and the page tries again at every poll.
+  and the page tries again at every poll,
+  as **Refresh now** does at once.
+  In the app the list's second item is then **Back to the server list**,
+  with the icon of ☰'s **Select server**,
+  which calls `connect()` (docs/app.md);
+  it stands for every way the server is out of reach,
+  the app's refusal to sign the request among them.
+  The connect page probes each server and searches the network as it loads,
+  and takes there, or asks for, a saved server's new address on the LAN
+  where its rules allow
+  (AP AppPages v2.2, Block 30, D53-A).
   In a browser the list's second item is then **Open at home address**,
   the box's address at home (the first `https://` one of `lan` of
   `GET /api/v1/app-link` that is not the page's own,
@@ -5422,7 +5433,12 @@ AP AppPages v1.2, Block 12; Block 14, D27-D; docs/app.md, the servers of
 the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
 (the questions' anchor and the focus's place), `open()` (a long press),
-`run(fn)` (the ⋯ turns while it runs) and `destroy()`, which hands the focus on
+`run(fn)` (the ⋯ turns while it runs,
+one action at a time,
+every item that would start a second one off meanwhile,
+Open as, Sign in, Sign out, Forget login…, Remove server…
+and the server's pages; Stored logins, Server info and Settings stay on:
+AP AppPages v2.2, D52-A, D54-A) and `destroy()`, which hands the focus on
 as the row goes; the row's frame is the head's (AP AppPages v1.4, Block 21,
 F12): the open button and the ⋯ have none of their own, the ⋯ is the head's
 right end, as tall as the row, set apart by a hairline, and keeps its tooltip;
