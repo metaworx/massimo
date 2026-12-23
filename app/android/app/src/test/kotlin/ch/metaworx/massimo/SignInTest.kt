@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
@@ -195,7 +196,9 @@ class SignInTest {
         val site = server()
         val handle = start(site).handle
         File(file.path + ".new").mkdirs()
-        assertEquals(SignIn.SAVE_FAILED, code { finish(handle) })
+        val why = assertThrows(IOException::class.java) { File(file.path + ".new").writeText("") }.message
+        val e = assertThrows(Told::class.java) { finish(handle) }
+        assertEquals(why to SignIn.SAVE_FAILED, e.message to e.code)
         assertEquals(emptyList<Server>(), store.list())
         refused(site)
     }

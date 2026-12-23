@@ -1705,7 +1705,9 @@ and the answer is `{server, failed: true}`.
 **The codes.**
 A refusal rejects with an error whose `code` is one of these.
 Its message is the code itself, for the page to show its own text,
-except `cert_dates`, which carries the app's.
+except `cert_dates`, which carries the app's,
+and `save_failed`, whose message is the phone's reason,
+for the page's "Not saved: {error}".
 
 | Code | From | When |
 |---|---|---|

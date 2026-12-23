@@ -278,7 +278,8 @@ class SignIn(
         val saved = try {
             servers.savePinned(input, p.pin.ca, p.leafFp)
         } catch (e: IOException) {
-            throw told(SAVE_FAILED)
+            // the phone's own reason, after the check has passed: the page says "Not saved: {error}"
+            throw Told(e.message ?: SAVE_FAILED, SAVE_FAILED)
         } ?: throw told(LISTED)
         if (p.linkCa.isNotEmpty()) proven.unlink(p.node, p.linkCa)
         return saved
