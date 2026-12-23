@@ -16,7 +16,7 @@
     <string name="core_err_port">Another app on this phone already uses port %1$d, so the server could not start. Close that app, then turn the server on again.</string>
     <string name="core_err_stop">The server did not stop in time. Turn it off again to try once more.</string>
     <string name="core_err_ended">The server stopped by itself. The phone\'s log holds the reason. Turn it on again.</string>
-    <string name="core_err_no_owner">The server has no owner yet. Choose a mode in the app to make one.</string>
+    <string name="core_err_no_owner">The server has no owner yet. Create one in the app.</string>
     <string name="core_err_service">Android would not start the service that keeps the server running.</string>
     <string name="core_err_cannot_run">This phone cannot run the server.</string>
 </resources>

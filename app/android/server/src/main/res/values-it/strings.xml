@@ -13,7 +13,7 @@
     <string name="core_err_port">Un\'altra app di questo telefono usa già la porta %1$d, quindi il server non è riuscito ad avviarsi. Chiudi quell\'app, poi riattiva il server.</string>
     <string name="core_err_stop">Il server non si è fermato in tempo. Disattivalo di nuovo per riprovare.</string>
     <string name="core_err_ended">Il server si è fermato da solo. Il motivo è nel registro del telefono. Riattivalo.</string>
-    <string name="core_err_no_owner">Il server non ha ancora un proprietario. Scegli una modalità nell\'app per crearne uno.</string>
+    <string name="core_err_no_owner">Il server non ha ancora un proprietario. Creane uno nell\'app.</string>
     <string name="core_err_service">Android non ha voluto avviare il servizio che tiene in funzione il server.</string>
     <string name="core_err_cannot_run">Questo telefono non può eseguire il server.</string>
 </resources>
