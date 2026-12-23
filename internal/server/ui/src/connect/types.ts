@@ -243,8 +243,8 @@ export interface CoreCalls {
 
 /** The app's bridge, window.massimo (docs/app.md). The calls a contract version may lack are optional here, and the page tests for them (can) before it uses them: about,
  * exit and keep (version 7), proofStart and proofFinish (7 on 0.18, 9 on 0.19), takeNode (9), backOpen, proofSecond, secondFactor
- * and oneTimeCode (10), readLink, followLink, takeLink and appLink (12), the names of Origins.kt's connectCalls added after
- * its first. A call the app has always had, settings, session and signOutAll among them, is required, though the page
+ * and oneTimeCode (10), readLink, followLink, takeLink, appLink, and AP ServerTrust's linkKey, remoteOffer and remoteAnswer
+ * (12), the names of Origins.kt's connectCalls added after its first. A call the app has always had, settings, session and signOutAll among them, is required, though the page
  * tests for some of them. A call that answers with nothing where the app has none to give (`servers`, `probe`, `settings`,
  * `about`) is typed as possibly null, which the page's fallbacks handle. */
 export interface Bridge {
@@ -282,7 +282,7 @@ export interface Bridge {
   followLink?(url: string): Promise<Link>;
   takeLink?(): Promise<Link>;
   appLink?(id: string, url: string): Promise<AppLinkAnswer | null>;
-  /** Compares a link's CA key with the one the signed answer at url proves; null for an address the app does not ask (AP AppPages v2.2, Block 34). */
+  /** Compares a link's CA key with the one the signed answer at url proves; null for an address the app does not ask (AP ServerTrust). */
   linkKey?(url: string, node: string, ca: string): Promise<{ match: boolean } | null>;
   /** The public address a server's link lists, to offer it (AP ServerTrust v1.4, Block 13, D57-B). */
   remoteOffer?(id: string, url: string): Promise<RemoteOffer | null>;

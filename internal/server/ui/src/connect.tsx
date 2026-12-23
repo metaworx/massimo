@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/connect.tsx
  *
  * The entry point of the apps' connect page's bundle, which make ui bundles into ui/connect-parts.js: the page itself
- * (AP AppPages v2.1, Block 23: its script connect.js is the typed modules of src/connect/, whose design it keeps, one
+ * (AP AppPages v2.1, Block 23: what was its script connect.js is the typed modules of src/connect/, whose design it keeps, one
  * section a module) and the shared parts the page draws with (AP Dropdowns v1.2, Block 6).
  *
  * The page (connect.html, docs/app.md): the servers the app keeps, sorted by the name shown, each probed at its LAN and

@@ -9,7 +9,8 @@
  * a modal <dialog> drawn from its signals into the page's #sheets (mountSheets, at the page's start). A module asks
  * with askTrust, askLink or askMove, which are promises over these (trust.ts, link.ts, move.ts): the sheet's signals are
  * set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now), and the
- * promise resolves, true at the sheet's button that goes on, false at any other close: Cancel, Escape, or Back (closeSheet).
+ * promise resolves: the fingerprint sheet and the link's true at the button that goes on, false at any other close
+ * (Cancel, Escape, or Back, closeSheet), the move sheet "yes" or "no" for the button pressed and "" for Escape or Back.
  * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). A sheet whose part
  * throws while it draws, or whose dialog does not open, rejects its ask and shows nothing (Sheet.fail, Guard; AP AppPages
  * v2.2, Block 34), and draws anew at its next ask. What the sheet drew

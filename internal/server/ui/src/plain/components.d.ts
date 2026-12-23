@@ -95,8 +95,6 @@ declare global {
   function copyEl(text: string, opts?: { label?: string; icon?: boolean; cls?: string }): HTMLElement;
   /** Turns a button off or on; a busy one keeps turning, and is off or on as set here once its request has answered. */
   function setOff(btn: HTMLElement | null, off: boolean): void;
-  /** Takes away the messages that have a time, before a question that would reach the foot of the window. */
-  function hideToast(): void;
   /** The vendored OPAQUE client (ui/vendor/opaque.js), loaded when first needed. */
   interface OpaqueClient {
     client: {

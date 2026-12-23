@@ -134,7 +134,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     traffic over http stays readable on that network either way.
 22. **The app's page in TSX** (AP AppPages v2.1, Blocks 23 to 29;
     the owner, 2026-12-13):
-    the rest of the app's connect page (`internal/server/ui/connect.js`,
+    the rest of the app's connect page (`connect.js` of `internal/server/ui/`,
     a plain script of about 2,800 lines until Block 23)
     moves into typed modules (Block 23, done),
     then into parts in TSX, as the server's page is built,

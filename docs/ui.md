@@ -5285,7 +5285,10 @@ the link asked; the drawing is the part `infosection.tsx`), `remove.ts`, `pages.
 `trust.ts` (the question whether to trust a certificate), `add.ts` (adding a
 server), `link.ts` (the link that adds one), `found.ts` (discovery), `core.ts`
 (the server on the phone), `fragment.ts` (what the page's address says) and
-`start.ts` (the page's start), beside the three parts the page already had.
+`start.ts` (the page's start), beside the three parts the page already had;
+and, since AP AppPages v2.2, Block 34, `queue.ts` (the sheets' queue),
+`remote.ts` (the question of a public address) and `failures.ts`
+(where a failure of an action from a server's settings is said, and taken back).
 The page's three sheets are parts since AP AppPages v2.1, Block 25
 (`sheets.tsx`): the fingerprint sheet (`#fp-dialog`), the move sheet
 (`#move-dialog`) and the question of a link (`#link-dialog`), each a modal
@@ -5293,11 +5296,22 @@ The page's three sheets are parts since AP AppPages v2.1, Block 25
 at the page's start, by `mounter` of `shared/region.ts`), with the ids, classes
 and texts they had as markup.
 `askTrust`, `askLink` and `askMove` stay promises in `trust.ts`, `link.ts` and
-`move.ts`: each sets its sheet's signals, the part opens the dialog in the
-drawing that shows it (the focus on Cancel, Not now on the move sheet) and
-resolves the promise from its buttons (true at Trust, Add, Use it) or from the
-dialog's own `close` event (Escape, Back: false), which also tells the app what is open
-(`syncBack`); `back.ts` reads `sheetOpen` and closes the sheet with `closeSheet`.
+`move.ts`, and `askRemote` (`remote.ts`) asks in the move sheet, with words of its own
+(`askSheet` of `move.ts`).
+One sheet is asked at a time, through the queue (`inSheets` of `queue.ts`;
+docs/app.md, "One sheet at a time"): at its turn an ask sets its sheet's signals,
+the part opens the dialog in the drawing that shows it
+(the focus on Cancel, Not now on the move sheet) and resolves the promise from its buttons
+or from the dialog's own `close` event (Escape, Back),
+which also tells the app what is open (`syncBack`);
+the fingerprint sheet and the link's resolve true at Trust and Add and false else,
+the move sheet `"yes"` or `"no"` for the button pressed and `""` for Escape or Back.
+A sheet whose part throws while it draws, or whose dialog does not open,
+rejects its ask, shows nothing and draws anew at its next one
+(`Sheet.fail` and the boundary `Guard` of `sheets.tsx`), and the next that waits opens.
+Each dialog's content lies on a `.sheet-card`, with the frames and the line of what waits
+in its `.sheet-waiting` (`SheetWait`).
+`back.ts` reads `sheetOpen` and the queue and closes the open sheet with `closeSheet`.
 The fingerprints in the sheet and in Info are the one shared `Fingerprint` part.
 A server's Login section is a part since AP AppPages v2.1, Block 26
 (`loginsection.tsx`), drawn from `conn`'s data (`servers`, `probes`, `can`) at the
@@ -5373,16 +5387,13 @@ the ids standing in no markup.
 The found list is drawn by `renderFound` (`addcard.tsx`) and the server on the phone by
 `renderCore` (`corecard.tsx`), each at the moments it was called and in the same task,
 from what it is given then and no signal:
-a found row is taken by its address as the hand-drawn list took it from the DOM's children
-and made anew where there is none,
-new rows last and none moved (the hand-drawn list's order);
-where two servers found stand at one address (a node found again at another's address),
-each has a row, and while they share the address every drawing leaves one more row
-behind (the first leaves one, the next another, and a search alone draws twice),
-a row left behind stays as it was drawn last,
-never updated or removed, as the hand-drawn list did, until the owner decides,
-and it shows the last name drawn into it (`showWhere`) while its Add adds
-the server it was made for, as found when the row was made;
+a found row is kept by its address, which the list holds one entry of
+(`found.ts`: one entry an address and a server, a saved server's gone;
+AP AppPages v2.2, Block 32, D43-A), and made anew where there is none,
+new rows last and none moved;
+a row's name and address are written at each drawing (`showWhere`),
+and its Add adds the entry the list holds for the row's address at the tap,
+with the name and the node last heard;
 the state lines say a state through `plainState`,
 the search's button turns busy (`setBusy`),
 and Start and Stop are turned off through `setOff`,
@@ -5997,7 +6008,8 @@ for one that stands under a group's title, a repair's name under the repair
 box's title; where it stands, `style.css` gives it its place by the context
 (`.config-body .caption`, `.choices-head .caption`) and never another look.
 The plain scripts write the same element and class, `h4.caption`
-(`week-program.js` and the app's `connect.js`, which cannot import a part):
+(`week-program.js`, which cannot import a part),
+as the app's connect page's Info does (`ui/src/connect/infosection.tsx`):
 a plain script's title takes one of the four levels and its class too,
 and `tools/ui-test/test_headings.py` fails on a heading of none.
 What stays what it is: a fold's summary, a panel's name (`.server-panel-title`,
@@ -6071,7 +6083,7 @@ caption inside takes the caption's look.
 | `ToastCard` | `toastcard.tsx` | a message's card: when it came, its title, its text with its tags and copy icons, its buttons and links, × and the focus handed on as it goes, the time line along its foot | `entry`, `message`, `at` |
 | `PileFront` | `pilefront.tsx` | a card's wrapper: the card, its bar and the frames of the hidden cards ("The column") | `behind`, `card`, `bar` |
 | `PileFrames` | `pileframes.tsx` | the layer behind a front element and its two frames, a frame with a kind's left mark for each element hidden behind it (`.toast-shadow`, `.toast-strip`); `PileFront` and `SheetWait` draw it, and the layout (steps `--s1`, `--s2`, the layer's place) is the caller's CSS | `behind` |
-| `SheetWait` | `sheetwait.tsx` | what the connect page's open sheet shows while others wait behind it (AP AppPages v2.2, Block 33): `PileFrames` for each that waits, two at most, behind the sheet's opaque card (`.sheet-card`, in the dialog's flow), so that only their 6 and 12 px steps show, above it and to its right, in 12 px of the dialog's own padding that the dialog takes as a sheet joins (12 px wider where its maximum width allows, else the text column is 12 px narrower); they pulse once as an ask joins the queue and not where less motion is asked for; and a line that says how many, a polite status that is in the tree while it is empty; the page's script owns the queue and gives `MassimoParts.sheetWaiting(host, n, text, joined)` the count, the text and the number of asks that have joined | `n`, `text`, `joined` |
+| `SheetWait` | `sheetwait.tsx` | what the connect page's open sheet shows while others wait behind it (AP AppPages v2.2, Block 33): `PileFrames` for each that waits, two at most, behind the sheet's opaque card (`.sheet-card`, in the dialog's flow), so that only their 6 and 12 px steps show, above it and to its right, in 12 px of the dialog's own padding that the dialog takes as a sheet joins (12 px wider where its maximum width allows, else the text column is 12 px narrower); they pulse once as an ask joins the queue and not where less motion is asked for; and a line that says how many, a polite status that is in the tree while it is empty; the page's queue (`ui/src/connect/queue.ts`) gives the sheets' part (`sheets.tsx`), which draws it into each sheet, the count, the text and the number of asks that have joined (AP AppPages v2.2, Block 34) | `n`, `text`, `joined` |
 | `ToastBar`, `words` | `toastbar.tsx` | the bar under the front card: the help **?**, the counts per kind, "send to the back" or Clear all, and the toggle | – |
 | `ToastSign` | `toastsign.tsx` | the sign of a kind, drawn as elements | `kind` |
 | `mountToasts` | `toasts.tsx` | the column of the cards, drawn into `#toasts` once, on both pages | – |

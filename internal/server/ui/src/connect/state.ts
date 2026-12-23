@@ -86,7 +86,9 @@ export const conn: Conn = {
 // conn's data fields are signals underneath (AP AppPages v2.1, Block 24; shared/adopt.ts, as the server page's state
 // in shared/data.ts): a plain write is an assignment, as before, and a field is written whole, never in place
 // (TestStateWrittenWhole). The handles stay plain: bridge, links, panel, form, menu, toast (the messages' handles),
-// moveNo (a set only moveNo's own functions read) and the two flags of the links' taking (linking, linkWaits).
+// moveNo (a set only moveNo's own functions read), the two flags of the links' taking (linking, linkWaits), and what no
+// part follows: remoteTried and remoteAsking (the question of a public address), signingOut and signingOutAll (the
+// sign-outs that run) and lineFailures (the failures written on the settings' lines).
 adopt(conn, ["servers", "probes", "probeSeq", "seen", "heard", "found", "moveAsking", "searching", "searchError", "page", "app", "open", "opening", "panels", "can", "version", "listed", "drawn"]);
 
 // back is what the page last told the app (backOpen, contract version 10;
