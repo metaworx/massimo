@@ -12,7 +12,7 @@
 
 import { effect, untracked } from "@preact/signals";
 import type { RowBadge } from "../shared/listrow";
-import { hostOf, plainHTTP } from "./addresses";
+import { hasCA, hostOf, plainHTTP } from "./addresses";
 import { openServer } from "./open";
 import { pageNow, renderPages } from "./pages";
 import { versionNote } from "./probe";
@@ -141,15 +141,27 @@ export function shownDown(p: Probe): boolean {
   return st !== undefined && st !== "lan" && st !== "remote";
 }
 
+// shownPlain reports whether a server is marked as reached over plain HTTP
+// (AP AppPages v2.2, Block 31, D57-A): the address its probe found is plain,
+// at home too, or none answers and every address saved is plain; never a
+// server with a CA, which is not reached there. A probe still running keeps
+// what the last one found, as shownDown does.
+export function shownPlain(s: Server, p: Probe): boolean {
+  const q = p.state === "probing" ? p.last : p;
+  if (hasCA(s) || !q) return false;
+  if (q.url) return plainHTTP(q.url);
+  const saved = [s.lan, s.remote].filter(Boolean);
+  return q.state === "offline" && saved.length > 0 && saved.every(plainHTTP);
+}
+
 // rowState is what a server's row head holds for it (serverhead.tsx): its name, address, state and session; the session's badge
 // is grey while the server is shown down (shownDown).
 function rowState(s: Server): ServerHeadState {
   const p: Probe = conn.probes[s.id] || { state: "probing" };
   const name = shownName(s);
   const where = hostOf(p.url || s.lan || s.remote);
-  const badges = [stateBadge(p.state)];
-  // a server without a CA works as before and is marked over plain HTTP, at home too; one with a CA is never there
-  if (p.url && plainHTTP(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  const badges: ServerHeadState["badges"] = [stateBadge(p.state)];
+  if (shownPlain(s, p)) badges.push({ ...rowBadge("http", "warn"), plain: true });
   // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)
   const note = versionNote(p);
   if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));
@@ -217,4 +229,4 @@ export function followList() {
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect.py, test_connect_logic.py.
-Object.assign(window, { rowBadge, stateBadge, shownName, savedAt, byName, rowMenuState, shownDown, renderMenu, renderServers });
+Object.assign(window, { rowBadge, stateBadge, shownName, savedAt, byName, rowMenuState, shownDown, shownPlain, renderMenu, renderServers });

@@ -3196,7 +3196,6 @@
   "connect.state.cert": "certyfikat zmieniony",
   "connect.state.offline": "nieosiągalny",
   "connect.state.other": "odpowiada tu inny serwer",
-  "connect.state.plain": "nieprywatny",
   "connect.state.updateApp": "Zaktualizuj aplikację",
   "connect.state.serverTooOld": "Ten serwer jest zbyt stary dla tej aplikacji",
   "connect.settings": "Ustawienia",

@@ -3096,7 +3096,6 @@
   "connect.state.cert": "certificaat gewijzigd",
   "connect.state.offline": "niet bereikbaar",
   "connect.state.other": "hier antwoordt een andere server",
-  "connect.state.plain": "niet privé",
   "connect.state.updateApp": "App bijwerken",
   "connect.state.serverTooOld": "Deze server is te oud voor deze app",
   "connect.settings": "Instellingen",

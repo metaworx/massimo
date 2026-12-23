@@ -75,8 +75,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   a server answers at one of its addresses with another `node`,
   which a tap says in the toast and does not open;
   AP MobileApp v1.7, D164-C),
-  "not private" where the address found is one of plain HTTP,
-  the home network's included
+  the amber badge "http" where the address found is one of plain HTTP,
+  the home network's included, and where no address answers
+  and every saved address is plain (AP AppPages v2.2, Block 31, D57-A):
+  its tooltip, and its name for a screen reader, say that the connection is not private;
+  a probe still running keeps what the last one found
   (a server without a CA alone: one with a CA is never reached there,
   "The server's CA"),
   and, in green,
@@ -1198,7 +1201,8 @@ An unknown `type` is ignored by the page.
 - **Plain HTTP** is allowed for a server without a CA;
   the page warns for an `http://` address outside the private ranges,
   where anyone on the way can read the token and change the page,
-  and marks such a server "not private" on its row and in Info.
+  and marks such a server with the badge "http" on its row
+  and as not private in Info.
   For a `node` that a saved server with a CA has,
   Add takes no `http://` answer: where `https://` does not answer,
   the step down to `http://` is refused, the toast says why,
@@ -1234,8 +1238,8 @@ An unknown `type` is ignored by the page.
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
   while one with TLS replaces one without
-  (the Add of a row announced without TLS takes no plain answer,
-  "Plain HTTP, for a new server");
+  (a row of a server announced without TLS has the badge "http",
+  and its Add takes no plain answer, "Plain HTTP, for a new server");
   and an entry left at that address by an older announcement goes, as one does
   where a saved server is heard there, by its address or its node;
   a row's **Add** adds the entry the list holds at the tap, with the name and

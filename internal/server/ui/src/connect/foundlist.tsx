@@ -13,13 +13,16 @@
  * order found, none moved; a row's name and address are written at each drawing, the state line and the button's busy turn as
  * the plain functions did (plainState, showWhere, setBusy), which the elements are left to. A row's Add adds the entry the list
  * holds for the row's address at the tap, with the name and the node last heard (whileBusy of components.js turns the button).
+ * A server announced without TLS has the badge "http", and its Add takes no plain answer (add.ts; AP AppPages v2.2, Block 31,
+ * D57-A).
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { addServer } from "./add";
-import { hostOf } from "./addresses";
+import { hostOf, plainHTTP } from "./addresses";
 import { plainState, search } from "./found";
 import { showWhere } from "./list";
+import { PlainBadge } from "./plainbadge";
 import { conn } from "./state";
 import type { FoundServer } from "./types";
 
@@ -39,6 +42,7 @@ function FoundRow({ f }: { f: FoundServer }) {
     <li class="found-server" data-url={f.url}>
       <span class="found-name">{f.name}</span>
       <span class="found-where mono muted small" ref={where} />
+      {plainHTTP(f.url) && <PlainBadge />}
       <button
         type="button"
         class="found-add"

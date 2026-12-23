@@ -3095,7 +3095,6 @@
   "connect.state.cert": "certificate changed",
   "connect.state.offline": "not reachable",
   "connect.state.other": "another server answers here",
-  "connect.state.plain": "not private",
   "connect.state.updateApp": "Update the app",
   "connect.state.serverTooOld": "This server is too old for this app",
   "connect.settings": "Settings",
