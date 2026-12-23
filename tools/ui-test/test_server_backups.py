@@ -32,8 +32,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import api_call, backup_ids, backup_key_made, backups_cleaned
-from helpers import (VIEWER, choose_dots, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
+from conftest import api_call, backup_ids, backup_key_made, backups_cleaned, token_user
+from helpers import (OWNER_PASSWORD, VIEWER, answer_ask, choose_dots, named_buttons, proofs_of, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
                      BACKUP_TARGETS_API, data_path, maintenance_shown, page_text, has_focus)
 
 BODY = "#sys-server-backups-body"
@@ -68,8 +68,10 @@ def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
     added. The server's refusals, a 422 and a 409, are on purpose. The
     page holds a session of the owner's, its password just entered
     (fresh_session), so that the keys added are not asked (AP KeyLife
-    v1.3, Block 10)."""
-    watch.expected += [("/confirm", 422), ("/server-backup-keys", 409)]
+    v1.3, Block 10); its mark forgotten before the first confirmation,
+    that one asks in the page's dialog (a 403, on purpose), and the next
+    asks no more."""
+    watch.expected += [("/confirm", 403), ("/confirm", 422), ("/server-backup-keys", 409)]
     backups_cleaned()
     classic = api_call("POST", BACKUP_KEYS_API, {"label": "tmp", "make": "classic"})
     api_call("DELETE", f"{BACKUP_KEYS_API}/{classic['key']['uuid']}")
@@ -105,7 +107,10 @@ def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
         confirm = row.locator(".sb-key-confirm-btn")
         assert confirm.is_disabled(), "Confirm is off until six are typed"
         six.fill("ZZZZZZ" if not identity.endswith("ZZZZZZ") else "YYYYYY")
+        page.evaluate("api('DELETE', 'api/v1/me/password-mark')")
+        sent = proofs_of(page, "/confirm", "POST")
         confirm.click()
+        answer_ask(page, token_user(), OWNER_PASSWORD)
         msg = page.locator("#sb-keys-msg")
         refused = page_text(page, "serverbackup.key.refused", error=page_text(page, "serverbackup.key.wrongSix"))
         assert wait_until(page, f"document.querySelector('#sb-keys-msg').textContent === {refused!r}", 10), msg.inner_text()
@@ -116,6 +121,7 @@ def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
         assert wait_until(page, f"!document.querySelector(\".sb-key[data-uuid='{uuid}'] .sb-identity\")", 10), "the secret part gone"
         assert not api_call("GET", BACKUP_KEYS_API)[0]["pending"], "confirmed"
         assert msg.inner_text() == page_text(page, "serverbackup.key.confirmed", label="safe")
+        assert [proof for _, proof in sent] == [False, True, False], f"asked once: {sent}"
         assert row.locator(".flag.warn").count() == 0, "no longer marked"
         page.locator("#sb-schedule").wait_for(state="visible", timeout=scaled_ms(10))
         assert page.locator("#sb-no-key").count() == 0 and page.locator("#sb-now").is_enabled(), "backups on"

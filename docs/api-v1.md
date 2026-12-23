@@ -624,7 +624,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
 | `POST /api/v1/server-backup-targets/{uuid}/test` | – | always |
 | `POST /api/v1/server-backup-keys` | always | – |
-| `POST /api/v1/server-backup-keys/{uuid}/confirm` | – | always |
+| `POST /api/v1/server-backup-keys/{uuid}/confirm` | always | – |
 | `PUT /api/v1/server-backup-keys/{uuid}` | – | always |
 | `DELETE /api/v1/server-backup-keys/{uuid}` | – | always |
 | `POST /api/v1/server-backups/{id}/restore/plan` | – | always |
@@ -8783,8 +8783,8 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 ### Server backups
 
-An upload, a pull, a restore and a backup key added ask for the password ("The
-password asked again"): each brings, or reads,
+An upload, a pull, a restore and a backup key added or confirmed ask for the
+password ("The password asked again"): each brings, or reads,
 the users and their password records;
 so does a retry that puts a failed copy on a local target again from another target,
 none on a local target being there.
@@ -9041,6 +9041,8 @@ a comment of nothing else names nothing.
 A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
 `{"last_six": "…"}`, gets the identity's last six characters,
 without regard to case (`422` for others), within an hour, after which it goes.
+It asks for the password as the add does ("The password asked again"),
+since the key reads every later backup from then on.
 The server keeps the public part and a hash of those six, never the identity,
 and no audit row or command keeps either.
 A box's keys are all post-quantum or all classic, as age requires:

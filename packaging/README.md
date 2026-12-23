@@ -1771,7 +1771,8 @@ then fast-forwards the release branch `release/<flavour>` to it.
 A security release of an older line, where a newer version is out,
 is published as the others are, but leaves the newer release what it has
 (`packaging/newer-release.sh`): the release branch of its flavour,
-that flavour's Homebrew formula and the site.
+that flavour's Homebrew formula, the site and the F-Droid repository,
+which holds the older line's app once a newer release makes it again.
 The apt repository it builds goes online with the site's next deploy.
 Each release has a **flavour**, from the least stable to the most:
 `devel`, every commit of `main` whose tests passed;
