@@ -115,7 +115,7 @@ func TestTheServerStopsBeforeItsDataDirectoryGoes(t *testing.T) {
 	ended := make(chan struct{})
 	t.Run("a test that ends with the server running", func(t *testing.T) {
 		h := testHost(t)
-		dir := dataDir(t, h)
+		dir := ownedDir(t, h)
 		marker := filepath.Join(dir, "marker")
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -232,7 +232,7 @@ func TestStartServesTheFakeCube(t *testing.T) {
 	t.Setenv("MASSIMO_CUBE_KEQ0000100_ADDRESS", fake)
 	std.logger, _ = testkit.FailureLog(t, nil)
 	t.Cleanup(func() { std.logger = nil })
-	data := dataDir(t, std)
+	data := ownedDir(t, std)
 	rec := newRecorder()
 	SetEvents(rec)
 	t.Cleanup(func() { SetEvents(nil); Stop() })
@@ -254,18 +254,19 @@ func TestStartServesTheFakeCube(t *testing.T) {
 		t.Fatalf("/healthz does not name the version: %s", text)
 	}
 	// A second Start, through the exported function, changes nothing.
-	if err := Start(dataDir(t, std), "127.0.0.1:0", quiet); err == nil || !strings.Contains(err.Error(), "running already") {
+	if err := Start(ownedDir(t, std), "127.0.0.1:0", quiet); err == nil || !strings.Contains(err.Error(), "running already") {
 		t.Fatalf("a second Start: %v", err)
 	}
 	if got := statusOf(t, Status()); got.Address != st.Address {
 		t.Fatalf("the second Start moved the server: %+v", got)
 	}
+	key := ownerKey(t, data)
 	var list []struct {
 		Serial    string `json:"serial"`
 		Connected bool   `json:"connected"`
 	}
 	if !testkit.Within(10*time.Second, func() bool {
-		resp, text, err := get(t, st.Address, "/api/v1/cubes")
+		resp, text, err := testkit.TryRequest("http://"+st.Address, http.MethodGet, "/api/v1/cubes", key, "")
 		list = nil
 		return err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal([]byte(text), &list) == nil &&
 			len(list) == 1 && list[0].Serial == "KEQ0000100" && list[0].Connected
@@ -311,7 +312,7 @@ func TestEntryPointsRecoverAPanic(t *testing.T) {
 	std = h
 
 	h.open = func(context.Context, serve.Config) (*serve.Instance, error) { panic("open boom") }
-	err := Start(dataDir(t, h), "127.0.0.1:0", quiet)
+	err := Start(ownedDir(t, h), "127.0.0.1:0", quiet)
 	if err == nil || !strings.Contains(err.Error(), "Start panicked") || !strings.Contains(err.Error(), "open boom") {
 		t.Fatalf("Start whose open panics: %v", err)
 	}
@@ -341,7 +342,7 @@ func TestEntryPointsRecoverAPanic(t *testing.T) {
 
 	// The core is as it was: the next Start serves.
 	h.open = serve.Open
-	if err := Start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := Start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatalf("Start after a panic: %v", err)
 	}
 	healthy(t, statusOf(t, Status()).Address)
@@ -355,11 +356,11 @@ func TestEntryPointsRecoverAPanic(t *testing.T) {
 func TestSecondStartIsRefused(t *testing.T) {
 	t.Parallel()
 	h := testHost(t)
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
 	first := statusOf(t, h.statusJSON()).Address
-	err := h.start(dataDir(t, h), "127.0.0.1:0", quiet)
+	err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet)
 	if err == nil || !strings.Contains(err.Error(), "running already") || !strings.Contains(err.Error(), first) {
 		t.Fatalf("a second Start: %v", err)
 	}
@@ -370,7 +371,7 @@ func TestSecondStartIsRefused(t *testing.T) {
 	if err := h.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatalf("Start after Stop: %v", err)
 	}
 	healthy(t, statusOf(t, h.statusJSON()).Address)
@@ -386,7 +387,7 @@ func TestStopWhenNotRunning(t *testing.T) {
 			t.Fatalf("Stop before any Start: %v", err)
 		}
 	}
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -432,7 +433,7 @@ func TestStartDefaultsAreLoopbackWithoutProxyOrAnnouncement(t *testing.T) {
 		got = cfg
 		return nil, errors.New("not opened")
 	}
-	data := dataDir(t, h)
+	data := ownedDir(t, h)
 	if err := h.start(data, "", ""); err == nil || !strings.Contains(err.Error(), "not opened") {
 		t.Fatalf("Start: %v", err)
 	}
@@ -470,7 +471,7 @@ func TestOptionsReachTheConfiguration(t *testing.T) {
 	}
 	opts := `{"version":"v1.2.3","proxy":["KEQ0000100=127.0.0.1:62910"],"announce":true,"name":"Phone","plain_http":"192.168.1.0/24",
 		"poll_interval":"0","refresh_interval":"90m","discover_interval":"15s"}`
-	if err := h.start(dataDir(t, h), "0.0.0.0:0", opts); err == nil {
+	if err := h.start(ownedDir(t, h), "0.0.0.0:0", opts); err == nil {
 		t.Fatal("Start opened nothing and did not fail")
 	}
 	if got.Listen != "0.0.0.0:0" || len(got.Proxies) != 1 || got.Proxies[0] != "KEQ0000100=127.0.0.1:62910" {
@@ -544,7 +545,7 @@ func TestRefusedStartOpensNothing(t *testing.T) {
 		opened = true
 		return nil, errors.New("not opened")
 	}
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", `{"listen":"x"}`); err == nil || !strings.Contains(err.Error(), "unknown key") {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", `{"listen":"x"}`); err == nil || !strings.Contains(err.Error(), "unknown key") {
 		t.Fatalf("Start with an unknown key: %v", err)
 	}
 	if opened {
@@ -564,7 +565,7 @@ func TestRefusedStartOpensNothing(t *testing.T) {
 func TestStartFailureLeavesNothingRunning(t *testing.T) {
 	t.Parallel()
 	h := testHost(t)
-	data := dataDir(t, h)
+	data := ownedDir(t, h)
 	taken := testkit.Listen(t).Addr().String()
 	err := h.start(data, taken, quiet)
 	if err == nil || !strings.Contains(err.Error(), "listen") {
@@ -596,7 +597,7 @@ func TestEventsAreToldStatusAndNotifications(t *testing.T) {
 		cfg = c
 		return serve.Open(ctx, c)
 	}
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
 	if len(cfg.Deliverers) != 1 {
@@ -654,7 +655,7 @@ func TestEventsThatPanicDoNotStopTheServer(t *testing.T) {
 	t.Parallel()
 	h := testHost(t)
 	h.setEvents(panicker{})
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatalf("Start with Events that panic: %v", err)
 	}
 	healthy(t, statusOf(t, h.statusJSON()).Address)
@@ -692,7 +693,7 @@ func TestServerEndingByItselfIsToldWithItsReason(t *testing.T) {
 				}
 				return inst.Run(ctx)
 			}
-			data := dataDir(t, h)
+			data := ownedDir(t, h)
 			if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
 				t.Fatal(err)
 			}
@@ -739,10 +740,10 @@ func (r *restarter) OnNotification(string) {}
 func TestACallbackMayStartTheServerAgain(t *testing.T) {
 	t.Parallel()
 	h := testHost(t)
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
-	r := &restarter{h: h, data: dataDir(t, h), errs: make(chan error, 4)}
+	r := &restarter{h: h, data: ownedDir(t, h), errs: make(chan error, 4)}
 	h.setEvents(r)
 	var stopErr error
 	if !finishes(func() { stopErr = h.stop() }) {
@@ -808,7 +809,7 @@ func TestACallbackMayCallStatusStopAndSetEvents(t *testing.T) {
 	r := &reentrant{h: h, next: rec, done: make(chan struct{})}
 	h.setEvents(r)
 	if !finishes(func() {
-		if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+		if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 			t.Error(err)
 		}
 	}) {
@@ -857,7 +858,7 @@ func TestEventsAreToldInTheOrderOfTheStates(t *testing.T) {
 	var once sync.Once
 	t.Cleanup(func() { once.Do(func() { close(l.hold) }) })
 	h.setEvents(l)
-	data := dataDir(t, h)
+	data := ownedDir(t, h)
 	const cycles = 3
 	var addrs []string
 	for i := 0; i < cycles; i++ {
@@ -901,7 +902,7 @@ func TestARunEndedByItselfIsToldBeforeTheNextStart(t *testing.T) {
 		}
 		return inst.Run(ctx)
 	}
-	data := dataDir(t, h)
+	data := ownedDir(t, h)
 	if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
@@ -929,7 +930,7 @@ func TestAFailedReadOfTheCubesShowsInStatusError(t *testing.T) {
 	h.cubes = func(context.Context, *serve.Instance) ([]cubeStatus, error) {
 		return nil, errors.New("the store is gone")
 	}
-	if err := h.start(dataDir(t, h), "127.0.0.1:0", quiet); err != nil {
+	if err := h.start(ownedDir(t, h), "127.0.0.1:0", quiet); err != nil {
 		t.Fatal(err)
 	}
 	js := h.statusJSON()
@@ -1003,7 +1004,7 @@ func TestNoGoroutineOutlivesTheEvents(t *testing.T) {
 	if got := dispatchers(); got != 0 {
 		t.Fatalf("%d goroutines that make the app's calls, before any event", got)
 	}
-	data := dataDir(t, h)
+	data := ownedDir(t, h)
 	if !finishes(func() {
 		if err := h.start(data, "127.0.0.1:0", quiet); err != nil {
 			t.Error(err)
@@ -1067,7 +1068,7 @@ func TestConcurrentCalls(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = h.start(dataDir(t, h), "127.0.0.1:0", quiet)
+			errs[i] = h.start(ownedDir(t, h), "127.0.0.1:0", quiet)
 			_ = h.statusJSON()
 		}()
 	}
