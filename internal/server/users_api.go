@@ -737,6 +737,19 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// errJudgeAgain is a store's update callback giving up a write: the row it
+// is to write is not the row the change was judged on. The callback reads
+// nothing, since its transaction holds the store's one connection; the
+// caller judges after it, and writes once more.
+var errJudgeAgain = errors.New("server: the row has changed since it was judged")
+
+// judgedAlike reports whether two reads of a user are alike in all that
+// judging a change of it rests on: what the caller may manage (mayManage,
+// manageFail).
+func judgedAlike(a, b store.User) bool {
+	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID
+}
+
 // putUser handles PUT /api/v1/users/{name}: the display name, the
 // role, disabled, the end date and the password, of version 1 or 2. A
 // user changes its own display name and password, the latter with
@@ -876,33 +889,59 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
-		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
-			// Asked again of the user as the write reads it: another change
-			// since the check above, an owner's making it an owner, say,
-			// leaves what the caller may change of it smaller.
-			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
-				return a.manageFail(*c, "users")
+		// The write is held to the row the change was judged on: where
+		// another has changed meanwhile what that judging rests on, the
+		// write gives up, the change is judged again on the new row, outside
+		// the store's transaction, and written once more, or not at all.
+		// Nothing in the transaction may read the store: it holds the
+		// store's one connection, and the rank rule reads a role it has
+		// not read yet.
+		rests := req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self
+		judged := u
+		write := func() (store.User, error) {
+			if h := s.opts.writeJudged; h != nil {
+				h()
 			}
-			if req.DisplayName != nil {
-				c.DisplayName = strings.TrimSpace(*req.DisplayName)
+			return st.UpdateUser(ctx, judged.Name, func(c *store.User) error {
+				if rests && !judgedAlike(*c, judged) {
+					judged = *c
+					return errJudgeAgain
+				}
+				if req.DisplayName != nil {
+					c.DisplayName = strings.TrimSpace(*req.DisplayName)
+				}
+				if req.Role != nil {
+					c.Role = *req.Role
+				}
+				if req.Disabled != nil {
+					c.Disabled = *req.Disabled
+				}
+				if setEnd {
+					c.ExpiresAt = end
+				}
+				return nil
+			}, by)
+		}
+		written, err := write()
+		if errors.Is(err, errJudgeAgain) {
+			// Another change since the check above, an owner's making the
+			// user an owner, say, leaves what the caller may change of it
+			// smaller.
+			if !a.mayManage(judged) {
+				return a.manageFail(judged, "users")
 			}
-			if req.Role != nil {
-				c.Role = *req.Role
-			}
-			if req.Disabled != nil {
-				c.Disabled = *req.Disabled
-			}
-			if setEnd {
-				c.ExpiresAt = end
-			}
-			return nil
-		}, by)
+			written, err = write()
+		}
+		if errors.Is(err, errJudgeAgain) {
+			return fail(http.StatusConflict, "the user was changed meanwhile, more than once: try again")
+		}
 		if errors.Is(err, store.ErrNoRole) {
 			return fail(http.StatusBadRequest, "%v", err)
 		}
 		if err != nil {
 			return userFail(err)
 		}
+		u = written
 	}
 	if setsPassword {
 		if checked == nil {

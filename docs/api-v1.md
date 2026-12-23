@@ -950,6 +950,8 @@ A record that does not decode, or a `ksf` below the cost of
 The last enabled owner without an end date cannot be disabled, demoted
 or given an end date (`409`): an owner with one does not count,
 nor does an integration's user, whatever its role.
+A change made while another changes the same user is judged again on the row it writes;
+a user changed more than once meanwhile is `409`, its fields not written.
 
 `DELETE /api/v1/users/{name}` removes a user: its sessions and keys are revoked,
 its preferences removed,
