@@ -15,10 +15,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -37,6 +40,7 @@ class SignInTest {
     private val ke3 = vector.getString("ke3")
     private val ke3Bytes = Base64.getUrlDecoder().decode(ke3)
     private val node = vector.getString("node_id")
+    private val ke2 = "Az09-_x".repeat(61) // 427 characters, as the server's
     private val sites = mutableListOf<TlsSite>()
     private val vouched = Collections.synchronizedSet(mutableSetOf<X509Certificate>())
     private val system = Prober.SystemTrust { chain, _, _ -> if (chain[0] !in vouched) throw CertificateException("not trusted") }
@@ -73,7 +77,7 @@ class SignInTest {
     private fun server(leaf: TestCerts.Made = TestCerts.leaf(box), ca: TestCerts.Made? = box, host: String = "127.0.0.1"): TlsSite {
         val site = TlsSite(leaf, ca, host, box, node).also(sites::add)
         site.routes["/api/v1/login/start"] = {
-            val o = JSONObject().put("login", "login-1").put("ke2", "ke2-x").put("ksf", "m=19456,t=2,p=1")
+            val o = JSONObject().put("login", "login-1").put("ke2", ke2).put("ksf", "m=19456,t=2,p=1")
                 .put("node_id", checkNode).put("check", SignIn.serverCheck(ke3Bytes, checkNode, checkCa))
             change(o)
             site.send(it, 200, o.toString())
@@ -132,7 +136,7 @@ class SignInTest {
     fun aRightServerIsSavedWithItsPinBeforeKe3() {
         val site = server()
         val started = start(site, node, CaTrust.fingerprintOf(box.ca))
-        assertEquals("ke2-x" to "m=19456,t=2,p=1", started.ke2 to started.ksf)
+        assertEquals(ke2 to "m=19456,t=2,p=1", started.ke2 to started.ksf)
         val asked = JSONObject(site.seen.single().body)
         assertEquals(listOf("anna", "ke1-x", 2), listOf(asked.getString("user"), asked.getString("ke1"), asked.length()))
         val done = finish(started.handle, listOf("http://plain.example.invalid/", "https://away.example.invalid/", site.base))
@@ -192,7 +196,9 @@ class SignInTest {
         val site = server()
         val handle = start(site).handle
         File(file.path + ".new").mkdirs()
-        assertEquals(SignIn.SAVE_FAILED, code { finish(handle) })
+        val why = assertThrows(IOException::class.java) { File(file.path + ".new").writeText("") }.message
+        val e = assertThrows(Told::class.java) { finish(handle) }
+        assertEquals(why to SignIn.SAVE_FAILED, e.message to e.code)
         assertEquals(emptyList<Server>(), store.list())
         refused(site)
     }
@@ -312,6 +318,172 @@ class SignInTest {
         assertEquals("no redirect followed", emptyList<String>(), elsewhere.paths())
     }
 
+    // trickled makes the finish of [site] answer a byte at a time until [over], far beyond any wait of the product's: it
+    // counts down [done] as its answer ends, so that a test sees whether a call came back before it.
+    private fun trickled(site: TlsSite, over: CountDownLatch, done: CountDownLatch) {
+        site.routes["/api/v1/login/finish"] = { e ->
+            e.responseHeaders.add("Connection", "close")
+            e.sendResponseHeaders(401, 0)
+            try {
+                val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HeldAnswer.CEILING_MS)
+                while (System.nanoTime() < end && !over.await(500, TimeUnit.MILLISECONDS)) {
+                    e.responseBody.write(' '.code)
+                    e.responseBody.flush()
+                }
+                e.responseBody.close()
+            } finally {
+                done.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun aTrickledDropHoldsNothingBack() {
+        val over = CountDownLatch(1)
+        val answered = List(3) { CountDownLatch(1) }
+        try {
+            // the warning comes while the server still answers the drop
+            checkCa = other.ca
+            val site = server()
+            trickled(site, over, answered[0])
+            val handle = start(site).handle
+            assertEquals(SignIn.CHECK_FAILED, code { finish(handle) })
+            assertEquals(1L, answered[0].count)
+
+            // and the next start does, where the one past its minute is dropped
+            val old = server()
+            trickled(old, over, answered[1])
+            start(old)
+            clock += TimeUnit.SECONDS.toNanos(SignIn.TTL_S)
+            val next = server()
+            trickled(next, over, answered[2])
+            val again = start(next).handle
+            assertEquals(1L, answered[1].count)
+            signIn.drop(again)
+            assertEquals(1L, answered[2].count)
+        } finally {
+            over.countDown()
+        }
+    }
+
+    @Test
+    fun aKe2OrKsfOfAnotherFormIsRefused() {
+        val cases = listOf(
+            "ksf" to "Call 0900 to unlock",
+            "ksf" to "m=19456,t=2,p=1 and words",
+            "ksf" to "m=123456789,t=2,p=1",
+            "ksf" to "",
+            "ke2" to "words to the page",
+            "ke2" to ke2 + "A",
+            "ke2" to ke2.dropLast(1),
+            "ke2" to ke2.dropLast(1) + " ",
+        )
+        for ((field, value) in cases) {
+            change = { it.put(field, value) }
+            val site = server()
+            val e = assertThrows(Told::class.java) { start(site) }
+            assertEquals("$field=$value", SignIn.UNREACHED to SignIn.UNREACHED, e.code to e.message)
+            assertEquals(listOf(SignIn.NO_KE3), finishes(site))
+        }
+    }
+
+    @Test
+    fun aLeafRenewedBetweenStartAndFinishStillSignsIn() {
+        val site = server()
+        val first = site.fp
+        val handle = start(site).handle
+        site.presents(TestCerts.leaf(box), box)
+        val done = finish(handle)
+        assertEquals("anna", done.user)
+        assertEquals("the certificate of the start", first, done.server.fp)
+        assertEquals(box.ca, done.server.ca)
+    }
+
+    @Test
+    fun twoFinishesAtOnceSendOneKe3() {
+        val site = server()
+        val handle = start(site).handle
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val both = CyclicBarrier(2)
+            val answers = List(2) {
+                pool.submit<String> {
+                    both.await(HeldAnswer.CEILING_MS, TimeUnit.MILLISECONDS)
+                    try {
+                        finish(handle).user
+                    } catch (e: Told) {
+                        e.code
+                    }
+                }
+            }.map { it.get(HeldAnswer.CEILING_MS, TimeUnit.MILLISECONDS) }
+            assertEquals(listOf("anna", SignIn.EXPIRED), answers.sorted())
+        } finally {
+            pool.shutdownNow()
+        }
+        assertEquals(listOf(ke3), finishes(site))
+        assertEquals(1, store.list().size)
+    }
+
+    // during runs [act] on a sign-in's handle while its finish asks /healthz, and answers what the finish came to.
+    private fun during(site: TlsSite, act: (String) -> Unit): SignIn.Done {
+        val healthz = site.routes.getValue("/healthz")
+        val asked = CountDownLatch(1)
+        val go = HeldAnswer(Unit)
+        site.routes["/healthz"] = {
+            asked.countDown()
+            go.answer()
+            healthz(it)
+        }
+        val handle = start(site).handle
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val done = pool.submit<SignIn.Done> { finish(handle) }
+            assertTrue(asked.await(HeldAnswer.CEILING_MS, TimeUnit.MILLISECONDS))
+            act(handle)
+            go.letGo()
+            return done.get(HeldAnswer.CEILING_MS, TimeUnit.MILLISECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun aDropOrAReloadDuringAFinishStopsNothing() {
+        val acts = listOf<Pair<String, (String) -> Unit>>("a drop" to { signIn.drop(it) }, "a reload" to { signIn.dropAll()() })
+        for ((what, act) in acts) {
+            val site = server()
+            assertEquals(what, "anna", during(site, act).user)
+            assertEquals(what, listOf(ke3), finishes(site))
+            store.list().forEach { store.remove(it.id) }
+        }
+    }
+
+    @Test
+    fun aServerRemovedWhileTheFinishRunsKeepsNoSession() {
+        val site = server()
+        site.routes["/api/v1/login/finish"] = { e ->
+            store.list().forEach { store.remove(it.id) }
+            site.send(e, 200, finish.second)
+        }
+        site.routes["/api/v1/logout"] = { site.send(it, 200, "{}") }
+        val done = finish(start(site).handle)
+        assertNull(done.user)
+        assertNull(done.step)
+        assertNull(sessions.held(done.server))
+        assertEquals("ended at the server too", "Bearer session-1", site.seen.single { it.path == "/api/v1/logout" }.headers["authorization"])
+    }
+
+    @Test
+    fun aSessionRefusedAtTheCheckIsAFailedSignIn() {
+        val site = server()
+        site.routes["/api/v1/me"] = { site.send(it, 401, "{}") }
+        val done = finish(start(site).handle)
+        assertNull(done.user)
+        assertNull(done.step)
+        assertNull(sessions.held(done.server))
+        assertEquals("saved all the same", listOf(done.server), store.list())
+    }
+
     @Test
     fun aDropSendsNoKe3OfThePasswords() {
         val site = server()
@@ -352,7 +524,7 @@ class SignInTest {
 
         val slow = server()
         val asked = HeldAnswer(Unit)
-        val arrived = java.util.concurrent.CountDownLatch(1)
+        val arrived = CountDownLatch(1)
         val answer = slow.routes.getValue("/api/v1/login/start")
         slow.routes["/api/v1/login/start"] = {
             arrived.countDown()

@@ -1720,15 +1720,33 @@ The page gone or loaded anew drops it.
 Every end of a started sign-in before the finish's request sends the server
 64 zero bytes as KE3, over the same trust,
 which opens nothing and lets the address go.
+No call waits for the server's answer to that longer than 3 s;
+the request runs to its end behind the call.
+A drop, or a page gone, does not stop a `signInFinish` already running.
+
+**Arguments and answers.**
+`url` ends in `/`; one that does not is refused.
+`ksf` is `m=<digits>,t=<digits>,p=<digits>`
+and `ke2` 427 characters of base64url;
+an answer of another form is refused (`unreached`),
+so that neither carries words of the server's.
+`step.second` is one of docs/api-v1.md's:
+`signInSecond` answers `totp` alone,
+and `setup_code` and `enrol` go on at the server's page.
+A `user` of `""` is signed in, the name not read.
+A server removed from the list while the finish runs gets no session,
+and the answer is `{server, failed: true}`.
 
 **The codes.**
 A refusal rejects with an error whose `code` is one of these.
 Its message is the code itself, for the page to show its own text,
-except `cert_dates` and `save_failed`, which carry the app's.
+except `cert_dates`, which carries the app's,
+and `save_failed`, whose message is the phone's reason,
+for the page's "Not saved: {error}".
 
 | Code | From | When |
 |---|---|---|
-| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: the page goes on by comparing |
+| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: for **Add** the page goes on by comparing, for a link it refuses ("The link that adds a server") |
 | `ca_other` | start | the box CA's key is not the one of `ca`, or changed between two handshakes |
 | `cert_dates` | start | the certificate is outside its dates |
 | `no_users` | start | the server has no user yet (`409`) |
