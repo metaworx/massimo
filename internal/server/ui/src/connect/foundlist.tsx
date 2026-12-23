@@ -13,6 +13,8 @@
  * order found, none moved; a row's name and address are written at each drawing, the state line and the button's busy turn as
  * the plain functions did (plainState, showWhere, setBusy), which the elements are left to. A row's Add adds the entry the list
  * holds for the row's address at the tap, with the name and the node last heard (whileBusy of components.js turns the button).
+ * A row is two columns (AP AppPages v2.2, Block 31, D58-A): the text, which is the name with the badge beside it and the
+ * address on a line of its own below, with the classes of a list row's head (listrow.tsx), and the Add button.
  * A server announced without TLS has the badge "http", and its Add takes no plain answer (add.ts; AP AppPages v2.2, Block 31,
  * D57-A).
  */
@@ -40,13 +42,17 @@ function FoundRow({ f }: { f: FoundServer }) {
   useLayoutEffect(() => showWhere(where.current!, hostOf(f.url), f.name));
   return (
     <li class="found-server" data-url={f.url}>
-      <span class="found-name">{f.name}</span>
-      <span class="found-where mono muted small" ref={where} />
-      {plainHTTP(f.url) && (
-        <Badge kind="warn" text="http" title={t("connect.info.notPrivate")}>
-          <span class="visually-hidden"> {t("connect.info.notPrivate")}</span>
-        </Badge>
-      )}
+      <span class="list-row-text">
+        <span class="list-row-who">
+          <span class="found-name list-row-title">{f.name}</span>
+          {plainHTTP(f.url) && (
+            <Badge kind="warn" text="http" title={t("connect.info.notPrivate")}>
+              <span class="visually-hidden"> {t("connect.info.notPrivate")}</span>
+            </Badge>
+          )}
+        </span>
+        <span class="found-where list-row-sub mono muted small" ref={where} />
+      </span>
       <button
         type="button"
         class="found-add"

@@ -1247,6 +1247,11 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  A row is two columns, a badge on it or not (AP AppPages v2.2, Block 31,
+  D58-A): the text at the left and **Add** at the right, centred on the row's
+  height; in the text the name, the badge beside it (below a long name),
+  and the address on a line of its own, which breaks only where it is wider
+  than the column.
   The found list holds one entry an address and one a server:
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
