@@ -54,6 +54,11 @@ const (
 // ErrNoToken is the error of a token that does not exist or is revoked.
 var ErrNoToken = errors.New("store: no such token")
 
+// ErrBearerEnded is a write refused because the token the request was let
+// in with has ended since; an ErrNoToken too, for a caller that needs no
+// difference.
+var ErrBearerEnded = fmt.Errorf("%w: the request's own has ended", ErrNoToken)
+
 // ErrEndPassed is the error of an API key's end date that is not after
 // the store's now (AP KeyLife, Block 4): a key is made or moved to end
 // later, never at once nor in the past.
@@ -497,7 +502,7 @@ func (s *Store) bearerLives(ctx context.Context, tx queryer, r lifeRule, bearer 
 		return fmt.Errorf("store: token %d: %w", bearer.ID, err)
 	}
 	if !live {
-		return fmt.Errorf("%w: %d has ended", ErrNoToken, bearer.ID)
+		return fmt.Errorf("%w: %d", ErrBearerEnded, bearer.ID)
 	}
 	return nil
 }
@@ -950,6 +955,13 @@ func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node str
 // is judged. A refusal changes nothing. Who may give a key a new secret
 // is the caller's question (the server's).
 func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, string, error) {
+	return s.RekeyTokenAs(ctx, Token{}, id, kept)
+}
+
+// RekeyTokenAs is RekeyToken for a request that bearer let in: one that
+// has ended by the time of the write gives no new secret,
+// ErrBearerEnded. A zero bearer is none.
+func (s *Store) RekeyTokenAs(ctx context.Context, bearer Token, id int64, kept bool) (Token, string, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, "", err
 	}
@@ -966,6 +978,9 @@ func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, str
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
 	defer tx.Rollback()
+	if err := s.bearerLives(ctx, tx, r, bearer); err != nil {
+		return Token{}, "", err
+	}
 	t, err := scanToken(tx.QueryRowContext(ctx, `SELECT `+tokenColumns+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND `+alive,
 		append([]any{id, TokenAPI}, r.args()...)...))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1142,6 +1157,10 @@ type TokenLife struct {
 	// ManagesUsers switches the key to manage other users without the
 	// password, or off (AP KeyLife v1.3, D26-A, D45-A).
 	ManagesUsers *bool
+	// By, where its ID is not 0, is the token the request was let in
+	// with: one that has ended by the time of the write changes nothing,
+	// ErrBearerEnded.
+	By Token
 }
 
 // SetTokenLife changes the life of the API key id, its list of addresses
@@ -1204,11 +1223,18 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	// transaction that writes it: on, by this change or before it, with
 	// the list as it will be (D45-A). The list is read, never filtered on,
 	// as a content column is (rule_test.go).
+	r, err := s.rule(ctx, s.now()) // before the transaction, which holds the store's one connection
+	if err != nil {
+		return Token{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	defer tx.Rollback()
+	if err := s.bearerLives(ctx, tx, r, life.By); err != nil {
+		return Token{}, err
+	}
 	var on bool
 	var from sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT manages_users, allowed_from FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&on, &from)
@@ -1244,10 +1270,6 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	}
 	if err := tx.Commit(); err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
-	}
-	r, err := s.rule(ctx, s.now())
-	if err != nil {
-		return Token{}, err
 	}
 	t, _, err := s.Token(ctx, id)
 	if err != nil {

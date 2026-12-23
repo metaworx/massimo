@@ -84,9 +84,12 @@ type bearerRig struct {
 	bert store.User
 }
 
-func newBearerRig(t *testing.T) bearerRig {
+func newBearerRig(t *testing.T, with ...func(*Options)) bearerRig {
 	t.Helper()
 	opts := storeOptions(t, t.TempDir(), "secret")
+	for _, f := range with {
+		f(&opts)
+	}
 	r := startServer(t, quiet(), withOptions(opts))
 	g := bearerRig{ts: r.ts, st: opts.Store}
 	var err error

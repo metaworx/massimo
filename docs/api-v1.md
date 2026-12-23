@@ -1956,8 +1956,9 @@ an integration's user gets none (`403`, "Acting for an integration's users").
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
-The request's own session or key is checked again as the key is written:
-one that ended since the request was let in makes none, `401`,
+The request's own session or key is checked again as the key is written,
+and as a key's life or secret is (below):
+one that ended since the request was let in writes nothing, `401`,
 as the same request would be answered now:
 
 ```json

@@ -1552,13 +1552,20 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers,
+		By: principalOf(r).token}
 	if setEnd {
 		life.Expires = &end
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	got, err := st.SetTokenLife(r.Context(), id, life)
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
+	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}
@@ -1670,7 +1677,13 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, tokenSubject(tok, u))
 	// The store judges the exclusion again on the row it writes: a key
 	// kept since the check above is refused all the same (D10-A).
-	got, secret, err := st.RekeyToken(r.Context(), id, manages)
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
+	got, secret, err := st.RekeyTokenAs(r.Context(), principalOf(r).token, id, manages)
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
+	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}
