@@ -205,27 +205,56 @@ func TestUploadAskedByAMarkOfAnOutdatedPassword(t *testing.T) {
 	}
 }
 
-// The upgrade of a stored record at a sign-in gives the user no other
-// password: the marks of the other sessions stand.
-func TestMarkStandsThroughAnUpgrade(t *testing.T) {
-	t.Parallel()
-	c := newChangeRig(t, asking)
-	c.owner(t)
-	if err := c.st.SetPassword(t.Context(), "anna", changeOld, 0); err != nil { // version 1
+// markedOfVersion1 moves anna back to version 1 and returns a session of
+// hers with that password entered on it.
+func (c changeRig) markedOfVersion1(t *testing.T) string {
+	t.Helper()
+	if err := c.st.SetPassword(t.Context(), "anna", changeOld, 0); err != nil {
 		t.Fatal(err)
 	}
-	other := c.session(t)
+	session := c.session(t)
 	code, body := callAPI(t, c.ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"`+changeOld+`","purpose":"proof"}`)
 	var p struct{ Proof string }
 	json.Unmarshal([]byte(body), &p)
 	if code != 200 || p.Proof == "" {
 		t.Fatalf("a proof: %d %s", code, body)
 	}
-	status, answer := c.newKey(t, other, p.Proof)
+	status, answer := c.newKey(t, session, p.Proof)
 	wantAsk(t, "marking a session", status, answer, 201, "")
+	return session
+}
+
+// The upgrade of a stored record at a sign-in gives the user no other
+// password: the marks of the other sessions stand.
+func TestMarkStandsThroughAnUpgrade(t *testing.T) {
+	t.Parallel()
+	c := newChangeRig(t, asking)
+	c.owner(t)
+	other := c.markedOfVersion1(t)
 	c.upgrade(t)
-	status, answer = c.newKey(t, other, "")
+	status, answer := c.newKey(t, other, "")
 	wantAsk(t, "a key by the other session after the upgrade", status, answer, 201, "")
+}
+
+// An upgrade's proof beside a password as typed makes an ordinary change:
+// the other sessions' marks end with the old password.
+func TestMarkEndsWithATypedPasswordByAnUpgradeProof(t *testing.T) {
+	t.Parallel()
+	c := newChangeRig(t, asking)
+	c.owner(t)
+	other := c.markedOfVersion1(t)
+	code, body := c.signInByPassword(t)
+	var sess struct{ Token, Upgrade string }
+	json.Unmarshal([]byte(body), &sess)
+	if code != 200 || sess.Upgrade == "" {
+		t.Fatalf("the sign-in: %d %s", code, body)
+	}
+	code, body = callAPI(t, c.ts, "PUT", "/api/v1/users/anna", sess.Token, `{"password":"`+changeNew+`","proof":"`+sess.Upgrade+`"}`)
+	if code != 200 {
+		t.Fatalf("a typed password with the upgrade's proof: %d %s", code, body)
+	}
+	status, answer := c.newKey(t, other, "")
+	wantAsk(t, "a key by the other session after it", status, answer, 403, "password_needed")
 }
 
 // upgrade signs anna, of version 1, in and moves the record to version 2,

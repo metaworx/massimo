@@ -1159,7 +1159,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			state := spent.password
 			s.provedOwn(r, spent.entered(), state)
 			asked, checked = true, &state
-			upgrading = spent.upgrade
+			// a record alone: a password as typed may be any, an
+			// ordinary change
+			upgrading = spent.upgrade && req.Record != nil
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
 			// A guess of the current password counts as a failed sign-in
 			// does, for the address and the user, so that a bearer cannot
