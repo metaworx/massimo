@@ -2316,7 +2316,7 @@ Every message is base64url without padding.
 the client's KE1 (96 bytes), answers
 
 ```json
-{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…"}
+{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…", "node_id": "…", "check": "…"}
 ```
 
 KE2 (320 bytes), the argon2id parameters the client is to run for the record,
@@ -2336,6 +2336,37 @@ for a client whose finish fails:
 the web UI then signs in with the password and `login`,
 and upgrades a user of version 1 at once.
 A bad KE1 is `400`; the name's lockout `429`, as for the login.
+
+**The server check** (AP AppPages v2.2, Block 31, D55-A).
+`node_id` and `check` are for an app that does not trust the server's certificate yet:
+with them the password confirms the server's CA.
+`node_id` is the server's instance id, as in `/healthz`,
+and `check` is base64url without padding, 43 characters, of
+
+```
+HMAC-SHA-256(key, "massimo server check v1\n" + node_id + "\n" + ca_key + "\n")
+```
+
+`key` is the 64 bytes of KE3,
+which the server expects from KE2 on and a client has once its password has opened KE2;
+`ca_key` is the public key of the server's CA,
+SubjectPublicKeyInfo DER in standard base64 with padding,
+as the signed answer writes it.
+A client computes the value with the CA key of its own TLS handshake
+and, where the two differ, sends no KE3.
+The server sends KE3 to nobody, and `check` does not give it away.
+Both fields come with every start of a server whose store holds its keys,
+with a purpose or without,
+and for a name without a record of version 2 too, in the same shape;
+a server without keys sends neither.
+`check` says no more about a guessed password than KE2 does.
+Its limit: any server that holds a record of the same password
+can make a `check` for its own CA,
+whatever node id it names:
+another Massimo box on which the user has that password,
+or one built from a copy of this server's store and key file.
+The label, the lines and the encodings are fixed once released;
+`internal/store/testdata/server_check_vector.json` holds a known answer.
 
 `POST /api/v1/login/finish` with `{"login": "…", "ke3": "…"}`
 and an optional `label` answers the session of `POST /api/v1/login`.

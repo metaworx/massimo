@@ -2825,6 +2825,14 @@ and the start does not tell which names exist.
 The suite is ristretto255-SHA512 with 3DH,
 `github.com/bytemare/opaque` on the server and `@serenity-kit/opaque`
 (`opaque-ke` in WebAssembly) in the browser.
+The answer to a start also carries `check`,
+an HMAC of the node id and the CA's public key keyed with the KE3 the server expects,
+by which an app that knows the password confirms the CA
+before it trusts the server's certificate
+(docs/api-v1.md, "The sign-in by OPAQUE"; `Store.ServerCheck`).
+It is no proof of which server has the password:
+any server holding a record of the same password can make one for its own CA,
+one built from a copy of this store and key file among them.
 `bytemare/ksf`, which the Go module pulls in, does not build for 32-bit
 targets in its release 0.5.0; `third_party/bytemare-ksf` is that release with
 the two lines fixed, through a `replace` in `go.mod`, until a release has it.

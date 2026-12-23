@@ -7185,6 +7185,14 @@ components:
         ksf: {type: string, description: "The key stretching to run: argon2id m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         v1: {type: boolean, description: The box takes POST /api/v1/login as well}
         expires_at: {type: string, format: date-time, description: A minute from now}
+        node_id: {type: string, description: "The server's instance id; only with check"}
+        check:
+          type: string
+          description: >-
+            43 characters of base64url: HMAC-SHA-256, keyed with KE3, of the label, node_id and the CA's public key,
+            by which a client that knows the password checks the CA of its own handshake before it trusts the
+            certificate (docs/api-v1.md, "The sign-in by OPAQUE"). Any server holding a record of the same password
+            can make one for its own CA. Absent from a server without its keys.
     LoginFinish:
       type: object
       required: [login, ke3]

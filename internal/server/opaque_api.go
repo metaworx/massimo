@@ -294,7 +294,10 @@ const maxOpaqueBody = 8 << 10
 // exist. A start is a guess, since the client can tell from KE2 alone
 // whether its password was right: it counts as a failure against the
 // address and the name at once, which a finished sign-in clears. The
-// address is held until the finish, at most loginTTL.
+// address is held until the finish, at most loginTTL. A server whose
+// store holds its keys says its node id and the value by which the
+// password confirms its CA (store.ServerCheck), for a name without a
+// record as for any other.
 func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -338,6 +341,10 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	check, err := st.ServerCheck(start)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
 	locked := s.countFailure(ctx, userKey, addrKey, ip)
 	now := time.Now()
 	end := now.Add(loginTTL)
@@ -347,7 +354,11 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.signIns.hold(addrKey, end)
 	held = true
-	writeJSON(w, http.StatusOK, map[string]any{"login": id, "ke2": opaqueB64.EncodeToString(start.KE2), "ksf": start.KSF, "v1": st.PasswordLogin(ctx), "expires_at": end})
+	answer := map[string]any{"login": id, "ke2": opaqueB64.EncodeToString(start.KE2), "ksf": start.KSF, "v1": st.PasswordLogin(ctx), "expires_at": end}
+	if check != "" {
+		answer["node_id"], answer["check"] = st.NodeID(), check
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 
