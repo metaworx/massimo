@@ -13,7 +13,7 @@
     <string name="core_err_port">Inna aplikacja na tym telefonie już używa portu %1$d, więc serwer nie mógł się uruchomić. Zamknij tę aplikację, a potem włącz serwer ponownie.</string>
     <string name="core_err_stop">Serwer nie zatrzymał się na czas. Wyłącz go jeszcze raz, aby spróbować ponownie.</string>
     <string name="core_err_ended">Serwer zatrzymał się sam. Powód jest w dzienniku telefonu. Włącz go ponownie.</string>
-    <string name="core_err_open">Serwera nie udało się najpierw zamknąć dla innych urządzeń, więc pozostaje dla nich zamknięty.</string>
+    <string name="core_err_no_owner">Serwer nie ma jeszcze właściciela. Utwórz go w aplikacji.</string>
     <string name="core_err_service">Android nie chciał uruchomić usługi, która utrzymuje serwer przy życiu.</string>
     <string name="core_err_cannot_run">Ten telefon nie może uruchomić serwera.</string>
 </resources>

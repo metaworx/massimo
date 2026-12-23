@@ -192,9 +192,17 @@
       <p id="core-hint-battery" class="muted small hidden" data-i18n="connect.coreNoBattery">Android may stop the server in the background to save battery. Leave Massimo Server out of battery saving in the phone's settings.</p>
       <div id="core-lan-row" class="field hidden">
         <label class="switch"><input type="checkbox" id="core-lan" aria-describedby="core-lan-hint"><span class="slider" aria-hidden="true"></span><span class="switch-label" data-i18n="connect.coreLan">Other devices may connect</span></label>
-        <p id="core-lan-hint" class="muted small field-hint" data-i18n="connect.coreLanHint">The server then asks for a first owner, as a server on the LAN does. It speaks TLS with this phone's own certificate authority; another phone adds it by its link (this phone's entry in the list, its settings, Info).</p>
+        <p id="core-lan-hint" class="muted small field-hint" data-i18n="connect.coreLanHint">The server speaks TLS with this phone's own certificate authority; another phone adds it by its link (this phone's entry in the list, its settings, Info).</p>
       </div>
-      <p id="core-loopback" class="muted small hidden" data-i18n="connect.coreLoopback">Until the server has an owner, any app on this phone can reach it at 127.0.0.1 and use it.</p>
+      <div id="core-noowner-row" class="core-now hidden">
+        <p class="muted small" data-i18n="connect.coreNoOwner">The server on this phone has no owner yet.</p>
+        <button type="button" id="core-owner" data-i18n="connect.coreMakeOwner">Create the owner</button>
+      </div>
+      <div id="core-forgot-row" class="core-now hidden">
+        <p class="muted small" data-i18n="connect.coreUnlocked">Whoever holds this phone unlocked can reset the owner's password.</p>
+        <button type="button" id="core-forgot" data-i18n="connect.coreForgot">Forgot the password</button>
+      </div>
+      <p id="core-loopback" class="muted small hidden" data-i18n="connect.coreLoopback">Every app on this phone can reach the server at 127.0.0.1; only its sign-in protects it.</p>
       <p id="core-lost" class="muted small hidden" data-i18n="connect.coreLost">The server's data stays on this phone, in Massimo Server, and Android's backup leaves it out: a lost phone, or Massimo Server removed from it, loses the server, its users and its key. The app cannot save a backup file yet, so a backup works only through a target: in the server's own pages, under Maintenance → Server backups, add a key and a target of the kind SMB share or S3-compatible storage. The server's users and their sign-ins cannot be restored from such a backup on a phone.</p>
     </div>
   </section>
@@ -266,6 +274,12 @@
      Close, Escape and Back keep nothing (connect.js askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
+
+<!-- The dialogs of the server on the phone (src/connectphone.tsx): its
+     first owner, made in the app, and a forgotten password set (AP
+     MobileApp v2.0, Block 7); modal without the top layer, as the
+     password's, so that a password manager fills them. -->
+<div id="phone-ask"></div>
 
 <!-- A saved server in the list: a tap opens it, the app asking for the
      fingerprint first where a login is kept, a long press or the row's ⋯

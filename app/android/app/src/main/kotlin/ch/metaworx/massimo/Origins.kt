@@ -89,6 +89,7 @@ object Origins {
         "linkKey",
         // the server on the phone, in the add-on "Massimo Server" (AP MobileApp v2.0, Block 7): the connect page alone
         "core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup",
+        "core.users", "core.createOwner", "core.setPassword",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)

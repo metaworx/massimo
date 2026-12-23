@@ -24,4 +24,10 @@ interface IMassimoServer {
     void attach(IMassimoServerListener listener);
     void detach(IMassimoServerListener listener);
     void foreground(IMassimoServerListener listener, boolean on);
+    // The server's users, which the app makes with the store alone (the core's CreateOwner, SetPassword and Users): each
+    // answers JSON text. A write answers {} where it was done, else {"refused": why}; setPassword with the second factor
+    // off answers {"code", "code_expires_at"}, the one-time code of the next sign-in. users() answers the names.
+    String createOwner(String name, String password);
+    String setPassword(String name, String password, boolean secondFactorOff);
+    String users();
 }

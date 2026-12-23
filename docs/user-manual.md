@@ -265,6 +265,14 @@ the app does not use it:
 to use it, remove it, which loses what it holds,
 and install both from the same source.
 
+Before the server runs for the first time,
+the card asks you to create its **owner**:
+a name and a password, typed twice, with which you sign in.
+The server never runs without one,
+so that nobody can claim it before you do.
+Where you chose a mode and no owner was made,
+**Create the owner** on the card does it.
+
 With the add-on in place the card chooses how the server runs:
 
 - **Off, the app is a client only** (the default):
@@ -291,9 +299,14 @@ The card says whether the server runs, starting or stopped, and why where it sto
 the first time it adds it to the list as **This phone**, then opens it like any server.
 Turn the mode to **Off** and the Cube is free; the app is a client again.
 
+**Forgot the password** on the card sets a new password for a user of the server
+on this phone, and ends that user's sessions.
+Switch **Also turn off the second factor** where the user has lost it too:
+the next sign-in then asks, with the new password,
+for the one-time code the card shows once.
+
 **Other devices may connect** (in both modes that run) opens the server to the LAN.
-It then asks for a first owner as a server on the LAN does,
-and speaks TLS with this phone's own certificate authority:
+It speaks TLS with this phone's own certificate authority:
 another phone adds it by its link,
 which is under **Info** in the settings of this phone's entry in the list
 (**Add to the Android app**), once you have signed in to the server there.
@@ -307,8 +320,10 @@ What to know:
   nothing else reaches that Cube directly: not another app, not a box.
 - **Every app on the phone can reach the server** at `127.0.0.1`,
   the phone's own address, not the app's.
-  Until the server has an owner, any of them can claim it and use it;
-  after that, only its sign-in protects it.
+  Only its sign-in protects it.
+- **Whoever holds your phone unlocked can reset the owner's password**
+  with **Forgot the password**, and turn the second factor off.
+  The app asks for no screen lock first.
 - **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
   so the app keeps no login for it:
   you sign in with your password, and the notices of plain HTTP apply.

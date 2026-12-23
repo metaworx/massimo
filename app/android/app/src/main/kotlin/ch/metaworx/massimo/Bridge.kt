@@ -352,6 +352,25 @@ class Bridge(
                     status
                 }
             }
+            // the server's users, made with its store alone (D205-C, D206-C): the owner, the names and a forgotten password. No
+            // password is kept beyond the call, and none is said in its answer or its error
+            "core.users" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                background(answer) { c.users() }
+            }
+            "core.createOwner" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val name = args.opt(0)
+                val password = args.opt(1)
+                background(answer) { c.createOwner(name, password) }
+            }
+            "core.setPassword" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val name = args.opt(0)
+                val password = args.opt(1)
+                val secondFactorOff = args.opt(2)
+                background(answer) { c.setPassword(name, password, secondFactorOff) }
+            }
             "core.setLan" -> {
                 val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 val on = args.opt(0)

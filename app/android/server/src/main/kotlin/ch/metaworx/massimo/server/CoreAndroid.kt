@@ -82,9 +82,12 @@ internal object CoreFiles {
  * other choice. A function of its own, so that a table of cases holds it.
  */
 object Boot {
-    /** receive starts the service through [start] for the system's boot action, where this build has the core and [settings] want it. */
-    fun receive(action: String?, settings: CoreSettings, built: Boolean, start: () -> Unit) {
-        if (action == Intent.ACTION_BOOT_COMPLETED && built && CoreRule.startsAtBoot(settings)) start()
+    /**
+     * receive starts the service through [start] for the system's boot action, where this build has the core, the server has
+     * an owner ([owned]) and [settings] want it.
+     */
+    fun receive(action: String?, settings: CoreSettings, built: Boolean, owned: Boolean, start: () -> Unit) {
+        if (action == Intent.ACTION_BOOT_COMPLETED && built && owned && CoreRule.startsAtBoot(settings)) start()
     }
 }
 
@@ -95,7 +98,9 @@ object Boot {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        Boot.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null) { CoreServiceAndroid(app).start() }
+        Boot.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null, OwnerMark.isSet(CoreFiles.data(app))) {
+            CoreServiceAndroid(app).start()
+        }
     }
 }
 
@@ -105,9 +110,12 @@ class BootReceiver : BroadcastReceiver() {
  * as [Boot] is, so that a table of cases holds it.
  */
 object Updated {
-    /** receive starts the service through [start] for the system's `MY_PACKAGE_REPLACED`, where this build has the core and [settings] want it. */
-    fun receive(action: String?, settings: CoreSettings, built: Boolean, start: () -> Unit) {
-        if (action == Intent.ACTION_MY_PACKAGE_REPLACED && built && CoreRule.startsAfterUpdate(settings)) start()
+    /**
+     * receive starts the service through [start] for the system's `MY_PACKAGE_REPLACED`, where this build has the core, the
+     * server has an owner ([owned]) and [settings] want it.
+     */
+    fun receive(action: String?, settings: CoreSettings, built: Boolean, owned: Boolean, start: () -> Unit) {
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED && built && owned && CoreRule.startsAfterUpdate(settings)) start()
     }
 }
 
@@ -120,7 +128,7 @@ object Updated {
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
-        Updated.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null) {
+        Updated.receive(intent.action, CoreSettingsStore(CoreFiles.settings(app)).get(), CoreOnPhone.factory != null, OwnerMark.isSet(CoreFiles.data(app))) {
             if (!CoreServiceAndroid(app).start()) Log.w("Massimo", "core: Android would not start the service after the add-on's update")
         }
     }

@@ -65,10 +65,47 @@ class CoreCallsTest {
         assertEquals(emptyList<String>(), rig.addon.log.toList())
     }
 
+    // The users' calls pass what they were given to the add-on, and answer what it says; a name, a password or a switch of
+    // another kind asks it nothing. No password goes to the app's log.
+    @Test
+    fun theUsersCallsPassTheirArgumentsOn() {
+        rig.addon.users = """["anna","bert"]"""
+        rig.addon.writes = """{"refused":"common"}"""
+        assertEquals("""["anna","bert"]""", calls.users().toString())
+        assertEquals("common", calls.createOwner("anna", "walnut-river-lantern").getString(ServerLink.REFUSED))
+        rig.addon.writes = """{"code":"abcde-fghij","code_expires_at":"2026-12-30T00:00:00Z"}"""
+        assertEquals("abcde-fghij", calls.setPassword("bert", "copper-meadow-violin", true).getString("code"))
+        assertEquals(listOf("walnut-river-lantern", "copper-meadow-violin"), rig.addon.passwords.toList())
+        assertTrue(rig.addon.log.toString(), rig.addon.log.containsAll(listOf("users", "createOwner anna", "setPassword bert true")))
+        assertFalse(rig.warnings.toString(), rig.warnings.any { "walnut" in it || "copper" in it })
+        rig.addon.log.clear()
+        for (bad in listOf<Any?>(null, JSONObject.NULL, 1, true)) {
+            for (ask in listOf<() -> Any>({ calls.createOwner(bad, "p") }, { calls.createOwner("n", bad) },
+                { calls.setPassword(bad, "p", false) }, { calls.setPassword("n", bad, false) })) {
+                try {
+                    ask()
+                    fail("took $bad")
+                } catch (e: BridgeException) {
+                    assertEquals("$bad", R.string.err_bad_call, e.text)
+                }
+            }
+        }
+        for (bad in listOf<Any?>("true", 1, null)) {
+            try {
+                calls.setPassword("n", "p", bad)
+                fail("took $bad")
+            } catch (e: BridgeException) {
+                assertEquals("$bad", R.string.err_bad_call, e.text)
+            }
+        }
+        assertEquals(emptyList<String>(), rig.addon.log.toList())
+    }
+
     // The page that asks is the connect page alone: a server's page, and any other, are refused before any call is made.
     @Test
     fun onlyTheConnectPageMayAsk() {
-        for (call in listOf("core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup")) {
+        for (call in listOf("core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup", "core.users",
+            "core.createOwner", "core.setPassword")) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse("$call from a server's page", Origins.allowed(Caller.SERVER, call))
             assertFalse("$call from another page", Origins.allowed(Caller.NONE, call))
@@ -91,7 +128,7 @@ class CoreCallsTest {
         assertTrue("the guard", connect.contains("if (hasCore === true) {"))
         assertEquals("api.core is defined once, behind it", 1, Regex("api\\.core =").findAll(connect).count())
         assertTrue(connect.indexOf("if (hasCore === true) {") < connect.indexOf("api.core ="))
-        for (call in listOf("status", "setMode", "setLan", "setBoot", "install", "setup")) {
+        for (call in listOf("status", "setMode", "setLan", "setBoot", "install", "setup", "users", "createOwner", "setPassword")) {
             assertTrue(call, connect.substringAfter("api.core =").contains("$call: (") && connect.contains("call(\"core.$call\""))
         }
         assertFalse("a server's page has no core", server.contains("core"))

@@ -4,6 +4,7 @@
 package ch.metaworx.massimo.server
 
 import ch.metaworx.massimo.link.Link
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -25,6 +26,9 @@ interface CorePhone {
     fun battery(): Boolean
 }
 
+/** NoOwnerException is a mode that runs the server chosen while it has no owner; its message is [Link.NO_OWNER]. */
+class NoOwnerException : IllegalStateException(Link.NO_OWNER)
+
 /** CoreServiceControl starts and stops [CoreService], the foreground service of [CoreMode.PERMANENT]. */
 interface CoreServiceControl {
     /** start asks Android to start the service; false where it would not. */
@@ -38,8 +42,8 @@ interface CoreServiceControl {
  * CoreStatus is what the add-on says of the server on the phone (docs/app.md,
  * "The server on the phone"): the choices as kept, whether the core is up or
  * being started, where it is, the add-on's words for what went wrong, what the
- * phone has granted the mode, and whether the mode Always still wants its
- * service ([needsSetup]). Every field is always there; a text is "" for none.
+ * phone has granted the mode, whether the mode Always still wants its
+ * service ([needsSetup]), and whether the server has an owner ([owner]). Every field is always there; a text is "" for none.
  * The app adds `addon` to it before the page sees it.
  */
 data class CoreStatus(
@@ -55,6 +59,7 @@ data class CoreStatus(
     val notifications: Boolean,
     val battery: Boolean,
     val needsSetup: Boolean,
+    val owner: Boolean,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(Link.MODE, mode.wire)
@@ -69,12 +74,14 @@ data class CoreStatus(
         .put(Link.NOTIFICATIONS, notifications)
         .put(Link.BATTERY, battery)
         .put(Link.NEEDS_SETUP, needsSetup)
+        .put(Link.OWNER, owner)
 
     companion object {
         /** none is the status where this phone cannot run the server, with [error] as why: everything off. */
         fun none(error: String): CoreStatus = CoreStatus(
             mode = CoreMode.OFF, lan = false, boot = false, running = false, starting = false,
             address = "", url = "", version = "", error = error, notifications = false, battery = false, needsSetup = false,
+            owner = false,
         )
     }
 }
@@ -102,14 +109,16 @@ data class CoreStatus(
  * read, never the fact, since events are delivered late and one may belong to a run that is over. Each Start begins a run
  * ([epoch]); a reading that was begun before a Start is of the run before and changes nothing.
  *
- * The core is not made before the first start ([factory]), so that in
- * [CoreMode.OFF] its library is never loaded. Its own error texts name the
- * command line's flags and go to [log]; the page gets the add-on's words.
+ * The core is not made before the first start or the first call on the users
+ * ([factory]), so that an add-on nobody has used never loads its library. Its
+ * own error texts name the command line's flags and go to [log]; the page gets
+ * the add-on's words.
  *
- * The phone's own server is kept open on purpose while the LAN is shut, and
- * shut again before the LAN opens ([KeepOpen]); a core started on the LAN is
- * therefore always started at the loopback first, where the setting is shut,
- * and restarted.
+ * The phone's own server never runs open (D205-C): a mode that runs it is
+ * refused while it has no owner ([NoOwnerException]), and nothing runs without
+ * one. The owner is made through [createOwner], with the store alone, and a
+ * forgotten password set through [setPassword]; [OwnerMark] notes that there is
+ * one, without loading the library.
  */
 class CoreController(
     private val factory: () -> CoreHost,
@@ -117,7 +126,6 @@ class CoreController(
     private val dataDir: File,
     private val phone: CorePhone,
     private val service: CoreServiceControl,
-    private val keepOpen: (port: Int, on: Boolean) -> KeepOpen.Result,
     private val texts: Texts,
     private val log: Logger,
     private val worker: Executor,
@@ -129,6 +137,7 @@ class CoreController(
     private var host: CoreHost? = null
     private var up = false
     private var upLan = false
+    private var hasOwner = OwnerMark.isSet(dataDir)
     private var inStart = false
 
     // epoch counts the runs the controller has started: it moves before each Start, so that an event read of the core
@@ -157,8 +166,31 @@ class CoreController(
     /**
      * setMode keeps the mode and brings the core and the service to it, and answers the status at once, with
      * [CoreStatus.starting] where a start is asked; where the phone cannot keep it, it throws and nothing changed.
+     * A mode that runs the server needs an owner: without one it throws [NoOwnerException] and nothing changed.
      */
-    fun setMode(mode: CoreMode): CoreStatus = change { it.copy(mode = mode) }
+    fun setMode(mode: CoreMode): CoreStatus {
+        if (mode != CoreMode.OFF && !synchronized(lock) { hasOwner }) throw NoOwnerException()
+        return change { it.copy(mode = mode) }
+    }
+
+    /** users is the names of the server's users, as the core's JSON array. */
+    fun users(): String {
+        val names = hostOf().users(dataDir.path)
+        if (JSONArray(names).length() > 0) haveOwner()
+        return names
+    }
+
+    /** createOwner makes the server's first owner and answers the core's JSON; on success the server has one. */
+    fun createOwner(name: String, password: String): String {
+        val answer = hostOf().createOwner(dataDir.path, name, password)
+        val refused = JSONObject(answer).optString(Link.REFUSED)
+        if (refused.isEmpty() || refused == Link.OWNER_EXISTS) haveOwner()
+        return answer
+    }
+
+    /** setPassword sets a user's password, with [secondFactorOff] the second factor off too, and answers the core's JSON. */
+    fun setPassword(name: String, password: String, secondFactorOff: Boolean): String =
+        hostOf().setPassword(dataDir.path, name, password, secondFactorOff)
 
     /** setLan keeps the switch for other devices; a running core is restarted with it. */
     fun setLan(on: Boolean): CoreStatus = change { it.copy(lan = on) }
@@ -212,7 +244,7 @@ class CoreController(
     // snapshot is the status of the state, with the phone's answers given.
     private fun snapshot(notifications: Boolean, battery: Boolean): CoreStatus {
         val s = settings
-        val needs = CoreRule.wantRunning(s.mode, inForeground) && (!up || upLan != CoreRule.wantLan(s))
+        val needs = hasOwner && CoreRule.wantRunning(s.mode, inForeground) && (!up || upLan != CoreRule.wantLan(s))
         val running = up && !inStart
         return CoreStatus(
             mode = s.mode,
@@ -226,8 +258,29 @@ class CoreController(
             error = error,
             notifications = notifications,
             battery = battery,
-            needsSetup = CoreRule.wantService(s.mode) && !serviceOn,
+            needsSetup = hasOwner && CoreRule.wantService(s.mode) && !serviceOn,
+            owner = hasOwner,
         )
+    }
+
+    // hostOf is the core's host, made at its first need; its events are the controller's.
+    @Synchronized
+    private fun hostOf(): CoreHost = host ?: factory().also {
+        host = it
+        it.setEvents(this)
+    }
+
+    // haveOwner is told that the server has an owner: the mode kept may run now.
+    private fun haveOwner() {
+        OwnerMark.set(dataDir, true)
+        synchronized(lock) {
+            if (hasOwner) return
+            hasOwner = true
+            if (error == texts.get(R.string.core_err_no_owner)) error = ""
+            pending++
+        }
+        worker.execute(::reconcile)
+        tell()
     }
 
     // tell passes the status to the listeners, where it is not the one they were told last.
@@ -269,20 +322,22 @@ class CoreController(
         settle() // a core that ended since the last pass, by itself or after a Stop that gave up, is not counted as up
         val s: CoreSettings
         val front: Boolean
+        val owned: Boolean
         synchronized(lock) {
             s = settings
             front = inForeground
+            owned = hasOwner
         }
         val lan = CoreRule.wantLan(s)
         val (isUp, isLan) = synchronized(lock) { up to upLan }
-        val reaches = CoreRule.wantRunning(s.mode, front) && (!isUp || isLan != lan)
+        val reaches = owned && CoreRule.wantRunning(s.mode, front) && (!isUp || isLan != lan)
         // a new try forgets what the last one said; the service's own word, below, is a new one
         if (reaches) synchronized(lock) { error = "" }
-        syncService(CoreRule.wantService(s.mode))
+        syncService(owned && CoreRule.wantService(s.mode))
         // The core runs only where it may: in Always, only while the service is on. A service Android would not start (a
         // start from the background that the phone refuses) leaves the core stopped, and says so; the next change, or the
         // app's coming to the front, tries the service again.
-        val may = CoreRule.mayRun(s.mode, front, synchronized(lock) { serviceOn })
+        val may = owned && CoreRule.mayRun(s.mode, front, synchronized(lock) { serviceOn })
         when {
             may && (!isUp || isLan != lan) -> reach(lan)
             !may && isUp -> stopCore()
@@ -305,35 +360,34 @@ class CoreController(
         }
     }
 
-    // reach brings the core to run with [lan], which it does not yet: from nothing, or with the other setting. The
-    // loopback comes first wherever the LAN is to be opened, since the setting that keeps the server open may be on in
-    // the store from an earlier run, and is shut through the loopback before the LAN is.
+    // reach brings the core to run with [lan], which it does not yet: from nothing, or with the other setting.
     private fun reach(lan: Boolean) {
         synchronized(lock) { inStart = true }
         tell()
-        if (!synchronized(lock) { up } && !run(false)) return
-        if (lan) {
-            if (!shut()) return
-            if (!stopCore() || !run(true)) return
-        } else {
-            if (synchronized(lock) { upLan } && (!stopCore() || !run(false))) return
-            open()
-        }
+        if (synchronized(lock) { up } && !stopCore()) return
+        run(lan)
     }
 
     // run starts the core with [lan]; false where it did not start, its error told in the app's words.
     private fun run(lan: Boolean): Boolean {
-        val h = host ?: factory().also {
-            host = it
-            it.setEvents(this)
-        }
+        val h = hostOf()
         synchronized(lock) { epoch++ }
         try {
             h.start(dataDir.path, CoreRule.listen(lan), CoreRule.options(lan, phone.name(), phone.version()))
         } catch (e: Exception) {
             log.warn("core: start failed: ${e.message}")
-            val taken = e.message.orEmpty().contains("address already in use")
-            synchronized(lock) { error = if (taken) texts.get(R.string.core_err_port, CoreRule.PORT) else texts.get(R.string.core_err_start) }
+            val why = e.message.orEmpty()
+            // the store has no user (the data was cleared): the note goes, and the page asks for an owner
+            val ownerless = why.contains("no owner")
+            if (ownerless) OwnerMark.set(dataDir, false)
+            synchronized(lock) {
+                if (ownerless) hasOwner = false
+                error = when {
+                    ownerless -> texts.get(R.string.core_err_no_owner)
+                    why.contains("address already in use") -> texts.get(R.string.core_err_port, CoreRule.PORT)
+                    else -> texts.get(R.string.core_err_start)
+                }
+            }
             return false
         }
         val status = try {
@@ -341,7 +395,9 @@ class CoreController(
         } catch (e: JSONException) {
             JSONObject()
         }
+        OwnerMark.set(dataDir, true) // a core that started has an owner
         synchronized(lock) {
+            hasOwner = true
             up = true
             upLan = lan
             address = status.optString("address").ifEmpty { CoreRule.listen(lan) }
@@ -369,20 +425,6 @@ class CoreController(
             address = ""
         }
         return true
-    }
-
-    // shut turns `auth.keep_open` off at the loopback before the LAN opens; false where that could not be done,
-    // and the LAN stays shut. A server with users has none to turn off.
-    private fun shut(): Boolean {
-        if (keepOpen(CoreRule.PORT, false) != KeepOpen.Result.FAILED) return true
-        synchronized(lock) { error = texts.get(R.string.core_err_open) }
-        return false
-    }
-
-    // open keeps the server open at the loopback while the LAN is shut, so that the page opens it without asking for its
-    // first owner; a server with users is left as it is, and a write that failed only means that the page asks.
-    private fun open() {
-        if (keepOpen(CoreRule.PORT, true) == KeepOpen.Result.FAILED) log.warn("core: the server could not be kept open")
     }
 
     /**

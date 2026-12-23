@@ -74,6 +74,33 @@ class CoreSettingsStore(private val file: File) {
 }
 
 /**
+ * OwnerMark is the add-on's note, beside the store, that the server has an owner: an empty file in the core's data
+ * directory, so that it goes with the data and with no backup. It spares a status and the phone's start the loading of
+ * the core's library to ask. The core is the judge: a Start without a user is refused and takes the note away, and a
+ * write that finds an owner makes it. An owner, once made, stays: the server refuses to remove, disable or demote the
+ * last one, and a restore of users that would leave none.
+ */
+object OwnerMark {
+    fun file(dataDir: File): File = File(dataDir, "owner")
+
+    fun isSet(dataDir: File): Boolean = file(dataDir).isFile
+
+    /** set makes or removes the note; a note that cannot be written is left to the next call, which the core answers. */
+    fun set(dataDir: File, has: Boolean) {
+        try {
+            if (has) {
+                dataDir.mkdirs()
+                file(dataDir).createNewFile()
+            } else {
+                file(dataDir).delete()
+            }
+        } catch (e: IOException) {
+            // the next write or Start says it again
+        }
+    }
+}
+
+/**
  * StartPlan is what [CoreService] does at one start command ([CoreRule.startPlan]): [foreground], whether it calls
  * `startForeground` (always: the promise of `startForegroundService`, which a service that stops without keeping it ends
  * the app for); [keep], whether it stays, with its Wi-Fi lock, its listener and its notification, or takes the

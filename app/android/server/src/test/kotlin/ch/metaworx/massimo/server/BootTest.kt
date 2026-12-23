@@ -16,11 +16,19 @@ class BootTest {
             for (boot in listOf(false, true)) {
                 for (lan in listOf(false, true)) {
                     var started = 0
-                    Boot.receive(Intent.ACTION_BOOT_COMPLETED, CoreSettings(mode, lan, boot), built = true) { started++ }
+                    Boot.receive(Intent.ACTION_BOOT_COMPLETED, CoreSettings(mode, lan, boot), built = true, owned = true) { started++ }
                     assertEquals("$mode, boot $boot, lan $lan", if (mode == CoreMode.PERMANENT && boot) 1 else 0, started)
                 }
             }
         }
+    }
+
+    // Without an owner the server does not run (D205-C), and the phone's start starts nothing.
+    @Test
+    fun aServerWithoutAnOwnerIsNotStartedAtBoot() {
+        var started = 0
+        Boot.receive(Intent.ACTION_BOOT_COMPLETED, CoreSettings(CoreMode.PERMANENT, lan = false, boot = true), built = true, owned = false) { started++ }
+        assertEquals(0, started)
     }
 
     @Test
@@ -28,9 +36,9 @@ class BootTest {
         val always = CoreSettings(CoreMode.PERMANENT, lan = false, boot = true)
         var started = 0
         for (action in listOf(null, "android.intent.action.MY_PACKAGE_REPLACED", "android.intent.action.LOCKED_BOOT_COMPLETED", "ch.metaworx.massimo.core.OFF", "")) {
-            Boot.receive(action, always, built = true) { started++ }
+            Boot.receive(action, always, built = true, owned = true) { started++ }
         }
-        Boot.receive(Intent.ACTION_BOOT_COMPLETED, always, built = false) { started++ }
+        Boot.receive(Intent.ACTION_BOOT_COMPLETED, always, built = false, owned = true) { started++ }
         assertEquals(0, started)
     }
 }

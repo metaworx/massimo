@@ -13,7 +13,7 @@
     <string name="core_err_port">Eine andere App auf diesem Telefon benutzt den Port %1$d schon, darum konnte der Server nicht starten. Die andere App beenden, dann den Server wieder einschalten.</string>
     <string name="core_err_stop">Der Server wurde nicht rechtzeitig angehalten. Nochmals ausschalten, um es erneut zu versuchen.</string>
     <string name="core_err_ended">Der Server hat von selbst angehalten. Der Grund steht im Protokoll des Telefons. Wieder einschalten.</string>
-    <string name="core_err_open">Der Server konnte nicht zuerst für andere Geräte geschlossen werden und bleibt darum für sie zu.</string>
+    <string name="core_err_no_owner">Der Server hat noch keinen Eigentümer. In der App einen anlegen.</string>
     <string name="core_err_service">Android wollte den Dienst nicht starten, der den Server am Laufen hält.</string>
     <string name="core_err_cannot_run">Dieses Telefon kann den Server nicht ausführen.</string>
 </resources>

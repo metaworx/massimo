@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Plain HTTP to 127.0.0.1 alone: the one request the add-on makes of Android's own, KeepOpen's write of
-     auth.keep_open to the phone's own server. The core's requests are Go's and not under this file. -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
-</network-security-config>

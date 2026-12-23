@@ -1747,8 +1747,8 @@ CORE_ROWS = {"off": (False, False, False), "foreground": (False, True, True), "p
 
 def core_view(page):
     """What the server on the phone's card shows now: the mode checked, whether the modes, its boot row, its LAN row, its two
-    hints, the lost phone's words, the way to the server's page, the add-on's download and the setup's line show, the switches'
-    states, and the line of the state."""
+    hints, the lost phone's words, the way to the server's page, the add-on's download and the setup's line, the lines that
+    make the server's owner and set a forgotten password show, the switches' states, and the line of the state."""
     seen = page.evaluate("""() => {
       const shown = (id) => !document.getElementById(id).classList.contains('hidden');
       return {
@@ -1756,6 +1756,7 @@ def core_view(page):
         modes: shown('core-modes'), get: shown('core-get'), setup: shown('core-setup-row'),
         boot: shown('core-boot-row'), lan: shown('core-lan-row'), notify: shown('core-hint-notify'), battery: shown('core-hint-battery'),
         lost: shown('core-lost'), loopback: shown('core-loopback'), open: shown('core-open'),
+        noowner: shown('core-noowner-row'), forgot: shown('core-forgot-row'),
         bootOn: document.getElementById('core-boot').checked, lanOn: document.getElementById('core-lan').checked,
         status: document.getElementById('core-status').textContent,
         off: [...document.querySelectorAll('#core-card input')].every((i) => i.disabled),
@@ -1797,6 +1798,7 @@ def test_connect_core_card_modes(new_context, case, watch, guard):
         assert page.locator(f"label[for='core-mode-{mode}']").inner_text() == page_text(page, key), f"{mode}'s label"
     view = core_view(page)
     assert view["mode"] == ["off"] and (view["boot"], view["lan"], view["lost"], view["open"]) == (False, False, False, False), f"off: {view}"
+    assert view["forgot"] and not view["noowner"], "a forgotten password is set again in every mode, off too"
     neutral(page, "#core-status", page_text(page, "connect.coreStopped"))
     named_buttons(page, "the server on the phone")
     assert_axe(page, "the server on the phone, off")
@@ -2151,7 +2153,7 @@ def test_connect_core_card_without_the_addon(new_context, case, watch, guard):
         assert "Massimo Server" in text, f"{addon}: the add-on is named: {text!r}"
         neutral(page, "#core-status", text)
         view = core_view(page)
-        assert [view[k] for k in ("modes", "boot", "lan", "notify", "battery", "lost", "loopback", "open", "setup")] == [False] * 9, f"{addon}: {view}"
+        assert [view[k] for k in ("modes", "boot", "lan", "notify", "battery", "lost", "loopback", "open", "setup", "noowner", "forgot")] == [False] * 11, f"{addon}: {view}"
         assert not page.locator("#core-mode-off").is_visible() and not page.locator("#core-lan-row").is_visible(), "no mode or switch to choose"
         assert view["get"] == get and page.locator("#core-get").is_visible() == get, f"{addon}: {view}"
         if get:
@@ -2209,6 +2211,189 @@ def test_connect_core_card_finishes_the_setup(new_context, case, watch, guard):
     page.evaluate("() => { Object.assign(window.__fakeBridge.core, { mode: 'foreground', needs_setup: true }); window.__fakeBridge.coreEvent(); }")
     assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3)
     assert not core_view(page)["setup"], "the other modes keep nothing of it"
+
+
+PHONE_PASSWORD = "walnut-river-lantern"
+
+
+def phone_dialog(page):
+    """The dialog of the server on the phone, shown: the owner's or the forgotten password's."""
+    box = page.locator("dialog.phone-dialog")
+    box.wait_for(state="visible")
+    return box
+
+
+def user_writes(page):
+    """The writes of the server's users the page asked of the app, with their arguments."""
+    return [c for c in bridge_calls(page) if c[0] in ("core.createOwner", "core.setPassword")]
+
+
+def test_connect_core_card_makes_the_owner_first(new_context, case, watch, guard):
+    """A mode that runs the server asks for its owner first, where it has none (AP MobileApp v2.0, Block 7, D205-C): the dialog
+    makes the owner with the app's call, and only then is the mode sent, Always asking its question after. Cancel and Escape
+    make none and leave the mode off; the name and the pair of passwords are checked in the form, what the app refuses is said
+    in the dialog, and no password stays on the page."""
+    page = open_connect(new_context, guard, watch, core_config(owner=False))
+    page.locator("#core-card").wait_for(state="visible")
+    core_says(page, "connect.coreStopped")
+    view = core_view(page)
+    assert not view["noowner"] and not view["forgot"], f"off without an owner: neither line: {view}"
+
+    page.locator("#core-mode-foreground").click()
+    box = phone_dialog(page)
+    assert box.locator("h3").inner_text() == page_text(page, "connect.phoneOwnerTitle")
+    assert page.evaluate("document.activeElement.id") == "phone-owner-name"
+    assert core_view(page)["mode"] == ["foreground"], "the radio shows what the dialog is for"
+    assert page.evaluate("document.getElementById('page-root').inert"), "modal"
+    assert eye_of(page, "phone-owner-password").is_visible(), "the password can be looked at"
+    named_buttons(page, "the server's owner")
+    assert_axe(page, "the server's owner")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert wait_until(page, "document.activeElement.id === 'core-mode-off'", 3), "the focus on the mode that stands"
+    assert core_view(page)["mode"] == ["off"]
+    page.locator("#core-mode-foreground").click()
+    box = phone_dialog(page)
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    assert user_writes(page) == [] and not bridge_calls(page, "core.setMode"), "and nothing was made or sent"
+    assert core_view(page)["mode"] == ["off"]
+
+    page.locator("#core-mode-permanent").click()
+    box = phone_dialog(page)
+    submit = box.locator("button[type=submit]")
+    assert submit.inner_text() == page_text(page, "connect.phoneOwnerMake")
+    submit.click()
+    assert page.locator("#phone-owner-name-msg").inner_text() == page_text(page, "users.nameBad"), "a name is needed"
+    page.locator("#phone-owner-name").fill("anna b")
+    submit.click()
+    assert page.locator("#phone-owner-name-msg").inner_text() == page_text(page, "users.nameBad")
+    page.locator("#phone-owner-name").fill("anna")
+    page.locator("#phone-owner-password").fill("short")
+    page.locator("#phone-owner-password-again").fill("short")
+    submit.click()
+    assert page.evaluate("document.activeElement.id") == "phone-owner-password", "the rule's refusal, at the first field"
+    page.locator("#phone-owner-password").fill(PHONE_PASSWORD)
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD + "x")
+    submit.click()
+    assert user_writes(page) == [], "nothing was sent while the form refuses"
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD)
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'common' } }; }")
+    submit.click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "password.refusedCommon"), 3)
+    assert ok, got
+    assert_axe(page, "the server's owner, refused")
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'bad_name' } }; }")
+    submit.click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "users.nameBad"), 3)
+    assert ok, got
+    assert page.evaluate("document.activeElement.id") == "phone-owner-name", "the name is what to change"
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = {}; }")
+    submit.click()
+    box.wait_for(state="detached")
+    question = page.locator(".float.confirm-box")
+    question.wait_for(state="visible")
+    assert question.locator(".confirm-text").inner_text() == page_text(page, "connect.coreAlwaysQuestion"), "then Always asks"
+    assert not bridge_calls(page, "core.setMode"), "nothing sent before the answer"
+    question.locator(".confirm-yes").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert user_writes(page) == [["core.createOwner", "anna", PHONE_PASSWORD]] * 3
+    assert bridge_calls(page, "core.setMode") == [["core.setMode", "permanent"]]
+    view = core_view(page)
+    assert view["forgot"] and not view["noowner"] and view["mode"] == ["permanent"], f"an owner now: {view}"
+    assert PHONE_PASSWORD not in page.content(), "no password stays on the page"
+
+
+def test_connect_core_card_owner_of_a_kept_mode(new_context, case, watch, guard):
+    """A mode kept without an owner offers to make one beside it; an app that answers that there is one already says so, and
+    the card then offers the forgotten password."""
+    page = open_connect(new_context, guard, watch, core_config(owner=False, mode="foreground"))
+    page.locator("#core-noowner-row").wait_for(state="visible")
+    assert page.locator("#core-noowner-row p").inner_text() == page_text(page, "connect.coreNoOwner")
+    assert not core_view(page)["forgot"]
+    assert_axe(page, "the server on the phone without an owner")
+    page.locator("#core-owner").click()
+    box = phone_dialog(page)
+    assert core_view(page)["mode"] == ["foreground"], "the mode stands"
+    page.locator("#phone-owner-name").fill("anna")
+    page.locator("#phone-owner-password").fill(PHONE_PASSWORD)
+    page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD)
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'owner_exists' } }; }")
+    box.locator("button[type=submit]").click()
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.phoneOwnerExists"), 3)
+    assert ok, got
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    assert wait_until(page, "!document.getElementById('core-forgot-row').classList.contains('hidden')", 3)
+    assert not core_view(page)["noowner"]
+    assert not bridge_calls(page, "core.setMode"), "the mode was never sent"
+
+
+def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
+    """Forgot the password (AP MobileApp v2.0, Block 7, D206-C) sets a new password of a user of the phone's server, beside the
+    words that whoever holds the phone unlocked can: the users listed, the second factor turned off only where asked, the
+    one-time code that comes of it shown once and not lost to Escape, and each refusal said in the dialog."""
+    page = open_connect(new_context, guard, watch, core_config(mode="foreground", **CORE_RUNS))
+    row = page.locator("#core-forgot-row")
+    row.wait_for(state="visible")
+    assert row.locator("p").inner_text() == page_text(page, "connect.coreUnlocked")
+    opener = page.locator("#core-forgot")
+    assert opener.inner_text() == page_text(page, "connect.coreForgot")
+
+    def opened():
+        opener.click()
+        box = phone_dialog(page)
+        assert wait_until(page, "document.querySelectorAll('#phone-password-user option').length === 2", 3)
+        return box
+
+    def typed(box, user="bert"):
+        page.locator("#phone-password-user").select_option(user)
+        page.locator("#phone-password").fill(PHONE_PASSWORD)
+        page.locator("#phone-password-again").fill(PHONE_PASSWORD)
+        box.locator("button[type=submit]").click()
+
+    box = opened()
+    assert box.locator("h3").inner_text() == page_text(page, "connect.phonePasswordTitle")
+    assert page.locator("#phone-password-user option").all_inner_texts() == ["anna", "bert"]
+    assert page.locator("#phone-password-user").input_value() == "anna"
+    assert not page.locator("#phone-password-factor").is_checked(), "the second factor stays unless asked"
+    named_buttons(page, "the forgotten password")
+    assert_axe(page, "the forgotten password")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert wait_until(page, "document.activeElement.id === 'core-forgot'", 3), "the focus back at its button"
+    assert user_writes(page) == []
+
+    typed(opened())
+    page.locator("dialog.phone-dialog").wait_for(state="detached")
+    wait_toast(page, page_text(page, "connect.phonePasswordDone", name="bert"))
+    assert user_writes(page) == [["core.setPassword", "bert", PHONE_PASSWORD, False]]
+
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { setPassword: { refused: 'no_user' } }; }")
+    box = opened()
+    typed(box)
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.phoneNoUser"), 3)
+    assert ok, got
+    page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { setPassword: { code: 'abcde-fghij', code_expires_at: '2030-01-01T00:00:00Z' } }; }")
+    box.locator("label.switch").click()
+    box.locator("button[type=submit]").click()
+    page.locator(".new-code-value").wait_for()
+    assert page.locator(".new-code-value").inner_text() == "abcde-fghij"
+    assert box.locator(".new-code-text").inner_text() == page_text(page, "connect.phoneCodeText", name="bert")
+    assert_axe(page, "the forgotten password's code")
+    page.keyboard.press("Escape")
+    assert box.is_visible() and page.locator(".new-code-value").is_visible(), "the code shown once is not lost to Escape"
+    assert new_code_shown(page) == "abcde-fghij"
+    box.wait_for(state="detached")
+    assert user_writes(page)[-1] == ["core.setPassword", "bert", PHONE_PASSWORD, True]
+    assert PHONE_PASSWORD not in page.content(), "no password stays on the page"
+
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { users: 'Massimo Server is busy.' }; }")
+    opener.click()
+    box = phone_dialog(page)
+    ok, got = settled(page, lambda: box.locator(".phone-error").inner_text(), lambda g: g == page_text(page, "connect.coreFailed", error="Massimo Server is busy."), 3)
+    assert ok, got
+    assert box.locator("button[type=submit]").is_disabled(), "no user to set it for"
 
 
 def test_server_page_token_from_bridge(new_context, case, watch, guard):

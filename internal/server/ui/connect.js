@@ -3107,6 +3107,9 @@ function renderCore(st, failed) {
   $("core-hint-notify").classList.toggle("hidden", !(permanent && s.notifications === false));
   $("core-hint-battery").classList.toggle("hidden", !(permanent && s.battery === false));
   $("core-lan-row").classList.toggle("hidden", mode === "off");
+  // the server's owner: made before a mode runs (onCoreMode), its password set again where forgotten
+  $("core-noowner-row").classList.toggle("hidden", !(mode !== "off" && s.owner === false));
+  $("core-forgot-row").classList.toggle("hidden", !(!addon && s.owner === true));
   $("core-loopback").classList.toggle("hidden", mode === "off");
   $("core-lost").classList.toggle("hidden", mode === "off");
   $("core-open").classList.toggle("hidden", !(s.running === true && s.url));
@@ -3161,15 +3164,41 @@ async function coreSet(field, value) {
   return ok;
 }
 
-// onCoreMode takes a mode chosen: the one already held changes nothing,
-// "always" asks first, in the shared floating box, and calls setMode only
-// at Yes (a notification stays, Android is asked for what the mode needs,
-// the Cube accepts one client); another mode is sent at once. Cancel, Escape
-// and a click outside leave the mode as it was.
-function onCoreMode(ev) {
-  const mode = ev.target.value;
+// makeOwner opens the dialog that makes the phone's server's first owner
+// (MassimoParts.phoneOwner, src/connectphone.tsx; D205-C), the mode chosen
+// shown meanwhile, and reads the status again; it resolves whether one was
+// made.
+async function makeOwner(mode) {
+  conn.coreAsking = true;
+  if (mode) conn.coreOwn = { mode };
+  renderCore();
+  let made = false;
+  try {
+    made = await window.MassimoParts.phoneOwner($("phone-ask"), conn.bridge.core);
+  } finally {
+    conn.coreAsking = false;
+    conn.coreOwn = {};
+    renderCore();
+    await readCore(false);
+  }
+  return made;
+}
+
+// onCoreMode takes a mode chosen: the one already held changes nothing, a
+// mode that runs the server needs its owner first (makeOwner), "always" then
+// asks, in the shared floating box, and calls setMode only at Yes (a
+// notification stays, Android is asked for what the mode needs, the Cube
+// accepts one client); another mode is sent at once. Cancel, Escape and a
+// click outside leave the mode as it was.
+async function onCoreMode(ev) {
+  const input = ev.target;
+  const mode = input.value;
   if (conn.coreBusy || conn.coreAsking || mode === coreModeOf(conn.core)) {
     renderCore();
+    return;
+  }
+  if (mode !== "off" && !(conn.core && conn.core.owner === true) && !(await makeOwner(mode))) {
+    focusCoreMode(input);
     return;
   }
   if (mode !== "permanent") {
@@ -3179,7 +3208,7 @@ function onCoreMode(ev) {
   conn.coreAsking = true;
   conn.coreOwn = { mode };
   renderCore();
-  window.MassimoParts.confirm(ev.target, {
+  window.MassimoParts.confirm(input, {
     text: t("connect.coreAlwaysQuestion"),
     yes: t("connect.coreAlwaysYes"),
     onYes: async () => {
@@ -3190,12 +3219,40 @@ function onCoreMode(ev) {
       conn.coreAsking = false;
       conn.coreOwn = {};
       renderCore();
-      // the focus on the mode that stands, unless the user has gone elsewhere (a click on another control)
-      const at = document.activeElement;
-      const r = $("core-mode-" + coreModeOf(conn.core));
-      if (r && (!at || at === document.body || at === ev.target)) r.focus();
+      focusCoreMode(input);
     },
   });
+}
+
+// focusCoreMode puts the focus on the mode that stands after a choice that was
+// not taken, unless the user has gone elsewhere (a click on another control).
+function focusCoreMode(from) {
+  const at = document.activeElement;
+  const r = $("core-mode-" + coreModeOf(conn.core));
+  if (r && (!at || at === document.body || at === from)) r.focus();
+}
+
+// makeOwnerAsked opens the owner's dialog at Create the owner; the line goes
+// with the owner made, so the focus goes to the mode that stands.
+async function makeOwnerAsked() {
+  if (conn.coreAsking) return;
+  if (await makeOwner("")) focusCoreMode(null);
+}
+
+// forgotPassword opens the dialog that sets a password of the phone's server
+// again (MassimoParts.phonePassword, src/connectphone.tsx; D206-C) and says
+// whose it set.
+async function forgotPassword() {
+  if (conn.coreAsking) return;
+  conn.coreAsking = true;
+  let name = null;
+  try {
+    name = await window.MassimoParts.phonePassword($("phone-ask"), conn.bridge.core);
+  } finally {
+    conn.coreAsking = false;
+  }
+  if (name) say(t("connect.phonePasswordDone", { name }));
+  await readCore(false);
 }
 
 // coreOpenOnPhone runs a call of the card that opens something of the phone's
@@ -3258,6 +3315,9 @@ async function initCore() {
   $("core-open").addEventListener("click", (ev) => whileBusy(ev.currentTarget, openCore));
   $("core-get").addEventListener("click", (ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("install")));
   $("core-setup").addEventListener("click", (ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("setup")));
+  // not with whileBusy: a button turned off loses the focus, which the dialog gives back to it
+  $("core-owner").addEventListener("click", makeOwnerAsked);
+  $("core-forgot").addEventListener("click", forgotPassword);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !conn.coreBusy) readCore(false);
   });

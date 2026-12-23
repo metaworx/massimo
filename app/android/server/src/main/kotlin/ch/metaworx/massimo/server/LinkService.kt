@@ -38,6 +38,13 @@ class LinkService : Service() {
         override fun detach(listener: IMassimoServerListener?) = endpoint.detach(listener)
 
         override fun foreground(listener: IMassimoServerListener?, on: Boolean) = endpoint.foreground(listener, on)
+
+        override fun createOwner(name: String?, password: String?): String = endpoint.createOwner(name, password)
+
+        override fun setPassword(name: String?, password: String?, secondFactorOff: Boolean): String =
+            endpoint.setPassword(name, password, secondFactorOff)
+
+        override fun users(): String = endpoint.users()
     }
 
     override fun onCreate() {
