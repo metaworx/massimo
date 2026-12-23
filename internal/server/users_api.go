@@ -1344,6 +1344,9 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if p.named() {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	tok, secret, err := st.AddKey(r.Context(), u.ID, opts)
 	if opts.Maker.ID != 0 && errors.Is(err, store.ErrNoToken) {
 		// The bearer, let in a moment before, was revoked, ended or given

@@ -3,8 +3,9 @@
 
 package server
 
-// A new secret for a key and a change of its life ask the request's own
-// bearer again as they write, as the making of a key does.
+// The writes that give a key, a new one, an approval's, another secret or
+// a longer life, ask the request's own bearer again as they write, after
+// the server's second admission of the request has passed it.
 
 import (
 	"strconv"
@@ -15,28 +16,71 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// keyWrites are the two writes of a key that is there: each with its
-// request on bert's key, and what says that it wrote nothing.
+// keyWrite is one such write: its request, the status where it is done,
+// and what says that nothing was written.
+type keyWrite struct {
+	method, path, body string
+	done               int
+	untouched          func()
+}
+
+// keyWrites are the writes, each prepared on a rig: on bert's key, a new
+// one for bert, and the approval of an integration's request.
 var keyWrites = []struct {
-	what, method, after, body string
-	done                      int
-	untouched                 func(t *testing.T, g bearerRig, key store.Token, secret string)
+	what    string
+	prepare func(t *testing.T, g bearerRig) keyWrite
 }{
-	{"a new secret", "POST", "/rekey", "", 200, func(t *testing.T, g bearerRig, key store.Token, secret string) {
+	{"a new secret", func(t *testing.T, g bearerRig) keyWrite {
 		t.Helper()
-		if tok, ok, err := g.st.TokenByHash(t.Context(), store.HashToken(secret)); err != nil || !ok || tok.ID != key.ID {
-			t.Errorf("the key's secret no longer stands: %v %v", ok, err)
-		}
+		key, secret, path := bertsKey(t, g)
+		return keyWrite{"POST", path + "/rekey", "", 200, func() {
+			if tok, ok, err := g.st.TokenByHash(t.Context(), store.HashToken(secret)); err != nil || !ok || tok.ID != key.ID {
+				t.Errorf("the key's secret no longer stands: %v %v", ok, err)
+			}
+		}}
 	}},
-	{"its life", "PUT", "", `{"idle_exempt":true,"allowed_from":["192.0.2.0/24"]}`, 200, func(t *testing.T, g bearerRig, key store.Token, _ string) {
+	{"its life", func(t *testing.T, g bearerRig) keyWrite {
 		t.Helper()
-		if tok, _, err := g.st.Token(t.Context(), key.ID); err != nil || tok.IdleExempt || len(tok.AllowedFrom) != 0 {
-			t.Errorf("the key's life after it: exempt %v, from %v, %v", tok.IdleExempt, tok.AllowedFrom, err)
+		key, _, path := bertsKey(t, g)
+		return keyWrite{"PUT", path, `{"idle_exempt":true,"allowed_from":["192.0.2.0/24"]}`, 200, func() {
+			if tok, _, err := g.st.Token(t.Context(), key.ID); err != nil || tok.IdleExempt || len(tok.AllowedFrom) != 0 {
+				t.Errorf("the key's life after it: exempt %v, from %v, %v", tok.IdleExempt, tok.AllowedFrom, err)
+			}
+		}}
+	}},
+	{"a new key", func(t *testing.T, g bearerRig) keyWrite {
+		t.Helper()
+		return keyWrite{"POST", "/api/v1/users/bert/tokens", `{"label":"kept"}`, 201, func() {
+			if keys, err := g.st.Tokens(t.Context(), g.bert.ID); err != nil || len(keys) != 0 {
+				t.Errorf("bert's keys after it: %d %v", len(keys), err)
+			}
+		}}
+	}},
+	{"an approval", func(t *testing.T, g bearerRig) keyWrite {
+		t.Helper()
+		req, err := g.st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: haInstance}, "ABCDEF")
+		if err != nil {
+			t.Fatal(err)
 		}
+		return keyWrite{"POST", "/api/v1/integrations/" + req.UUID + "/approve", `{}`, 200, func() {
+			if _, _, err := g.st.CollectIntegrationKey(t.Context(), req.UUID, "ABCDEF"); err != store.ErrRequestPending {
+				t.Errorf("the key collected after it: %v", err)
+			}
+		}}
 	}},
 }
 
-// A request for either, let in before its token ended, writes nothing and
+// bertsKey is an API key of bert's, its secret and its path.
+func bertsKey(t *testing.T, g bearerRig) (store.Token, string, string) {
+	t.Helper()
+	key, secret, err := g.st.AddToken(t.Context(), g.bert.ID, store.TokenAPI, "bert's", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key, secret, "/api/v1/users/bert/tokens/" + strconv.FormatInt(key.ID, 10)
+}
+
+// A request for any of them, let in before its token ended, writes nothing and
 // is refused as the same request would be now; with a token that lives on
 // it writes.
 func TestNoKeyWriteForAnEndedBearer(t *testing.T) {
@@ -64,10 +108,7 @@ func TestNoKeyWriteForAnEndedBearer(t *testing.T) {
 						}
 					}
 				})
-				key, secret, err := g.st.AddToken(t.Context(), g.bert.ID, store.TokenAPI, "bert's", time.Time{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				write := q.prepare(t, g)
 				b := w.make(t, g)
 				if b.end != nil {
 					end = func() {
@@ -76,9 +117,9 @@ func TestNoKeyWriteForAnEndedBearer(t *testing.T) {
 						}
 					}
 				}
-				status, body := callAPI(t, g.ts, q.method, "/api/v1/users/bert/tokens/"+strconv.FormatInt(key.ID, 10)+q.after, b.secret, q.body)
+				status, body := callAPI(t, g.ts, write.method, write.path, b.secret, write.body)
 				if b.end == nil {
-					if status != q.done {
+					if status != write.done {
 						t.Errorf("with a token that lives: %d %s", status, body)
 					}
 					return
@@ -86,7 +127,7 @@ func TestNoKeyWriteForAnEndedBearer(t *testing.T) {
 				if status != 401 || !strings.Contains(body, errBadToken.Error()) {
 					t.Errorf("the request: %d %s", status, body)
 				}
-				q.untouched(t, g, key, secret)
+				write.untouched()
 			})
 		}
 	}

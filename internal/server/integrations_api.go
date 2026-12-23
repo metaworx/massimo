@@ -277,6 +277,9 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	// key_from_request: the store reads the request's address in the
 	// approval's transaction (AP KeyLife v1.3, D25-A, D44-A).
 	p := principalOf(r)
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	i, revoked, err := st.ApproveIntegrationAs(r.Context(), p.token, r.PathValue("uuid"), caps, req.Attach, p.userID(), req.KeyFromRequest)
 	// The keys an attach revoked, each a row of the audit (AP
 	// IntegrationLeftovers, D29-A), also where the read after the commit

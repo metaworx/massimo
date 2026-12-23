@@ -140,6 +140,10 @@ func bearerEnds() []struct {
 	}{
 		{"a session revoked", "anna", revoked(store.TokenSession)},
 		{"an API key revoked", "anna", revoked(store.TokenAPI)},
+		{"an API key given a new secret", "anna", func(t *testing.T, g bearerRig) bearer {
+			key, secret := g.token(t, store.TokenAPI)
+			return bearer{secret, func() error { _, _, err := g.st.RekeyToken(t.Context(), key.ID, true); return err }}
+		}},
 		{"the sessions ended by a password set", "anna", func(t *testing.T, g bearerRig) bearer {
 			_, secret := g.token(t, store.TokenSession)
 			return bearer{secret, func() error { return g.st.RevokeSessions(t.Context(), g.anna.ID) }}
