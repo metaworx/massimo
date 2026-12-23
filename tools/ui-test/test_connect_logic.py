@@ -343,6 +343,54 @@ def test_connect_logic_trust_rows(new_context, case, watch, guard):
 
 # ---- addresses ----------------------------------------------------------
 
+def test_connect_logic_plain(new_context, case, watch, guard):
+    """Plain HTTP for a new server (AP AppPages v2.2, Block 31, D57-A):
+    savedURL, the address a probe's answer gives a new server; offer, the
+    found list's entry of a server; shownPlain, which row has the badge
+    "http"."""
+    page = ready_page(new_context, guard, watch)
+    plain, same, other = "http://example.invalid/", "https://example.invalid:8443/", "https://other.example.invalid/"
+    moved = lambda to, **kw: {"url": plain, "moved_to": to, **kw}  # noqa: E731
+    entry = lambda url, node="n1", name="A": {"name": name, "url": url, "node": node}  # noqa: E731
+    tls, clear = "https://192.168.1.60:8099/", "http://192.168.1.60:8099/"
+    probe = lambda state, url=None, **kw: {"state": state, **({"url": url} if url else {}), **kw}  # noqa: E731
+    both = saved(lan=LAN, remote="http://example.invalid/", fp="")
+    run_tables(page, {
+        "savedURL": ("savedURL(...a)", [
+            row("no redirect: the address asked", [{"url": plain}], plain),
+            row("a plain redirect to https on the same host, not typed", [moved(same)], same),
+            row("the same, http:// typed: the address typed", [moved(same), True], plain),
+            row("to another host, not typed: the address asked", [moved(other)], plain),
+            row("for good on the same host, typed: the target", [moved(same, moved_for_good=True), True], same),
+            row("to plain on the same host, not for good", [moved("http://example.invalid:81/")], plain),
+            row("https redirecting on the same host, not for good", [{"url": same, "moved_to": "https://example.invalid/"}], same),
+        ]),
+        "offer": ("offer(...a).map((f) => f.url)", [
+            row("a new one", [[], entry(clear)], [clear]),
+            row("TLS replaces plain of the node", [[entry(clear)], entry(tls)], [tls]),
+            row("plain does not replace TLS of the node", [[entry(tls)], entry(clear)], [tls]),
+            row("plain at another address does not either", [[entry(tls)], entry("http://192.168.1.61:8099/")], [tls]),
+            row("plain of another node is added", [[entry(tls)], entry("http://192.168.1.61:8099/", "n2")], [tls, "http://192.168.1.61:8099/"]),
+            row("plain without a node is added", [[entry(tls)], entry("http://192.168.1.61:8099/", "")], [tls, "http://192.168.1.61:8099/"]),
+            row("plain replaces plain of the node", [[entry("http://192.168.1.61:8099/")], entry(clear)], [clear]),
+        ]),
+        "shownPlain": ("shownPlain(...a)", [
+            row("found plain", [saved(), probe("lan", LAN)], True),
+            row("found https", [saved(), probe("lan", LAN_TLS)], False),
+            row("another server answers, plain", [saved(), probe("other", LAN)], True),
+            row("no answer, every saved address plain", [both, probe("offline")], True),
+            row("no answer, one saved address https", [saved(lan=LAN, remote=REMOTE, fp=""), probe("offline")], False),
+            row("no answer, nothing saved", [saved(lan="", remote="", fp=""), probe("offline")], False),
+            row("a pinned CA", [saved(ca_fingerprint=CA_KEY), probe("lan", LAN)], False),
+            row("a learned CA, no answer", [saved(ca_learned=True, lan=LAN, remote=""), probe("offline")], False),
+            row("the first probe running", [saved(), probe("probing")], False),
+            row("a probe running keeps a plain one", [saved(), probe("probing", last=probe("lan", LAN))], True),
+            row("a probe running keeps an https one", [both, probe("probing", last=probe("lan", LAN_TLS))], False),
+            row("a probe running keeps no answer", [both, probe("probing", last=probe("offline"))], True),
+        ]),
+    })
+
+
 def test_connect_logic_addresses(new_context, case, watch, guard):
     """The address helpers: parseURL, addressURLs, hostOf, isPrivateHost,
     serviceURL, keyForm and takes."""

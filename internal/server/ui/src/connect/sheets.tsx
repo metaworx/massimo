@@ -136,9 +136,9 @@ export interface LinkView {
   addresses: string[];
 }
 
-/** What the move sheet draws: its title, its text and its two buttons' words. */
+/** What the move sheet draws: its title, none for a question that is its text alone, its text and its two buttons' words. */
 export interface MoveView {
-  title: string;
+  title?: string;
   text: string;
   yes: string;
   no: string;
@@ -312,8 +312,8 @@ function MoveSheet() {
   const asked = move.shown.value;
   const no = useRef<HTMLButtonElement>(null);
   return (
-    <Box sheet={move} id="move-dialog" label="move-title" focus={no}>
-      <h3 id="move-title">{v.title}</h3>
+    <Box sheet={move} id="move-dialog" label={v.title === undefined ? "move-text" : "move-title"} focus={no}>
+      <h3 id="move-title" class={v.title === undefined ? "hidden" : undefined}>{v.title}</h3>
       <p id="move-text">{v.text}</p>
       <div class="actions">
         <button type="button" id="move-no" ref={no} onClick={() => move.close("no")}>{asked ? v.no : t("connect.moveNo")}</button>

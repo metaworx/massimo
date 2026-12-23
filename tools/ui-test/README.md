@@ -1342,7 +1342,10 @@ hence `failed_checks_forgotten`.
   a server with a kept login has the sign-in icon, labelled,
   which opens it with `{signIn: true}`,
   and a key refused at a tap is said and gone;
-  an address typed is probed by HTTPS first and added,
+  an address typed is probed by HTTPS first and added;
+  over plain HTTP only where `http://` was typed, after a question,
+  and never from the found list, whose plain rows have the badge "http",
+  as a server reached over plain HTTP has in the list,
   a private one as the LAN address;
   what is not an address says so and plain HTTP outside the home network is warned of;
   a self-signed certificate opens the fingerprint sheet,

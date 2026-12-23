@@ -288,11 +288,13 @@ def test_connect_home_address_the_app_learned(new_context, case, watch, guard):
 
 
 def test_connect_add_by_address(new_context, case, watch, guard):
-    """An address typed is probed at the URLs it may mean, HTTPS first,
-    and added at the first that answers, as a LAN server for a private
-    address, which the toast says; what is not an address says so under
-    the field, and a plain-HTTP URL outside the home network is warned
-    of."""
+    """An address typed is probed at the URLs it may mean, HTTPS first;
+    what is not an address says so under the field, and a plain-HTTP URL
+    outside the home network is warned of. A plain answer to an address
+    typed without http:// adds nothing and is said so; typed with it, the
+    server is added after a question, its focus on Cancel, which adds
+    nothing and leaves what was typed (AP AppPages v2.2, Block 31,
+    D57-A). The server added is a LAN server for a private address."""
     lan = "http://192.168.1.20:8099/"
     page = open_connect(new_context, guard, watch, {"servers": [], "answers": {lan: {"node": NODE2}}})
     assert page_link(page, "add").get_attribute("aria-current") == "page", "an empty list opens at the Add page"
@@ -308,9 +310,32 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     address.fill("192.168.1.20:8099")
     assert not page.locator("#add-warn").is_visible(), "a private address is not"
     page.locator("#add-form button[type=submit]").click()
+    wait_toast(page, page_text(page, "connect.plainFound", address="192.168.1.20:8099"), bad=True)
+    assert ["probe", ["https://192.168.1.20:8099/", lan], ""] in bridge_calls(page, "probe"), "HTTPS is tried first"
+    assert bridge_calls(page, "save") == [] and page.locator("#move-dialog").is_hidden(), "nothing added and nothing asked"
+    assert address.input_value() == "192.168.1.20:8099", "what was typed stays"
+    close_toasts(page)
+
+    address.fill(lan)
+    page.locator("#add-form button[type=submit]").click()
+    ask = page.locator("#move-dialog")
+    ask.wait_for(state="visible")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.plainAdd", address="192.168.1.20:8099")
+    assert page.locator("#move-title").is_hidden() and ask.get_attribute("aria-labelledby") == "move-text", "the question is its text alone"
+    assert page.locator("#move-no").inner_text() == page_text(page, "action.cancel")
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.plainAddYes")
+    assert page.evaluate("document.activeElement.id") == "move-no", "the focus is on the button that does not add"
+    assert bridge_calls(page, "save") == [], "nothing saved before the answer"
+    assert_axe(page, "the question of plain HTTP")
+    page.locator("#move-no").click()
+    ask.wait_for(state="hidden")
+    assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 3), "the Add ends"
+    assert bridge_calls(page, "save") == [] and address.input_value() == lan, "Cancel adds nothing and leaves what was typed"
+    page.locator("#add-form button[type=submit]").click()
+    ask.wait_for(state="visible")
+    page.locator("#move-yes").click()
     wait_toast(page, "192.168.1.20:8099")
     assert page.locator("#add-msg").is_hidden(), "the line under the field is taken back"
-    assert ["probe", ["https://192.168.1.20:8099/", lan], ""] in bridge_calls(page, "probe"), "HTTPS is tried first"
     saved = bridge_calls(page, "save")[-1][1]
     assert saved["lan"] == lan and saved["remote"] == "" and saved["node"] == NODE2, f"added as a LAN server: {saved}"
     assert saved["start"] is True, "the first server added opens at start (AP MobileApp, D43-A)"
@@ -615,6 +640,11 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
         assert_axe(page, "the question of a redirect")
         assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
         page.locator("#fp-trust").click()
+    if old.startswith("http:"):
+        # the address saved is the plain one typed: asked about too (AP AppPages v2.2, Block 31, D57-A)
+        page.locator("#move-dialog").wait_for(state="visible")
+        assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
+        page.locator("#move-yes").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
     saved = bridge_calls(page, "save")[0][1]
     assert saved["remote"] == (old if asks else new), f"saved: {saved}"
@@ -724,12 +754,12 @@ def test_connect_discovery(new_context, case, watch, guard):
     than the one that did not answer takes that address, at Use it of
     the move sheet."""
     moved = "http://192.168.1.11:8099/"
-    found = "http://192.168.1.30:8099/"
+    found = "https://192.168.1.30:8099/"
     config = {
         "servers": [server("s1", "Home", NODE1, lan=HOME_LAN)],
         "answers": {moved: {"node": NODE1}, found: {"node": NODE3}},
         "found": [{"name": "Home", "host": "192.168.1.11", "port": 8099, "node": NODE1, "version": "v0.0.0-test", "tls": False, "fp": ""},
-                  {"name": "massimo-box", "host": "192.168.1.30", "port": 8099, "node": NODE3, "version": "v0.0.0-test", "tls": False, "fp": ""}],
+                  {"name": "massimo-box", "host": "192.168.1.30", "port": 8099, "node": NODE3, "version": "v0.0.0-test", "tls": True, "fp": ""}],
     }
     page = open_connect(new_context, guard, watch, config)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'discover')", 3), "the page searches at its start, for the list too"
@@ -968,21 +998,23 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     assert bridge_calls(page, "trust") == [], "no certificate is pinned anew"
 
 
-def service(name, host, node):
-    """A service discovery finds, as the adapter sends it."""
-    return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": False, "fp": ""}
+def service(name, host, node, tls=True):
+    """A service discovery finds, as the adapter sends it, with TLS unless
+    told otherwise: Add takes no plain answer from the found list (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": tls, "fp": ""}
 
 
-def hear(page, name, host, node):
+def hear(page, name, host, node, tls=True):
     """A found event, as discovery sends one."""
     page.evaluate("(svc) => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'found', service: svc } }))",
-                  service(name, host, node))
+                  service(name, host, node, tls))
 
 
 def test_connect_found_list_holds_what_is_heard(new_context, case, watch, guard):
     """A row's Add adds the entry the list holds at the tap: a name heard
     again is the one Add sends (AP AppPages v2.2, Block 32, D43-A)."""
-    attic = "http://192.168.1.30:8099/"
+    attic = "https://192.168.1.30:8099/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, attic: {"node": NODE3}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -1005,7 +1037,7 @@ def test_connect_found_list_one_row_an_address(new_context, case, watch, guard):
     """Two servers heard at one address leave one row, through several
     drawings, and its Add adds the server it shows (AP AppPages v2.2,
     Block 32, D43-A)."""
-    cellar = "http://192.168.1.60:8099/"
+    cellar = "https://192.168.1.60:8099/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, cellar: {"node": NODE2}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -1046,14 +1078,110 @@ def test_connect_found_list_drops_a_saved_server(new_context, case, watch, guard
     assert page.evaluate("conn.found.length") == 0
 
 
+def test_connect_found_plain_server_is_not_added(new_context, case, watch, guard):
+    """A server announced without TLS has the badge "http" in the found
+    list, and its Add adds nothing over plain HTTP: it says to type the
+    address with http:// (AP AppPages v2.2, Block 31, D57-A)."""
+    shed = "http://192.168.1.60:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}, shed: {"node": NODE3}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=False)
+    found = page.locator(".found-server", has_text="Shed")
+    found.wait_for()
+    badge = found.locator(".flag")
+    said = page_text(page, "connect.info.notPrivate")
+    assert [badge.inner_text().strip(), badge.get_attribute("aria-label"), badge.get_attribute("title")] == ["http", said, said]
+    assert_axe(page, "a found server without TLS")
+    found.locator(".found-add").click()
+    wait_toast(page, page_text(page, "connect.plainFound", address="192.168.1.60:8099"), bad=True)
+    assert bridge_calls(page, "save") == [] and page.locator("#move-dialog").is_hidden(), "nothing added and nothing asked"
+    assert found.count() == 1, "it stays in the list"
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["tls_first", "plain_first"])
+def test_connect_found_list_keeps_the_tls_announcement(new_context, case, watch, guard, first):
+    """An announcement without TLS never replaces one with TLS of the same
+    node, in whichever order they come, and one with TLS replaces one
+    without (AP AppPages v2.2, Block 31, D57-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=first)
+    page.locator(".found-server").wait_for()
+    hear(page, "Shed", "192.168.1.60", NODE3, tls=not first)
+    assert wait_until(page, "conn.found.length === 1 && conn.found[0].url.startsWith('https:')", 3), "the one with TLS"
+    assert page.locator(".found-server").count() == 1
+    assert page.locator(".found-server").get_attribute("data-url") == "https://192.168.1.60:8099/"
+    assert page.locator(".found-server .flag").count() == 0, "no badge http"
+
+
+@pytest.mark.parametrize("same_host", [True, False], ids=["same_host", "other_host"])
+def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch, guard, same_host):
+    """An address typed without a scheme whose plain answer redirects to
+    https:// goes on at the target on the same host, with the target's
+    questions, and the https:// address is saved; a redirect to another
+    host is not followed (AP AppPages v2.2, Block 31, D57-A)."""
+    old = "http://old.example.net/"
+    new = "https://old.example.net:8443/" if same_host else "https://new.example.net/"
+    config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new}, new: {"node": NODE1, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, "old.example.net")
+    if not same_host:
+        wait_toast(page, page_text(page, "connect.plainFound", address="old.example.net"), bad=True)
+        assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
+        assert page.locator("#fp-dialog").is_hidden() and page.locator("#move-dialog").is_hidden(), "and nothing asked"
+        return
+    dlg = page.locator("#fp-dialog")
+    dlg.wait_for(state="visible")
+    host = "old.example.net:8443"
+    assert page.locator("#fp-text").inner_text() == \
+        page_text(page, "connect.fpMoved", **{"from": old, "address": new}) + " " + page_text(page, "connect.movedText", address=host)
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == new and saved["lan"] == "", f"the https:// address: {saved}"
+    assert page.locator("#move-dialog").is_hidden(), "no question of plain HTTP"
+    assert bridge_calls(page, "trust") == [], "nothing trusted beside the address saved"
+
+
+def test_connect_row_badge_http(new_context, case, watch, guard):
+    """The badge "http" stands where the address found is plain, and where
+    no address answers and every saved one is plain; not where one saved is
+    https://, and a probe still running keeps what the last one found (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    quiet = "http://192.168.1.90:8099/"
+    servers = [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Quiet", NODE2, lan=quiet),
+               server("s3", "Office", NODE3, lan=quiet.replace("90", "91"), remote=OFFICE_REMOTE)]
+    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Quiet", st["offline"])
+    wait_state(page, "Office", st["offline"])
+    assert_plain_badge(page, "Home", True, "the address found is plain")
+    assert_plain_badge(page, "Quiet", True, "no answer, every saved address plain")
+    assert_plain_badge(page, "Office", False, "a saved address is https")
+    assert_axe(page, "rows with the badge http")
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = true; window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }")
+    assert wait_until(page, "Object.values(conn.probes).every((p) => p.state === 'probing')", 3), "the probes run"
+    assert_plain_badge(page, "Home", True, "while its probe runs")
+    assert_plain_badge(page, "Quiet", True, "while its probe runs")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+
+
 def test_connect_names(new_context, case, watch, guard):
     """A server added by its address is named by it, and its row shows
     the address once; the name discovery hears for its node replaces
     that name, heard before the server is added or after, while a name
     the user gave stays; a server found without a name shows its address
     once."""
-    cellar = "http://192.168.1.20:8099/"
-    attic = "http://192.168.1.30:8099/"
+    cellar = "https://192.168.1.20:8099/"
+    attic = "https://192.168.1.30:8099/"
     config = {"servers": [], "answers": {cellar: {"node": NODE2}, attic: {"node": NODE3}},
               "found": [service("Attic", "192.168.1.30", NODE3), service("", "192.168.1.50", NODE1)]}
     page = open_connect(new_context, guard, watch, config)
@@ -3877,7 +4005,18 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
 
 
-NOT_PRIVATE = {"en": "not private", "de": "nicht privat"}
+def assert_plain_badge(page, name, marked, what=""):
+    """The row of the server name has the badge "http", or has none: its
+    tooltip, and its name for a screen reader, say that the connection is
+    not private (AP AppPages v2.2, Block 31, D57-A)."""
+    badge = row(page, name).locator(".server-open .flag", has_text=re.compile("^http$"))
+    if not marked:
+        assert badge.count() == 0, f"{name}: no badge http {what}"
+        return
+    badge.wait_for()
+    said = page_text(page, "connect.info.notPrivate")
+    assert [badge.get_attribute("title"), badge.get_attribute("aria-label")] == [said, said], f"{name}: {what}"
+    assert "warn" in badge.get_attribute("class").split(), f"{name}: amber {what}"
 
 
 @pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
@@ -3888,8 +4027,8 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     answer beside it no matter; no plain announcement moves its LAN address,
     which is not even probed; and Add refuses the step down to http://
     for its node, typed or found. A server without a CA works over plain
-    HTTP as before, marked not private on its row and on Server info, in
-    the home network too."""
+    HTTP as before, marked with the badge "http" on its row and not private
+    on Server info, in the home network too."""
     found_at = "http://192.168.1.11:8099/"
     home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE)
     office = server("s3", "Office", NODE3, lan="http://192.168.5.2:8099/", remote=OFFICE_REMOTE)
@@ -3907,9 +4046,9 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
     wait_state(page, "Home", st["offline"])
     wait_state(page, "Cabin", st["lan"])
     wait_state(page, "Office", st["cert"])
-    assert NOT_PRIVATE[case.lang] in row(page, "Cabin").locator(".flag").all_inner_texts(), "no CA and plain: marked, at home too"
-    for name in ("Home", "Office"):
-        assert NOT_PRIVATE[case.lang] not in row(page, name).locator(".flag").all_inner_texts()
+    assert_plain_badge(page, "Cabin", True, "no CA and plain: marked, at home too")
+    for name in ("Home", "Office", "Shed"):
+        assert_plain_badge(page, name, False, "a server with a CA")
 
     row(page, "Home").locator(".server-open").click()
     wait_toast(page, "Home", bad=True)
@@ -7254,8 +7393,8 @@ def test_connect_row_icon_is_decorative(new_context, case, watch, guard):
     title, so that axe has no image without a name to find and a screen
     reader reads the row's button from the server's name on, not "Server"
     before it; the icon is drawn all the same, in the row's first place."""
-    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob")]
-    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}})
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_TLS, session="bob")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_TLS: {"node": NODE1}}})
     wait_state(page, "Alpha", STATE[case.lang]["lan"])
     alpha = row(page, "Alpha")
     icon = alpha.locator("button.server-open > .list-row-icon")
