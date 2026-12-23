@@ -159,10 +159,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a probe that finds the server takes it back.
   An address typed that is not one is said under the field, a hint
   with neither × nor end that the next try takes back,
-  and a server's open settings and App settings keep their own line, an
-  error with a × that stays until it is closed, until a save of App settings
-  that works takes it back, or until the settings are left (the web UI's
-  result line, `MassimoParts.result`, docs/ui.md, "Signs, texts and buttons");
+  and a server's open settings and App settings keep their own line
+  (the web UI's result line, `MassimoParts.result`,
+  docs/ui.md, "Signs, texts and buttons"),
+  an error with a × that stays until it is closed
+  or the settings are left;
+  in App settings a save that works takes it back too,
+  in a server's settings the same action once it works,
+  a failed Store login's line a Sign out as well,
+  and Connection's Cancel clears a failed Save's line;
 - **a server's settings**, which take the focus themselves,
   not the name's field, for the keyboard's sake:
   a head with the server's name and a labelled ✕,
@@ -183,6 +188,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     compared field by field at each input,
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
+    a Save closes these settings when it is done, and not those of another
+    server opened meanwhile, and one that fails says so on Connection's line
+    while the panel it was started from stays open and can be seen
+    (Connection the tab shown, the list the page shown),
+    else in a toast naming the server;
     the tabs and the form are drawn by the shared parts
     (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
     Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
@@ -217,7 +227,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Forget login…** where one is
-    kept (`login`),
+    kept (`login`), a Sign out or Forget login that fails saying so on this
+    section's line while the panel it was started from stays open and can be
+    seen (Login the tab shown, the list the page shown),
+    else (from the row's ⋯ too) in a toast naming the server,
+    that line going once the same action for that server works (a ⋯ run
+    among them, a Sign out's too where Sign out of all works and a Forget
+    login's where Forget all does), unless it says something else by then
+    (a Sign out that works takes that server's failed Store login's line too,
+    below),
     or **Store login** where the app holds a session there and keeps no login (`keep`,
     version 7):
     the key made with that session at the address the probe found and the
@@ -239,6 +257,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
+    a Store login that fails says so on that line while these settings stay
+    open and it can be seen, else in a toast naming the server,
+    as a failed Sign out does, that line going once Store login works,
+    or once a Sign out of that server does, or Sign out of all,
+    which takes any server's: the line speaks of a session the app no longer
+    holds (AP AppPages v2.2, D51-A);
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,
@@ -1110,6 +1134,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp` and its `id`,
   and takes the one that answers with the server's `node`, the LAN one first,
@@ -1192,6 +1222,12 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, from the panel's **Sign out** or the row's ⋯, and a
+  **Sign out** drawn while it runs is drawn busy, the ⋯'s item off.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The server and its certificate.**
   The probe's result at the address in use gives a server's Info section
   the server's version (`version`), beside its `node`, and the certificate;
