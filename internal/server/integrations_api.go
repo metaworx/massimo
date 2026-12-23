@@ -256,7 +256,11 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
-	i, err := st.ApproveIntegration(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID())
+	p := principalOf(r)
+	i, err := st.ApproveIntegrationAs(r.Context(), p.token, r.PathValue("uuid"), caps, req.Attach, p.userID())
+	if errors.Is(err, store.ErrNoToken) {
+		return bearerEnded()
+	}
 	if err != nil {
 		return integrationFail(err)
 	}

@@ -238,6 +238,14 @@ func (s *Store) integrationBy(ctx context.Context, q queryer, col string, v any)
 // maximum (caps, where given, replacing it). Either way the key is
 // collected with the request's code within RequestLife from now.
 func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []string, attach string, by int64) (Integration, error) {
+	return s.ApproveIntegrationAs(ctx, Token{}, uuid, caps, attach, by)
+}
+
+// ApproveIntegrationAs is ApproveIntegration for a request let in with
+// the token bearer (the zero Token for none): the approval is what a key is collected
+// by, so the bearer is checked in the transaction that writes it, and one
+// that ended meanwhile approves nothing, ErrNoToken.
+func (s *Store) ApproveIntegrationAs(ctx context.Context, bearer Token, uuid string, caps []string, attach string, by int64) (Integration, error) {
 	if err := s.writable(); err != nil {
 		return Integration{}, err
 	}
@@ -246,6 +254,9 @@ func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []stri
 		return Integration{}, fmt.Errorf("store: approve integration: %w", err)
 	}
 	defer tx.Rollback()
+	if err := s.bearerLives(ctx, tx, bearer); err != nil {
+		return Integration{}, err
+	}
 	req, ok, err := s.integrationBy(ctx, tx, "uuid", uuid)
 	if err != nil {
 		return Integration{}, err

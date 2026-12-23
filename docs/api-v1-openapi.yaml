@@ -801,7 +801,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: The last enabled owner without an end date
+          description: The last enabled owner without an end date; or the user changed more than once meanwhile, its fields not written
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

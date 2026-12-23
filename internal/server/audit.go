@@ -307,16 +307,23 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized {
-		b, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
-		r.Body.Close()
-		if err != nil {
-			s.log.Warn("api: body not read", "error", err)
-		}
-		a.body, a.bodyLen = b, len(b)
-		r.Body = io.NopCloser(bytes.NewReader(b))
+		a.body = s.readAhead(r)
+		a.bodyLen = len(a.body)
 	}
 	a.cubeID, a.sn = s.cubeIDOf(r.Context(), r.PathValue("sn")), r.PathValue("sn")
 	return a, r.WithContext(context.WithValue(r.Context(), auditKey, a))
+}
+
+// readAhead reads the request's body and hands it on, so that nothing
+// after it waits for the client.
+func (s *Server) readAhead(r *http.Request) []byte {
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+	r.Body.Close()
+	if err != nil {
+		s.log.Warn("api: body not read", "error", err)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	return b
 }
 
 // cubeIDOf is the store's id of the Cube a path names, 0 for none.
