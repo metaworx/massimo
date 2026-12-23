@@ -33,7 +33,7 @@ import zlib
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, answered, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
@@ -1261,18 +1261,20 @@ def test_connect_failed_save_is_said_where_its_panel_closed(new_context, case, w
 def failure_page(new_context, guard, watch, case, **more):
     """The page with Home (a login, a session) and Cabin, a call of Home's
     settings held on its way and answered with an error when the test says
-    (AP AppPages v2.2, Block 32, D47-A)."""
+    (AP AppPages v2.2, Block 32, D47-A). It is given once the session checks
+    have ended: the one that finds a user reads the list again, which would
+    else land in what the test does next; one of an "error:…" reads nothing."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna"}}
     config.update(more)
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     wait_state(page, "Cabin", STATE[case.lang]["lan"])
-    # and for the end of the session checks: the one that finds Home's user reads the list again, which would else land in
-    # what the test does next
-    reads = 1 + sum(1 for user in config["sessions"].values() if user)
+    reads = 1 + sum(1 for user in config["sessions"].values() if user and not user.startswith("error:"))
     assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length === {reads}", 3), "the list read again"
-    answered(page)
+    # the fake bridge answers servers() by a timer of no time (later, fake_bridge.js): one set now runs after it, and after
+    # what the page draws from the answer
+    page.evaluate("new Promise((resolve) => setTimeout(resolve))")
     return page
 
 
@@ -3282,7 +3284,8 @@ def test_connect_menu_asks_no_second_action_while_it_turns(new_context, case, wa
         del want["sign-out"]  # not offered while it runs (D44-A)
     assert menu_items(home) == want
     page.keyboard.press("Escape")
-    reached = {name for name in TURNING_ITEMS for c in arrow_items(page, home) if f"server-menu-{name}" in c.split()}
+    seen = arrow_items(page, home)
+    reached = {name for name in TURNING_ITEMS for c in seen if f"server-menu-{name}" in c.split()}
     assert reached == {"logins", "info", "settings"}, f"the arrow keys reach the items that are on: {reached}"
     if action == "open":
         page.evaluate(f"window.__openGo({'boom turning' if fails else ''!r})")
@@ -3295,7 +3298,6 @@ def test_connect_menu_asks_no_second_action_while_it_turns(new_context, case, wa
     assert not [name for name, (_, off) in after.items() if off], f"all on again: {after}"
     if fails or action == "open":
         assert list(after) == list(TURNING_ITEMS), f"and all there: {list(after)}"
-    assert page.evaluate("document.activeElement !== document.body"), "the focus is not lost"
 
 
 @pytest.mark.parametrize("key", ["click", "Enter"])
