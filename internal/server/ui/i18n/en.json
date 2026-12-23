@@ -3271,7 +3271,7 @@
   "connect.coreOpen": "Open this phone's server",
   "connect.coreName": "This phone",
   "connect.coreAbsent": "The server is an add-on app, Massimo Server. Install it to run the server on this phone.",
-  "connect.coreUntrusted": "An app on this phone uses the name of Massimo Server but is not signed as Massimo. Remove it.",
+  "connect.coreUntrusted": "Massimo Server on this phone is not signed as this app is, so the app does not use it. To use it, remove it and install both from the same source.",
   "connect.coreUpdateAddon": "Massimo Server on this phone is older than this app needs. Update it.",
   "connect.coreUpdateApp": "Massimo Server on this phone is newer than this app. Update the app.",
   "connect.coreUnreachable": "Massimo Server does not answer.",

@@ -3390,7 +3390,7 @@
   "connect.coreOpen": "Otwórz serwer tego telefonu",
   "connect.coreName": "Ten telefon",
   "connect.coreAbsent": "Serwer to aplikacja dodatkowa, Massimo Server. Zainstaluj ją, aby uruchomić serwer na tym telefonie.",
-  "connect.coreUntrusted": "Aplikacja na tym telefonie używa nazwy Massimo Server, ale nie jest podpisana jako Massimo. Usuń ją.",
+  "connect.coreUntrusted": "Massimo Server na tym telefonie nie jest podpisany tak jak ta aplikacja, więc aplikacja go nie używa. Aby go używać, usuń go i zainstaluj obie aplikacje z tego samego źródła.",
   "connect.coreUpdateAddon": "Massimo Server na tym telefonie jest starszy, niż wymaga ta aplikacja. Zaktualizuj go.",
   "connect.coreUpdateApp": "Massimo Server na tym telefonie jest nowszy niż ta aplikacja. Zaktualizuj aplikację.",
   "connect.coreUnreachable": "Massimo Server nie odpowiada.",

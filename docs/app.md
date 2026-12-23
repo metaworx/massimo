@@ -441,8 +441,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     the state line says which way it is not, naming Massimo Server,
     and no mode, switch, hint or way to the server shows:
     `absent`, that the server is an add-on app to install;
-    `untrusted`, that an app uses its name but is not signed as Massimo,
-    and is to be removed;
+    `untrusted`, that it is not signed as this app is, so the app does not use it,
+    and that to use it one removes it and installs both from the same source;
     `update_addon`, that Massimo Server is older than the app needs;
     `update_app`, that it is newer than the app, which is to be updated;
     `unreachable`, that it does not answer.
