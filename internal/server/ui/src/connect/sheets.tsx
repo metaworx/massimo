@@ -10,7 +10,9 @@
  * with askTrust, askLink or askMove, which are promises over these (trust.ts, link.ts, move.ts): the sheet's signals are
  * set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now), and the
  * promise resolves, true at the sheet's button that goes on, false at any other close: Cancel, Escape, or Back (closeSheet).
- * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). What the sheet drew
+ * The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). A sheet whose part
+ * throws while it draws, or whose dialog does not open, rejects its ask and shows nothing (Sheet.fail, Guard; AP AppPages
+ * v2.2, Block 34), and draws anew at its next ask. What the sheet drew
  * last stays in it once it is closed. The fingerprints are the shared part's (shared/fingerprint.tsx), as Info's are.
  * One sheet is asked at a time and the others wait in the queue (queue.ts, AP AppPages v2.2, Block 33): each dialog's content
  * lies on a .sheet-card with a .sheet-waiting slot, where the open one shows a frame for each that waits and a line that says
@@ -20,7 +22,7 @@
  */
 
 import { type Signal, signal } from "@preact/signals";
-import type { ComponentChildren, RefObject } from "preact";
+import { Component, type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Fingerprint } from "../shared/fingerprint";
 import { tParts } from "../shared/lang";
@@ -41,6 +43,15 @@ class Sheet<T, A = boolean> {
   private none: A;
   private answer: A;
   private resolve: ((answer: A) => void) | null = null;
+  private reject: ((e: unknown) => void) | null = null;
+  /** True from a failure to the next ask: the sheet is not drawn meanwhile (Guard). */
+  broken = false;
+  /** Counts the failures: what is drawn after one is made anew. */
+  failures = 0;
+  /** Draws the sheet's Guard again. */
+  redraw: () => void = () => {};
+  /** The dialogs of failed asks, whose close event, still on its way, answers nothing. */
+  private dead = new WeakSet<EventTarget>();
 
   /** none is the answer of a close that no button made: Cancel's, Escape's, Back's. */
   constructor(none: A) {
@@ -50,11 +61,16 @@ class Sheet<T, A = boolean> {
 
   /** ask shows what, and resolves what the button pressed answers, none at any other close. */
   ask(what: T): Promise<A> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       this.answer = this.none;
       this.resolve = resolve;
+      this.reject = reject;
       this.data.value = what;
       this.shown.value = true;
+      if (this.broken) {
+        this.broken = false;
+        this.redraw();
+      }
     });
   }
 
@@ -64,12 +80,35 @@ class Sheet<T, A = boolean> {
     this.box?.close();
   }
 
-  /** closed is the dialog's close event: the ask is answered and the app told what is open. */
-  closed() {
+  /** closed is the close event of the dialog from: the ask is answered and the app told what is open. */
+  closed(from: EventTarget | null) {
+    if (from && this.dead.has(from)) return;
     this.shown.value = false;
     const resolve = this.resolve;
-    this.resolve = null;
+    this.resolve = this.reject = null;
     resolve?.(this.answer);
+    syncBack();
+  }
+
+  /**
+   * fail ends the ask under way with e, never with an answer: a dialog left half open is closed, the sheet shows nothing and
+   * is not drawn until it is asked again, and the app is told what is open.
+   */
+  fail(e: unknown) {
+    const reject = this.reject;
+    this.resolve = this.reject = null;
+    const el = this.box;
+    this.box = null;
+    if (el) {
+      this.dead.add(el);
+      if (el.open) el.close();
+    }
+    this.broken = true;
+    this.failures++;
+    this.shown.value = false;
+    this.data.value = null;
+    this.redraw();
+    reject?.(e);
     syncBack();
   }
 
@@ -144,6 +183,27 @@ export function closeSheet(): boolean {
 }
 
 /**
+ * Guard is a sheet's error boundary: what throws in its drawing or in its effects fails the sheet (Sheet.fail), and the
+ * sheet is left out until its next ask, which draws it anew.
+ */
+class Guard<T, A> extends Component<{ sheet: Sheet<T, A>; children: ComponentChildren }> {
+  componentDidMount() {
+    this.props.sheet.redraw = () => this.forceUpdate();
+  }
+
+  componentDidCatch(e: unknown) {
+    // drawn again from here, which tells Preact that the error is taken care of
+    this.props.sheet.redraw = () => this.forceUpdate();
+    this.props.sheet.fail(e);
+  }
+
+  render() {
+    const sheet = this.props.sheet;
+    return sheet.broken ? null : <Fragment key={sheet.failures}>{this.props.children}</Fragment>;
+  }
+}
+
+/**
  * Box is a sheet's modal dialog: opened in the drawing that shows it, focus on focus's element, the app told what is
  * open, as shown goes true. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
  */
@@ -166,13 +226,18 @@ function Box<T, A>({ sheet, id, label, described, cls, focus, children }: {
     const el = sheet.box;
     if (!el) return;
     if (shown && !el.open) {
-      el.showModal();
-      focus.current?.focus();
+      try {
+        el.showModal();
+        focus.current?.focus();
+      } catch (e) {
+        sheet.fail(e);
+        return;
+      }
       syncBack(); // Back closes the sheet as its Cancel does (closeSheet)
     }
   }, [shown, data]);
   return (
-    <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={() => sheet.closed()}>
+    <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={(ev) => sheet.closed(ev.currentTarget)}>
       <div class="sheet-card">
         {children}
         <div id={id.replace("-dialog", "-wait")} class="sheet-waiting">
@@ -257,8 +322,14 @@ function MoveSheet() {
 /** mountSheets draws the three sheets into the page's #sheets once, at its start, the language being set. */
 export const mountSheets = mounter("sheets", () => (
   <>
-    <TrustSheet />
-    <MoveSheet />
-    <LinkSheet />
+    <Guard sheet={trust}>
+      <TrustSheet />
+    </Guard>
+    <Guard sheet={move}>
+      <MoveSheet />
+    </Guard>
+    <Guard sheet={link}>
+      <LinkSheet />
+    </Guard>
   </>
 ));

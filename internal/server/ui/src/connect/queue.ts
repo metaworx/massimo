@@ -8,7 +8,8 @@
  * The three sheets (fp-dialog, move-dialog, link-dialog) are asked one at a time: a sheet asked while one is asked or open
  * waits in this queue, in the order asked, and opens when the open one has closed, whichever way, its ask settling as it
  * always did. Every ask's promise settles. The open sheet shows what waits (paintSheets). The move sheet never queues:
- * askMove does not ask while a sheet is asked, open or waiting.
+ * askMove does not ask while a sheet is asked, open or waiting. A sheet that cannot be drawn or opened rejects its ask
+ * (sheets.tsx, Sheet.fail; Block 34), so that it too settles and the next one opens.
  */
 
 import { syncBack } from "./back";
@@ -31,7 +32,9 @@ export const sheets = {
 
 // inSheets asks the sheet id, show being the function that draws it and
 // shows it, returning its promise; it is called at the sheet's turn, at once
-// where no sheet is asked. An error of show reaches the caller of inSheets.
+// where no sheet is asked. An error of show, thrown or its promise rejected,
+// as a sheet that cannot be drawn or opened rejects it, reaches the caller of
+// inSheets.
 export function inSheets<T>(id: SheetId, show: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     sheets.waiting.push({ id, show, resolve: resolve as (v: unknown) => void, reject });

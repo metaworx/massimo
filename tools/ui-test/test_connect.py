@@ -2562,6 +2562,68 @@ def test_connect_a_sheet_that_fails_to_show_reaches_its_caller_and_the_queue_goe
     assert page.locator("#link-name").inner_text() == "After"
 
 
+# BREAK_SHEET makes the fingerprint sheet fail once, the next time it is drawn ("part": a text its part asks for throws)
+# or opened ("showModal"); no input of today gets there (AP AppPages v2.2, Block 34).
+BREAK_SHEET = """(what) => {
+  if (what === 'part') {
+    const real = window.t;
+    window.t = (key, params) => {
+      if (key !== 'connect.fpOld') return real(key, params);
+      window.t = real;
+      throw new Error('broken sheet');
+    };
+  } else {
+    const real = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      if (this.id !== 'fp-dialog') return real.call(this);
+      HTMLDialogElement.prototype.showModal = real;
+      throw new Error('broken sheet');
+    };
+  }
+}"""
+
+
+@pytest.mark.parametrize("what", ["part", "showModal"])
+def test_connect_a_sheet_that_breaks_ends_its_ask_and_the_queue_goes_on(new_context, case, watch, guard, what):
+    """A sheet whose part throws while it draws, or whose dialog does not
+    open, rejects its ask as the plain page's did (AP AppPages v2.2, Block 34):
+    nothing is trusted or saved, the sheet that waited behind it opens, Back
+    closes that one, the Add button is free, and the sheet shows again."""
+    second = {"name": "Shed", "host": "192.168.1.15", "port": 8443, "node": NODE4, "version": "v0.0.0-test", "tls": True, "fp": ""}
+    config = dict(sheet_queue_config(), found=[second], holdProbe=True)
+    config["answers"][SELFSIGNED2] = {"node": NODE4, "fingerprint": FP1, "self_signed": True}
+    page = open_connect(new_context, guard, watch, config)
+    open_add(page)
+    page.locator(".found-server", has_text="Shed").wait_for()
+    add_typed(page, SELFSIGNED)
+    page.locator(".found-server", has_text="Shed").locator(".found-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5), "both probes are held"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name='Cabin'))})")
+    link, fp = page.locator("#link-dialog"), page.locator("#fp-dialog")
+    link.wait_for(state="visible")
+    page.evaluate("window.__fakeBridge.releaseProbes()")
+    assert wait_until(page, "document.querySelectorAll('#link-wait .toast-strip.on').length === 2", 10), "both trust sheets wait"
+    page.evaluate(BREAK_SHEET, what)
+    page.locator("#link-cancel").click()
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP1, "the first sheet failed, the second is shown"
+    assert page.evaluate("sheets.waiting.length") == 0 and page.evaluate("document.querySelectorAll('dialog[open]').length") == 1
+    assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 3), "the failed ask ended"
+    back_open(page)
+    pressed_back(page)
+    fp.wait_for(state="hidden")
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "a failed sheet is no yes"
+    assert wait_until(page, "!sheets.active", 3)
+    # the failed ask reaches the caller of inSheets, which catches none, as before the queue
+    errors = [p for p in watch.problems if "broken sheet" in p]
+    assert len(errors) == 1, f"the ask rejected once: {watch.problems}"
+    watch.problems.remove(errors[0])
+    page.evaluate("window.__fakeBridgeConfig.holdProbe = false")
+    add_typed(page, SELFSIGNED)
+    fp.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == FP2, "the sheet shows again"
+
+
 def test_connect_back_closes_the_open_sheet_and_opens_the_next(new_context, case, watch, guard):
     """Back closes the sheet that is open as its Cancel does, the next that
     waits opening, the app told that something is open until none is, and

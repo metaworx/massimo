@@ -1376,6 +1376,8 @@ hence `failed_checks_forgotten`.
   is said in a toast naming the server,
   as is a Save or Sign out that fails while another page than the list is shown,
   and a failed Remove, which has no line;
+  a fingerprint sheet whose part throws or whose dialog does not open
+  ends its ask with nothing trusted, the sheet that waited opening;
   Sign out of all and Forget all that work take a failure line back
   as the action itself does;
   a browser without the bridge sees the line saying the page is the app's;
