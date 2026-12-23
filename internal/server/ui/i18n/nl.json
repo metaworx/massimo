@@ -3272,7 +3272,7 @@
   "connect.coreOpen": "De server van deze telefoon openen",
   "connect.coreName": "Deze telefoon",
   "connect.coreAbsent": "De server is een extra app, Massimo Server. Installeer die om de server op deze telefoon te draaien.",
-  "connect.coreUntrusted": "Een app op deze telefoon gebruikt de naam van Massimo Server, maar is niet als Massimo ondertekend. Verwijder die.",
+  "connect.coreUntrusted": "Massimo Server op deze telefoon is niet ondertekend zoals deze app, daarom gebruikt de app hem niet. Wil je hem gebruiken, verwijder hem dan en installeer beide uit dezelfde bron. Door Massimo Server te verwijderen verlies je de server op deze telefoon met alles erin.",
   "connect.coreUpdateAddon": "Massimo Server op deze telefoon is ouder dan deze app nodig heeft. Werk hem bij.",
   "connect.coreUpdateApp": "Massimo Server op deze telefoon is nieuwer dan deze app. Werk de app bij.",
   "connect.coreUnreachable": "Massimo Server antwoordt niet.",

@@ -259,9 +259,11 @@ to download it from.
 Install Massimo and Massimo Server from the same place
 and update them together: the app talks only to an add-on signed as it is.
 The card says so where the add-on is older or newer than the app,
-where it does not answer,
-and where another app uses its name without being signed as Massimo,
-which you should remove.
+and where it does not answer.
+Where Massimo Server on the phone is not signed as the app is,
+the app does not use it:
+to use it, remove it, which loses what it holds,
+and install both from the same source.
 
 With the add-on in place the card chooses how the server runs:
 

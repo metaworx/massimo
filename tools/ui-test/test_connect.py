@@ -2140,7 +2140,7 @@ CORE_ADDON_STATES = (("absent", "connect.coreAbsent", True), ("untrusted", "conn
 
 
 def test_connect_core_card_without_the_addon(new_context, case, watch, guard):
-    """Where the server's add-on app is not fine (absent, not Massimo's, older or newer than the app, not answering) the card says
+    """Where the server's add-on app is not fine (absent, not signed as the app, older or newer than it, not answering) the card says
     which, by name, in place of the state, offers the download where the add-on is to be installed or updated, and shows none of
     the modes, switches, hints or ways that need it; nothing is sent but the reading of the status."""
     for addon, key, get in CORE_ADDON_STATES:
