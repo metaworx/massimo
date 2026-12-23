@@ -204,3 +204,41 @@ func TestUploadAskedByAMarkOfAnOutdatedPassword(t *testing.T) {
 		t.Errorf("the upload: %d %s", status, body)
 	}
 }
+
+// The upgrade of a stored record at a sign-in gives the user no other
+// password: the marks of the other sessions stand.
+func TestMarkStandsThroughAnUpgrade(t *testing.T) {
+	t.Parallel()
+	c := newChangeRig(t, asking)
+	c.owner(t)
+	if err := c.st.SetPassword(t.Context(), "anna", changeOld, 0); err != nil { // version 1
+		t.Fatal(err)
+	}
+	other := c.session(t)
+	code, body := callAPI(t, c.ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"`+changeOld+`","purpose":"proof"}`)
+	var p struct{ Proof string }
+	json.Unmarshal([]byte(body), &p)
+	if code != 200 || p.Proof == "" {
+		t.Fatalf("a proof: %d %s", code, body)
+	}
+	status, answer := c.newKey(t, other, p.Proof)
+	wantAsk(t, "marking a session", status, answer, 201, "")
+	c.upgrade(t)
+	status, answer = c.newKey(t, other, "")
+	wantAsk(t, "a key by the other session after the upgrade", status, answer, 201, "")
+}
+
+// upgrade signs anna, of version 1, in and moves the record to version 2,
+// as the page does.
+func (c changeRig) upgrade(t *testing.T) {
+	t.Helper()
+	code, body := c.signInByPassword(t)
+	var sess struct{ Token, Upgrade string }
+	json.Unmarshal([]byte(body), &sess)
+	if code != 200 || sess.Token == "" || sess.Upgrade == "" {
+		t.Fatalf("the sign-in: %d %s", code, body)
+	}
+	if code, body := c.put(t, sess.Token, "anna", changeOld, `,"proof":"`+sess.Upgrade+`"`); code != 200 {
+		t.Fatalf("the upgrade: %d %s", code, body)
+	}
+}

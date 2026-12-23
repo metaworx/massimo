@@ -217,6 +217,20 @@ func (s *Server) unasked(r *http.Request) bool {
 	return s.opts.asksOff || !p.named() || p.throughIntegration()
 }
 
+// followAll takes every mark of the password of the state from to that of
+// to: the same password, its stored record upgraded. A state is one
+// user's, its hash salted.
+func (m *passwordMarks) followAll(from, to store.PasswordState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, mk := range m.at {
+		if mk.password == from {
+			mk.password = to
+			m.at[id] = mk
+		}
+	}
+}
+
 // marked is the mark of the session id of the user that counts at now:
 // when it ends and the state of its password, false where there is none,
 // its time is over, or the user's password is another since.

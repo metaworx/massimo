@@ -637,7 +637,8 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
 
 - **A session** is not asked within 5 minutes after a password was entered on it,
-  while the user still has the password it had then:
+  while the user still has the password it had then
+  (the upgrade of its stored record to version 2 is no other password):
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
