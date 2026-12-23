@@ -3428,6 +3428,49 @@ def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guar
     page.evaluate("window.__fakeBridge.answerSignOut()")
 
 
+@pytest.mark.parametrize("every", [False, True], ids=["sign_out", "sign_out_of_all"])
+def test_connect_sign_out_draws_no_session_gone_before_the_list_is_read(new_context, case, watch, guard, every):
+    """After a Sign out, and after Sign out of all, the open settings keep
+    the session's line until the list is read again, and never say that the
+    app holds no session and keeps no login meanwhile (AP AppPages v2.2,
+    Block 35)."""
+    page = sign_out_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    reads = len(bridge_calls(page, "servers"))
+    if every:
+        menu_entry(page, "menu-sign-out-all").click()
+        ask_yes(page)
+    else:
+        home.locator(".server-sign-out").click()
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = true; }")
+    answer = "answerSignOutAll" if every else "answerSignOut"
+    assert wait_until(page, f"!!window.__fakeBridge.{answer}", 3), "the sign-out is under way"
+    page.evaluate(f"window.__fakeBridge.{answer}()")
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length > {reads}", 3), "the list is being read"
+    assert home.locator(".server-login-none").count() == 0, "not said to hold no session before the list says so"
+    assert home.locator(".server-session").count() == 1, "the session's line stays"
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = false; window.__fakeBridge.answerServers(); }")
+    home.locator(".server-session").wait_for(state="detached")
+
+
+def test_connect_save_with_open_at_start_flashes_no_kept_value(new_context, case, watch, guard):
+    """A Save that turns Open at start on reads the list again; its settings
+    are not drawn with the saved values meanwhile, so that no field is said
+    to have been changed by the app (AP AppPages v2.2, Block 35)."""
+    page = failure_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    panel = settings_of(page, "Home", "connection")
+    panel.locator(".server-connection input").first.fill("")  # the app names it by its address
+    panel.locator(".server-connection input[name=start] + .slider").click()
+    reads = len(bridge_calls(page, "servers"))
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = true; }")
+    panel.locator(".server-connection > .actions button[type=submit]").click()
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length > {reads}", 3), "the list is being read"
+    assert page.locator(".field-meanwhile:visible").count() == 0, "nothing said to have changed"
+    page.evaluate("() => { window.__fakeBridgeConfig.holdServers = false; window.__fakeBridge.answerServers(); }")
+    home.locator(".server-panel").wait_for(state="detached")
+
+
 def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, guard):
     """While Sign out of all runs the open settings' Sign out is busy, also
     where it is drawn anew, and free again when it has failed (AP

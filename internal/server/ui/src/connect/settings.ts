@@ -177,10 +177,9 @@ async function saveSettings(id: string) {
     ask: ASKS.includes(f.ask) ? f.ask : "start",
     push: f.push,
   });
+  let saved: Server;
   try {
-    keepServer(await conn.bridge!.save(want));
-    // Open at start on here is off at every other server
-    if (want.start && !s.start) await loadServers();
+    saved = await conn.bridge!.save(want);
   } catch (e: any) {
     // the settings this save was made for may have closed meanwhile, others
     // opened, or another tab shown: the toast names the server (AP AppPages
@@ -190,7 +189,12 @@ async function saveSettings(id: string) {
   }
   // Only the settings this save was made for close: those of another server
   // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
+  // They close before the list is written, so that they are not drawn with
+  // the saved values meanwhile (AP AppPages v2.2, Block 35).
   if (conn.open === id) settingsClosed();
+  keepServer(saved);
+  // Open at start on here is off at every other server
+  if (want.start && !s.start) await loadServers();
   say(t("connect.saved", { name }));
   probeServer(serverById(id));
 }

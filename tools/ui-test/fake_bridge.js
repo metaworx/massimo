@@ -142,6 +142,8 @@
 //            server's unended
 //   probeMs  how long a probe takes, 30 ms by default
 //   serversMs how long servers() takes, at once by default
+//   holdServers true: servers() answers only once the test calls
+//            window.__fakeBridge.answerServers() (the last held call)
 //   codes    true for an app that keeps the revoke codes of what it leaves
 //            (contract version 6): a key or a session it leaves is
 //            pending, signOut, forget and remove say pending where one
@@ -566,7 +568,10 @@
     version: cfg.contract || 12,
     servers() {
       call("servers");
-      return later(rec.servers.map(shown), cfg.serversMs);
+      if (!cfg.holdServers) return later(rec.servers.map(shown), cfg.serversMs);
+      return new Promise((resolve) => {
+        rec.answerServers = () => resolve(rec.servers.map(shown));
+      });
     },
     save(input) {
       call("save", input);

@@ -71,7 +71,6 @@ async function signOutRun(id: string, btn: HTMLElement | null, msg: HTMLElement 
     return;
   }
   const name = s ? s.name : "";
-  if (s) conn.servers = conn.servers.map((x) => (x.id === s.id ? { ...x, session: null } : x));
   await loadServers();
   failureGone(["signOut", "keep"], id);
   if (res && res.ended) say(t("connect.signedOut", { name }));
@@ -109,7 +108,6 @@ async function signedOutAll() {
       say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
       return;
     }
-    conn.servers = conn.servers.map((x) => ({ ...x, session: null }));
     await loadServers();
     failureGone(["signOut", "keep"]);
     say(t("connect.signedOutAll"));

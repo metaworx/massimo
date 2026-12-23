@@ -18,12 +18,14 @@ import { can, conn, say, serverById, takeBack } from "./state";
 import type { Probe, ProbeCert, ProbeResult, Server } from "./types";
 
 export async function loadServers() {
+  let list: Server[] = [];
   try {
-    conn.servers = (await conn.bridge!.servers()) || [];
+    list = (await conn.bridge!.servers()) || [];
   } catch (e: any) {
-    conn.servers = [];
     say(t("connect.loadFailed", { error: e.message }), { kind: "error" });
   }
+  // written outside the try: the list is drawn in the write (followList), and a failed drawing is no failed read
+  conn.servers = list;
 }
 
 // keepServer puts a server as the app saved it in the list.

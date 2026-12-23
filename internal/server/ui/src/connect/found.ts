@@ -42,11 +42,13 @@ export function namedByAddress(s: Server): boolean {
 // stays. It resolves the server as it stands.
 async function takeHeardName(s: Server, name: string): Promise<Server> {
   if (!name || name === s.name || !namedByAddress(s)) return s;
+  let saved: Server;
   try {
-    keepServer(await conn.bridge!.save(Object.assign({}, s, { name })));
+    saved = await conn.bridge!.save(Object.assign({}, s, { name }));
   } catch (e) {
     return s; // named again at the next search
   }
+  keepServer(saved); // outside the try: a failed drawing is no failed save
   return serverById(s.id) || s;
 }
 
