@@ -47,6 +47,7 @@ class AddonClient(
     private var state = AddonState.UNREACHABLE
     private var last: JSONObject? = null
     private var front = false
+    private var lost = false // the add-on's process went: the next ask binds anew and does not wait for Android
     private var told = ""
 
     private val listeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
@@ -121,6 +122,7 @@ class AddonClient(
             return null
         }
         server?.let { return it }
+        if (lost) drop()
         if (!bound) {
             val g = lock.withLock { generation }
             bound = true // before bind, which may answer at once
@@ -161,6 +163,7 @@ class AddonClient(
             last = JSONObject(raw.status())
             listener = l
             server = raw
+            lost = false
             state = AddonState.OK
         } catch (e: RemoteException) {
             lose(e)
@@ -223,6 +226,7 @@ class AddonClient(
         server = null
         listener = null
         last = null
+        lost = false
         lock.withLock {
             generation++
             arrived = null
@@ -261,6 +265,7 @@ class AddonClient(
                 if (current(g)) {
                     this@AddonClient.server = null
                     last = null
+                    lost = true
                     state = AddonState.UNREACHABLE
                     announce()
                 }

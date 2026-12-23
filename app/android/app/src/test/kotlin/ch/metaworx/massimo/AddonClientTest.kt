@@ -175,6 +175,18 @@ class AddonClientTest {
         assertEquals("the binding stayed", 0, r.host.unbinds)
     }
 
+    // Android may not connect a binding again (the add-on force-stopped): the next ask binds anew, and waits for nothing.
+    @Test
+    fun anAskAfterTheProcessWentBindsAnew() {
+        val r = rig()
+        r.client.status()
+        r.host.connections[0].disconnected()
+        r.settle()
+        assertEquals("ok", r.addonState())
+        assertEquals(1, r.host.unbinds)
+        assertEquals(2, r.host.connections.size)
+    }
+
     // A binding that died is unbound, and bound anew at once while the app is in front; behind, at the next ask.
     @Test
     fun aDeadBindingIsBoundAnew() {
@@ -231,9 +243,10 @@ class AddonClientTest {
         r.client.foreground(true)
         r.settle()
         val old = r.addon.listener!!
-        r.host.installed = false
+        // the add-on updated: a binding anew, with a listener of its own
         r.client.packageChanged()
         r.settle()
+        assertEquals(2, r.host.connections.size)
         r.events.clear()
         old.onStatus(JSONObject().put(ServerLink.RUNNING, true).toString())
         r.settle()
