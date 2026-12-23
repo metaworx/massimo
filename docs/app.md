@@ -442,7 +442,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     and no mode, switch, hint or way to the server shows:
     `absent`, that the server is an add-on app to install;
     `untrusted`, that it is not signed as this app is, so the app does not use it,
-    and that to use it one removes it and installs both from the same source;
+    that to use it one removes it and installs both from the same source,
+    and that removing it loses the server on this phone with everything in it;
     `update_addon`, that Massimo Server is older than the app needs;
     `update_app`, that it is newer than the app, which is to be updated;
     `unreachable`, that it does not answer.

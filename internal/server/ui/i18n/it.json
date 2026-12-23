@@ -3273,7 +3273,7 @@
   "connect.coreOpen": "Apri il server di questo telefono",
   "connect.coreName": "Questo telefono",
   "connect.coreAbsent": "Il server è un'app aggiuntiva, Massimo Server. Installala per eseguire il server su questo telefono.",
-  "connect.coreUntrusted": "Massimo Server su questo telefono non è firmato come questa app, quindi l'app non lo usa. Per usarlo, rimuovilo e installa entrambi dalla stessa fonte.",
+  "connect.coreUntrusted": "Massimo Server su questo telefono non è firmato come questa app, quindi l'app non lo usa. Per usarlo, rimuovilo e installa entrambi dalla stessa fonte. Rimuovendo Massimo Server si perde il server su questo telefono, con tutto ciò che contiene.",
   "connect.coreUpdateAddon": "Massimo Server su questo telefono è più vecchio di quanto serva a questa app. Aggiornalo.",
   "connect.coreUpdateApp": "Massimo Server su questo telefono è più recente di questa app. Aggiorna l'app.",
   "connect.coreUnreachable": "Massimo Server non risponde.",
