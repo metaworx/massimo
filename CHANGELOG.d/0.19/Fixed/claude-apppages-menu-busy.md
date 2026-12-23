@@ -1,2 +1,2 @@
-- The app's connect page: while a row's ⋯ is busy, Remove server and
-  Forget login are off, so that no question is answered for nothing.
+- In the app, while a server row's ⋯ is busy, what would start a second
+  action is greyed out; before, it did nothing and said nothing.

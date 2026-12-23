@@ -1372,7 +1372,8 @@ hence `failed_checks_forgotten`.
   and its Add adds what the row shows;
   a server's sign-out runs once at a time and Sign out of all excludes it,
   the Sign out drawn meanwhile busy;
-  while a row's ⋯ runs an action its Remove server… and Forget login… are off,
+  while a row's ⋯ runs an action every item that would start another is off,
+  its own choice closing the ⋯ and its call made once,
   and a question asked from the ⋯ goes as the ⋯ is opened;
   a Save, Sign out or Forget login that fails once its panel has closed
   is said in a toast naming the server,
