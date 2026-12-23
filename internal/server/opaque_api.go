@@ -7,7 +7,8 @@ package server
 // internal/store/opaque.go): no password, hash or key that could be
 // replayed crosses the network.
 //
-//	POST /api/v1/login/start            {user, ke1}   → {login, ke2, ksf, v1}
+//	POST /api/v1/login/start            {user, ke1}   → {login, ke2, ksf, v1,
+//	                                                     expires_at, node_id, check}
 //	POST /api/v1/login/finish           {login, ke3}  → a session, as POST /api/v1/login
 //	POST /api/v1/users/{name}/register  {request}     → {response, ksf}
 //
@@ -294,10 +295,11 @@ const maxOpaqueBody = 8 << 10
 // exist. A start is a guess, since the client can tell from KE2 alone
 // whether its password was right: it counts as a failure against the
 // address and the name at once, which a finished sign-in clears. The
-// address is held until the finish, at most loginTTL. A server whose
-// store holds its keys says its node id and the value by which the
-// password confirms its CA (store.ServerCheck), for a name without a
-// record as for any other.
+// address is held until the finish, at most loginTTL. Every answer says
+// the node id and the value by which the password confirms the server's
+// CA (store.ServerCheck), for a name without a record as for any other; a
+// client that needs the check takes a missing one, of a server older than
+// 0.19, as a wrong one.
 func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {

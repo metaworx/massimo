@@ -339,19 +339,21 @@ func (s *Store) StartOpaque(ctx context.Context, name string, ke1 []byte) (Opaqu
 	return OpaqueStart{KE2: ke2.Serialize(), KSF: ksf, userID: id, mac: out.ClientMAC, password: state}, nil
 }
 
-// serverCheckLabel is the first line of what a server check signs.
+// serverCheckLabel is the first line of what a server check covers.
 const serverCheckLabel = "massimo server check v1"
 
 // ServerCheck returns the value the answer to a start carries, by which
 // a client that knows the password checks the server's CA before it
 // trusts its certificate (AP AppPages v2.2, Block 31, D55-A), or "" from
-// a store without the server's keys. It ties the password to this CA:
-// only one who holds the record the password opens can make it for a CA
-// key, and any server holding a record of the same password can make one
-// for its own. It is keyed with the KE3 the start expects, which the
-// client holds once KE2 has opened; that KE3 never leaves this package.
-// A start from a fake record has one too, of the same shape. The format
-// is fixed once released: docs/api-v1.md, "The sign-in by OPAQUE".
+// a store without the server's keys, which starts no sign-in either. It
+// ties the password to this CA. Whoever holds a record the password opens
+// can make it for a CA key: any server holding a record of the same
+// password can make one for its own, and so can whoever knows the
+// password, for a sign-in they answer themselves with a record of their
+// own. It is keyed with the KE3 the start expects, which the client holds
+// once KE2 has opened; that KE3 never leaves this package. A start from a
+// fake record has one too, of the same shape. The format is fixed once
+// released: docs/api-v1.md, "The sign-in by OPAQUE".
 func (s *Store) ServerCheck(start OpaqueStart) (string, error) {
 	if s.keys == nil || len(start.mac) == 0 {
 		return "", nil
