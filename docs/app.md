@@ -82,7 +82,13 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   info** and **Settings**, the settings panel at its Login, Info or
   Connection tab; and **Remove server…**, a warning from the ⋯ (below).
   A failure of Sign out, Forget login… or Remove from the ⋯ goes to the
-  toast, red, and the ⋯ turns while the request runs;
+  toast, red, and the ⋯ turns while the request runs.
+  It runs one action at a time, so while it turns every item that would start
+  a second one is off: **Open as**, **Sign in**, **Sign out**,
+  **Forget login…**, **Remove server…** and the server's pages;
+  **Stored logins**, **Server info** and **Settings** stay on
+  (AP AppPages v2.2, D52-A, D54-A).
+  A question asked from the ⋯ goes as the ⋯ is opened again, unanswered;
 - **the page links** in the Servers card's head (AP AppPages v1.1,
   Block 11): **Servers**, **Add server** and **Settings** (the app's own
   settings, where the app has `settings`), each with its icon and its name,
