@@ -2177,7 +2177,7 @@ a user enabled again or its end moved later in its panel; an account assigned,
 a provider added or changed, a role added or widened,
 a role or a capability enabled again; an integration approved, accepted,
 widened, made active or its user linked; the password sign-in turned on;
-a server backup uploaded, pulled or restored, and a backup key added.
+a server backup uploaded, pulled or restored, and a backup key added or confirmed.
 The server refuses it with `403 password_needed`,
 and the page opens the dialog **Confirm with your password**,
 which says the user's name and, by how that user can answer:
