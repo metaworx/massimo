@@ -98,6 +98,10 @@ type pendingSecond struct {
 	// user is the user whose password matched, and version its row then:
 	// one changed since, a password set anew say, ends the step.
 	user, version int64
+	// state is that of the password the sign-in matched, or none for one by
+	// a code in its place; nil for a provider's. The session is made only
+	// while the user's password is still it.
+	state *store.PasswordState
 	// label names the session to be made.
 	label string
 	// upgrade has the session come with a proof to upgrade a user of
@@ -207,6 +211,7 @@ func (s *Server) askSetup(w http.ResponseWriter, r *http.Request, u store.User, 
 func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User, in signIn) (string, error) {
 	p.login, p.user, p.version, p.label, p.upgrade = *in.attempt, u.ID, u.Version, in.label, in.upgrade
 	p.provider, p.extra = in.by == byProvider, in.extra
+	p.state = in.password
 	if !in.counted {
 		p.login.locked = s.countFailure(ctx, p.login.userKey, p.login.addrKey, p.login.ip)
 	}
@@ -336,7 +341,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	p, u := passed.p, passed.u
-	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
+	in := signIn{by: bySecondFactor, password: p.state, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
 	if passed.made != nil {
 		in.extra = map[string]any{}
