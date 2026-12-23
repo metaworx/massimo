@@ -12,10 +12,12 @@
 import { hostOf, isPrivateHost, plainHTTP } from "./addresses";
 import { saveNew, takes } from "./add";
 import { savedAt, shownName } from "./list";
+import { askSheet } from "./move";
 import { showPage } from "./pages";
 import { inSheets } from "./queue";
 import { showLink } from "./sheets";
 import { conn, say } from "./state";
+import { askSignIn } from "./signin";
 import type { LinkData, ProbeResult } from "./types";
 
 // askLink shows the server a link names, its name and addresses as the
@@ -102,6 +104,11 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
     const where = isPrivateHost(new URL(u).hostname) ? "lan" : "remote";
     urls[where] = urls[where] || u;
   }
+  // the password confirms it over the proven address; "I sign in another way" pins it as the link says, after its sentence
+  const got = await askSignIn({ url: proven.at[0]!, node: link.node!, ca: link.ca, name: link.name || "", addresses: link.addresses, link: true });
+  if (typeof got === "boolean") return got;
+  const only = { text: (got.another ? got.another + " " : "") + t("connect.signin.linkOnly"), yes: t("connect.link.add"), no: t("action.cancel") };
+  if ((await inSheets("move-dialog", () => askSheet(only))) !== "yes") return false;
   // a box CA is pinned with the certificate it signed; else the key linkKey proved goes with the save
   return saveNew({ name: link.name, url: proven.at[0]!, node: link.node, fp: proven.fp, linkCa: proven.fp ? "" : link.ca, keep: true, urls });
 }

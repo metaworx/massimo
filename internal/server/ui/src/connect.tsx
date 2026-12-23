@@ -36,8 +36,9 @@
  * drawn into its section of connect.html once at the page's start (mountCards), as the sheets and the list are, and follow the found list,
  * the search and the server's status.
  *
- * The page's three sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet and the
- * question of a link, drawn into #sheets by mountSheets at the page's start, which askTrust, askLink and askMove ask.
+ * The page's four sheets are parts too (src/connect/sheets.tsx, Block 25): the fingerprint sheet, the move sheet, the
+ * question of a link and the sign-in that confirms a new server (src/connect/signin.tsx, AP AppPages v2.2, Block 31),
+ * drawn into #sheets by mountSheets at the page's start, which askTrust, askLink, askMove and askSignIn ask.
  *
  * What the bundle holds of the parts: the floating box and its confirmation, the link's body as the shared list of facts, and no
  * region of the web page. The modules reach them as window.MassimoParts.confirm and window.MassimoParts.facts (docs/app.md,
@@ -105,6 +106,7 @@ import "./connect/serverhead";
 import "./connect/serverlist";
 import "./connect/settingspanel";
 import "./connect/settings";
+import "./connect/signin";
 import "./connect/signout";
 import "./connect/state";
 import "./connect/trust";

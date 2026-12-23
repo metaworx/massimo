@@ -436,26 +436,25 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     app pinning the CA with it. Server info shows the CA key's fingerprint,
     its name limit and the certificate's. Another CA's certificate asks
     nothing of a server that has a CA: the error alone (D39-D)."""
-    config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
-                                                       "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
-                                                       "ca_excluded": [".co.uk"]}}}
+    config = {"servers": [server("s1", "home.example.net", NODE1, remote=HOME_REMOTE, fp=FP2)],
+              "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
+                                        "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
+                                        "ca_excluded": [".co.uk"]}}}
     page = open_connect(new_context, guard, watch, config)
     grant_clipboard(page)
     dlg = page.locator("#fp-dialog")
-    page.locator("#add-address").fill("home.example.net")
-    page.locator("#add-form button[type=submit]").click()
+    wait_state(page, "home.example.net", STATE[case.lang]["cert"])
+    row(page, "home.example.net").locator(".server-open").click()
     dlg.wait_for(state="visible")
-    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaText", address="home.example.net")
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaChangedText", address="home.example.net")
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA")
     # The page's language is set at its start; the sheet's texts are read as it is drawn (sheets.tsx), so a sheet asked
     # again after a change of language is in the new one (an open sheet does not follow it, as the page has no way to change it).
     for setting in ("de", "auto"):
         page.locator("#fp-cancel").click()
         dlg.wait_for(state="hidden")
-        wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
-        close_toasts(page)  # an error stays, and two of them at 390 px cover the Certificate section's copy icon later
         page.evaluate("async (s) => { await setLanguage(s); applyI18n(document); }", setting)
-        page.locator("#add-form button[type=submit]").click()
+        row(page, "home.example.net").locator(".server-open").click()
         dlg.wait_for(state="visible")
         assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), f"the CA key's label in {setting}"
         assert page.locator("#fp-trust").inner_text() == page_text(page, "connect.trust"), f"the button in {setting}"
@@ -467,9 +466,9 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     assert_axe(page, "the sheet of a certificate under the box's CA")
     copy_fingerprint(page, "#fp-new", CA1, "connect.fpCopyCA")
     page.locator("#fp-trust").click()
-    wait_toast(page, "home.example.net")
-    sid = page.evaluate("window.__fakeBridge.servers[0].id")
-    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "the certificate trusted, by which the app takes the CA it saw"
+    sid = "s1"
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 5)
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1]], "the certificate trusted, by which the app takes the CA it saw"
     wait_state(page, "home.example.net", STATE[case.lang]["remote"])
     assert sid in page.evaluate("window.__fakeBridge.probeIds"), "a saved server is probed by its id, with the app's own pin"
 
@@ -489,7 +488,7 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     wait_state(page, "home.example.net", STATE[case.lang]["cert"])
     row(page, "home.example.net").locator(".server-open").click()
     wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
-    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "no question, and nothing more trusted"
+    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1]], "no question, and nothing more trusted"
 
 
 @pytest.mark.parametrize("ca, said", [({"ca_fingerprint": CA1, "fp": FP1}, "connect.caOther"), ({"ca_learned": True}, "connect.caLearned")],
@@ -987,9 +986,8 @@ def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch,
     close_toasts(page)
 
     add_typed(page, cabin_lan)
-    dlg.wait_for(state="visible")
-    page.locator("#fp-trust").click()
     wait_toast(page, "Cabin")
+    assert not dlg.is_visible(), "the certificate pinned for it asks nothing"
     assert ["probe", [cabin_lan], FP1] in bridge_calls(page, "probe"), "probed with the server's own pin"
     assert [c[1]["id"] for c in bridge_calls(page, "save")] == ["s2"], "the pinned server alone takes an address"
     servers = page.evaluate("window.__fakeBridge.servers")
@@ -2521,6 +2519,7 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     add_typed(page, LINK)
     dlg.wait_for(state="visible")
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "onerror")
     assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
     saved = bridge_calls(page, "save")[-1][1]
@@ -2528,6 +2527,13 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "the certificate, and with it the CA, pinned for the server added"
     assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1
     assert page.locator("#add-address").input_value() == ""
+
+
+def other_way(page):
+    """Takes "I sign in another way" on the sign-in sheet of a link, and its
+    sentence's Add."""
+    page.locator("#signin-other").click()
+    page.locator("#move-yes").click()
 
 
 def saved_calls(page, count):
@@ -2549,6 +2555,7 @@ def test_connect_link_away_from_home_pins_the_key_it_names(new_context, case, wa
     page.locator("#link-dialog").wait_for(state="visible")
     assert bridge_calls(page, "linkKey") == [], "nothing is asked before Add"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
     saved = saved_calls(page, 1)[-1][1]
@@ -2633,9 +2640,303 @@ def test_connect_link_saves_no_plain_address_beside_a_proven_one(new_context, ca
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, LINK)
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     saved = saved_calls(page, 1)[-1][1]
     assert (saved["lan"], saved["remote"]) == ("", LINK_REMOTE), saved
+
+
+def open_new_server(new_context, guard, watch, **more):
+    """The connect page with nothing saved and a box at LINK_LAN whose
+    certificate only the password can confirm."""
+    watch.expected += [("/api/v1/login/finish", 401)]  # a sign-in dropped (64 zero bytes as KE3)
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}}
+    config.update(more)
+    return open_connect(new_context, guard, watch, config)
+
+
+def sign_new(page, password=OPERATOR_PASSWORD, user="operator"):
+    """Fills the sheet's form and presses Enter."""
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.locator("#login-user").fill(user)
+    page.locator("#login-password").fill(password)
+    page.locator("#login-password").press("Enter")
+
+
+def signin_says(page, text):
+    """Waits for the sheet's line to say text."""
+    assert wait_until(page, f"(document.querySelector('#login-error') || {{}}).textContent?.includes({json.dumps(text)})", 10), \
+        f"the sheet says {text!r}: {page.locator('#signin-dialog').inner_text()!r}"
+
+
+def signin_calls(page):
+    """The sign-in's calls made so far, by name."""
+    return [c[0] for c in bridge_calls(page) if c[0].startswith("signIn")]
+
+
+def assert_unproven_silent(page, what):
+    """Nothing the server presented is anywhere in the page before the check."""
+    html = page.content()
+    for secret in (FP1, CA1):
+        assert secret not in html, f"{what}: no fingerprint in the page"
+
+
+def test_connect_password_confirms_a_new_server(new_context, case, watch, guard):
+    """A new server that shows a box CA gets the sign-in sheet, not a
+    fingerprint to compare (AP AppPages v2.2, Block 31, D55-A): the right
+    password has the app check, save and sign in, and the page opens it. The
+    password leaves the page in no call, and nothing of the server is shown
+    before the check."""
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    dlg = page.locator("#signin-dialog")
+    dlg.wait_for(state="visible")
+    assert page.locator("#signin-title").inner_text() == page_text(page, "connect.signin.title")
+    assert page.locator("#signin-text").inner_text() == page_text(page, "connect.signin.above", address="192.168.1.60:62910")
+    assert page.locator("#signin-moved").count() == 0
+    assert page.evaluate("document.activeElement.id") == "login-user", "the focus on the name"
+    assert not page.locator("#fp-dialog").is_visible()
+    assert_unproven_silent(page, "the form")
+    assert_axe(page, "the sign-in that confirms a server")
+    sign_new(page)
+    wait_toast(page, page_text(page, "connect.added", name="192.168.1.60:62910"))
+    dlg.wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10), "its page is opened"
+    assert signin_calls(page) == ["signInStart", "signInFinish"], signin_calls(page)
+    assert bridge_calls(page, "signInStart") == [["signInStart", LINK_LAN, "operator", "", ""]]
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [] and bridge_calls(page, "keep") == [], "the app saves it; no login kept"
+    assert OPERATOR_PASSWORD not in json.dumps(bridge_calls(page)), "the password is in no call"
+    assert page.locator("#login-password").input_value() == "", "the field emptied"
+
+
+def test_connect_password_confirms_after_a_redirect(new_context, case, watch, guard):
+    """A redirect is named with both addresses above the form, and the
+    target is what is signed in at."""
+    typed, target = "https://cabin.example.org/", "https://box.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": target}})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": typed, "address": target})
+    assert "box.example.org" in page.locator("#signin-text").inner_text()
+    sign_new(page)
+    wait_toast(page, "box.example.org")
+    assert bridge_calls(page, "signInStart")[0][1] == target
+
+
+def test_connect_password_that_does_not_open_answers_nothing(new_context, case, watch, guard):
+    """A password that does not open the server's answer says both causes,
+    saves nothing, drops the start before the next one and empties the field;
+    a second try with the right one adds the server."""
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    sign_new(page, "not-the-password")
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert signin_calls(page) == ["signInStart", "signInDrop"]
+    assert page.locator("#login-password").input_value() == ""
+    assert wait_until(page, "document.activeElement.id === 'login-password'", 5), "the focus where it goes on"
+    assert page.locator("#signin-other").is_visible(), "another way stays for an address typed"
+    assert_unproven_silent(page, "a password that does not open")
+    page.locator("#login-password").fill(OPERATOR_PASSWORD)
+    page.locator("#login-password").press("Enter")
+    wait_toast(page, "192.168.1.60")
+    assert signin_calls(page) == ["signInStart", "signInDrop", "signInStart", "signInFinish"]
+
+
+@pytest.mark.parametrize("call, code, key", [
+    ("start", "busy", "connect.signin.busy"),
+    ("start", "unreached", "connect.signin.unreached"),
+    ("start", "something_new", "connect.signin.unreached"),
+    ("finish", "expired", "connect.signin.unreached"),
+    ("finish", "check_failed", "connect.signin.checkFailed"),
+    ("finish", "other_server", "connect.signin.otherServer"),
+    ("finish", "listed", "connect.signin.unreached"),
+], ids=["busy", "unreached", "unknown", "expired", "check-failed", "other-server", "listed-unknown"])
+def test_connect_password_refusals_say_their_own_words(new_context, case, watch, guard, call, code, key):
+    """Each refusal is told by its code in the page's words, never in the
+    app's; after the password opened the answer, no other way is offered."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {call: code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, key, address="192.168.1.60:62910"))
+    assert "_" not in code or code not in page.locator("#signin-dialog").inner_text(), "the app's message is shown nowhere"
+    assert page.locator("#signin-dialog").is_visible()
+    assert page.locator("#signin-other").count() == (1 if call == "start" else 0), "no other way once the answer opened"
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    assert not page.locator("#fp-dialog").is_visible()
+    assert_unproven_silent(page, code)
+
+
+@pytest.mark.parametrize("call, code", [("start", "cert_dates"), ("finish", "save_failed")])
+def test_connect_password_refusals_say_the_apps_words(new_context, case, watch, guard, call, code):
+    """The dates of a certificate are the app's own words, and a failed save
+    says the phone's reason."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {call: code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    said = "the app's text of " + code
+    signin_says(page, said if code == "cert_dates" else page_text(page, "connect.saveFailed", error=said))
+
+
+@pytest.mark.parametrize("answer", [{"ksf": "m=1,t=1,p=1 SERVERWORDS"}, {"ke2": "SERVERWORDS"}], ids=["ksf", "ke2"])
+def test_connect_password_shows_no_server_words(new_context, case, watch, guard, answer):
+    """A stretching or an answer that is not of the contract's form reads as a
+    server that did not answer."""
+    page = open_new_server(new_context, guard, watch, signIn=answer)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert "SERVERWORDS" not in page.content()
+
+
+def test_connect_password_ceiling_runs_no_stretching(new_context, case, watch, guard):
+    """A server that asks for more stretching than the ceiling has none of it
+    run: the start is dropped and the server is confirmed another way."""
+    page = open_new_server(new_context, guard, watch, signIn={"ksf": "m=65537,t=4,p=4"})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.stretched = 0; const k = window.keyStretching; window.keyStretching = (x) => { window.stretched++; return k(x); }; }")
+    sign_new(page)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert page.evaluate("window.stretched") == 0
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signInDrop')", 5)
+    assert "signInFinish" not in signin_calls(page)
+
+
+@pytest.mark.parametrize("close", ["cancel", "back"])
+def test_connect_password_closed_while_a_start_runs_drops_its_handle(new_context, case, watch, guard, close):
+    """Cancel or Back while signInStart runs closes the sheet, and the handle
+    is dropped as it comes; nothing is added."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdStart": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerStart", 10)
+    signin_says(page, page_text(page, "connect.signin.checking"))
+    if close == "cancel":
+        page.locator("#signin-cancel").click()
+    else:
+        page.evaluate("window.__fakeBridge.back()")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the field emptied as the sheet closed"
+    page.evaluate("window.__fakeBridge.answerStart()")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signInDrop')", 5), "the handle dropped"
+    assert "signInFinish" not in signin_calls(page)
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+
+
+def test_connect_password_while_finish_runs_is_held(new_context, case, watch, guard):
+    """While signInFinish runs there is no Cancel and Back closes nothing: its
+    answer decides. A second Enter starts nothing."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdFinish": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    page.locator("#login-password").press("Enter")
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    assert page.locator("#signin-cancel").is_disabled()
+    assert page.evaluate("window.__fakeBridge.back()"), "Back reaches the page"
+    assert page.locator("#signin-dialog").is_visible(), "and closes nothing"
+    assert signin_calls(page) == ["signInStart", "signInFinish"], "one start"
+    page.evaluate("window.__fakeBridge.answerFinish()")
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("answer, said", [({"failed": True}, "connect.signin.failed"), ({"step": "enrol"}, "connect.signin.factor"),
+                                          ({"step": "setup_code"}, "connect.signin.factor")], ids=["failed", "enrol", "setup-code"])
+def test_connect_password_sign_in_that_goes_no_further(new_context, case, watch, guard, answer, said):
+    """A sign-in that failed after the check, or a step the app does not
+    answer: the server is added, the page says so and opens it."""
+    page = open_new_server(new_context, guard, watch, signIn=answer)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, page_text(page, said))
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+    assert page.evaluate("window.__fakeBridge.servers.length") == 1
+
+
+def test_connect_password_of_a_server_removed_meanwhile_opens_nothing(new_context, case, watch, guard):
+    """A server removed from the list while signInFinish ran is not opened."""
+    page = open_new_server(new_context, guard, watch, signIn={"removed": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length >= 2", 10), "the list read again"
+    assert bridge_calls(page, "open") == []
+
+
+@pytest.mark.parametrize("switch, strong", [(False, True), (True, True), (False, False)], ids=["off", "on", "no-biometric"])
+def test_connect_password_keeps_the_login_by_its_switch(new_context, case, watch, guard, switch, strong):
+    """The switch keeps the login by fingerprint after the sign-in, and
+    stands only where the phone has one."""
+    page = open_new_server(new_context, guard, watch, canStrong=strong)
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-keep").count() == (1 if strong else 0)
+    if switch:
+        page.locator("#signin-keep").check(force=True)
+    sign_new(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+    assert [c[2] for c in bridge_calls(page, "keep")] == ([LINK_LAN] if switch else [])
+
+
+def test_connect_password_then_the_second_factor(new_context, case, watch, guard, after_pages):
+    """A user with a second factor gives the code in the same sheet: a wrong
+    one is said and the field emptied, the right one signs in."""
+    name = f"sf-new-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, _ = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_new_server(new_context, guard, watch)
+    add_typed(page, LINK_LAN)
+    sign_new(page, FACTOR_PASSWORD, name)
+    code = page.locator("#signin-code")
+    code.wait_for()
+    assert page.locator("#signin-dialog").is_visible()
+    code.fill(wrong_totp(secret))
+    code.press("Enter")
+    page.locator("#signin-dialog .second-error").filter(has_text=re.compile(".")).wait_for()
+    code.fill(totp_code(secret, 1))
+    code.press("Enter")
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 10)
+
+
+def test_connect_password_is_not_asked_for_a_server_the_list_has(new_context, case, watch, guard):
+    """An address that shows the CA of a saved server goes the way it goes
+    today: no sheet, nothing sent."""
+    home = {**server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2), "ca_fingerprint": CA1}
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    wait_toast(page, "Home")
+    assert not page.locator("#signin-dialog").is_visible() and signin_calls(page) == []
+
+
+def test_connect_link_another_way_pins_as_the_link_says(new_context, case, watch, guard):
+    """"I sign in another way" on a link saves what the link says after its
+    sentence; Cancel saves nothing. After a password that did not open, a link
+    offers no other way, nor does the next link of that server."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-other").click()
+    page.locator("#move-dialog").wait_for(state="visible")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.signin.linkOnly")
+    page.locator("#move-no").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "save") == []
+
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    sign_new(page, "not-the-password")
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert page.locator("#signin-other").count() == 0
+    page.locator("#signin-cancel").click()
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-other").count() == 0, "not offered again in this run"
+    assert bridge_calls(page, "save") == []
 
 
 SELFSIGNED = "https://192.168.1.14:8443/"
@@ -2753,6 +3054,7 @@ def test_connect_a_sheet_asked_while_one_is_open_waits(new_context, case, watch,
     assert waiting_frames(page, "link") == 0, "nothing waits behind the link's sheet"
     wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)  # the trust flow settled: refused
     page.locator("#link-add").click()  # the link's flow settles too
+    other_way(page)
     wait_toast(page, "Second")
     assert bridge_calls(page, "save")[-1][1]["name"] == "Second"
 
@@ -2780,6 +3082,7 @@ def test_connect_two_links_in_a_row_wait_in_order(new_context, case, watch, guar
     assert page.locator("#add").is_hidden(), "the first page at the link's turn"
     assert not probed_address(page, LINK_LAN), "the first, cancelled, sent nothing"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Second")
     assert [c[1]["name"] for c in bridge_calls(page, "save")] == ["Second"]
 
@@ -3127,6 +3430,7 @@ def test_connect_link_of_an_intent(new_context, case, watch, guard):
     dlg.wait_for(state="visible")
     assert page.locator("#link-name").inner_text() == "192.168.1.60:62910", "a link without a name: its address"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "192.168.1.60")
     assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
 
@@ -3168,6 +3472,7 @@ def test_connect_add_by_a_link_that_redirects(new_context, case, watch, guard):
     page.locator("#link-dialog").wait_for(state="visible")
     assert not probed_address(page, LINK_LAN), "the link's addresses not before Add"
     page.locator("#link-add").click()
+    other_way(page)
     wait_toast(page, "Cabin")
     close_toasts(page)
 
@@ -4290,9 +4595,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A) and the link's question; the password Store login may ask for is the shared parts', drawn at its first ask
+    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A), the link's question and the sign-in; the password Store login may ask for is the shared parts', drawn at its first ask
     dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
-    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "link-dialog"], f"no certificate's dialog: {dialogs!r}"
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "link-dialog", "signin-dialog"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"

@@ -1350,6 +1350,12 @@ hence `failed_checks_forgotten`.
   what is not an address says so and plain HTTP outside the home network is warned of;
   a self-signed certificate opens the fingerprint sheet,
   Cancel adds nothing and Trust pins it,
+  a new one that a box CA signed opens the sign-in sheet instead,
+  where the fake bridge carries the two messages of OPAQUE to the test's
+  own server, so that the password opens a real answer
+  (each refusal's words, no other way once the answer opened,
+  the drop of an unfinished start, the sheet held while the check runs,
+  the second factor, the switch, and a link's other way),
   and a changed certificate shows the old and the new fingerprint before the server opens;
   the list's ☰, closed, opens at ArrowDown and Alt+ArrowDown,
   the focus on Add server…;

@@ -5297,9 +5297,11 @@ server), `link.ts` (the link that adds one), `found.ts` (discovery), `core.ts`
 and, since AP AppPages v2.2, Block 34, `queue.ts` (the sheets' queue),
 `remote.ts` (the question of a public address) and `failures.ts`
 (where a failure of an action from a server's settings is said, and taken back).
-The page's three sheets are parts since AP AppPages v2.1, Block 25
+The page's four sheets are parts since AP AppPages v2.1, Block 25
 (`sheets.tsx`): the fingerprint sheet (`#fp-dialog`), the move sheet
-(`#move-dialog`) and the question of a link (`#link-dialog`), each a modal
+(`#move-dialog`), the question of a link (`#link-dialog`) and, since AP AppPages
+v2.2, Block 31, the sign-in that confirms a new server (`#signin-dialog`,
+its content `signin.tsx`, with the shared `SignInForm` and `StepForm`), each a modal
 `<dialog>` drawn from its signals into `#sheets` of `connect.html` (`mountSheets`,
 at the page's start, by `mounter` of `shared/region.ts`), with the ids, classes
 and texts they had as markup.

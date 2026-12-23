@@ -1,2 +1,3 @@
-- The Android app has the calls by which the password confirms a new
-  server before its certificate is trusted.
+- In the Android app, your password confirms a new server with its own
+  certificate, and a link adds a server only where it proves which one
+  is yours.

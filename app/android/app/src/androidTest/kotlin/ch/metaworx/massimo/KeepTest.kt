@@ -11,24 +11,22 @@ import org.junit.runner.RunWith
 
 /**
  * What every later case stands on (AP MobileApp, Blocks 2 and 8): a server
- * added by its address, its self-signed certificate trusted by the
- * fingerprint the sheet shows; and the login by fingerprint kept after a
+ * added by its address, its self-signed certificate confirmed by the
+ * password; and the login by fingerprint kept after a
  * password's sign-in, with one prompt, its key made at the server.
  */
 @RunWith(AndroidJUnit4::class)
 class KeepTest : EmulatorTest() {
     @Test
-    fun aServerIsAddedAndItsCertificateTrusted() {
+    fun aServerIsAddedAndItsCertificateConfirmedByThePassword() {
         val t = Rig.a
         page.waitFor("!document.getElementById('add').classList.contains('hidden')", "the Add card of an empty list")
         page.eval("document.getElementById('add-address').value = ${q(t.url)}; document.getElementById('add-form').requestSubmit(); 1", "the Add card's submit")
-        page.waitFor("document.getElementById('fp-dialog').open", "the fingerprint sheet")
-        val shown = page.text("#fp-new")
-        // the box's CA signed the server's certificate: the sheet shows the CA key's fingerprint (AP ServerTrust, D1-A)
+        // the box's CA signed the server's certificate: the password confirms it, no fingerprint to compare
         val ca = caOf(t)
-        assertEquals("the sheet shows the CA key's fingerprint", ca, shown)
-        page.click("#fp-trust")
-        page.waitFor("conn.servers.length === 1 && !!conn.servers[0].fp", "the server kept with its certificate")
+        confirmByPassword()
+        signedIn(t)
+        toList()
         val s = servers().getJSONObject(0)
         assertTrue("kept with ${s.getString("fp")}, the server's certificate is ${t.fp}", Fingerprint.same(s.getString("fp"), t.fp))
         assertEquals("the CA pinned with it", ca, s.getString("ca_fingerprint"))

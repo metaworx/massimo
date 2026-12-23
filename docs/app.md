@@ -27,10 +27,12 @@ its handles to elements and objects stay plain.
 `TestStateWrittenWhole` reads a field's writes by the name `conn.<field>`:
 a property of an item taken from a field, through `find`, `serverById` or `for … of`,
 it does not see, so that review holds those.
-Its three sheets, the fingerprint sheet, the move sheet and the question of a link,
+Its four sheets, the fingerprint sheet, the move sheet, the question of a link
+and the sign-in that confirms a new server,
 are parts drawn from signals into `#sheets` (AP AppPages v2.1, Block 25,
 `ui/src/connect/sheets.tsx`), with the ids they had as markup (`#fp-dialog`,
-`#move-dialog`, `#link-dialog`, their titles, texts and buttons);
+`#move-dialog`, `#link-dialog`, their titles, texts and buttons;
+`#signin-dialog` since AP AppPages v2.2, Block 31);
 they exist once the page has started, as the bridge is found,
 and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
 Its cards are parts too (AP AppPages v2.1, Block 29, `ui/src/connect/cards.ts`):
@@ -165,8 +167,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
-  then the fingerprint sheet for a certificate the phone cannot check, its
-  own or one the box's CA signed ("The server's CA"), each
+  then, for a certificate of the box's CA that the phone cannot check,
+  the sign-in that confirms the server ("The sign-in at a new server"),
+  and else the fingerprint sheet for a certificate of the server's own
+  ("The server's CA"), each
   fingerprint on it with a copy icon, its "Copied" shown in the sheet
   (`showBubble` places the bubble in an open modal dialog);
   the address's field takes no focus,
@@ -366,8 +370,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
-- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
-  the fingerprint sheet, the move sheet and the question of a link,
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the four sheets,
+  the fingerprint sheet, the move sheet, the question of a link and the sign-in,
   are asked in one queue (`ui/src/connect/queue.ts`, `sheets`).
   A sheet asked while another is asked or open waits, in the order asked,
   and opens when the open one has closed, whichever way
@@ -417,7 +421,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
   the sheet that is open, as its Cancel does (the fingerprint sheet's, the
-  move sheet's Not now, the link's), the next that waits then opening
+  move sheet's Not now, the link's, the sign-in's, which is held while the app
+  checks the server), the next that waits then opening
   ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
@@ -1125,9 +1130,11 @@ An unknown `type` is ignored by the page.
     the app asks that address for its signed answer
     (`linkKey`, "A learned key only narrows") and the CA key it carries
     is the link's.
-    Nothing is saved before that, and no fingerprint is compared after it:
-    the CA key is pinned as one the user confirmed, as the sheet of a
-    first time does;
+    Nothing is saved before that, and no fingerprint is compared:
+    the sign-in that confirms the server follows, at a proven address,
+    and its "I sign in another way" saves the server as the link says,
+    after a sentence that says that only the link says it is the user's,
+    the CA key pinned as one the user confirmed;
   - a link never reaches the trust question: one without `ca`,
     and one not proven at any address, is refused (`connect.link.unshown`;
     `connect.link.caOther` where an address shows another CA key;
@@ -1167,6 +1174,25 @@ An unknown `type` is ignored by the page.
   the same way; the app requests no other host for an intent.
   All of a following takes 15 seconds at most,
   whatever each answer does.
+- **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
+  "The password confirms the server", `ui/src/connect/signin.tsx`).
+  A server not in the list that shows a box CA the phone does not trust,
+  typed, found or reached by a redirect (both addresses named),
+  gets a sheet with the sign-in's form, the switch "Keep the login by
+  fingerprint" where the phone has a strong biometric, "I sign in another way"
+  and Cancel.
+  The page shows nothing the server says before the app's check has passed:
+  each refusal is a text of the page's own, by its code, with the address,
+  but for the certificate's dates and a failed save, which are the app's words.
+  It drops a start it does not finish, holds the sheet while the check runs,
+  and empties the password field after each try and at every close.
+  A stretching above `m=65536,t=4,p=4` is refused before any of it runs.
+  "I sign in another way" is offered only until the password has opened the
+  server's answer, and on a link no more once it has not opened one,
+  for that node or CA key in this run.
+  A user with a second factor gives its code in the same sheet;
+  a factor to set up, or a sign-in that failed after the check, is said,
+  the server staying added and its page opened.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;

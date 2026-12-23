@@ -6,7 +6,7 @@
  *
  * Adding a server on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's sections "adding a
  * server" and "the link that adds a server"): the server at the addresses probed, with the rules of AP ServerTrust (addServer,
- * takes), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
+ * takes), a new server with a box CA confirmed by the password (signin.tsx, D55-A), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
  * list (fillsKnown), the server kept (saveNew) and the address typed (addAddress, warnPlain).
  */
 
@@ -14,6 +14,7 @@ import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } fr
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
 import { askSheet } from "./move";
+import { askSignIn } from "./signin";
 import { showPage } from "./pages";
 import { addEls } from "./addform";
 import { loadServers, probeServer } from "./probe";
@@ -23,8 +24,9 @@ import { conn, say, serverById } from "./state";
 import type { ProbeResult, Server, TrustSheet } from "./types";
 
 // addServer probes the addresses of a server to add and adds it at the
-// first that answers, after the fingerprint sheet where its certificate
-// is not one the phone trusts; what happened goes to the toast. A server
+// first that answers; where its certificate is not one the phone trusts, a
+// new server that shows a box CA is confirmed by the password (askSignIn),
+// any other after the fingerprint sheet; what happened goes to the toast. A server
 // already in the list by its node is left as it is (saveNew), with keep,
 // a link's, not even an empty address of it filled. Where none answers,
 // follow, the https:// address typed, is asked whether it redirects to a
@@ -85,6 +87,15 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
     return false;
   };
   if (!r.ok) {
+    const url = r.moved_to || r.url!;
+    // a server the list has, by the node discovery heard or by what it shows, goes the way it goes today, nothing sent
+    const listed = conn.servers.find((s) => (node && s.node === node) || (r.ca && r.ca === s.ca_fingerprint) || (s.fp && r.fingerprint === s.fp));
+    if (listed) return saveNew({ name, url, node: listed.node, keep });
+    // a new server that shows a box CA: the password confirms it (D55-A)
+    if (r.ca) {
+      const got = await askSignIn({ url, from: r.moved_to ? r.url : "", node: node || "", ca: "", name: name || "", addresses: [], link: false });
+      if (typeof got === "boolean") return got;
+    }
     if (!(await askTrust(sheet(r, false)))) return no("connect.notTrusted");
     fp = r.fingerprint!;
     // the address typed is asked again with what was trusted, and has to lead where the sheet said
