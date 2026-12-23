@@ -346,7 +346,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * added opens at start whatever it says.
      */
     @Synchronized
-    fun save(input: JSONObject, takingOn: Boolean = false): Server {
+    fun save(input: JSONObject, takingOn: Boolean = false, pinCa: String = "", pinFp: String = ""): Server {
         val id = str(input, "id")
         val old = if (id.isEmpty()) null else get(id) ?: throw BridgeException(R.string.err_no_server)
         val lan = address(str(input, "lan"))
@@ -369,17 +369,17 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             node = node,
             lan = lan,
             remote = remote,
-            fp = old?.fp ?: "",
+            fp = if (pinCa.isEmpty()) old?.fp ?: "" else pinFp,
             ask = str(input, "ask").takeIf { it in Server.ASKS } ?: old?.ask ?: Server.ASK_START,
             push = input.opt("push") == true,
             start = input.opt("start") == true || (old == null && servers.isEmpty()),
-            trustedAt = old?.trustedAt ?: "",
+            trustedAt = if (pinCa.isEmpty()) old?.trustedAt ?: "" else now(),
             unrevoked = if (old != null && old.node == node) old.unrevoked else emptyList(),
             unended = if (old != null && old.node == node) old.unended else emptyList(),
             held = if (old != null && old.node == node) old.held else null,
             untraded = if (old != null && old.node == node) old.untraded else 0,
             // the pinned certificate stays, and is trusted anew by its own step; the CA goes with its node
-            ca = if (sameNode) old?.ca.orEmpty() else "",
+            ca = pinCa.ifEmpty { if (sameNode) old?.ca.orEmpty() else "" },
             followed = if (sameNode) old?.followed.orEmpty() else emptyMap(),
             certAt = if (old != null && old.node == node) old.certAt else emptySet(),
             newKey = sameNode && old?.newKey == true,
@@ -397,6 +397,28 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         if (at >= 0) servers[at] = s else servers.add(s)
         write()
         return s
+    }
+
+    /**
+     * savePinned adds a new server with its CA key [ca] pinned, as one the
+     * user confirmed, and the certificate's fingerprint [fp], "" for none, in
+     * one write: a record is never there without its pin. null, and nothing
+     * changed, where a server of the node is kept already; where the store
+     * cannot be written it keeps nothing and throws (AP AppPages v2.2, Block 31).
+     */
+    @Synchronized
+    fun savePinned(input: JSONObject, ca: String, fp: String): Server? {
+        val node = str(input, "node")
+        if (node.isEmpty() || ca.isEmpty() || str(input, "id").isNotEmpty()) throw BridgeException(R.string.err_bad_call)
+        if (servers.any { it.node == node }) return null
+        val before = servers.toList()
+        return try {
+            save(input, pinCa = ca, pinFp = fp)
+        } catch (e: IOException) {
+            servers.clear()
+            servers.addAll(before)
+            throw e
+        }
     }
 
     /** remove forgets the server, with its pinned certificate; one not kept is no error. */

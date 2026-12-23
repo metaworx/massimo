@@ -99,6 +99,13 @@ android {
         getByName("main") {
             res.directories.add("src/main/res-brand")
         }
+        // The kit the JVM tests and the emulator tests share: the made certificates.
+        getByName("test") {
+            kotlin.directories.add("src/sharedTest/kotlin")
+        }
+        getByName("androidTest") {
+            kotlin.directories.add("src/sharedTest/kotlin")
+        }
     }
 
     compileOptions {

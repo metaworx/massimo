@@ -852,6 +852,9 @@ the page sees only what follows.
   number (AP AppPages v1.4, Block 18).
   The probe result's `app_min` and `features` came within version 12 with no
   new number (AP AppPages v1.4, Block 22).
+  The connect page's `signInStart`, `signInFinish`, `signInDrop` and
+  `signInSecond` came within version 12, with no new number
+  (AP AppPages v2.2, Block 31; "The password confirms the server").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -991,6 +994,10 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
 | `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
 | `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
+| `signInStart(url, user, ke1, node, ca)` | `{handle, ke2, ksf}` | within version 12: the first request of a sign-in at a server not saved yet ("The password confirms the server"): `url` an `https://` address, `ke1` OPAQUE's first message, `node` the server id a link or an announcement named and `ca` a link's CA fingerprint, both `""` for none |
+| `signInFinish(handle, ke3, name, addresses)` | `{server, user}`, `{server, step}` or `{server, failed: true}` | within version 12: checks the server, saves it as `name` with its CA pinned and `url` and the link's `addresses`, and only then sends `ke3` |
+| `signInDrop(handle)` | `null` | within version 12: ends a sign-in not gone on with, as where KE2 did not open; a handle no longer good is no error |
+| `signInSecond(id, url, pending, code)` | `{user}`, `{step}` or `{failed: true}` | within version 12: the second factor's `code` for the pending step of `signInFinish`, at the saved server `id`; the app keeps the session |
 
 ### The calls of a server's page
 
@@ -1629,6 +1636,84 @@ and no trust of the user's replaces the CA for it.
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
+
+### The password confirms the server
+
+A server the app trusts nothing of yet is added by signing in at it
+(AP AppPages v2.2, Block 31, D55-A).
+The connect page runs OPAQUE (docs/api-v1.md, "The sign-in by OPAQUE"):
+it hands the app KE1, gets KE2 and `ksf`, and hands back KE3.
+The app (`SignIn.kt`) compares and pins: no argument names a key to pin,
+and no answer of a call holds the CA's key, its fingerprint
+or words of the server's before the check has passed.
+
+**Where the name goes.**
+`signInStart` sends `user` and `ke1` to `url` only
+
+- where the handshake shows a box CA that signed the server's certificate,
+  within its dates, and where `ca` is given, one of that fingerprint; or
+- where `linkKey` proved the key of `ca` for `node` at this very `url`
+  while the process runs, as behind a public certificate or a proxy.
+
+Otherwise the handshake fails, and nothing is sent.
+No redirect is followed, and plain HTTP is refused.
+
+**Where KE3 goes.**
+`signInFinish` sends it only after all of the following, in this order:
+
+1. the answer's `check` (docs/api-v1.md, "The server check") is the one
+   of the CA key of that handshake, or of the key `linkKey` proved,
+   compared in constant time; a `check` or `node_id` not there is a wrong one;
+2. the answer's `node_id` is a server id, is `node` where one was given,
+   and is what `/healthz` answers over that key;
+3. no server of that `node_id` is kept: a listed one stays as it is;
+4. the server is saved with the CA key pinned, and with the fingerprint
+   of the certificate where the CA signed the one shown, in one write.
+
+KE3 then goes over that pin alone.
+The addresses are `url` and the link's `addresses`, the plain ones left out,
+a private one as `lan` and another as `remote`, the first of each.
+Where `login/finish` then fails, the server stays saved and pinned,
+and the answer is `{server, failed: true}`.
+The session is kept as `setToken` keeps one; the page never gets the token.
+`{server, user}` names the user signed in, and `server` is as `save` answers.
+`{server, step}` is a second factor's pending step, with `second`, `pending`,
+`expires_at`, `recovery_left` and `skew` as `proofSecond` has them.
+
+**The handle** is good once, for a minute, and one sign-in runs at a time.
+The page gone or loaded anew drops it.
+Every end of a started sign-in before the finish's request sends the server
+64 zero bytes as KE3, over the same trust,
+which opens nothing and lets the address go.
+
+**The codes.**
+A refusal rejects with an error whose `code` is one of these.
+Its message is the code itself, for the page to show its own text,
+except `cert_dates` and `save_failed`, which carry the app's.
+
+| Code | From | When |
+|---|---|---|
+| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: the page goes on by comparing |
+| `ca_other` | start | the box CA's key is not the one of `ca`, or changed between two handshakes |
+| `cert_dates` | start | the certificate is outside its dates |
+| `no_users` | start | the server has no user yet (`409`) |
+| `busy` | start | a sign-in is under way here, or the server holds or locks out the address (`429`) |
+| `unreached` | start, finish | no answer, or one that is none of a sign-in |
+| `expired` | start, finish | the handle is not good any more, or the page was loaded anew meanwhile |
+| `check_failed` | finish | `check` or `node_id` is missing, or `check` differs |
+| `other_server` | finish | `node_id` is not the one announced or linked, or not `/healthz`'s |
+| `listed` | finish | the server is in the list already |
+| `save_failed` | finish | the store could not be written: nothing is kept |
+
+A `url` that is no address rejects with `err_bad_address`'s text,
+and a plain one, or an argument missing or too long, as any bad call does,
+both without a `code`.
+`signInSecond` rejects as `proofSecond` does, with the server's `code`
+(`2fa_wrong`, `2fa_not_started` and the others of docs/api-v1.md).
+
+**Its limits** are those of `check` (docs/api-v1.md, "The server check"):
+any server that holds a record of the same password can make one
+for its own CA, whatever node id it names.
 
 ### The way at home
 

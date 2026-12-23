@@ -120,6 +120,11 @@
     api.remoteOffer = (id, url) => call("remoteOffer", id, url);
     // whether the signed answer at a link's address carries the CA key the link names (within version 12, AP ServerTrust)
     api.linkKey = (url, node, ca) => call("linkKey", String(url), String(node), String(ca));
+    // the sign-in at a server not trusted yet, by which the password confirms its CA (within version 12, AP AppPages)
+    api.signInStart = (url, user, ke1, node, ca) => call("signInStart", String(url), String(user), String(ke1), node || "", ca || "");
+    api.signInFinish = (handle, ke3, name, addresses) => call("signInFinish", String(handle), String(ke3), name || "", addresses || []);
+    api.signInDrop = (handle) => call("signInDrop", String(handle));
+    api.signInSecond = (id, url, pending, code) => call("signInSecond", id, url, pending, code);
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
   } else {
     api.token = () => call("token");

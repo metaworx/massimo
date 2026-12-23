@@ -87,6 +87,8 @@ object Origins {
         "remoteOffer", "remoteAnswer",
         // within version 12 (AP ServerTrust, the link's `ca`): whether the signed answer at a link's address carries the key the link names
         "linkKey",
+        // within version 12 (AP AppPages v2.2, Block 31, D55-A): the sign-in by which the password confirms a new server's CA
+        "signInStart", "signInFinish", "signInDrop", "signInSecond",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
