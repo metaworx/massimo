@@ -499,7 +499,7 @@ var askRoutes = []askRoute{
 	{"DELETE /api/v1/server-backup-targets/{uuid}", "–", "always"},
 	{"POST /api/v1/server-backup-targets/{uuid}/test", "–", "always"},
 	{"POST /api/v1/server-backup-keys", "always", "–"},
-	{"POST /api/v1/server-backup-keys/{uuid}/confirm", "–", "always"},
+	{"POST /api/v1/server-backup-keys/{uuid}/confirm", "always", "–"},
 	{"PUT /api/v1/server-backup-keys/{uuid}", "–", "always"},
 	{"DELETE /api/v1/server-backup-keys/{uuid}", "–", "always"},
 	{"POST /api/v1/server-backups/{id}/restore/plan", "–", "always"},
