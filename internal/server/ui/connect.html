@@ -153,15 +153,21 @@
     </div>
   </section>
 
-  <!-- the server on the phone (connect.js renderCore; AP MobileApp v2.0, Block 7): where the app has the core built
-       in, the mode it runs in (off, while the app is open, always), what each mode brings, and a way to its page -->
+  <!-- the server on the phone (connect.js renderCore; AP MobileApp v2.0, Block 7): where the app can run it, by the
+       add-on app "Massimo Server": where that add-on is not fine, what to do about it, else the mode it runs in (off,
+       while the app is open, always), what each mode brings, and a way to its page -->
   <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h">
     <header class="tile-head"><h3 id="core-h" data-i18n="connect.core">Run the server on this phone</h3></header>
     <div class="section-body">
       <p id="core-notice" class="muted small" data-i18n="connect.coreText">While the server runs, the phone talks to the Cube itself. A Cube takes one connection at a time: while the phone holds it, nothing else reaches that Cube directly.</p>
       <div class="core-now">
         <p id="core-status" role="status"></p>
+        <button type="button" id="core-get" class="hidden" data-i18n="connect.coreGet">Get the add-on</button>
         <button type="button" id="core-open" class="hidden" data-i18n="connect.coreOpen">Open this phone's server</button>
+      </div>
+      <div id="core-setup-row" class="core-now hidden">
+        <p class="muted small" data-i18n="connect.coreSetupText">Always is chosen, but Massimo Server is not running in the background yet.</p>
+        <button type="button" id="core-setup" data-i18n="connect.coreSetup">Finish setting up</button>
       </div>
       <div id="core-modes" class="core-modes" role="radiogroup" aria-labelledby="core-h">
         <div class="core-mode">
@@ -182,14 +188,14 @@
       <div id="core-boot-row" class="field hidden">
         <label class="switch"><input type="checkbox" id="core-boot"><span class="slider" aria-hidden="true"></span><span class="switch-label" data-i18n="connect.coreBoot">Start when the phone starts</span></label>
       </div>
-      <p id="core-hint-notify" class="muted small hidden" data-i18n="connect.coreNoNotify">Notifications are off for this app: Android may not show the server's notification. Allow them in the phone's settings.</p>
-      <p id="core-hint-battery" class="muted small hidden" data-i18n="connect.coreNoBattery">Android may stop the server in the background to save battery. Leave this app out of battery saving in the phone's settings.</p>
+      <p id="core-hint-notify" class="muted small hidden" data-i18n="connect.coreNoNotify">Notifications are off for Massimo Server: Android may not show the server's notification. Allow them in the phone's settings.</p>
+      <p id="core-hint-battery" class="muted small hidden" data-i18n="connect.coreNoBattery">Android may stop the server in the background to save battery. Leave Massimo Server out of battery saving in the phone's settings.</p>
       <div id="core-lan-row" class="field hidden">
         <label class="switch"><input type="checkbox" id="core-lan" aria-describedby="core-lan-hint"><span class="slider" aria-hidden="true"></span><span class="switch-label" data-i18n="connect.coreLan">Other devices may connect</span></label>
         <p id="core-lan-hint" class="muted small field-hint" data-i18n="connect.coreLanHint">The server then asks for a first owner, as a server on the LAN does. It speaks TLS with this phone's own certificate authority; another phone adds it by its link (this phone's entry in the list, its settings, Info).</p>
       </div>
       <p id="core-loopback" class="muted small hidden" data-i18n="connect.coreLoopback">Until the server has an owner, any app on this phone can reach it at 127.0.0.1 and use it.</p>
-      <p id="core-lost" class="muted small hidden" data-i18n="connect.coreLost">The server's data stays on this phone, and Android's backup leaves it out. A lost phone loses the server, its users and its key, unless you took a backup of it: make one in the server's own pages, under Maintenance, and keep it elsewhere.</p>
+      <p id="core-lost" class="muted small hidden" data-i18n="connect.coreLost">The server's data stays on this phone, in Massimo Server, and Android's backup leaves it out: a lost phone, or Massimo Server removed from it, loses the server, its users and its key. The app cannot save a backup file yet, so a backup works only through a target: in the server's own pages, under Maintenance → Server backups, add a key and a target of the kind SMB share or S3-compatible storage. The server's users and their sign-ins cannot be restored from such a backup on a phone.</p>
     </div>
   </section>
 </main>

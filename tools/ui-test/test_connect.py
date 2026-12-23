@@ -1746,12 +1746,14 @@ CORE_ROWS = {"off": (False, False, False), "foreground": (False, True, True), "p
 
 
 def core_view(page):
-    """What the server on the phone's card shows now: the mode checked, whether its boot row, its LAN row, its two hints, the
-    lost phone's words and the way to the server's page show, the switches' states, and the line of the state."""
+    """What the server on the phone's card shows now: the mode checked, whether the modes, its boot row, its LAN row, its two
+    hints, the lost phone's words, the way to the server's page, the add-on's download and the setup's line show, the switches'
+    states, and the line of the state."""
     seen = page.evaluate("""() => {
       const shown = (id) => !document.getElementById(id).classList.contains('hidden');
       return {
         mode: [...document.querySelectorAll('#core-modes input')].filter((r) => r.checked).map((r) => r.value),
+        modes: shown('core-modes'), get: shown('core-get'), setup: shown('core-setup-row'),
         boot: shown('core-boot-row'), lan: shown('core-lan-row'), notify: shown('core-hint-notify'), battery: shown('core-hint-battery'),
         lost: shown('core-lost'), loopback: shown('core-loopback'), open: shown('core-open'),
         bootOn: document.getElementById('core-boot').checked, lanOn: document.getElementById('core-lan').checked,
@@ -1832,6 +1834,7 @@ def test_connect_core_card_always_asks_first(new_context, case, watch, guard):
 
     asked()
     assert box.locator(".confirm-text").inner_text() == page_text(page, "connect.coreAlwaysQuestion")
+    assert "Massimo Server" in box.locator(".confirm-text").inner_text(), "the add-on is named: its notification, its battery saving"
     assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.coreAlwaysYes")
     assert core_calls(page) == [["core.status"]], "nothing sent while it asks"
     assert core_view(page)["mode"] == ["permanent"], "the radio shows what the question is about"
@@ -1892,6 +1895,7 @@ def test_connect_core_card_switches(new_context, case, watch, guard):
         assert view["loopback"] == lost and page.locator("#core-lost").is_visible() == lost
         if lost:
             assert page.locator("#core-lost").inner_text() == page_text(page, "connect.coreLost")
+            assert "Massimo Server" in page.locator("#core-lost").inner_text(), "where the server's data is, and what removing it loses"
             assert page.locator("#core-loopback").inner_text() == page_text(page, "connect.coreLoopback"), "what any app on the phone may do"
         if lan:
             assert page.locator("#core-lan-hint").inner_text() == page_text(page, "connect.coreLanHint")
@@ -1933,8 +1937,10 @@ def test_connect_core_card_hints(new_context, case, watch, guard):
         assert (view["notify"], view["battery"]) == (notify, battery), f"{given}: {view}"
         if notify:
             assert page.locator("#core-hint-notify").inner_text() == page_text(page, "connect.coreNoNotify")
+            assert "Massimo Server" in page.locator("#core-hint-notify").inner_text(), "whose notifications are off"
         if battery:
             assert page.locator("#core-hint-battery").inner_text() == page_text(page, "connect.coreNoBattery")
+            assert "Massimo Server" in page.locator("#core-hint-battery").inner_text(), "which app is to be left out"
         assert page.locator("#core-card button").filter(has_text=re.compile("battery|Akku|notif|Benachr", re.I)).count() == 0, "no button for what the adapter asked"
         if given == states[0][0]:
             assert_axe(page, "the hints of the server on the phone")
@@ -2124,6 +2130,85 @@ def test_connect_core_card_absent_without_core(new_context, case, watch, guard):
     page.evaluate("() => window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'core', status: { mode: 'permanent', running: true } } }))")
     assert page.locator("#core-card").is_hidden() and core_calls(page) == []
     assert_axe(page, "the list without the server on the phone")
+
+
+# The ways the add-on app "Massimo Server", which runs the server, can be not fine (docs/app.md, "The server on the phone's
+# status"), with the text the card says for each and whether it offers its download.
+CORE_ADDON_STATES = (("absent", "connect.coreAbsent", True), ("untrusted", "connect.coreUntrusted", False),
+                     ("update_addon", "connect.coreUpdateAddon", True), ("update_app", "connect.coreUpdateApp", False),
+                     ("unreachable", "connect.coreUnreachable", False))
+
+
+def test_connect_core_card_without_the_addon(new_context, case, watch, guard):
+    """Where the server's add-on app is not fine (absent, not Massimo's, older or newer than the app, not answering) the card says
+    which, by name, in place of the state, offers the download where the add-on is to be installed or updated, and shows none of
+    the modes, switches, hints or ways that need it; nothing is sent but the reading of the status."""
+    for addon, key, get in CORE_ADDON_STATES:
+        page = open_connect(new_context, guard, watch, core_config(addon=addon, mode="permanent", **CORE_RUNS))
+        page.locator("#core-card").wait_for(state="visible")
+        core_says(page, key)
+        text = page_text(page, key)
+        assert "Massimo Server" in text, f"{addon}: the add-on is named: {text!r}"
+        neutral(page, "#core-status", text)
+        view = core_view(page)
+        assert [view[k] for k in ("modes", "boot", "lan", "notify", "battery", "lost", "loopback", "open", "setup")] == [False] * 9, f"{addon}: {view}"
+        assert not page.locator("#core-mode-off").is_visible() and not page.locator("#core-lan-row").is_visible(), "no mode or switch to choose"
+        assert view["get"] == get and page.locator("#core-get").is_visible() == get, f"{addon}: {view}"
+        if get:
+            assert page.locator("#core-get").inner_text() == page_text(page, "connect.coreGet")
+        assert core_calls(page) == [["core.status"]]
+        assert_axe(page, f"the server on the phone, the add-on {addon}")
+        page.context.close()
+
+
+def test_connect_core_card_gets_the_addon(new_context, case, watch, guard):
+    """Get the add-on asks the app to open the download page, a refusal is said in the app's words, an event that says the add-on
+    is there gives the card its modes, and one that says it went takes them back."""
+    page = open_connect(new_context, guard, watch, core_config(addon="absent"))
+    page.locator("#core-get").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.install')", 3)
+    assert wait_until(page, "!document.getElementById('core-get').classList.contains('busy')", 3)
+    assert core_calls(page) == [["core.status"], ["core.install"]]
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { install: 'This build has no download page.' }; }")
+    page.locator("#core-get").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="This build has no download page."), bad=True)
+    page.evaluate("() => { window.__fakeBridge.core.addon = 'ok'; window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreStopped")
+    view = core_view(page)
+    assert view["modes"] and not view["get"] and not view["off"], f"the add-on is there: {view}"
+    page.locator("#core-mode-foreground").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    page.evaluate("() => { window.__fakeBridge.core.addon = 'absent'; window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreAbsent")
+    view = core_view(page)
+    assert not view["modes"] and view["get"] and not view["open"] and not view["lan"], f"and gone again: {view}"
+
+
+def test_connect_core_card_finishes_the_setup(new_context, case, watch, guard):
+    """Always with the add-on's service not on yet (needs_setup) says so beside Finish setting up, which asks the app for the
+    add-on's setup; a refusal is said in the app's words, and an event that brings the service takes the line back."""
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", needs_setup=True))
+    page.locator("#core-setup-row").wait_for(state="visible")
+    assert page.locator("#core-setup-row p").inner_text() == page_text(page, "connect.coreSetupText")
+    assert "Massimo Server" in page.locator("#core-setup-row p").inner_text()
+    assert page.locator("#core-setup").inner_text() == page_text(page, "connect.coreSetup")
+    view = core_view(page)
+    assert view["modes"] and view["mode"] == ["permanent"] and view["boot"] and not view["get"], f"the rest of the card stands: {view}"
+    assert_axe(page, "the server on the phone, to be set up")
+    page.locator("#core-setup").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setup')", 3)
+    assert wait_until(page, "!document.getElementById('core-setup').classList.contains('busy')", 3)
+    assert core_calls(page) == [["core.status"], ["core.setup"]]
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setup: 'Massimo Server could not be opened.' }; }")
+    page.locator("#core-setup").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="Massimo Server could not be opened."), bad=True)
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { needs_setup: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert not core_view(page)["setup"] and not page.locator("#core-setup").is_visible(), "set up, nothing to finish"
+    # only Always has a setup to finish
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { mode: 'foreground', needs_setup: true }); window.__fakeBridge.coreEvent(); }")
+    assert wait_until(page, "document.getElementById('core-mode-foreground').checked", 3)
+    assert not core_view(page)["setup"], "the other modes keep nothing of it"
 
 
 def test_server_page_token_from_bridge(new_context, case, watch, guard):

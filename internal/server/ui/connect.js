@@ -3055,13 +3055,29 @@ function coreModeOf(s) {
   return s && CORE_MODES.includes(s.mode) ? s.mode : "off";
 }
 
+// CORE_ADDON is what the card says in place of the state where the add-on app
+// that runs the server, "Massimo Server", is not fine (the status's `addon`,
+// docs/app.md, "The server on the phone's status"), and whether it offers the
+// add-on's download (core.install()). "ok", like a status without the field,
+// is none of these.
+const CORE_ADDON = {
+  absent: { text: "connect.coreAbsent", get: true },
+  untrusted: { text: "connect.coreUntrusted" },
+  update_addon: { text: "connect.coreUpdateAddon", get: true },
+  update_app: { text: "connect.coreUpdateApp" },
+  unreachable: { text: "connect.coreUnreachable" },
+};
+
 // renderCore draws the card from the status the app last gave (a call's
 // answer, a `core` event), or from the last one where none is given: the
-// mode chosen, each mode's switches and hints, the status line, and the way
-// to the server's page where it runs. A control a call is saving shows the
-// value chosen meanwhile (conn.coreOwn), as every setting saved at once does.
-// st null is a status the app did not give (failed: the words), which leaves
-// the card's controls off, since the app's state is not known.
+// add-on's state and what to do about it where it is not fine (CORE_ADDON),
+// with nothing of the server to choose; else the mode chosen, each mode's
+// switches and hints, the status line, the setup that Always still needs
+// (needs_setup, core.setup()), and the way to the server's page where it runs.
+// A control a call is saving shows the value chosen meanwhile (conn.coreOwn),
+// as every setting saved at once does. st null is a status the app did not
+// give (failed: the words), which leaves the card's controls off, since the
+// app's state is not known.
 function renderCore(st, failed) {
   if (st !== undefined) {
     conn.core = st && typeof st === "object" ? st : null;
@@ -3070,7 +3086,8 @@ function renderCore(st, failed) {
   }
   const read = !!conn.core;
   const s = conn.core || {};
-  const mode = coreModeOf(s);
+  const addon = CORE_ADDON[s.addon];
+  const mode = addon ? "off" : coreModeOf(s);
   const own = conn.coreOwn;
   const shown = own.mode || mode;
   for (const r of $("core-modes").querySelectorAll("input")) {
@@ -3083,6 +3100,9 @@ function renderCore(st, failed) {
   $("core-lan").disabled = !read;
   $("core-card").setAttribute("aria-busy", conn.coreBusy ? "true" : "false");
   const permanent = mode === "permanent";
+  $("core-modes").classList.toggle("hidden", !!addon);
+  $("core-get").classList.toggle("hidden", !(addon && addon.get));
+  $("core-setup-row").classList.toggle("hidden", !(permanent && s.needs_setup === true));
   $("core-boot-row").classList.toggle("hidden", !permanent);
   $("core-hint-notify").classList.toggle("hidden", !(permanent && s.notifications === false));
   $("core-hint-battery").classList.toggle("hidden", !(permanent && s.battery === false));
@@ -3092,6 +3112,7 @@ function renderCore(st, failed) {
   $("core-open").classList.toggle("hidden", !(s.running === true && s.url));
   let text;
   if (!read) text = conn.coreFailed ? t("connect.coreUnread", { error: conn.coreFailed }) : "";
+  else if (addon) text = t(addon.text);
   else if (s.starting === true) text = t("connect.coreStarting");
   else if (s.running === true) text = t("connect.coreRunning", { address: hostOf(s.url || s.address || "") });
   else if (s.error) text = t("connect.coreError", { error: s.error });
@@ -3177,6 +3198,18 @@ function onCoreMode(ev) {
   });
 }
 
+// coreOpenOnPhone runs a call of the card that opens something of the phone's
+// and answers nothing, the status changing by events: "install", the add-on's
+// download page, or "setup", Massimo Server's setup. A call that fails says so
+// in a message, in the app's words.
+async function coreOpenOnPhone(name) {
+  try {
+    await conn.bridge.core[name]();
+  } catch (e) {
+    say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
+  }
+}
+
 // openCore opens the phone's own server in the app: the saved server whose
 // address is the one the core gave, else the server added at it first, as
 // the Add card adds an address typed, named "This phone"; then opened as a
@@ -3210,7 +3243,8 @@ async function readCore(first) {
 }
 
 // initCore shows the card of the server on the phone where the app has
-// it built in, with its state as the app gives it, and keeps it to date:
+// `core` (it can run the add-on app that runs the server, or has it), with its
+// state as the app gives it, and keeps it to date:
 // the event core, and a reading each time the page is shown again, since the
 // app stops the core while it is out of sight in the mode "while the app is
 // open", and an event sent to a page that is not shown may not reach it.
@@ -3222,6 +3256,8 @@ async function initCore() {
   $("core-boot").addEventListener("change", (ev) => coreSet("boot", ev.target.checked));
   $("core-lan").addEventListener("change", (ev) => coreSet("lan", ev.target.checked));
   $("core-open").addEventListener("click", (ev) => whileBusy(ev.currentTarget, openCore));
+  $("core-get").addEventListener("click", (ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("install")));
+  $("core-setup").addEventListener("click", (ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("setup")));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !conn.coreBusy) readCore(false);
   });

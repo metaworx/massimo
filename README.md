@@ -147,6 +147,7 @@ so take the newest release from the page and put its tag in place of `<tag>` bel
 | `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Linux](#linux) |
 | `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](app/README.md), and [Android](#android) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
 | `massimo-android-play.aab` | the same app as Google Play takes it, signed with the upload key; not for a phone |
+| `massimo-server-android.apk` | Massimo Server, the add-on to the app above that runs the server on the phone, for 64-bit ARM phones ([docs/user-manual.md](docs/user-manual.md#the-server-on-the-phone)); the nightly build's is `massimo-server-android-nightly.apk` and the devel build's `massimo-server-android-devel.apk`, beside the nightly app |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 **A binary is only as trustworthy as the place it came from.**
