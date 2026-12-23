@@ -578,7 +578,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
-| `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
+| `PUT /api/v1/users/{name}/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
 | `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
@@ -3068,6 +3068,10 @@ It asks for the password ("The password asked again"):
 a session is not asked within 5 minutes of a password entered on it
 or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
+The `PUT` with the first code asks nothing,
+unless the user has another password by then:
+then the current one is asked (`403 password_needed`),
+and the secret waits for the request sent again.
 
 Where the password is not enough it takes the user's **one-time code** too,
 as `{"code": "abcde-fghij"}` (AP SecondFactor v1.12, Block 22):

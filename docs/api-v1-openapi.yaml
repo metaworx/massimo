@@ -1518,8 +1518,10 @@ paths:
         The user alone, with the session or key that asked for the secret.
         Stores the factor and answers ten recovery codes, shown once. The
         calling session is marked as having passed it; proofs of the
-        password given before are dropped.
-      parameters: [{$ref: "#/components/parameters/name"}]
+        password given before are dropped. Where the user has another
+        password than the one the secret was asked with, the current one is
+        asked (403 password_needed), and the secret waits.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:

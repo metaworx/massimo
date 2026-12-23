@@ -1262,8 +1262,8 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch {
 		case upgrading:
-			// The same password stored anew: every mark of it stands.
-			s.marks.followAll(*checked, written)
+			// The same password stored anew: what was asked with it stands.
+			s.passwordUpgraded(*checked, written)
 		case checked != nil && p.named() && p.token.Kind == store.TokenSession:
 			// The session that wrote its own password stays marked.
 			s.marks.follow(p.token.ID, *checked, written)
