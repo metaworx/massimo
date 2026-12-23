@@ -713,6 +713,9 @@ the command line on the box asks nothing either.
   again on the row it writes, and asked where a change made meanwhile,
   a user disabled say, makes it give; a setting,
   right before the settings are written.
+  A user's or a role's write gives up for that and is made once more,
+  so that nothing is asked while the store's transaction is open;
+  a user changed more than once meanwhile is `409`, its fields not written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -1948,7 +1951,7 @@ the password sign-in takes it over, so the attempt, counted at its start,
 counts once, and the address it holds is this request's;
 for another name or address it is `400`.
 For a user still of `auth_version` 1, the answer then adds `upgrade`,
-a proof good once for five minutes,
+a proof good once for five minutes, while the password stays the same,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
 A record set with this proof leaves `password_changed_at` as it was.
@@ -2346,6 +2349,30 @@ For a user with a second factor the finish answers the pending step instead,
 for a session as for a proof, and clears nothing the start counted.
 For a user without a factor whose role requires one, a finish that asks for a
 session answers the step that sets one up.
+
+A sign-in and a proof hold for the password they were begun with.
+Once the user's password is set anew or removed, by anyone,
+the box's `massimo user` included,
+a `login/finish` of a sign-in started before answers `401` "wrong user or password",
+and so does a `POST /api/v1/login` still on its way:
+neither makes a session.
+A pending step of such a sign-in is gone too (`401 2fa_not_started`;
+"The second step"),
+and one already past its checks ends without a session.
+A proof given before either, `upgrade` among them, is then `403`,
+in `X-Massimo-Password-Proof` too, where it marks no session,
+and so is a change of one's own password that was checked against the old one
+and not yet written, which then changes nothing;
+only the fields a holder of `users` sent with it,
+which that holder writes without the password, are written.
+After a removal a user sets a password without a proof,
+as a user with keys only does.
+Sessions already made are not ended by this.
+Who sets another user's password ends them,
+and one's own new password ends the user's others where it asks for that
+(`end_others`, "Users").
+One that stays and was marked by a password entered before the change
+stays marked for the rest of its five minutes.
 
 ### The second step: POST /api/v1/login/second
 
@@ -2805,10 +2832,9 @@ and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
-also voids what was given or begun with the old one:
-the user's proofs of the password, and the sign-ins by OPAQUE started and not
-finished (`login/start` without its `login/finish`), whose `login/finish`
-answers `401` afterwards.
+also voids what was given or begun with the old one
+("The sign-in by OPAQUE"):
+its proofs, and the sign-ins still under way, which make no session.
 
 **`end_others`** beside a user's **own** new `password` or `record`
 ends the user's other sessions and API keys once the password is stored,
@@ -2816,6 +2842,9 @@ as the second factor's `end_others` does (below; AP ServerTrust v1.6, Block 18,
 D70-A).
 The calling token stays, a session or an API key,
 and so do the key a calling session was made from and the settings file's key.
+No sign-in under way with the old password makes a session past this:
+one made before the password was stored is among those ended,
+and none is made after it.
 The answer is the user as above with `ended`, the ids of what ended
 (`[]` where nothing else was there),
 or with `end_failed` true in its place where the others could not be ended:

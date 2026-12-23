@@ -2374,6 +2374,9 @@ Where the code differed from what the block's first brief assumed:
     server directly, with and without `end_others`, and fails without the fix;
     `TestOwnPasswordAsks` made its second proof when its turn came, since a
     proof made before a change is void after it.
+    Since the upward merge of the maint lines' fix of the same fault (#862),
+    both drops are gone: a sign-in, a pending step and a proof hold the password
+    they matched, and the store refuses them once it is another.
   - **R2.** **Set a password** has the switch too, on by default: a session
     taken over at the home address can be one of a user with no password yet.
     `docs/ui.md` says so; the `session_moved` words keep naming the box.
