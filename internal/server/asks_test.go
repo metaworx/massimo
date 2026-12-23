@@ -541,21 +541,21 @@ func TestMarksNeverRenewedStayFixed(t *testing.T) {
 	t.Parallel()
 	var m passwordMarks
 	t0 := time.Now()
-	m.mark(1, t0)
-	end, ok := m.until(1, t0.Add(passwordFresh-time.Second))
+	m.mark(1, t0, store.PasswordState{})
+	end, _, ok := m.until(1, t0.Add(passwordFresh-time.Second))
 	if !ok || !end.Equal(t0.Add(passwordFresh)) {
 		t.Fatalf("until: %v %v", end, ok)
 	}
-	if _, ok := m.until(1, t0.Add(passwordFresh)); ok {
+	if _, _, ok := m.until(1, t0.Add(passwordFresh)); ok {
 		t.Error("a mark not renewed stands past passwordFresh")
 	}
-	m.mark(2, t0)
+	m.mark(2, t0, store.PasswordState{})
 	m.renew(2, t0.Add(4*time.Minute))
-	if end, ok := m.until(2, t0.Add(8*time.Minute)); !ok || !end.Equal(t0.Add(9*time.Minute)) {
+	if end, _, ok := m.until(2, t0.Add(8*time.Minute)); !ok || !end.Equal(t0.Add(9*time.Minute)) {
 		t.Errorf("renewed: %v %v", end, ok)
 	}
 	m.renew(2, t0.Add(passwordCap+time.Minute)) // ended: not brought back
-	if _, ok := m.until(2, t0.Add(passwordCap+time.Minute)); ok {
+	if _, _, ok := m.until(2, t0.Add(passwordCap+time.Minute)); ok {
 		t.Error("a mark past its cap was brought back")
 	}
 }

@@ -63,6 +63,9 @@ type CodeSignedIn struct {
 	// Code is the next one-time code, "" where none was made.
 	Code string
 	Next SetupCode
+	// Password is the state of the user's password as the step left it: the
+	// new one, where the step stored one.
+	Password PasswordState
 }
 
 // FinishCodeSignIn writes the last step of a sign-in in one transaction:
@@ -149,6 +152,9 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 	id, err := s.insertToken(ctx, tx, lifeRule{}, in.UserID, TokenSession, HashToken(secret), revokeHashOf(secret), in.Expires,
 		KeyOptions{Label: in.Label, Factor: in.Passed}, false)
 	if err != nil {
+		return failed(err)
+	}
+	if out.Password, _, err = readPasswordState(ctx, tx, "id = ?", in.UserID); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {

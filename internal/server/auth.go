@@ -1247,6 +1247,13 @@ func guessed(why error) bool {
 	return errors.Is(why, errBadToken) && !errors.Is(why, errEndedToken)
 }
 
+// bearerEnded refuses a request whose token ended between its admission
+// and its write, in errBadToken's words, as the same request would be
+// refused now.
+func bearerEnded() error {
+	return refuse(http.StatusUnauthorized, codeTokenWrong)
+}
+
 // forbiddenError is the refusal (refuse) of a token whose user may not
 // use the API now: its words, its code and its params (errcodes.go).
 type forbiddenError struct{ he *httpError }
@@ -1291,7 +1298,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 	if err := s.keyFromRefused(ctx, tok, from); err != nil {
 		return nil, err
 	}
-	if tok.BindKey != "" && !s.keyProofs.ok(keyIDOf(tok), tok.BindKey, proof, s.proofNow()) {
+	if tok.BindKey != "" && !s.keyProofs.ok(keyIDOf(tok), tok.BindKey, proof, s.proofTime(ctx)) {
 		why := "missing"
 		if proof != nil {
 			why = "wrong or of another window"
@@ -1541,7 +1548,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	// D161-C).
 	proof, hasProof := readKeyProof(r)
 	if hasProof && mode == modeUsers {
-		if err := proofClockOff(proof, s.proofNow()); err != nil {
+		if err := proofClockOff(proof, s.proofTime(ctx)); err != nil {
 			if proof.hasD {
 				s.log.Debug("api: a phone's clock off", "remote", from.ip, "phone_correction", proof.d)
 			}

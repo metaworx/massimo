@@ -5195,6 +5195,8 @@ the head's last place, `span.section-menu`, is the chrome's for the card's menu 
 (`cardMenu`), right of the ?, the ⋯ the head's right-most item,
 at the top right of the head at 390 px,
 where it has an item, and an empty place hidden where it has none.
+Slots of one key show one state:
+a press on either button shows or hides the explanation in all of them.
 `go test ./internal/server` holds every id a plain script looks up to the
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`

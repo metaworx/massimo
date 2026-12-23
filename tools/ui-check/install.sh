@@ -3,18 +3,20 @@
 # Copyright (C) 2026 The Massimo Authors
 #
 # install.sh - TypeScript and Biome for make ui-check, installed once per
-# lock file for every checkout of the project (AP CleanRuns, D1-A)
+# lock file and checkout
 #
 # Prints the directory that holds tsc and biome, a node_modules/.bin. An
 # install is keyed by this directory's package-lock.json and the
 # platform, <the lock's SHA-256, its first 16 digits>-<Node's
 # platform-arch>, with -musl for a Linux without glibc, so that a Mac,
 # WSL and an Alpine container never share Biome's binary, and kept in
-# UI_CHECK_CACHE, else in the main checkout's GUIDELINES/temp/ui-check/:
-# the checkout of the common directory git names, which a worktree and a
-# copy exported into one name alike. A key not installed yet is installed
-# by npm ci, which runs no package's scripts, into a directory of its own
-# beside it, .new.XXXXXX, then renamed into place; where another run
+# UI_CHECK_CACHE, else in the GUIDELINES/temp/ui-check/ of the checkout
+# the run is in, as git names its top directory: a worktree keeps its own,
+# so that no run writes into another checkout or prunes what is in it, and
+# a copy exported into a checkout uses that checkout's. npm's cache, one
+# for the user, serves each checkout's install. A key not installed yet is
+# installed by npm ci, which runs no package's scripts, into a directory of
+# its own beside it, .new.XXXXXX, then renamed into place; where another run
 # renamed its own first, this run's copy is removed, so that no run uses
 # a half install. Each use touches the key's directory, and the next run
 # removes an install unused for 30 days and a .new.* a stopped run left a
@@ -66,11 +68,11 @@ platform=$(node -p 'process.platform + "-" + process.arch + (process.platform ==
 key="$(printf '%s\n' "$sum" | cut -c1-16)-$platform"
 
 base=${UI_CHECK_CACHE:-}
-if [ -z "$base" ] && common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
-	main=$(dirname "$common")
-	if [ -d "$main/GUIDELINES" ]; then base="$main/GUIDELINES/temp/ui-check"; fi
+# Without GIT_DIR, which a hook sets and which makes git take $here for the top.
+if [ -z "$base" ] && top=$(unset GIT_DIR GIT_WORK_TREE; git -C "$here" rev-parse --show-toplevel 2>/dev/null); then
+	if [ -d "$top/GUIDELINES" ]; then base="$top/GUIDELINES/temp/ui-check"; fi
 fi
-[ -n "$base" ] || here_install "no shared directory"
+[ -n "$base" ] || here_install "no directory for it"
 if ! mkdir -p "$base" 2>/dev/null || [ ! -w "$base" ]; then
 	here_install "$base is not writable"
 fi

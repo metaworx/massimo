@@ -1768,6 +1768,11 @@ Development happens on `main`; `make release <flavour>` tags it,
 CI tests the tag while `.github/workflows/build.yml` builds it,
 and `.github/workflows/release.yml` signs and publishes the release,
 then fast-forwards the release branch `release/<flavour>` to it.
+A security release of an older line, where a newer version is out,
+is published as the others are, but leaves the newer release what it has
+(`packaging/newer-release.sh`): the release branch of its flavour,
+that flavour's Homebrew formula and the site.
+The apt repository it builds goes online with the site's next deploy.
 Each release has a **flavour**, from the least stable to the most:
 `devel`, every commit of `main` whose tests passed;
 `nightly`, once a day the newest of those;

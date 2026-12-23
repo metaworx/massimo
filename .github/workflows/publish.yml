@@ -88,8 +88,18 @@ jobs:
           fi
           name="$(packaging/homebrew/render.sh --tag "$TAG" --conflicts "$others" --out formula.rb)"
           cat formula.rb
-          install -D formula.rb "tap/Formula/$name.rb"
-          changed=("Formula/$name.rb")
+          want="${TAG#v}"
+          # The formula of this release's own channel stays where it holds a
+          # newer release, that of a newer line.
+          changed=()
+          have=""
+          [ ! -f "tap/Formula/$name.rb" ] || have="$(sed -n 's/^  version "\(.*\)"$/\1/p' "tap/Formula/$name.rb")"
+          if [ -n "$have" ] && dpkg --compare-versions "${have//-/\~}" gt "${want//-/\~}"; then
+            echo "$name stays at ${have}"
+          else
+            install -D formula.rb "tap/Formula/$name.rb"
+            changed+=("Formula/$name.rb")
+          fi
           # Every less stable numbered formula whose version is older moves
           # to this release too, built as its own flavour, so that a box on
           # alpha takes a beta, rc or stable release, as massimo update does;
@@ -98,7 +108,6 @@ jobs:
           own=stable
           [ "$name" = massimo ] || own="${name#massimo-}"
           sha="$(sed -n 's/^  sha256 "\(.*\)"$/\1/p' formula.rb)"
-          want="${TAG#v}"
           followers=""
           for c in alpha beta rc stable; do
             [ "$c" != "$own" ] || break
@@ -118,7 +127,7 @@ jobs:
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${changed[@]}"
+          [ ${#changed[@]} -eq 0 ] || git add "${changed[@]}"
           # A run by hand for a release the tap already has changes nothing.
           if git diff --cached --quiet; then
             echo "the tap holds this formula for ${TAG} already"
