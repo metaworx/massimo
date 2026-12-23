@@ -2955,6 +2955,9 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+  A user's own new password may end them the same way (`end_others` of
+  `PUT /api/v1/users/{name}`, AP ServerTrust v1.6, Block 18, D70-A): the
+  password is stored first, and a failed ending leaves it stored.
 - **Turned on, off and reset** under the user's name
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.

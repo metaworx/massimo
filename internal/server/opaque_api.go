@@ -24,6 +24,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -225,6 +226,24 @@ func (o *opaqueLogins) dropProofs(user int64) {
 			delete(o.proofs, k)
 		}
 	}
+}
+
+// dropLogins ends every sign-in by OPAQUE started for the user's name and not
+// finished: one started with a password that has been changed since would
+// otherwise finish with it (AP ServerTrust v1.6, Block 18, R1). It returns
+// the addresses those sign-ins held, for the caller to release: a finish
+// would have.
+func (o *opaqueLogins) dropLogins(name string) []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var held []string
+	for k, p := range o.pending {
+		if strings.EqualFold(p.name, name) {
+			delete(o.pending, k)
+			held = append(held, p.addrKey)
+		}
+	}
+	return held
 }
 
 // redeemProof spends a proof: true when it stood and was the user's.

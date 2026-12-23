@@ -2667,8 +2667,8 @@ and the page it came from is signed out at its next request,
 which the server answers `401` `session_moved` in place of `token_wrong`:
 the page drops its token as at any 401 and opens the sign-in, and says once, on the
 card, that the session was taken over at the home address, and that, if that was
-not the user, they should revoke the other sessions under **Sessions and keys** in
-My profile and change the password.
+not the user, they should change the password in My profile with the box
+**End my other sessions and API keys** ticked.
 The line is said at that card's opening alone: a card that is open already
 keeps what it shows, and the words are dropped, as are they where a provider's
 refusal takes the line.
@@ -2743,8 +2743,19 @@ and a change taken after it takes the message away with the line's failure:
   puts the focus in it and sends nothing;
   only a holder of `users` whose password is still of version 1 may leave it empty,
   and the page then asks for the password in its dialog.
-  One's own user panel under System settings → Users,
-  where it asks for the current password, does the same.
+  Under the new password's fields, a **switch** **End my other sessions and API
+  keys**, **on** at every opening, and a line saying that the other devices are
+  signed out and that the API keys stop working, except two that stay: the key
+  the session was made from and the server's own key from its settings file
+  (AP ServerTrust v1.6, Block 18, D70-A).
+  It sends `end_others` with the new password, the calling session stays,
+  and the sessions and keys of the card below are read again.
+  If the others could not be ended, the message says that the password is
+  changed and that the user signs in again and revokes them under Sessions and
+  keys; it is an error message, which stays until it is closed.
+  **Set a password** has the same switch: a session taken over at the home
+  address can be one of a user who has no password yet, and the words of
+  `session_moved` send that user to the box too.
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.

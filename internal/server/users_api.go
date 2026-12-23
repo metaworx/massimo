@@ -57,6 +57,9 @@ type userRequest struct {
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
+	// EndOthers ends the user's other sessions and API keys once the
+	// user's own new password is stored (PUT only; AP ServerTrust, D70-A).
+	EndOthers bool `json:"end_others,omitempty"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -749,6 +752,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if req.EndOthers {
+		return fail(http.StatusBadRequest, endOthersAlone)
+	}
 	ctx := r.Context()
 	p := principalOf(r)
 	u := store.User{Name: req.Name}
@@ -985,6 +991,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
+	// end_others goes with one's own new password alone, and is refused
+	// before anything is written, never ignored (AP ServerTrust, D70-A).
+	if req.EndOthers && !(a.self && req.setsNewPassword()) {
+		return fail(http.StatusBadRequest, endOthersAlone)
+	}
 	ctx := r.Context()
 	p := principalOf(r)
 	// Without mayManage a principal changes its own name and password,
@@ -1111,6 +1122,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	k := kindFor(u)
 	asked := false
+	// ending is what ending the others left (end_others), nil where it
+	// was not asked.
+	var ending map[string]any
 	// upgrading says that the password set is the one the sign-in just
 	// checked, moved to version 2, so that the date it was set stays.
 	upgrading := false
@@ -1278,6 +1292,18 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if !keyOnly {
 			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
 		}
+		// The password is stored: what was given or started with the old
+		// one stands no more, a proof of it and a sign-in begun with it
+		// (a sign-in that finished after the change would be a session no
+		// ending sees), and then the others end where that was asked, of
+		// one's own new password alone (checked above), which cannot undo it.
+		s.logins.dropProofs(u.ID)
+		for _, key := range s.logins.dropLogins(u.Name) {
+			s.signIns.release(key)
+		}
+		if req.EndOthers {
+			ending = s.endOthersOfOwnPassword(r, u)
+		}
 		if u, _, err = st.User(ctx, u.Name); err != nil {
 			return userFail(err)
 		}
@@ -1286,6 +1312,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
+	if ending != nil {
+		writeJSON(w, http.StatusOK, withOwnCode(endedWith(v, ending), own))
+		return nil
+	}
 	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
 }

@@ -2286,9 +2286,10 @@ held it, is `401` `session_moved` in place of `token_wrong`:
 the same status, so that a client that reads the status alone ends its
 session as it did; the words say that the session was taken over at the home
 address (the exchange proves a client there, normally the user's own browser,
-and no more), that the user signs in again, and, if that was not them, revokes
-the other sessions in the list "Sessions and keys" of My profile and changes the
-password, since a user's own password change ends no other session;
+and no more), that the user signs in again, and, if that was not them, changes
+the password in My profile with its box "End my other sessions and API keys"
+ticked, which ends the other sessions and API keys (`end_others` of
+`PUT /api/v1/users/{name}`, "Users");
 nothing is counted against the address, as for any token that ended.
 It does not say who moved the session or from where.
 The box logs the request at info (`api: a session taken over at the home address
@@ -2803,6 +2804,37 @@ before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
+Every password stored, one's own or another's, a plain one or a record,
+also voids what was given or begun with the old one:
+the user's proofs of the password, and the sign-ins by OPAQUE started and not
+finished (`login/start` without its `login/finish`), whose `login/finish`
+answers `401` afterwards.
+
+**`end_others`** beside a user's **own** new `password` or `record`
+ends the user's other sessions and API keys once the password is stored,
+as the second factor's `end_others` does (below; AP ServerTrust v1.6, Block 18,
+D70-A).
+The calling token stays, a session or an API key,
+and so do the key a calling session was made from and the settings file's key.
+The answer is the user as above with `ended`, the ids of what ended
+(`[]` where nothing else was there),
+or with `end_failed` true in its place where the others could not be ended:
+the new password stands then,
+and the user signs in again
+and revokes them in the list of its sessions and keys.
+It is `400` on any other request, before anything of it is written:
+another user's password or record, one's own password removed,
+a request that sets none, and `POST /api/v1/users`.
+`false` and absent end nothing.
+It comes after the proofs the change asks for (`current_password` and `code`,
+the ask), so a refused change ends nothing.
+The box logs one line at info, `own password set, other sessions and keys
+ended`, with the user, the count and the address, and no token.
+The web page's My profile offers it as a box ticked by default
+(`docs/ui.md`);
+the password step of a sign-in with a one-time code
+(`POST /api/v1/login/second`) is no change from a session
+and takes no `end_others`.
 
 **Key only** is another regular user's password removed (`"password": ""`,
 no `record`; AP Dropdowns v1.6, Block 17, D56-D):

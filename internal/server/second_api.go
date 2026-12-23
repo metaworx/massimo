@@ -501,17 +501,10 @@ func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, end
 			}
 		}
 	}
-	answer := map[string]any{}
 	if endOthers {
-		ended, err := st.RevokeOtherTokens(ctx, u.ID, keep)
-		if err != nil {
-			s.log.Error("api: the other sessions and keys not ended", "user", u.Name, "error", err)
-			answer["end_failed"] = true
-		} else {
-			answer["ended"] = append([]int64{}, ended...)
-		}
+		return s.endOthers(ctx, u, keep)
 	}
-	return answer
+	return map[string]any{}
 }
 
 // judgeFactor judges a code, or else a recovery code, against the factor
