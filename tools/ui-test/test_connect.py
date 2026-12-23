@@ -324,6 +324,7 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     assert page.locator("#move-title").is_hidden() and ask.get_attribute("aria-labelledby") == "move-text", "the question is its text alone"
     assert page.locator("#move-no").inner_text() == page_text(page, "action.cancel")
     assert page.locator("#move-yes").inner_text() == page_text(page, "connect.plainAddYes")
+    assert page.locator("#move-yes").get_attribute("class") == "amber", "it goes against advice"
     assert page.evaluate("document.activeElement.id") == "move-no", "the focus is on the button that does not add"
     assert bridge_calls(page, "save") == [], "nothing saved before the answer"
     assert_axe(page, "the question of plain HTTP")
@@ -623,7 +624,8 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
     """At the first contact too (D25-C), with certificates the phone trusts:
     the target's address is saved without a question only where the address
     moved for good on the same host; else the sheet names both and the
-    address typed is saved."""
+    address typed is saved, but for a typed http:// that leads to https://
+    on the same host, whose target is saved."""
     old, new, for_good, asks = redirect
     config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new, "moved_for_good": for_good}}}
     config["answers"][new] = {"node": NODE1, "fingerprint": FP1}
@@ -640,16 +642,16 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
         assert_axe(page, "the question of a redirect")
         assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
         page.locator("#fp-trust").click()
-    if old.startswith("http:"):
-        # the address saved is the plain one typed: asked about too (AP AppPages v2.2, Block 31, D57-A)
-        page.locator("#move-dialog").wait_for(state="visible")
-        assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
-        page.locator("#move-yes").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
     saved = bridge_calls(page, "save")[0][1]
-    assert saved["remote"] == (old if asks else new), f"saved: {saved}"
+    # typed http:// that leads to https:// on the same host: the target is saved (AP AppPages v2.2, Block 31, D57-A)
+    stepped = old.startswith("http:")
+    assert saved["remote"] == (new if stepped or not asks else old), f"saved: {saved}"
     if not asks:
         assert dlg.is_hidden() and bridge_calls(page, "trust") == [], "no question and nothing to pin"
+    elif stepped:
+        wait_toast(page, "old.example.net")
+        assert page.locator("#move-dialog").is_hidden() and bridge_calls(page, "trust") == [], "no question of plain HTTP, nothing beside"
     else:
         sid = page.evaluate("window.__fakeBridge.servers[0].id")
         assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 3), "the target's certificate"
@@ -1093,7 +1095,8 @@ def test_connect_found_plain_server_is_not_added(new_context, case, watch, guard
     found.wait_for()
     badge = found.locator(".flag")
     said = page_text(page, "connect.info.notPrivate")
-    assert [badge.inner_text().strip(), badge.get_attribute("aria-label"), badge.get_attribute("title")] == ["http", said, said]
+    assert [badge.get_attribute("title"), badge.locator(".visually-hidden").inner_text().strip()] == [said, said]
+    assert badge.inner_text().strip().startswith("http")
     assert_axe(page, "a found server without TLS")
     found.locator(".found-add").click()
     wait_toast(page, page_text(page, "connect.plainFound", address="192.168.1.60:8099"), bad=True)
@@ -1125,14 +1128,15 @@ def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch,
     """An address typed without a scheme whose plain answer redirects to
     https:// goes on at the target on the same host, with the target's
     questions, and the https:// address is saved; a redirect to another
-    host is not followed (AP AppPages v2.2, Block 31, D57-A)."""
+    host is not followed, and is said with both addresses (AP AppPages
+    v2.2, Block 31, D57-A)."""
     old = "http://old.example.net/"
     new = "https://old.example.net:8443/" if same_host else "https://new.example.net/"
     config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new}, new: {"node": NODE1, "fingerprint": FP1}}}
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, "old.example.net")
     if not same_host:
-        wait_toast(page, page_text(page, "connect.plainFound", address="old.example.net"), bad=True)
+        wait_toast(page, page_text(page, "connect.fpMoved", **{"from": old, "address": new}), bad=True)
         assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
         assert page.locator("#fp-dialog").is_hidden() and page.locator("#move-dialog").is_hidden(), "and nothing asked"
         return
@@ -1149,15 +1153,74 @@ def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch,
     assert bridge_calls(page, "trust") == [], "nothing trusted beside the address saved"
 
 
+def test_connect_add_plain_redirect_to_an_untrusted_certificate(new_context, case, watch, guard):
+    """An address typed without a scheme whose plain answer redirects to
+    https:// on the same host, with a certificate of a box's CA that the
+    phone does not trust: the fingerprint sheet, and the https:// address
+    is saved, pinned (AP AppPages v2.2, Block 31, D57-A)."""
+    old, new = "http://old.example.net/", "https://old.example.net:8443/"
+    answer = {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1}
+    config = {"servers": [], "answers": {old: dict(answer, moved_to=new), new: answer}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, "old.example.net")
+    dlg = page.locator("#fp-dialog")
+    dlg.wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == CA1, "the CA key's fingerprint"
+    assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 3), "the certificate is pinned"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == new and saved["lan"] == "", f"the https:// address: {saved}"
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]]
+    assert page.locator("#move-dialog").is_hidden(), "no question of plain HTTP"
+
+
+def test_connect_add_takes_the_https_answer_over_an_earlier_plain_one(new_context, case, watch, guard):
+    """A host typed alone that answers plainly at a usual port and with
+    https:// at serve's is added at the https:// address (AP AppPages v2.2,
+    Block 31, D57-A)."""
+    plain, tls = "http://old.example.net/", "https://old.example.net:8099/"
+    config = {"servers": [], "answers": {plain: {"node": NODE1}, tls: {"node": NODE1, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, "old.example.net")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == tls, f"the https:// answer: {saved}"
+    assert page.locator("#move-dialog").is_hidden() and page.locator("#fp-dialog").is_hidden(), "and nothing asked"
+
+
+def test_connect_found_server_without_a_node_leaves_the_list(new_context, case, watch, guard):
+    """A server found without TLS and without a node, added through its
+    redirect to https:// on the same host, leaves the found list (AP
+    AppPages v2.2, Block 31, D57-A)."""
+    old, new = "http://192.168.1.60:8099/", "https://192.168.1.60:8443/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1}, old: {"node": NODE3, "fingerprint": FP1, "moved_to": new}, new: {"node": NODE3, "fingerprint": FP1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    hear(page, "Shed", "192.168.1.60", "", tls=False)
+    found = page.locator(".found-server", has_text="Shed")
+    found.wait_for()
+    found.locator(".found-add").click()
+    page.locator("#fp-dialog").wait_for(state="visible")
+    page.locator("#fp-trust").click()
+    found.wait_for(state="detached")
+    assert bridge_calls(page, "save")[0][1]["lan"] == new, "at the https:// address"
+
+
 def test_connect_row_badge_http(new_context, case, watch, guard):
     """The badge "http" stands where the address found is plain, and where
     no address answers and every saved one is plain; not where one saved is
     https://, and a probe still running keeps what the last one found (AP
     AppPages v2.2, Block 31, D57-A)."""
-    quiet = "http://192.168.1.90:8099/"
+    quiet, taken = "http://192.168.1.90:8099/", "http://192.168.1.92:8099/"
     servers = [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Quiet", NODE2, lan=quiet),
-               server("s3", "Office", NODE3, lan=quiet.replace("90", "91"), remote=OFFICE_REMOTE)]
-    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}}
+               server("s3", "Office", NODE3, lan=quiet.replace("90", "91"), remote=OFFICE_REMOTE), server("s4", "Shed", NODE4, lan=taken)]
+    # another server answers at Shed's address
+    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}, taken: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     st = STATE[case.lang]
     wait_state(page, "Home", st["lan"])
@@ -1166,7 +1229,15 @@ def test_connect_row_badge_http(new_context, case, watch, guard):
     assert_plain_badge(page, "Home", True, "the address found is plain")
     assert_plain_badge(page, "Quiet", True, "no answer, every saved address plain")
     assert_plain_badge(page, "Office", False, "a saved address is https")
+    assert_plain_badge(page, "Shed", True, "another server answers, plain")
     assert_axe(page, "rows with the badge http")
+    said = page_text(page, "connect.info.notPrivate")
+    for name, marked in (("Home", True), ("Quiet", True), ("Office", False), ("Shed", True)):
+        panel = settings_of(page, name, "info")
+        panel.locator(".server-node, .server-node-old").first.wait_for()
+        line = panel.locator(".server-not-private")
+        assert (line.all_inner_texts() == [said]) if marked else (line.count() == 0), f"{name}: Server info says it where the badge stands"
+        close_settings(row(page, name))
     page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = true; window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }")
     assert wait_until(page, "Object.values(conn.probes).every((p) => p.state === 'probing')", 3), "the probes run"
     assert_plain_badge(page, "Home", True, "while its probe runs")
@@ -4009,14 +4080,16 @@ def assert_plain_badge(page, name, marked, what=""):
     """The row of the server name has the badge "http", or has none: its
     tooltip, and its name for a screen reader, say that the connection is
     not private (AP AppPages v2.2, Block 31, D57-A)."""
-    badge = row(page, name).locator(".server-open .flag", has_text=re.compile("^http$"))
+    badge = row(page, name).locator(".server-open .flag", has_text=re.compile(r"^http\b"))
     if not marked:
         assert badge.count() == 0, f"{name}: no badge http {what}"
         return
     badge.wait_for()
     said = page_text(page, "connect.info.notPrivate")
-    assert [badge.get_attribute("title"), badge.get_attribute("aria-label")] == [said, said], f"{name}: {what}"
+    assert [badge.get_attribute("title"), badge.locator(".visually-hidden").inner_text().strip()] == [said, said], f"{name}: {what}"
     assert "warn" in badge.get_attribute("class").split(), f"{name}: amber {what}"
+    button = row(page, name).locator("button.server-open")
+    assert button.and_(row(page, name).get_by_role("button", name=re.compile(re.escape(said)))).count() == 1, f"{name}: read out {what}"
 
 
 @pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])

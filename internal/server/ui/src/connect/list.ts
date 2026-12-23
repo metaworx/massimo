@@ -160,8 +160,9 @@ function rowState(s: Server): ServerHeadState {
   const p: Probe = conn.probes[s.id] || { state: "probing" };
   const name = shownName(s);
   const where = hostOf(p.url || s.lan || s.remote);
-  const badges: ServerHeadState["badges"] = [stateBadge(p.state)];
-  if (shownPlain(s, p)) badges.push({ ...rowBadge("http", "warn"), plain: true });
+  const badges = [stateBadge(p.state)];
+  // "http" is the protocol's own word in every language; the title says what it means, also to a screen reader (serverhead.tsx)
+  if (shownPlain(s, p)) badges.push({ ...rowBadge("http", "warn"), title: t("connect.info.notPrivate") });
   // what cannot work together, before the server is opened; a tap still opens it (AP AppPages v1.4, Block 22)
   const note = versionNote(p);
   if (note.old) badges.push(rowBadge(t("connect.state.updateApp"), "warn"));

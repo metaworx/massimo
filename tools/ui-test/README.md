@@ -1346,6 +1346,10 @@ hence `failed_checks_forgotten`.
   over plain HTTP only where `http://` was typed, after a question,
   and never from the found list, whose plain rows have the badge "http",
   as a server reached over plain HTTP has in the list,
+  Info saying there that it is not private;
+  a plain address that redirects to `https://` on the same host is saved
+  as that, typed `http://` or not,
+  and one to another host is said as a redirect;
   a private one as the LAN address;
   what is not an address says so and plain HTTP outside the home network is warned of;
   a self-signed certificate opens the fingerprint sheet,

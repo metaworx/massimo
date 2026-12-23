@@ -5305,7 +5305,8 @@ at the page's start, by `mounter` of `shared/region.ts`), with the ids, classes
 and texts they had as markup.
 `askTrust`, `askLink` and `askMove` stay promises in `trust.ts`, `link.ts` and
 `move.ts`, and `askRemote` (`remote.ts`) asks in the move sheet, with words of its own
-(`askSheet` of `move.ts`).
+(`askSheet` of `move.ts`),
+as the Add form's question of plain HTTP does (`add.ts`, its answer amber).
 One sheet is asked at a time, through the queue (`inSheets` of `queue.ts`;
 docs/app.md, "One sheet at a time"): at its turn an ask sets its sheet's signals,
 the part opens the dialog in the drawing that shows it

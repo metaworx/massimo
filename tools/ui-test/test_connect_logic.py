@@ -358,10 +358,9 @@ def test_connect_logic_plain(new_context, case, watch, guard):
     run_tables(page, {
         "savedURL": ("savedURL(...a)", [
             row("no redirect: the address asked", [{"url": plain}], plain),
-            row("a plain redirect to https on the same host, not typed", [moved(same)], same),
-            row("the same, http:// typed: the address typed", [moved(same), True], plain),
-            row("to another host, not typed: the address asked", [moved(other)], plain),
-            row("for good on the same host, typed: the target", [moved(same, moved_for_good=True), True], same),
+            row("a plain redirect to https on the same host", [moved(same)], same),
+            row("to another host: the address asked", [moved(other)], plain),
+            row("for good on the same host: the target", [moved(same, moved_for_good=True)], same),
             row("to plain on the same host, not for good", [moved("http://example.invalid:81/")], plain),
             row("https redirecting on the same host, not for good", [{"url": same, "moved_to": "https://example.invalid/"}], same),
         ]),
