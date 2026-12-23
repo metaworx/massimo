@@ -25,6 +25,7 @@ func TestServerCheckVector(t *testing.T) {
 	var v struct {
 		Label  string `json:"label"`
 		Key    string `json:"key_hex"`
+		KE3    string `json:"ke3"`
 		NodeID string `json:"node_id"`
 		CAKey  string `json:"ca_key"`
 		Check  string `json:"check"`
@@ -36,7 +37,11 @@ func TestServerCheckVector(t *testing.T) {
 	if err != nil || len(key) != 64 || v.Label != serverCheckLabel {
 		t.Fatalf("the vector: %d bytes of key, label %q, %v", len(key), v.Label, err)
 	}
-	if got := serverCheck(key, v.NodeID, v.CAKey); got != v.Check || len(got) != 43 {
+	ke3, err := base64.RawURLEncoding.DecodeString(v.KE3)
+	if err != nil || !bytes.Equal(ke3, key) {
+		t.Fatalf("ke3 %s is not the key: %v", v.KE3, err)
+	}
+	if got := serverCheck(ke3, v.NodeID, v.CAKey); got != v.Check || len(got) != 43 {
 		t.Errorf("check %s, want %s", got, v.Check)
 	}
 }

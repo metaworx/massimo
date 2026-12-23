@@ -2352,19 +2352,28 @@ which the server expects from KE2 on and a client has once its password has open
 `ca_key` is the public key of the server's CA,
 SubjectPublicKeyInfo DER in standard base64 with padding,
 as the signed answer writes it.
-A client computes the value with the CA key of its own TLS handshake
-and, where the two differ, sends no KE3.
-The server sends KE3 to nobody, and `check` does not give it away.
-Both fields come with every start of a server whose store holds its keys,
-with a purpose or without,
+A client computes the value with the key of the box's CA
+in the chain of its own TLS handshake.
+Where the chain holds none (a public certificate, a proxy's),
+there is nothing to compare:
+it takes the `ca_key` of a signed answer it has proven, or does not use `check`.
+Where the values differ, it sends no KE3.
+KE3 finishes the sign-in, so whoever gets it gets the session:
+a client sends it only after `check` fits,
+and only over a connection under that CA.
+The server never sends it, and it cannot be computed from `check`.
+Every answer of a start has both fields, with a purpose or without,
 and for a name without a record of version 2 too, in the same shape;
-a server without keys sends neither.
+only a server older than 0.19 sends neither,
+and a client that needs the check treats a missing one as a wrong one.
 `check` says no more about a guessed password than KE2 does.
 Its limit: any server that holds a record of the same password
 can make a `check` for its own CA,
-whatever node id it names:
-another Massimo box on which the user has that password,
-or one built from a copy of this server's store and key file.
+whatever node id it names,
+such as another Massimo box on which the user has that password;
+so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+And a copy of this server's store and key file is this server to any client.
 The label, the lines and the encodings are fixed once released;
 `internal/store/testdata/server_check_vector.json` holds a known answer.
 

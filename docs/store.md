@@ -2832,7 +2832,9 @@ before it trusts the server's certificate
 (docs/api-v1.md, "The sign-in by OPAQUE"; `Store.ServerCheck`).
 It is no proof of which server has the password:
 any server holding a record of the same password can make one for its own CA,
-one built from a copy of this store and key file among them.
+and so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+A copy of this store and key file is this server to any client.
 `bytemare/ksf`, which the Go module pulls in, does not build for 32-bit
 targets in its release 0.5.0; `third_party/bytemare-ksf` is that release with
 the two lines fixed, through a `replace` in `go.mod`, until a release has it.
