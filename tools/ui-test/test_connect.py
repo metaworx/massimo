@@ -1374,6 +1374,31 @@ def test_connect_failed_action_is_said_where_its_panel_closed(new_context, case,
     assert page.evaluate("window.__keptLine.textContent") == "", "as the one it started from"
 
 
+def test_connect_closed_settings_keep_no_failure_line(new_context, case, watch, guard):
+    """The record of a failure written on a settings line (conn.lineFailures)
+    goes with the panel, closed by its ✕ or replaced by another server's
+    settings, so that nothing keeps a panel that is gone (AP AppPages v2.2,
+    Block 34)."""
+    page = failure_page(new_context, guard, watch, case, fails={"signOut": "boom kept"})
+    home = row(page, "Home")
+
+    def fail_on_the_line():
+        open_settings(home)
+        panel = home.locator(".server-panel")
+        panel.wait_for()
+        open_section(panel, "login").locator(".server-sign-out").click()
+        assert wait_until(page, f"{LINE}.includes('boom kept')", 3), "said on the panel's line"
+        assert page.evaluate("conn.lineFailures.size") == 1, "and recorded"
+
+    fail_on_the_line()
+    close_settings(home)
+    assert page.evaluate("conn.lineFailures.size") == 0, "gone with the closed panel"
+    fail_on_the_line()
+    open_settings(row(page, "Cabin"))
+    row(page, "Cabin").locator(".server-panel").wait_for()
+    assert page.evaluate("conn.lineFailures.size") == 0, "gone where another server's settings took its place"
+
+
 def test_connect_failed_action_is_said_where_its_tab_is_not_shown(new_context, case, watch, guard):
     """A Sign out or a Save that fails says so on its section's line while
     that section is the one shown, and in a toast that names the server

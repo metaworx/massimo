@@ -1378,6 +1378,7 @@ hence `failed_checks_forgotten`.
   and a failed Remove, which has no line;
   a fingerprint sheet whose part throws or whose dialog does not open
   ends its ask with nothing trusted, the sheet that waited opening;
+  closed or replaced settings keep no record of a line's failure;
   Sign out of all and Forget all that work take a failure line back
   as the action itself does;
   a browser without the bridge sees the line saying the page is the app's;
