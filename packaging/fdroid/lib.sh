@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 #
-# What publish.sh and sign.sh share (AP MobileApp v2.0, Blocks 23 and 24): the
-# checks of a release's app. A sourced library, so it sets no shell option; the
+# What publish.sh and sign.sh share (AP MobileApp v2.0, Blocks 23, 24 and 7):
+# the checks of a release's app and of its add-on, Massimo Server. A sourced library, so it sets no shell option; the
 # script that sources it sets FD_PROG, the name its messages carry, and has
 # run `set -euo pipefail`. Both scripts check a release's APK with these
 # functions, publish.sh where it makes the repository and sign.sh again, in
@@ -16,6 +16,15 @@
 # and release/devel. fd_profile <kind> sets what differs between them, and every
 # check is the same code, so that no check of the one is a copy that a change
 # to the other can leave behind.
+#
+# Each holds two packages: the app and, from the first release that carries it,
+# the add-on Massimo Server, <app's id>.server, which the same key signs and
+# which has the release's versionCode. A release without the add-on is as good
+# as one with it: the app is listed, the add-on is not. The choice of the
+# releases (choose-versions.sh, choose-rolling.sh) is made for each package
+# from the releases that carry it, since Android installs no older version over
+# a newer one; an add-on is taken only from a release that carries the app too,
+# and the add-on of a release where both are chosen has the app's versionCode.
 
 # The profile of a repository kind (--kind of publish.sh and sign.sh). The
 # paths are relative to the repository's root; a script that is given no option
@@ -24,9 +33,11 @@ fd_profile() {
 	case "${1:-}" in
 	numbered)
 		FD_KIND=numbered
-		# The one app the repository holds, and the asset it is on every release.
+		# The app and its add-on, and the asset each is on a release.
 		FD_PACKAGE=ch.metaworx.massimo
 		FD_APK=massimo-android.apk
+		FD_ADDON_PACKAGE=ch.metaworx.massimo.server
+		FD_ADDON_APK=massimo-server-android.apk
 		FD_ALIAS=fdroid
 		FD_CERT_REL=app/android/signing/fdroid-cert.pem
 		FD_APP_CERT_REL=app/android/signing/app-cert.pem
@@ -35,6 +46,7 @@ fd_profile() {
 		FD_REPO_NAME=Massimo
 		FD_REPO_DESCRIPTION='The Massimo app for Android, released by the Massimo project: https://massimo.metaworx.ch'
 		FD_METADATA_REL=app/android/fastlane/metadata/android
+		FD_ADDON_METADATA_REL=app/android/server/fastlane/metadata/android
 		FD_INDEX_ASSET=massimo-fdroid-index.tar.gz
 		# What the other kind has, which this kind must never be given.
 		FD_OTHER_CERT_REL=app/android/signing/fdroid-rolling-cert.pem
@@ -44,13 +56,17 @@ fd_profile() {
 	rolling)
 		FD_KIND=rolling
 		# The nightly app, an app of its own beside the release (its own
-		# package id, signed by the rolling app key). A build's asset is
-		# massimo-android-<flavour>.apk, so FD_APK is empty here. The key's
+		# package id, signed by the rolling app key), and its add-on. A build's
+		# assets are massimo-android-<flavour>.apk and
+		# massimo-server-android-<flavour>.apk (fd_rolling_asset), so FD_APK
+		# and FD_ADDON_APK are empty here. The key's
 		# secrets in the workflow are MASSIMO_FDROID_ROLLING_KEYSTORE and its
 		# password: the workflow gives them to sign.sh as --keystore and as
 		# FDROID_KS_PASS, as it does for the numbered repository's.
 		FD_PACKAGE=ch.metaworx.massimo.nightly
 		FD_APK=""
+		FD_ADDON_PACKAGE=ch.metaworx.massimo.nightly.server
+		FD_ADDON_APK=""
 		FD_ALIAS=fdroid-rolling
 		FD_CERT_REL=app/android/signing/fdroid-rolling-cert.pem
 		FD_APP_CERT_REL=app/android/signing/rolling-cert.pem
@@ -59,6 +75,7 @@ fd_profile() {
 		FD_REPO_NAME='Massimo rolling'
 		FD_REPO_DESCRIPTION='The nightly and devel builds of the Massimo app for Android, built from the newest code and signed with a key of their own, for testing: https://massimo.metaworx.ch'
 		FD_METADATA_REL=packaging/fdroid/rolling/metadata/android
+		FD_ADDON_METADATA_REL=packaging/fdroid/rolling/server/metadata/android
 		FD_INDEX_ASSET=massimo-fdroid-rolling-index.tar.gz
 		FD_OTHER_CERT_REL=app/android/signing/fdroid-cert.pem
 		FD_OTHER_APP_CERT_REL=app/android/signing/app-cert.pem
@@ -118,12 +135,33 @@ fd_build_tools() {
 	printf '%s\n' "${BUILD_TOOLS:-${ANDROID_HOME:?neither BUILD_TOOLS nor ANDROID_HOME is set}/build-tools/36.0.0}"
 }
 
-# fd_asset_url <repo> <tag>: where a release's app is downloaded from. The one
-# form the scripts write and accept, so that no other address, and no other
-# repository's release, stands in apks.tsv: the strict tag shape needs no
-# escaping in it.
+# fd_asset_name <package>: the asset of a numbered release that is the
+# package's APK, the app's or the add-on's.
+fd_asset_name() {
+	if [ "$1" = "$FD_ADDON_PACKAGE" ]; then
+		printf '%s\n' "$FD_ADDON_APK"
+	else
+		printf '%s\n' "$FD_APK"
+	fi
+}
+
+# fd_package_of_apk <file name>: which of the repository's two packages the
+# file <package>_<versionCode>.apk is, by its name; fails, printing nothing,
+# for a name of neither. What the APK itself is, fd_check_apk says.
+fd_package_of_apk() {
+	local pkg
+	[[ "$1" =~ ^(.+)_[0-9]+\.apk$ ]] || return 1
+	pkg=${BASH_REMATCH[1]}
+	[ "$pkg" = "$FD_PACKAGE" ] || [ "$pkg" = "$FD_ADDON_PACKAGE" ] || return 1
+	printf '%s\n' "$pkg"
+}
+
+# fd_asset_url <repo> <tag> [<asset>]: where a release's app (or add-on) is
+# downloaded from. The one form the scripts write and accept, so that no other
+# address, and no other repository's release, stands in apks.tsv: the strict tag
+# shape needs no escaping in it.
 fd_asset_url() {
-	printf 'https://github.com/%s/releases/download/%s/%s\n' "$1" "$2" "$FD_APK"
+	printf 'https://github.com/%s/releases/download/%s/%s\n' "$1" "$2" "${3:-$FD_APK}"
 }
 
 # fd_tag_of_url <download URL of a release asset>: the release's tag, the
@@ -137,19 +175,26 @@ fd_tag_of_url() {
 	printf '%s\n' "$tag"
 }
 
-# fd_chosen_releases <repo>: the releases the repository holds, one a line,
-# the tag and the download URL of its app, a tab between, the newest first.
-# publish.sh makes the repository from them and sign.sh asks again, so that
-# the job that holds the key does not take its list of releases from the one
-# that made the index: both list the numbered releases of <repo> that are no
-# draft and carry the app, and run choose-versions.sh (D176-E) on their tags.
-# A release published between the two runs can make them differ, which is
-# the second one's refusal: the site then keeps the index made last.
+# fd_chosen_releases <repo> [<package>]: the releases the repository holds of
+# a package (the app by default, else the add-on), one a line, the tag and the
+# download URL of its APK, a tab between, the newest first. publish.sh makes the
+# repository from them and sign.sh asks again, so that the job that holds the
+# key does not take its list of releases from the one that made the index: both
+# list the numbered releases of <repo> that are no draft and carry the app (and,
+# for the add-on, the add-on too), and run choose-versions.sh (D176-E) on their
+# tags. No release with the app is a fault; no release with the add-on prints
+# nothing, as every release before the first add-on does. A release published
+# between the two runs can make them differ, which is the second one's refusal:
+# the site then keeps the index made last.
 fd_chosen_releases() {
-	local repo="$1" rows tags chosen tag
-	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | select(any(.assets[]; .name == "massimo-android.apk")) | .tag_name') ||
+	local repo="$1" package="${2:-$FD_PACKAGE}" asset rows tags chosen tag
+	asset=$(fd_asset_name "$package")
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | select(any(.assets[]; .name == "massimo-android.apk")) | select(any(.assets[]; .name == "'"$asset"'")) | .tag_name') ||
 		fd_die "the releases of $repo are not listed"
-	[ -n "$rows" ] || fd_die "no release of $repo carries $FD_APK"
+	if [ -z "$rows" ]; then
+		[ "$package" != "$FD_PACKAGE" ] || fd_die "no release of $repo carries $FD_APK"
+		return 0
+	fi
 	tags=()
 	while IFS= read -r tag; do
 		[ -z "$tag" ] || tags+=("$tag")
@@ -157,7 +202,7 @@ fd_chosen_releases() {
 	chosen=$("$FD_LIB_DIR/choose-versions.sh" "${tags[@]}") || fd_die "choose-versions.sh failed"
 	[ -n "$chosen" ] || fd_die "no release is chosen"
 	while IFS= read -r tag; do
-		printf '%s\t%s\n' "$tag" "$(fd_asset_url "$repo" "$tag")"
+		printf '%s\t%s\n' "$tag" "$(fd_asset_url "$repo" "$tag" "$asset")"
 	done <<<"$chosen"
 }
 
@@ -184,14 +229,15 @@ fd_release_sum() {
 	printf '%s\n' "${lines%% *}"
 }
 
-# fd_check_apk <apk> <the SHA-256 of the app certificate>: the file is an
-# APK of the app, with one signer, which is the committed certificate, and
-# the v3 signature the app's minSdk 26 reads (app-sign.sh signs it so).
+# fd_check_apk <apk> <the SHA-256 of the app certificate> [<package>]: the file
+# is an APK of the package (the app by default, else the add-on), with one
+# signer, which is the committed certificate, and the v3 signature the app's
+# minSdk 26 reads (app-sign.sh signs it so).
 fd_check_apk() {
-	local apk="$1" want="$2" bt pkg report signers got
+	local apk="$1" want="$2" package="${3:-$FD_PACKAGE}" bt pkg report signers got
 	bt="$(fd_build_tools)"
 	pkg="$("$bt/aapt2" dump packagename "$apk" 2>/dev/null)" || fd_die "$apk: aapt2 does not read the package"
-	[ "$pkg" = "$FD_PACKAGE" ] || fd_die "$apk is the package ${pkg:-unnamed}, not $FD_PACKAGE"
+	[ "$pkg" = "$package" ] || fd_die "$apk is the package ${pkg:-unnamed}, not $package"
 	report="$("$bt/apksigner" verify --min-sdk-version 26 --verbose --print-certs "$apk" 2>&1)" ||
 		fd_die "$apk: apksigner does not verify it"
 	signers="$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$report" || true)"
@@ -259,41 +305,56 @@ fd_not_other_kind() {
 		fd_die "$1 $2 has the public key of the other repository's ($3), which the $FD_KIND repository must not use"
 }
 
-# fd_fetch_apk <repo> <tag> <asset> <release key> <app certificate SHA-256> <dir>:
+# fd_fetch_apk <repo> <tag> <asset> <release key> <app certificate SHA-256> <dir> [<package>]:
 # a release's APK into <dir>, held to what the release's signed SHA256SUMS
-# name, to the package, to the one signer and to the v3 signature; prints its
-# SHA-256. Both repositories' APKs, in publish.sh, and the APKs sign.sh gets
-# from a release again, are fetched and held so.
+# name, to the package (the app's by default), to the one signer and to the v3
+# signature; prints its SHA-256. Both repositories' APKs, in publish.sh, and the
+# APKs sign.sh gets from a release again, are fetched and held so.
 fd_fetch_apk() {
-	local repo="$1" tag="$2" asset="$3" key="$4" app_sum="$5" d="$6" want got
+	local repo="$1" tag="$2" asset="$3" key="$4" app_sum="$5" d="$6" package="${7:-$FD_PACKAGE}" want got
 	mkdir -p "$d"
 	gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$d" --clobber >/dev/null ||
 		fd_die "$tag: $asset not downloaded"
 	want=$(fd_release_sum "$repo" "$tag" "$key" "$d" "$asset")
 	got=$(sha256sum "$d/$asset" | cut -d' ' -f1)
 	[ "$got" = "$want" ] || fd_die "$tag: $asset has the SHA-256 $got, SHA256SUMS names $want"
-	fd_check_apk "$d/$asset" "$app_sum"
+	fd_check_apk "$d/$asset" "$app_sum" "$package"
 	printf '%s\n' "$got"
 }
 
 # The rolling repository's two builds, each the one release of its name: the
-# release release/<flavour>, replaced in place by every build, with the asset
-# massimo-android-<flavour>.apk. nightly comes first, as the suggested version.
+# release release/<flavour>, replaced in place by every build, with the assets
+# massimo-android-<flavour>.apk and, where the build made the add-on,
+# massimo-server-android-<flavour>.apk. nightly comes first, as the suggested
+# version.
 FD_ROLLING_FLAVOURS=(nightly devel)
 
 fd_rolling_tag() { printf 'release/%s\n' "$1"; }
-fd_rolling_asset() { printf 'massimo-android-%s.apk\n' "$1"; }
+# fd_rolling_asset <flavour> [<package>]: the asset of the app (by default) or of
+# the add-on.
+fd_rolling_asset() {
+	if [ "${2:-}" = "$FD_ADDON_PACKAGE" ]; then
+		printf 'massimo-server-android-%s.apk\n' "$1"
+	else
+		printf 'massimo-android-%s.apk\n' "$1"
+	fi
+}
 
-# fd_rolling_carriers <repo>: the flavours whose rolling release is no draft
-# and carries its APK together with SHA256SUMS and its signature, one a line,
-# nightly first. A release with one of the three missing is passed over: it is
-# between two builds (the files of a build are replaced one by one), or the
-# build made no APK. publish.sh makes the repository from them and sign.sh asks
-# again, to see whether the releases have moved on since.
+# fd_rolling_carriers <repo> [<package>]: the flavours whose rolling release is
+# no draft and carries the app's APK together with SHA256SUMS and its signature,
+# and for the add-on its APK too, one a line, nightly first. A release with one
+# of these missing is passed over: it is between two builds (the files of a
+# build are replaced one by one), or the build made no APK. publish.sh makes the
+# repository from them and sign.sh asks again, to see whether the releases have
+# moved on since.
 fd_rolling_carriers() {
-	local repo="$1" rows flavour
+	local repo="$1" package="${2:-$FD_PACKAGE}" rows flavour also=""
+	if [ "$package" = "$FD_ADDON_PACKAGE" ]; then
+		# shellcheck disable=SC2016  # the jq program's variables
+		also=' and ($n | index("massimo-server-android-" + $f + ".apk")) != null'
+	fi
 	# shellcheck disable=SC2016  # the jq program's variables
-	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^release/(nightly|devel)$")) | (.tag_name | sub("^release/"; "")) as $f | (.assets | map(.name)) as $n | select(($n | index("SHA256SUMS")) != null and ($n | index("SHA256SUMS.sig")) != null and ($n | index("massimo-android-" + $f + ".apk")) != null) | $f') ||
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^release/(nightly|devel)$")) | (.tag_name | sub("^release/"; "")) as $f | (.assets | map(.name)) as $n | select(($n | index("SHA256SUMS")) != null and ($n | index("SHA256SUMS.sig")) != null and ($n | index("massimo-android-" + $f + ".apk")) != null'"$also"') | $f') ||
 		fd_die "the releases of $repo are not listed"
 	for flavour in "${FD_ROLLING_FLAVOURS[@]}"; do
 		if grep -qxF "$flavour" <<<"$rows"; then

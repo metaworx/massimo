@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 #
-# Signs the project's own F-Droid repository (AP MobileApp v2.0, Blocks 23 and
-# 24; packaging/README.md, "The F-Droid repository"): the index publish.sh made
+# Signs the project's own F-Droid repository (AP MobileApp v2.0, Blocks 23, 24
+# and 7; packaging/README.md, "The F-Droid repository"): the index publish.sh made
 # without a key is checked again, here, where the key is, and then signed
 # with it. It needs no fdroidserver: the index is signed as `fdroid
 # signindex` signs it, entry.json into entry.jar by apksigner (the JAR
@@ -20,7 +20,10 @@
 # jarsigner), so that gh, openssl, python3, aapt2 and the rest never see it.
 #
 # Two kinds (--kind): the NUMBERED repository and the ROLLING one (the nightly
-# and devel builds), the same checks under a profile (lib.sh). The numbered
+# and devel builds), the same checks under a profile (lib.sh). Each holds the
+# app and, where a release carries it, the add-on Massimo Server: two packages,
+# every check run for each, the add-on's APK signed like the app's and with the
+# versionCode of its release's app where both are in. The numbered
 # APKs stay on their versioned releases; the rolling releases are replaced in
 # place by every build, so a push can have replaced them between publish.sh
 # and this run. Where the line lies, for the rolling repository:
@@ -92,17 +95,17 @@ usage: sign.sh [--kind numbered|rolling] --in <dir> --out <dir> --keystore <p12>
                        the site fetches each APK by its URL and checks its SHA-256; rolling: with the
                        APKs, which no address of the release keeps good
 
-Checked again before it signs, numbered: which releases are in it (the releases of --repo are listed here, as
-publish.sh lists them, and choose-versions.sh's rule is run on them: apks.tsv must name exactly those,
-each by the release asset's own URL; a release published since publish.sh ran fails this, and the run
-is made again); every APK of apks.tsv against its release's SHA256SUMS, fetched here and verified with
-the release key, the package, the one signer, and its versionCode and versionName, which the index must
-carry; the index of fdroid update named by entry.json, with the sum it names, listing those APKs and
-no other package, address or request, with timestamps at most 7 days in the past and 1 hour in the
-future (the job takes an index about an hour old, or one up to a day old where it is run again alone
-within its artifact's day), the newest stable release as the suggested version (and no other as one)
-and no file but the APKs; and no link among the index files, the list and the APKs. Signed: entry.jar
-and index-v1.jar, read back with apksigner and jarsigner against --cert.
+Checked again before it signs, numbered: which releases are in it, of the app and of the add-on (the
+releases of --repo are listed here, as publish.sh lists them, and choose-versions.sh's rule is run on them:
+apks.tsv must name exactly those, each by the release asset's own URL; a release published since publish.sh
+ran fails this, and the run is made again); every APK of apks.tsv against its release's SHA256SUMS, fetched
+here and verified with the release key, its package, the one signer, and its versionCode and versionName,
+which the index must carry, and its name; the index of fdroid update named by entry.json, with the sum it
+names, listing those APKs and no other package, address or request, with timestamps at most 7 days in the
+past and 1 hour in the future (the job takes an index about an hour old, or one up to a day old where it is
+run again alone within its artifact's day), each package's newest stable release as its suggested version
+(and no other as one) and no file but the APKs; and no link among the index files, the list and the APKs.
+Signed: entry.jar and index-v1.jar, read back with apksigner and jarsigner against --cert.
 
 Checked again before it signs, rolling: every APK of the list, which is in repo/, by itself, trusting nothing of
 the first job: its SHA-256 against the list, the package, the one signer (--app-cert), its versionCode and
@@ -217,66 +220,77 @@ fi
 
 repo_in=$in/repo
 if [ "$FD_KIND" = numbered ]; then
-	# 2. The first job's output again, from the releases. WHICH releases first:
-	# the releases of --repo are listed here, with publish.sh's own list, and
-	# choose-versions.sh's rule (D176-E) run on them; apks.tsv must name exactly
-	# the tags that come out, each by the asset's own URL. The first job lists
-	# the releases too, and it is not trusted with the choice: it could leave the
-	# newest out, keep only old ones, keep a pre-release the rule drops, or point
-	# the suggested version at an old release with a known flaw. A release
-	# published between the two jobs makes the lists differ: that is a refusal,
-	# and the site then keeps the index made last, which is the cost of not
-	# trusting the first job.
-	rows=$(fd_chosen_releases "$repo")
-	chosen=()
-	while IFS=$'\t' read -r tag _; do
-		chosen+=("$tag")
-	done <<<"$rows"
-	declare -A tag_seen=()
-	listed_tags=()
+	# 2. The first job's output again, from the releases. WHICH releases first,
+	# of the app and of the add-on: the releases of --repo are listed here, with
+	# publish.sh's own list, and choose-versions.sh's rule (D176-E) run on them;
+	# apks.tsv must name exactly those that come out, each by the asset's own URL.
+	# The first job lists the releases too, and it is not trusted with the choice:
+	# it could leave the newest out, keep only old ones, keep a pre-release the
+	# rule drops, leave the add-on out or add one, or point a suggested version at
+	# an old release with a known flaw. A release published between the two jobs
+	# makes the lists differ: that is a refusal, and the site then keeps the index
+	# made last, which is the cost of not trusting the first job.
+	chosen=()      # "<package> <tag>", each package's newest first
+	for pkg in "$FD_PACKAGE" "$FD_ADDON_PACKAGE"; do
+		rows=$(fd_chosen_releases "$repo" "$pkg")
+		while IFS=$'\t' read -r tag _; do
+			[ -z "$tag" ] || chosen+=("$pkg $tag")
+		done <<<"$rows"
+	done
+	declare -A seen=()
+	listed_pairs=()
 	paths=()
 	sums=()
 	tags=()
+	pkgs=()
 	while IFS=$'\t' read -r path total url; do
 		[ -n "$path" ] || continue
-		[[ "$path" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || fd_die "apks.tsv names $path, no APK of the repository"
-		tag=$(fd_tag_of_url "$url")
-		if [ "$url" != "$(fd_asset_url "$repo" "$tag")" ]; then
-			fd_die "apks.tsv: $url is not the asset of the release $tag of $repo ($(fd_asset_url "$repo" "$tag"))"
+		if ! [[ "$path" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || ! pkg=$(fd_package_of_apk "$path"); then
+			fd_die "apks.tsv names $path, no APK of the repository"
 		fi
-		[ -z "${tag_seen[$tag]:-}" ] || fd_die "apks.tsv names the release $tag twice"
-		tag_seen[$tag]=1
-		listed_tags+=("$tag")
+		tag=$(fd_tag_of_url "$url")
+		want_url=$(fd_asset_url "$repo" "$tag" "$(fd_asset_name "$pkg")")
+		if [ "$url" != "$want_url" ]; then
+			fd_die "apks.tsv: $url is not the asset of the release $tag of $repo ($want_url)"
+		fi
+		[ -z "${seen[$pkg $tag]:-}" ] || fd_die "apks.tsv names the release $tag twice for $pkg"
+		seen[$pkg $tag]=1
+		listed_pairs+=("$pkg $tag")
 		paths+=("$path")
 		sums+=("$total")
 		tags+=("$tag")
+		pkgs+=("$pkg")
 	done <"$in/apks.tsv"
 	[ "${#paths[@]}" -gt 0 ] || fd_die "apks.tsv lists no APK"
-	if [ "$(printf '%s\n' "${chosen[@]}" | sort)" != "$(printf '%s\n' "${listed_tags[@]}" | sort)" ]; then
-		fd_die "apks.tsv names the releases ${listed_tags[*]}, and the rule keeps ${chosen[*]} of the releases of $repo now (a release published since publish.sh ran also fails this: sign again from a new run)"
+	if [ "$(printf '%s\n' "${chosen[@]}" | sort)" != "$(printf '%s\n' "${listed_pairs[@]}" | sort)" ]; then
+		fd_die "apks.tsv names the releases $(printf '%s; ' "${listed_pairs[@]}")and the rule keeps $(printf '%s; ' "${chosen[@]}")of the releases of $repo now (a release published since publish.sh ran also fails this: sign again from a new run)"
 	fi
-	# Then each APK: the one its release's signed SHA256SUMS name, ours and signed
-	# by the app's certificate, with the versionCode and versionName that the
-	# index has to carry; nothing in repo/ is an APK that the list does not name.
-	declare -A code_of_tag=()
+	# Then each APK: the one its release's signed SHA256SUMS name, of its package
+	# and signed by the app's certificate, with the versionCode and versionName
+	# that the index has to carry and the name of its versionCode; nothing in
+	# repo/ is an APK that the list does not name. A release's add-on has its
+	# app's versionCode.
+	declare -A code_of_pair=()
 	declare -A listed=()
 	: >"$work/versions.tsv"
 	for i in "${!paths[@]}"; do
 		path=${paths[$i]}
 		total=${sums[$i]}
 		tag=${tags[$i]}
+		pkg=${pkgs[$i]}
 		if [ ! -f "$repo_in/$path" ] || [ -L "$repo_in/$path" ]; then
 			fd_die "$path is not a plain file of $repo_in (it is missing, or a link)"
 		fi
-		want=$(fd_release_sum "$repo" "$tag" "$release_key" "$work/release/$tag")
+		want=$(fd_release_sum "$repo" "$tag" "$release_key" "$work/release/$tag" "$(fd_asset_name "$pkg")")
 		got=$(sha256sum "$repo_in/$path" | cut -d' ' -f1)
 		if [ "$got" != "$want" ] || [ "$got" != "$total" ]; then
 			fd_die "$path has the SHA-256 $got; $tag's signed SHA256SUMS name $want, apks.tsv $total"
 		fi
-		fd_check_apk "$repo_in/$path" "$app_sum"
+		fd_check_apk "$repo_in/$path" "$app_sum" "$pkg"
 		version=$(fd_apk_version "$repo_in/$path")
 		read -r code name <<<"$version"
-		code_of_tag[$tag]=$code
+		[ "$path" = "${pkg}_${code}.apk" ] || fd_die "$path is not the name of its versionCode $code"
+		code_of_pair[$pkg $tag]=$code
 		printf '%s\t%s\t%s\n' "$path" "$code" "$name" >>"$work/versions.tsv"
 		listed[$path]=1
 	done
@@ -285,15 +299,24 @@ if [ "$FD_KIND" = numbered ]; then
 			fd_die "$(basename "$apk") is in $repo_in and not in apks.tsv"
 		fi
 	done
-	# The suggested version is the newest stable release's, the first stable tag
-	# of the chosen list, which is newest first; none while no release is stable.
-	suggested=none
-	for tag in "${chosen[@]}"; do
-		if [[ "$tag" != *-* ]]; then
-			suggested=${code_of_tag[$tag]}
-			break
+	for tag in "${tags[@]}"; do
+		app_code=${code_of_pair[$FD_PACKAGE $tag]:-}
+		addon_code=${code_of_pair[$FD_ADDON_PACKAGE $tag]:-}
+		[ -z "$app_code" ] || [ -z "$addon_code" ] || [ "$app_code" = "$addon_code" ] ||
+			fd_die "$tag: the add-on has the versionCode $addon_code, the app $app_code; a release's two have one"
+	done
+	# The suggested version of a package is its newest stable release's, the
+	# first stable tag of the chosen list, which is newest first; none while no
+	# release of it is stable.
+	declare -A suggested_of=()
+	for pair in "${chosen[@]}"; do
+		read -r pkg tag <<<"$pair"
+		if [ -z "${suggested_of[$pkg]:-}" ] && [[ "$tag" != *-* ]]; then
+			suggested_of[$pkg]=${code_of_pair[$pair]}
 		fi
 	done
+	suggested=${suggested_of[$FD_PACKAGE]:-none}
+	suggested_addon=${suggested_of[$FD_ADDON_PACKAGE]:-none}
 
 else
 	# 2. The rolling repository. The first job's list is path, SHA-256 and
@@ -301,42 +324,45 @@ else
 	# everything the numbered repository holds its APKs to, trusting nothing
 	# of the first job: that is where a TAMPER fails the run. What the
 	# releases are NOW is read after the index passed: that is where DRIFT is
-	# found, which warns and signs nothing.
-	path_re="^${FD_PACKAGE//./\\.}_[0-9]+\\.apk\$"
-	declare -A flavour_seen=()
-	declare -A code_of_flavour=()
-	declare -A sum_of_flavour=()
+	# found, which warns and signs nothing. The maps are by "<package> <build>".
+	declare -A code_of=()
+	declare -A sum_of=()
 	declare -A listed=()
 	paths=()
 	sums=()
 	flavours=()
+	pkgs=()
 	while IFS=$'\t' read -r path total flavour; do
 		[ -n "$path" ] || continue
-		[[ "$path" =~ $path_re ]] || fd_die "apks.tsv names $path, no APK of the repository"
+		if ! pkg=$(fd_package_of_apk "$path"); then
+			fd_die "apks.tsv names $path, no APK of the repository"
+		fi
 		[[ "$total" =~ ^[0-9a-f]{64}$ ]] || fd_die "apks.tsv: $path has no SHA-256"
 		[[ "$flavour" =~ ^(nightly|devel)$ ]] || fd_die "apks.tsv: ${flavour:-nothing} is no rolling build (nightly or devel)"
-		[ -z "${flavour_seen[$flavour]:-}" ] || fd_die "apks.tsv names the build $flavour twice"
-		flavour_seen[$flavour]=1
+		[ -z "${code_of[$pkg $flavour]:-}" ] || fd_die "apks.tsv names the build $flavour twice for $pkg"
+		code_of[$pkg $flavour]=unread
 		paths+=("$path")
 		sums+=("$total")
 		flavours+=("$flavour")
+		pkgs+=("$pkg")
 	done <"$in/apks.tsv"
 	[ "${#paths[@]}" -gt 0 ] || fd_die "apks.tsv lists no APK"
 	: >"$work/versions.tsv"
 	for i in "${!paths[@]}"; do
 		path=${paths[$i]}
 		flavour=${flavours[$i]}
+		pkg=${pkgs[$i]}
 		if [ ! -f "$repo_in/$path" ] || [ -L "$repo_in/$path" ]; then
 			fd_die "$path is not a plain file of $repo_in (it is missing, or a link)"
 		fi
 		got=$(sha256sum "$repo_in/$path" | cut -d' ' -f1)
 		[ "$got" = "${sums[$i]}" ] || fd_die "$path has the SHA-256 $got, apks.tsv ${sums[$i]}"
-		fd_check_apk "$repo_in/$path" "$app_sum"
+		fd_check_apk "$repo_in/$path" "$app_sum" "$pkg"
 		version=$(fd_apk_version "$repo_in/$path")
 		read -r code name <<<"$version"
-		[ "$path" = "${FD_PACKAGE}_${code}.apk" ] || fd_die "$path is not the name of its versionCode $code"
-		code_of_flavour[$flavour]=$code
-		sum_of_flavour[$flavour]=$got
+		[ "$path" = "${pkg}_${code}.apk" ] || fd_die "$path is not the name of its versionCode $code"
+		code_of[$pkg $flavour]=$code
+		sum_of[$pkg $flavour]=$got
 		printf '%s\t%s\t%s\n' "$path" "$code" "$name" >>"$work/versions.tsv"
 		listed[$path]=1
 	done
@@ -345,18 +371,40 @@ else
 			fd_die "$(basename "$apk") is in $repo_in and not in apks.tsv"
 		fi
 	done
-	# The builds the list holds are the rule's on their versionCodes: the
-	# nightly, and the devel only above it. The suggested version is the
-	# nightly's, whenever the list holds one.
-	rule=$(fd_rolling_choose "${code_of_flavour[nightly]:-none}" "${code_of_flavour[devel]:-none}")
-	want_builds=$(cut -d' ' -f1 <<<"$rule" | sort | tr '\n' ' ')
-	have_builds=$(printf '%s\n' "${flavours[@]}" | sort | tr '\n' ' ')
-	[ "$want_builds" = "$have_builds" ] ||
-		fd_die "apks.tsv holds the builds ${have_builds% }, and the rule keeps ${want_builds% } of those versionCodes"
-	suggested=${code_of_flavour[nightly]:-none}
+	# A build's add-on has its app's versionCode.
+	for flavour in nightly devel; do
+		app_code=${code_of[$FD_PACKAGE $flavour]:-}
+		addon_code=${code_of[$FD_ADDON_PACKAGE $flavour]:-}
+		[ -z "$app_code" ] || [ -z "$addon_code" ] || [ "$app_code" = "$addon_code" ] ||
+			fd_die "$flavour: the add-on has the versionCode $addon_code, the app $app_code; a build's two have one"
+	done
+	# The builds the list holds of each package are the rule's on their
+	# versionCodes: the nightly, and the devel only above it. The app is always
+	# there. The suggested version is the nightly's, whenever the list holds one.
+	builds_of() { # <package>: the builds the list holds of it, sorted, on one line
+		local i builds=()
+		for i in "${!paths[@]}"; do
+			[ "${pkgs[$i]}" != "$1" ] || builds+=("${flavours[$i]}")
+		done
+		printf '%s\n' "${builds[@]}" | sort | tr '\n' ' '
+	}
+	declare -A have_builds=()
+	declare -A suggested_of=()
+	for pkg in "$FD_PACKAGE" "$FD_ADDON_PACKAGE"; do
+		rule=$(fd_rolling_choose "${code_of[$pkg nightly]:-none}" "${code_of[$pkg devel]:-none}")
+		want_builds=$(cut -d' ' -f1 <<<"$rule" | sort | tr '\n' ' ')
+		have_builds[$pkg]=$(builds_of "$pkg")
+		[ "${want_builds% }" = "${have_builds[$pkg]% }" ] ||
+			fd_die "apks.tsv holds the builds ${have_builds[$pkg]% } of $pkg, and the rule keeps ${want_builds% } of those versionCodes"
+		suggested_of[$pkg]=${code_of[$pkg nightly]:-none}
+	done
+	[ -n "${have_builds[$FD_PACKAGE]% }" ] || fd_die "apks.tsv lists no APK of the app"
+	suggested=${suggested_of[$FD_PACKAGE]}
+	suggested_addon=${suggested_of[$FD_ADDON_PACKAGE]}
 fi
 python3 -I "$here/check-index.py" --repo "$repo_in" --apks "$in/apks.tsv" --versions "$work/versions.tsv" \
-	--suggested "$suggested" --signer "$app_sum" --address "$repo_url" --kind "$FD_KIND" ||
+	--suggested "$suggested" --suggested-addon "$suggested_addon" --signer "$app_sum" --address "$repo_url" \
+	--kind "$FD_KIND" ||
 	fd_die "the index is not the one of the releases"
 
 # 2b. The rolling releases as they are now, against the list: the drift. Only
@@ -406,47 +454,53 @@ rolling_assets() {
 }
 # The live checks, in a subshell of their own (a check that fails ends it): the
 # drift they find is printed, nothing where the index is the releases' still.
+# Each package is held by itself: the builds the releases carry of it now.
 rolling_live() {
-	local carrier_rows flavour code version drift live_nightly live_devel live_rule live_builds
-	local carriers=()
+	local carrier_rows pkg flavour code version drift live_nightly live_devel live_rule live_builds key i
+	local -A carriers_of=()
 	local -A live_sum=()
-	carrier_rows=$(fd_rolling_carriers "$repo")
-	while IFS= read -r flavour; do
-		[ -z "$flavour" ] || carriers+=("$flavour")
-	done <<<"$carrier_rows"
-	for flavour in "${carriers[@]}"; do
-		live_sum[$flavour]=$(fd_release_sum "$repo" "$(fd_rolling_tag "$flavour")" "$release_key" "$work/release/$flavour" "$(fd_rolling_asset "$flavour")")
+	for pkg in "$FD_PACKAGE" "$FD_ADDON_PACKAGE"; do
+		carrier_rows=$(fd_rolling_carriers "$repo" "$pkg")
+		carriers_of[$pkg]=$carrier_rows
+		for flavour in $carrier_rows; do
+			live_sum[$pkg $flavour]=$(fd_release_sum "$repo" "$(fd_rolling_tag "$flavour")" "$release_key" \
+				"$work/release/$flavour" "$(fd_rolling_asset "$flavour" "$pkg")")
+		done
 	done
 	drift=""
-	for flavour in "${flavours[@]}"; do
-		if [ -z "${live_sum[$flavour]:-}" ]; then
-			drift+="the release of $flavour carries no APK now; "
-		elif [ "${live_sum[$flavour]}" != "${sum_of_flavour[$flavour]}" ]; then
-			drift+="the APK of $flavour is another build now (SHA-256 ${live_sum[$flavour]}, the index has ${sum_of_flavour[$flavour]}); "
+	for i in "${!flavours[@]}"; do
+		flavour=${flavours[$i]}
+		key="${pkgs[$i]} $flavour"
+		if [ -z "${live_sum[$key]:-}" ]; then
+			drift+="the release of $flavour carries no APK of ${pkgs[$i]} now; "
+		elif [ "${live_sum[$key]}" != "${sum_of[$key]}" ]; then
+			drift+="the APK of ${pkgs[$i]} of $flavour is another build now (SHA-256 ${live_sum[$key]}, the index has ${sum_of[$key]}); "
 		fi
 	done
 	if [ -z "$drift" ]; then
-		live_nightly=none
-		live_devel=none
-		for flavour in "${carriers[@]}"; do
-			if [ -n "${code_of_flavour[$flavour]:-}" ]; then
-				code=${code_of_flavour[$flavour]}
-			else
-				fd_fetch_apk "$repo" "$(fd_rolling_tag "$flavour")" "$(fd_rolling_asset "$flavour")" "$release_key" "$app_sum" \
-					"$work/live/$flavour" >/dev/null
-				version=$(fd_apk_version "$work/live/$flavour/$(fd_rolling_asset "$flavour")")
-				read -r code _ <<<"$version"
+		for pkg in "$FD_PACKAGE" "$FD_ADDON_PACKAGE"; do
+			live_nightly=none
+			live_devel=none
+			for flavour in ${carriers_of[$pkg]}; do
+				if [ -n "${code_of[$pkg $flavour]:-}" ]; then
+					code=${code_of[$pkg $flavour]}
+				else
+					fd_fetch_apk "$repo" "$(fd_rolling_tag "$flavour")" "$(fd_rolling_asset "$flavour" "$pkg")" "$release_key" \
+						"$app_sum" "$work/live/$flavour" "$pkg" >/dev/null
+					version=$(fd_apk_version "$work/live/$flavour/$(fd_rolling_asset "$flavour" "$pkg")")
+					read -r code _ <<<"$version"
+				fi
+				case "$flavour" in
+				nightly) live_nightly=$code ;;
+				devel) live_devel=$code ;;
+				esac
+			done
+			live_rule=$(fd_rolling_choose "$live_nightly" "$live_devel")
+			live_builds=$(cut -d' ' -f1 <<<"$live_rule" | sort | tr '\n' ' ')
+			if [ "${live_builds% }" != "${have_builds[$pkg]% }" ]; then
+				drift+="the releases now carry the builds ${live_builds% } of $pkg, which the rule keeps, and the index holds ${have_builds[$pkg]% }; "
 			fi
-			case "$flavour" in
-			nightly) live_nightly=$code ;;
-			devel) live_devel=$code ;;
-			esac
 		done
-		live_rule=$(fd_rolling_choose "$live_nightly" "$live_devel")
-		live_builds=$(cut -d' ' -f1 <<<"$live_rule" | sort | tr '\n' ' ')
-		if [ "$live_builds" != "$have_builds" ]; then
-			drift+="the releases now carry the builds ${live_builds% }, which the rule keeps, and the index holds ${have_builds% }; "
-		fi
 	fi
 	printf '%s' "${drift%; }"
 }
@@ -492,7 +546,7 @@ if [ "$FD_KIND" = rolling ]; then
 		rolling_drift "the files of the releases were replaced while they were read"
 	fi
 	if [ -n "$live_drift" ]; then
-		newest=$(awk -F'\t' '$2 == "SHA256SUMS" || $2 ~ /^massimo-android-(nightly|devel)\.apk$/ { if ($4 + 0 > m) m = $4 + 0 } END { print m + 0 }' <<<"$assets_after")
+		newest=$(awk -F'\t' '$2 == "SHA256SUMS" || $2 ~ /^massimo(-server)?-android-(nightly|devel)\.apk$/ { if ($4 + 0 > m) m = $4 + 0 } END { print m + 0 }' <<<"$assets_after")
 		if [ "$newest" -le $((index_s - RACE_SLACK)) ]; then
 			fd_die "the index does not hold what the releases carry ($live_drift), and no file of the releases is newer than the index (their newest is from $(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ), the index from $(date -u -d "@$index_s" +%Y-%m-%dT%H:%M:%SZ), less $((RACE_SLACK / 60)) minutes): the releases have not moved on, the index is not theirs; nothing signed"
 		fi
@@ -512,7 +566,7 @@ done
 for path in "${paths[@]}"; do
 	cp "$repo_in/$path" "$repo_out/$path"
 done
-rel_re="^(icons(-[0-9]+)?|${FD_PACKAGE//./\\.})/[A-Za-z0-9._/-]+\\.(png|jpg|jpeg)\$"
+rel_re="^(icons(-[0-9]+)?|${FD_PACKAGE//./\\.}|${FD_ADDON_PACKAGE//./\\.})/[A-Za-z0-9._/-]+\\.(png|jpg|jpeg)\$"
 while IFS= read -r -d '' f; do
 	rel=${f#"$repo_in"/}
 	[[ "$rel" =~ $rel_re ]] || continue

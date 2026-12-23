@@ -9,7 +9,11 @@
      "The F-Droid repository"), English then German: packaging/site/build.sh
      writes it as fdroid/rolling/repo/index.html of the site, where the site has
      the rolling repository, so that a browser that opens the address finds a
-     page and not a 404. It is the site's own file and no part of the signed
+     page and not a 404. The nightly app also opens it to fetch its add-on,
+     Massimo Server nightly: the blocks between BEGIN NIGHTLY-ADDON and END
+     NIGHTLY-ADDON say how, and build.sh leaves them out, markers and all,
+     where the rolling repository holds no add-on APK. It is the site's own
+     file and no part of the signed
      repository: the build writes it after the repository has been checked,
      and refuses a repository that brings an index.html of its own. It has no
      placeholder, and no fingerprint is here: /fdroid/ is their one place. Its
@@ -32,6 +36,11 @@
 
 <h3>Add it</h3>
 <p>In F-Droid's app, add a repository and type the full address above: the host <code>massimo.metaworx.ch</code> alone reaches the release repository. <a href="/fdroid/#rolling">The page of the rolling repository</a> has its fingerprint, which you compare with the one F-Droid's app shows before you trust the repository, a link that adds it on the phone, and a QR code.</p>
+
+<!-- BEGIN NIGHTLY-ADDON - kept where the rolling repository holds the add-on's APK -->
+<h3>Massimo Server nightly, the add-on</h3>
+<p>To run the server on the phone itself, install <em>Massimo Server nightly</em> beside <em>Massimo nightly</em>: from this repository in F-Droid's app, or <code>massimo-server-android-nightly.apk</code> from the GitHub release <code>release/nightly</code>. It is for phones with a 64-bit ARM processor and works with <em>Massimo nightly</em>.</p>
+<!-- END NIGHTLY-ADDON -->
 </section>
 
 <section id="de" lang="de">
@@ -42,6 +51,11 @@
 
 <h3>Hinzufügen</h3>
 <p>Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie die vollständige Adresse oben ein: Der Host <code>massimo.metaworx.ch</code> allein führt zum Release-Repository. Auf <a href="/fdroid/#rolling-de">der Seite des Rolling-Repositorys</a> stehen sein Fingerabdruck, den Sie mit dem vergleichen, den die F-Droid-App zeigt, bevor Sie dem Repository vertrauen, ein Link, der es auf dem Telefon hinzufügt, und ein QR-Code.</p>
+
+<!-- BEGIN NIGHTLY-ADDON - wie im englischen Teil -->
+<h3>Massimo Server nightly, die Erweiterung</h3>
+<p>Um den Server auf dem Telefon selbst auszuführen, installieren Sie <em>Massimo Server nightly</em> neben <em>Massimo nightly</em>: in der F-Droid-App aus diesem Repository, oder <code>massimo-server-android-nightly.apk</code> aus dem GitHub-Release <code>release/nightly</code>. Die Erweiterung ist für Telefone mit 64-Bit-ARM-Prozessor und arbeitet mit <em>Massimo nightly</em>.</p>
+<!-- END NIGHTLY-ADDON -->
 </section>
 </main>
 <footer>
