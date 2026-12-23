@@ -5,7 +5,8 @@
 # The Android app's flows on an emulator (make app-emulator-test;
 # tools/app-emulator/README.md): the app's instrumented tests
 # (app/android/app/src/androidTest/) on an emulator of the pinned system
-# image (pins.sh), against two servers on the host built from this tree
+# image (pins.sh), with the add-on "Massimo Server" (app/android/server)
+# installed beside the app, against two servers on the host built from this tree
 # (servers.sh), which the emulator reaches at 127.0.0.1 through adb
 # reverse, as the phone rig reaches one; the fingerprint simulated, each
 # touch a test asks for in the log answered by the helper (fingers.sh).
@@ -17,20 +18,23 @@
 # work directory, its settings written from the pins; the emulator,
 # without a window, audio or snapshots, its data wiped, so that every
 # run starts as a new phone, the device's log kept from the moment adb
-# sees it; while it boots, the servers and the app's two APKs built; once
+# sees it; while it boots, the servers, the app's two APKs and the add-on's
+# built, and the add-on signed once more with a key made for this run, which
+# is not the app's (LocalAddonTest); once
 # it has booted, SELinux enforcing (it was started permissive, README.md,
 # "The core and Android's seccomp filter"), its error dialogs, animations
 # and autofill off and the screen kept on; once its first setup has ended,
 # as the system and SystemUI see it, the PIN set, which a fingerprint
 # needs, the lock screen away before and after it;
 # adb reverse for both servers' ports, the owner's key written to a file
-# on the emulator, the helper started; a guard that keeps the lock
+# on the emulator, the add-on's two APKs pushed there and the one signed
+# as the app is installed, the helper started; a guard that keeps the lock
 # screen away while Gradle runs (keyguard.log); the finger enrolled by
 # EnrollTest alone, the run stopped where that did not run and pass
 # (judge.sh);
 # then Gradle's :app:connectedFossDebugAndroidTest on that one emulator
-# (ANDROID_SERIAL), the servers, the user, the PIN and the key's file as
-# the instrumentation's arguments; after each of the two Gradle runs, what
+# (ANDROID_SERIAL), the servers, the user, the PIN, the key's file and the
+# add-on's two APKs as the instrumentation's arguments; after each of the two Gradle runs, what
 # it ran, counted from its JUnit results against the tests the sources
 # declare (tally/), and where it failed or ran short, what the device's
 # log says of how the app's processes ended (deaths); where the suite
@@ -186,7 +190,12 @@ pin=1111
 # androidTest), and the owner's key (Rig.auditKey)
 shots=/data/local/tmp/massimo-emu
 key_file=/data/local/tmp/massimo-emu-key
+# and the add-on's APK as built, and signed with a key that is not the
+# app's (Rig.serverApk, Rig.serverOtherApk)
+server_apk=/data/local/tmp/massimo-server.apk
+other_apk=/data/local/tmp/massimo-server-other.apk
 build="$root/app/android/app/build"
+addon_apk="$root/app/android/server/build/outputs/apk/foss/debug/server-foss-debug.apk"
 # in the device's log: the app's package, and the system's timer that
 # kills every process of the app a second after the orchestrator's clear
 # removed a task of it whose activity was still closing
@@ -216,6 +225,11 @@ esac
 adb="$ANDROID_HOME/platform-tools/adb"
 [ -x "$adb" ] || die "the SDK has no adb ($adb): sdkmanager platform-tools"
 "$here/sdk.sh" check
+# apksigner of the newest build-tools, which signs the add-on with a key
+# that is not the app's (other_signed)
+apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+[ -x "$apksigner" ] || die "the SDK has no apksigner ($ANDROID_HOME/build-tools): sdkmanager 'build-tools;36.0.0'"
+[ -z "${JAVA_HOME:-}" ] || PATH="$JAVA_HOME/bin:$PATH"
 sdk=${APP_EMU_SDK:-$ANDROID_HOME}
 emulator="$sdk/emulator/emulator"
 if [ ! -e /dev/kvm ]; then
@@ -227,7 +241,7 @@ fi
 if ! accel=$("$emulator" -accel-check 2>&1); then
 	die "the emulator can use no acceleration: $(tr '\n' ' ' <<<"$accel")"
 fi
-for c in go curl openssl; do
+for c in go curl openssl java keytool; do
 	command -v "$c" >/dev/null || die "$c is not on the PATH"
 done
 command -v flock >/dev/null || die "flock is not on the PATH (util-linux), which takes the run's locks"
@@ -419,6 +433,19 @@ sysui() {
 	timeout 10 "$adb" -s "$serial" shell pidof com.android.systemui </dev/null 2>/dev/null | tr -d '\r' || true
 }
 
+# other_signed signs a copy of the add-on's APK $1 into $2 with a key made
+# here and gone with the work directory, which is not the app's: the app
+# must never bind an add-on so signed (LocalAddonTest). The key's password
+# is in the environment alone, on no command line.
+other_signed() (
+	umask 077
+	OTHER_PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+	export OTHER_PASS
+	keytool -genkeypair -keystore "$work/other.p12" -storetype PKCS12 -storepass:env OTHER_PASS \
+		-keyalg RSA -keysize 2048 -validity 2 -alias other -dname "CN=Not Massimo" >"$out/other-key.log" 2>&1
+	"$apksigner" sign --ks "$work/other.p12" --ks-type PKCS12 --ks-pass env:OTHER_PASS --ks-key-alias other --out "$2" "$1" >>"$out/other-key.log" 2>&1
+)
+
 # guard keeps the lock screen away while the Gradle runs run, looking
 # every 5 s, and says each change of what it sees (the power state,
 # whether the lock screen shows, SystemUI's pid, which a SystemUI started
@@ -598,8 +625,9 @@ fp_b=$(servers_ready b) || exit 1
 old_ca_b=$(<"$work/b/old-ca")
 took "the servers' start" $((SECONDS - start_from)) "both servers and their fake Cubes, started and ready"
 gradle_from=$SECONDS
-step env -C "$root/app/android" ./gradlew --no-daemon --console=plain -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest
-took "the Gradle build" $((SECONDS - gradle_from)) "assembleFossDebug and assembleFossDebugAndroidTest"
+step env -C "$root/app/android" ./gradlew --no-daemon --console=plain -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :server:assembleFossDebug
+took "the Gradle build" $((SECONDS - gradle_from)) "assembleFossDebug and assembleFossDebugAndroidTest of the app, assembleFossDebug of the add-on"
+other_signed "$addon_apk" "$work/server-other.apk" || die "the add-on could not be signed with another key; see $out/other-key.log"
 
 # the boot's time counted from here, so that a slow first build, which
 # fetches Gradle's libraries, takes none of it
@@ -695,6 +723,11 @@ adbs reverse "tcp:$api_b" "tcp:$api_b" >/dev/null || die "adb reverse failed for
 # (Rig.auditKey), so that it is on no command line
 (umask 077 && printf '%s\n' "$key" >"$work/audit-key")
 adbs push "$work/audit-key" "$key_file" >/dev/null || die "the owner's key was not written to the emulator ($key_file)"
+# the add-on beside the app, as a user has it, and both its APKs for the
+# tests that take it away or put the other in its place
+adbs push "$addon_apk" "$server_apk" >/dev/null || die "the add-on's APK was not written to the emulator ($server_apk)"
+adbs push "$work/server-other.apk" "$other_apk" >/dev/null || die "the add-on signed with another key was not written to the emulator ($other_apk)"
+adbs shell pm install -r "$server_apk" >"$out/addon-install.log" 2>&1 || die "the add-on did not install; see $out/addon-install.log"
 ADB="$adb" "$here/fingers.sh" "$serial" >"$out/fingers.log" 2>&1 &
 pids+=("$!")
 
@@ -703,6 +736,7 @@ given=(
 	"$arg.massimoUrlA=https://127.0.0.1:$api_a/" "$arg.massimoFpA=$fp_a"
 	"$arg.massimoUrlB=https://127.0.0.1:$api_b/" "$arg.massimoFpB=$fp_b" "$arg.massimoOldCaB=$old_ca_b"
 	"$arg.massimoUser=$user" "$arg.massimoPassword=$password" "$arg.massimoPin=$pin" "$arg.massimoAuditKeyFile=$key_file"
+	"$arg.massimoServerApk=$server_apk" "$arg.massimoServerOtherApk=$other_apk"
 )
 
 # connected arg... runs Gradle's connected tests on the run's emulator

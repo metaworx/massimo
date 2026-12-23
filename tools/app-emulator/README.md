@@ -2,6 +2,8 @@
 
 `make app-emulator-test` runs `run.sh`:
 the Android app's instrumented tests (`app/android/app/src/androidTest/`) on an emulator,
+with the add-on "Massimo Server" (`app/android/server`), a second APK,
+installed beside the app,
 against two servers on the host built from this tree,
 the fingerprint simulated (AP MobileApp, D71-A).
 An emulator runs the WebView, the bridge, the Keystore and the system's
@@ -74,6 +76,8 @@ The first run on a machine also fetches the test libraries.
   where `/tmp` is a tmpfs, that is memory, and `TMPDIR` names another place.
 - **The host's tools**:
   Go, `curl` and `openssl` for the servers;
+  `keytool` and `java` of the JDK, and `apksigner` of the SDK's newest
+  `build-tools`, which sign the add-on a second time, with a key of the run's;
   `unzip` and `sha1sum` for `sdk.sh fetch`; GNU coreutils' `timeout`,
   `env -C` and `tail --pid` for the run; `flock` (util-linux),
   which takes the run's locks, and `ss` (iproute2),
@@ -102,8 +106,11 @@ The first run on a machine also fetches the test libraries.
    SELinux is permissive (`-selinux permissive`) until the boot has ended,
    which `su 0 setenforce 1` then ends
    (below, "The core and Android's seccomp filter").
-3. While it boots, the two servers and the app's debug and test APKs built,
-   the Go builds, the servers' start and Gradle's build one after the other.
+3. While it boots, the two servers, the app's debug and test APKs and the
+   add-on's debug APK built,
+   the Go builds, the servers' start and Gradle's build one after the other,
+   and a copy of the add-on's APK signed with a key made for the run,
+   which is not the app's, its password on no command line.
    The run logs how long each part took (`app-emulator: <part> took <n> s`:
    the Go build, the servers' start, Gradle's build, the build phase,
    the wait for the boot past the builds' end, the enrollment), and where
@@ -137,6 +144,7 @@ The first run on a machine also fetches the test libraries.
    the lock screen taken away before it and, with the PIN, after it;
    `adb reverse` for both servers' ports,
    the owner's key written to a file on the emulator,
+   both the add-on's APKs pushed there, the one signed as the app installed,
    the helper started (below).
 5. A guard started that keeps the lock screen away while Gradle runs,
    looking every five seconds, the PIN typed where it shows:
@@ -150,7 +158,8 @@ The first run on a machine also fetches the test libraries.
    where that did not run and pass, strict or not, the run stops there.
 7. `:app:connectedFossDebugAndroidTest` on that emulator alone (`ANDROID_SERIAL`),
    given the servers' addresses and fingerprints, the user,
-   the PIN and the name of the key's file as the instrumentation's arguments;
+   the PIN, the name of the key's file and the add-on's two APKs
+   as the instrumentation's arguments;
    `APP_EMU_CLASS` runs one class, or one `class#method`, or a comma-separated
    list of them (CI's legs, below, "In CI").
    After it, and after the enrollment's run,
@@ -169,6 +178,11 @@ The orchestrator runs each test in an instrumentation of its own,
 the app's data cleared before it (`clearPackageData`),
 its Keystore keys with it,
 so that every test starts from the app installed anew.
+The orchestrator clears the app's data alone:
+a test of the server on the phone clears the add-on's too,
+and takes it off the battery list (`Local.fresh`),
+and installs it again where a test before took it away or put the
+other-signed one in its place (`Local.restore`).
 
 ## The servers
 
@@ -409,10 +423,11 @@ the steal the guest's own count of the time its CPUs waited for the host's.
 
 ## The core and Android's seccomp filter
 
-The Android app can carry the server as a native library, the core,
-which runs inside the app's own process
+The add-on "Massimo Server" carries the server as a native library, the core,
+which runs inside the add-on's own process
 (AP MobileApp v2.0, Block 7; `docs/app.md`, "The server on the phone").
-On the emulator's x86_64 image the first start of the core killed the app:
+On the emulator's x86_64 image the first start of the core killed the process that loaded it
+(the app's, when the app carried the core):
 `Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 6`,
 in the thread that called `Start`.
 System call 6 on x86_64 is `lstat`.
@@ -438,9 +453,11 @@ and SELinux judges them as it does on a phone.
 The run stops where `getenforce` does not say Enforcing then.
 What the emulator cannot show of the core is Android's seccomp filter on a phone.
 
-The core's tests (`LocalModesTest`, `LocalServiceTest`) are skipped by an assumption
-where the app was built without the core
+The tests of the server on the phone (`LocalModesTest`, `LocalServiceTest`,
+`LocalAddonTest`) are skipped by an assumption
+where the add-on was built without the core
 (`app/android/core/core.aar`, `make app-core-android`; `docs/app.md`, "The build"),
+or where the suite was given no add-on,
 and a strict run, as CI's is, fails a test that was skipped:
 the job that runs them builds the core first.
 
@@ -519,15 +536,19 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 9, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
-| `LocalModesTest.offIsTheDefaultAndNothingRuns` | the app installed anew: mode `off`, nothing listens at 8099, no service, the core's library not loaded into the process, and the page's calls for servers still answer | v2.0, 7 |
-| `LocalModesTest.whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground` | mode `foreground`: with the app in front `GET /healthz` answers at the loopback, the server is open and kept open (`kept_open`), no service; after Home the port is closed (the Cube is freed), and open again, kept open, when the app returns | v2.0, 7 |
+| `LocalModesTest.offIsTheDefaultAndNothingRuns` | the app and the add-on installed anew: mode `off`, nothing listens at 8099, no service, the core's library not loaded into the add-on's process, which the app has bound, and the page's calls for servers still answer | v2.0, 7 |
+| `LocalModesTest.whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground` | mode `foreground`: with the app in front `GET /healthz` answers at the loopback, no service; after Home the port is closed (the Cube is freed), and open again when the app returns | v2.0, 7 |
 | `LocalModesTest.whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff` | the same with the screen going off: the port closes, and opens again with the app | v2.0, 7 |
-| `LocalModesTest.otherDevicesMayConnectOnlyOnceTheOpenServerIsShut` | the switch for other devices after a run that left `auth.keep_open` on: the server asks for its first owner at the loopback too, answers over TLS at the phone's own address, and is kept open again with the switch off | v2.0, 7 |
-| `LocalServiceTest.alwaysRunsInTheBackgroundAndTheNotificationSwitchesItOff` | mode `permanent`: `CoreService` a foreground service of the type `connectedDevice`, its notification and Wi-Fi lock, the server answering with the app in the background; the notification's Switch off ends the port, the service, the notification and the lock, the mode kept off | v2.0, 7 |
-| `LocalServiceTest.aSecondSwitchOffToAStoppedServiceLeavesNothingRunning` | a double tap on Switch off: after the first the service, the notification and the Wi-Fi lock are gone; the second command, sent to the service as the button sends it, starts a new one that stops itself and holds nothing (3 s without a service, a notification or a lock), the mode stays off and Always can be chosen again | v2.0, 7 |
+| `LocalServiceTest.alwaysRunsInTheBackgroundAndTheNotificationSwitchesItOff` | mode `permanent`: the add-on's `CoreService` a foreground service of the type `connectedDevice`, its notification and Wi-Fi lock, the server answering with the app in the background; the notification's Switch off ends the port, the service, the notification and the lock, the mode kept off | v2.0, 7 |
+| `LocalServiceTest.aSecondSwitchOffToAStoppedServiceLeavesNothingRunning` | a double tap on Switch off: after the first the service, the notification and the Wi-Fi lock are gone; the second command, sent to the service as the button sends it (as root, since the service is the add-on's alone), starts a new one that stops itself and holds nothing (3 s without a service, a notification or a lock), the mode stays off and Always can be chosen again | v2.0, 7 |
 | `LocalServiceTest.alwaysGivesWayToWhileTheAppIsOpenAndToOffThroughTheBridge` | `permanent` to `foreground` ends the service, the notification and the lock and leaves the server up while the app is in front, which then follows the app; `off` ends everything | v2.0, 7 |
-| `LocalServiceTest.alwaysOpensTheBatteryListAndTheAppIsBackAfterBack` | `permanent` with the notification permission given opens the system's battery list (Settings), the server runs under it, and Back brings the app back with Settings gone | v2.0, 7 |
-| `LocalServiceTest.alwaysAskedForTheNotificationsAndRefusedStillRuns` | `permanent` asks for the notification permission in the system's dialog once; refused, the service and the server run, no notification is posted, and the status says so | v2.0, 7 |
+| `LocalServiceTest.alwaysOpensTheBatteryListAndTheAppIsBackAfterBack` | `permanent` with the notification permission given opens the add-on's screen and the system's battery list (Settings), the server runs under it, and Back brings the app back with Settings gone | v2.0, 7 |
+| `LocalServiceTest.alwaysAskedForTheNotificationsAndRefusedStillRuns` | `permanent` asks for the notification permission in the system's dialog once, for the add-on; refused, the service and the server run, no notification is posted, and the status says so | v2.0, 7 |
+| `LocalAddonTest.removedWhileBoundTheCardOffersItAndTheAppGoesOn` | the add-on uninstalled while the app has it bound and the server runs: the port closes, the card says that it is absent and offers it (its download page, which the test takes and does not open), the calls that change the server are refused, and installed again it is taken in without a reload | v2.0, 7 |
+| `LocalAddonTest.absentAtTheStartTheCardIsOnlyWhereTheAddOnCanBeHad` | no add-on at the start: status `absent`, and the card offering it only where the add-on can be had (`arm64-v8a`), else no card, as on the emulator's x86_64 | v2.0, 7 |
+| `LocalAddonTest.anAddOnSignedWithAnotherKeyIsNeverBound` | an add-on signed with another key: status `untrusted`, the card saying so with neither modes nor offer, its process never started and its services not bound | v2.0, 7 |
+| `LocalAddonTest.anAppThatIsNotTheAddOnsOwnIsRefused` | another app, the test APK, signed with the very key, binds the add-on's service (`StrangerActivity`) and makes each call of the link: every one is refused with `SecurityException`, and nothing changes | v2.0, 7 |
+| `LocalAddonTest.stoppedWhileBoundTheAppStaysAndBindsItAnew` | the add-on force-stopped while bound: the app goes on, the card says that it does not answer, the next status binds it anew and the server runs again; so too after its process is killed | v2.0, 7 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -572,7 +593,8 @@ Still written by hand:
   where nothing ends the time the thing would take:
   `ListTest`'s 2 s for a toast that must not show,
   `Local.NOTHING_MS`, 3 s, for a core that must not start, a service that must not run,
-  and a server that must stay up (`LocalModesTest`, `LocalServiceTest`),
+  an add-on that must not be bound, and a server that must stay up
+  (`LocalModesTest`, `LocalServiceTest`, `LocalAddonTest`),
   `HeldTest`'s 65 s for the audit's row of refused requests,
   written once its minute is over;
   and `Prompt.none`'s 4 s for a prompt that must not come.
@@ -590,13 +612,18 @@ though a case starts and stops a search),
 push, a server over plain HTTP outside the home network, or Android 8 to 10,
 whose prompt takes no PIN.
 
-What the core's tests do not cover:
-the start with the phone
-(a `BOOT_COMPLETED` starts a new process, which a test inside the app's process cannot),
+What the tests of the server on the phone do not cover:
+the start with the phone (a `BOOT_COMPLETED` is the system's to send),
 what a phone maker does to a foreground service and to the Wi-Fi lock with the screen off,
-another device reaching the LAN listener
-(`LocalModesTest` reaches the phone's own address from inside the emulator;
-the host cannot reach it),
+the switch for other devices and the LAN listener behind it,
+whose tests wait for the first owner to be made in the app
+(each test that has the server serve takes that step
+through `LocalTest.makeOwner`, empty until then),
+the card offering the add-on at the start of a page on a phone without it
+(the emulator lists no `arm64-v8a`, which the app asks for before it offers one;
+the card is checked as it stands once the add-on goes, `LocalAddonTest`),
+an add-on or an app of another protocol version (`AddonClientTest` holds them),
+the nightly and Play builds,
 Android's seccomp filter on a phone (above), and arm64.
 
 ## The results
@@ -774,10 +801,12 @@ The classes are balanced by the means of five passing runs of 2026-12-12:
 
 | Leg | Classes | Estimate, tests and gaps |
 |---|---|---|
-| 1 | `BoundTest`, `HeldTest` | about 280 s |
-| 2 | `TapTest`, `CodesTest` | about 256 s |
-| 3 | `ListTest`, `SessionsTest`, `ForgetAllTest`, `KeepTest`, `ConnectPageTest` | about 245 s |
+| 1 | `BoundTest`, `HeldTest`, `ServerBackTest`, `RouteTest` | about 280 s of the first two |
+| 2 | `TapTest`, `CodesTest`, `AddLinkTest` | about 256 s of the first two |
+| 3 | `ListTest`, `SessionsTest`, `ForgetAllTest`, `KeepTest`, `ConnectPageTest`, `ServerCaTest`, `LocalServiceTest`, `LocalAddonTest`, `LocalModesTest` | about 245 s of the first five |
 
+The classes of the server on the phone (`Local…Test`) are in the third,
+placed by the times of a run of the whole suite on 2026-12-24 (`legs.txt`).
 Each leg's job adds about 215 s of builds, boot and enrollment,
 so a leg should take about 8 to 9 minutes where the one job took about 16
 (967 s, the median of five passing runs of 2026-12-12; the 11 to 14 minutes
