@@ -5379,7 +5379,7 @@ the server on the phone at each status,
 App settings not (it is drawn once), which the app never does, the page being loaded anew.
 The Add form is a child of the Add card, drawn again with it,
 its texts worked out again (`t()`) and only its elements kept; App settings is drawn once.
-Nothing is drawn again that the hand-drawn page did not draw again:
+What stays is patched in place, the focus staying but where its row itself moves:
 the Add form's elements and App settings are the page's for as long
 as it lives, so that what is typed, its caret and its focus, a busy submit or select
 and the lines' classes stay where the logic puts them (`showResult`, `warnPlain`,

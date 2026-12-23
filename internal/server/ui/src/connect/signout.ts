@@ -31,7 +31,8 @@ import type { ForgetAllAnswer, ForgetAnswer, SignOutAnswer } from "./types";
 export async function signOut(id: string, btn: HTMLElement | null, msg: HTMLElement | null): Promise<void> {
   // one at a time for a server, whichever button or call asks again, and
   // not while Sign out of all runs (AP AppPages v2.2, Block 32, D44-A): the
-  // busy state is the button's, and a redraw makes another
+  // busy state is the button's, and settings opened again have another one,
+  // which is busy only from its making, while a ⋯ keeps none
   if (conn.signingOut.has(id) || conn.signingOutAll) return;
   const run = signOutRun(id, btn, msg);
   conn.signingOut.set(id, run);

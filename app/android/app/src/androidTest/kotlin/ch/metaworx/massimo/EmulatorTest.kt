@@ -283,7 +283,7 @@ abstract class EmulatorTest {
 
         /**
          * LIST_READY is true once the connect page has started and drawn
-         * the list it read (init of src/connect/start.ts, renderServers): a row per
+         * the list it read (init of src/connect/start.ts, followList): a row per
          * server, or the Add card where there is none, which the markup
          * hides until then.
          */

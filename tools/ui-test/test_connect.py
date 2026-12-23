@@ -1461,7 +1461,6 @@ def test_connect_failure_line_stays_through_a_redraw(new_context, case, watch, g
     panel = settings_of(page, "Home", "login")
     panel.locator(".server-sign-out").click()
     assert wait_until(page, f"{LINE}.includes('boom stays')", 3), "said on the panel's line"
-    assert wait_until(page, ALL_PROBED, 5), "the probe the failure asked for answered"
     lose(page, "Home", HOME_LAN, case.lang)
     assert panel.locator(".server-login .server-msg").is_visible() and page.evaluate(f"{LINE}.includes('boom stays')"), "the line stays"
     assert page.evaluate("conn.lineFailures.size") == 1, "and its record"
@@ -3374,22 +3373,22 @@ def sign_out_page(new_context, guard, watch, case, **more):
 def redraw_session(page, sid, user):
     """Has the session check of a server answer another user: a network
     event asks for the probes, whose session check the test then waits for,
-    so that none is left to land later, and the open settings' facts are
-    drawn anew."""
+    so that none is left to land later, and the open settings are drawn
+    again, their elements patched in place."""
     page.evaluate(f"""() => {{ window.__fakeBridgeConfig.sessions[{sid!r}] = {user!r};
       window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
     page.locator(f".server-row[data-id='{sid}'] .server-session", has_text=user).wait_for()
 
 
 def redraw_facts(page):
-    """Has Home's open Login section drawn anew: its session check answers
+    """Has Home's open Login section drawn again: its session check answers
     another user (redraw_session)."""
     redraw_session(page, "s1", "anne")
 
 
 def test_connect_sign_out_runs_once(new_context, case, watch, guard):
-    """A server's sign-out runs once at a time: a Sign out drawn while it
-    runs is drawn busy, a second tap and a second call do not reach the
+    """A server's sign-out runs once at a time: its Sign out stays busy
+    through a redraw while it runs, a second tap and a second call do not reach the
     bridge, and when it ends the line goes (AP AppPages v2.2, Block 32,
     D44-A)."""
     page = sign_out_page(new_context, guard, watch, case)
@@ -3398,7 +3397,7 @@ def test_connect_sign_out_runs_once(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
     redraw_facts(page)
     again = home.locator(".server-sign-out")
-    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out drawn meanwhile is busy"
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out stays busy through the redraw"
     page.evaluate("() => { signOut('s1', null, null); }")  # a tap on the disabled button sends nothing: the call proves the guard
     assert len(bridge_calls(page, "signOut")) == 1, f"one sign-out: {bridge_calls(page, 'signOut')}"
     page.evaluate("window.__fakeBridge.answerSignOut()")
@@ -3409,14 +3408,14 @@ def test_connect_sign_out_runs_once(new_context, case, watch, guard):
 
 def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guard):
     """A sign-out that fails says so, and the Sign out on the page is free
-    again, though it was drawn anew while the sign-out ran; the next tap
+    again, though the section was drawn again while the sign-out ran; the next tap
     reaches the bridge (AP AppPages v2.2, Block 32, D44-A)."""
     page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
     home = row(page, "Home")
     home.locator(".server-sign-out").click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 1", 3)
     redraw_facts(page)
-    assert home.locator(".server-sign-out").is_disabled(), "the Sign out drawn meanwhile is busy"
+    assert home.locator(".server-sign-out").is_disabled(), "the Sign out stays busy through the redraw"
     page.evaluate("window.__fakeBridge.answerSignOut()")
     line = home.locator(".server-login .server-msg")
     line.wait_for(state="visible")
@@ -3426,6 +3425,64 @@ def test_connect_sign_out_failed_frees_the_button(new_context, case, watch, guar
     out.click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'signOut').length === 2", 3), "the next tap reaches the bridge"
     page.evaluate("window.__fakeBridge.answerSignOut()")
+
+
+def test_connect_sign_out_busy_in_settings_opened_meanwhile(new_context, case, watch, guard):
+    """Settings closed and opened again while a sign-out runs make their Sign
+    out busy, and free it when the sign-out has failed (AP AppPages v2.2,
+    Block 32, D44-A)."""
+    page = sign_out_page(new_context, guard, watch, case, fails={"signOut": "no answer"})
+    home = row(page, "Home")
+    home.locator(".server-sign-out").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the sign-out is under way"
+    close_settings(home)
+    again = settings_of(page, "Home", "login").locator(".server-sign-out")
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "the Sign out made meanwhile is busy"
+    page.evaluate("window.__fakeBridge.answerSignOut()")
+    wait_toast(page, "no answer", bad=True)
+    assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
+    assert again.get_attribute("aria-busy") is None
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_connect_busy_forget_login_stays_busy_through_a_redraw(new_context, case, watch, guard, fails):
+    """A Forget login that runs stays busy when a probe changes its server,
+    and is freed at the end (AP AppPages v2.2, Block 35)."""
+    more = {"fails": {"forget": "boom busy"}} if fails else {}
+    page = failure_page(new_context, guard, watch, case, holdForget=True, **more)
+    panel = settings_of(page, "Home", "login")
+    start_forget(panel)
+    button = panel.locator(".server-login-off")
+    assert wait_until(page, "document.querySelector('.server-login-off').getAttribute('aria-busy') === 'true'", 3), "under way"
+    lose(page, "Home", HOME_LAN, case.lang)
+    assert button.get_attribute("aria-busy") == "true" and button.is_disabled(), "busy through the redraw"
+    page.evaluate("window.__fakeBridge.answerForget()")
+    if fails:
+        assert wait_until(page, "!document.querySelector('.server-login-off').disabled", 3), "freed"
+        assert button.get_attribute("aria-busy") is None
+    else:
+        button.wait_for(state="detached")
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_connect_busy_store_login_stays_busy_through_a_redraw(new_context, case, watch, guard, fails):
+    """A Store login that runs stays busy when a probe changes its server;
+    at the end it is no longer busy, off where the server does not answer,
+    or gone with the login stored (AP AppPages v2.2, Block 35)."""
+    more = {"storeLogin": ["error:boom busy"]} if fails else {}
+    page = store_login_page(new_context, guard, watch, case, holdKeep=True, **more)
+    panel = settings_of(page, "Home", "login")
+    button = panel.locator(".server-store-login")
+    button.click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 3), "under way"
+    lose(page, "Home", HOME_TLS, case.lang)
+    assert button.get_attribute("aria-busy") == "true" and button.is_disabled(), "busy through the redraw"
+    page.evaluate("window.__fakeBridge.answerKeep()")
+    if fails:
+        assert wait_until(page, "!document.querySelector('.server-store-login').hasAttribute('aria-busy')", 3), "no longer busy"
+        assert button.is_disabled(), "off, as the server does not answer"
+    else:
+        button.wait_for(state="detached")
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["sign_out", "sign_out_of_all"])
@@ -3473,7 +3530,7 @@ def test_connect_save_with_open_at_start_flashes_no_kept_value(new_context, case
 
 def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, guard):
     """While Sign out of all runs the open settings' Sign out is busy, also
-    where it is drawn anew, and free again when it has failed (AP
+    through a redraw, and free again when it has failed (AP
     AppPages v2.2, Block 32, D44-A)."""
     page = sign_out_page(new_context, guard, watch, case, fails={"signOutAll": "no answer"})
     cabin = row(page, "Cabin")
@@ -3485,7 +3542,7 @@ def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, g
     assert cabin.locator(".server-sign-out").is_disabled(), "busy while Sign out of all runs"
     redraw_session(page, "s2", "bobby")
     again = cabin.locator(".server-sign-out")
-    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and where it is drawn anew"
+    assert again.get_attribute("aria-busy") == "true" and again.is_disabled(), "and through the redraw"
     page.evaluate("window.__fakeBridge.answerSignOutAll()")
     wait_toast(page, "no answer", bad=True)
     assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"

@@ -645,7 +645,8 @@ from the list leaves the panel as it was last drawn:
 
 What stays is patched in place as the data changes, so that a field being
 typed in keeps its value, caret and focus, the focus stays on a button and an
-open question stays open through a redraw; only the link's fold is made anew
+open question stays open through a redraw (the focus is lost only where the
+row itself moves in the list); only the link's fold is made anew
 for another session or address (it asks the server as it opens, once, until
 the server has answered); a Certificate waiting for a probe keeps what was
 drawn; the take-on's form stays while another server answers, with what is
