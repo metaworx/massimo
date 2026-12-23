@@ -1365,6 +1365,19 @@ hence `failed_checks_forgotten`.
   as the bridge's version 5 keeps one, shows in its server's settings,
   Sign out without an answer leaves one,
   Remove signs out first and warns of one left and names it;
+  a slow Save or Remove closes only its own server's settings:
+  another server's, opened while the Save runs or open before the Remove,
+  stay open;
+  the found list holds one row to an address and one to a server,
+  and its Add adds what the row shows;
+  a server's sign-out runs once at a time and Sign out of all excludes it,
+  the Sign out drawn meanwhile busy;
+  a Save, Sign out or Forget login that fails once its panel has closed
+  is said in a toast naming the server,
+  as is a Save or Sign out that fails while another page than the list is shown,
+  and a failed Remove, which has no line;
+  Sign out of all and Forget all that work take a failure line back
+  as the action itself does;
   a browser without the bridge sees the line saying the page is the app's;
   and the server's page in the app takes its token from the bridge,
   keeps none in the browser, and hands a sign-in and a sign-out to the bridge;
@@ -1390,6 +1403,20 @@ hence `failed_checks_forgotten`.
   and reads its keys once the sign-in's revoke is done,
   a key it revoked not marked but named in a toast;
   a server's settings name the kept login's key by its id;
+  a Save or Sign out that fails on a settings tab
+  that is not shown goes to the toast naming the server,
+  the hidden line staying empty,
+  and a failed Store login, held in the bridge,
+  is said where its panel has closed, the closed line empty,
+  its refusal in plain words after the server's name (D48-A);
+  a failure line of Sign out, Forget login and Store login goes
+  once the same action works, the ⋯'s runs among them,
+  another action's message on the line left alone,
+  and another server's line too (D49-A);
+  a failed Store login's line goes as well once a Sign out of its server
+  works, from the panel or the ⋯, or Sign out of all, Login not shown,
+  and stays where another server's Sign out does,
+  or where the Sign out fails, its failure in the toast (D51-A);
   behind the password dialog the page's content, the toast in it, is inert
   (AP Dropdowns, Block 20);
   the lines of the page's own script are result lines (AP UiCleanup, Block 5):

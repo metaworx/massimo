@@ -89,6 +89,9 @@ const conn = {
   linking: false, // a link an intent carried is being asked about (takeLinks)
   linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
+  signingOut: new Map(), // by server id: the running sign-out (signOut; AP AppPages v2.2, Block 32)
+  signingOutAll: false, // Sign out of all runs, and waits for those running (signedOutAll)
+  lineFailures: new Map(), // by a settings line (its element): the failure failed wrote there, {id, action, takeBack}, for failureGone to take back (AP AppPages v2.2, Block 32, D49-A, D51-A)
 };
 
 // back is what the page last told the app (backOpen, contract version 10;
@@ -763,7 +766,9 @@ function serverRow(id) {
 // (D36-A, AP ServerTrust D26-A), so that a login opens the card with no
 // prompt (no icon) and a trade opens the page at once with the session held. A login kept before binding at a
 // server that can bind (D155-C) also opens the card with no prompt; the
-// page cannot tell, and shows the fingerprint.
+// page cannot tell, and shows the fingerprint. Sign out is drawn off while a
+// sign-out of the server runs, and while Sign out of all does (AP AppPages
+// v2.2, Block 32, D44-A).
 function rowMenuState(s) {
   const user = s.session || s.login || "";
   const p = conn.probes[s.id] || {};
@@ -773,7 +778,7 @@ function rowMenuState(s) {
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
   // the server's pages (AP AppPages v1.4, Block 20, D32-A): what the app's check of the session held found it may do; none
   // for a server with no session held, and for one whose session has not been checked since the app started
-  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
+  return { as: !!user, user, how, signOut: !!s.session && !conn.signingOut.has(s.id) && !conn.signingOutAll, forget: !!s.login, capabilities: s.session && Array.isArray(s.capabilities) ? s.capabilities : null };
 }
 
 // showWhere writes a found row's address, or leaves it out where it is the
@@ -981,7 +986,9 @@ function toggleSettings(id, tab) {
 // part and runs no time (dropResult, components.js).
 function dropPanelLine(panel) {
   const line = panel && panel.querySelector(".server-login .server-msg");
-  if (line) dropResult(line);
+  if (!line) return;
+  dropResult(line);
+  conn.lineFailures.delete(line); // the record would keep the panel alive
 }
 
 // settingsClosed notes that the open settings are gone, closed, or their
@@ -1130,6 +1137,64 @@ function settingsPanel(s, tab) {
   return panel;
 }
 
+// failed says the failure of an action started from a server's settings
+// (AP AppPages v2.2, Block 32, D46-A, D47-A, D48-A): on the line msg while
+// that line can be seen (lineSeen), that is while its panel is the open one,
+// its section the one shown and the list the page shown, else (✕ or Back
+// closed the panel, other settings opened meanwhile, a switch to another tab
+// hid the section, another page hid the list, or the call came from a row's
+// ⋯) in a toast that names the server, whose text has the key `ofKey`. The
+// line is the panel's own for as long as it is open: no redraw
+// replaces it. A null `key` writes the error as it is, a text already worded
+// (D48-A).
+//
+// What it writes on a line is recorded, per line, with the server, the action
+// ("signOut", "forget" or "keep") and showResult's takeBack, so that a later
+// success of the same action for the same server takes the line back
+// (failureGone) while the line still says it (D49-A), and a Sign out that
+// works takes a failed Store login's line too, which speaks of a session the
+// app no longer holds (D51-A). A failed Save is said
+// on Connection's own line (form.say), which the settings take along as they
+// close on a Save that works.
+function failed(msg, s, action, key, ofKey, error) {
+  if (lineSeen(msg)) {
+    const takeBack = showResult(msg, key ? t(key, { error }) : error, false);
+    conn.lineFailures.set(msg, { id: s ? s.id : "", action, takeBack });
+    return;
+  }
+  const now = (s && serverById(s.id)) || s; // as the list holds it now: a rename saved meanwhile shows
+  const name = now ? now.name || hostOf(now.lan || now.remote) : "";
+  say(t(ofKey, { name, error }), { kind: "error" });
+}
+
+// failureGone takes back the open settings' failure line of any of the
+// actions given, which a success has just made untrue: the action that
+// worked, and after a Sign out "keep" too, a failed Store login's line
+// speaking of a session the app no longer holds (D51-A). It does so for the
+// server id (any server where id is not given: Sign out of all, Forget all),
+// while the line still says it: a message the line was given since stays, and one
+// its × closed is gone already. A line in a section not shown is taken back
+// too (AP AppPages v2.2, Block 32, D49-A).
+function failureGone(actions, id) {
+  for (const [msg, f] of conn.lineFailures) {
+    const gone = !conn.panel || !conn.panel.contains(msg); // a line of settings that are gone
+    if (!gone && (!actions.includes(f.action) || (id && f.id !== id))) continue;
+    conn.lineFailures.delete(msg);
+    if (!gone) f.takeBack();
+  }
+}
+
+// lineSeen reports whether an element of the open settings, a message line
+// or Connection's form, can be seen: its panel is the open one and nothing
+// that holds it is hidden, neither its section (another tab shown) nor the
+// list around it (another page shown, Add server or Settings, which leaves
+// the settings open: renderPages). The element's own `hidden` does not count:
+// a line with nothing to say has it.
+function lineSeen(el) {
+  if (!el || !conn.panel || !conn.panel.contains(el)) return false;
+  return !el.parentElement.closest(".hidden");
+}
+
 async function saveSettings(id) {
   const s = serverById(id);
   const form = conn.form;
@@ -1152,9 +1217,15 @@ async function saveSettings(id) {
     // Open at start on here is off at every other server
     if (want.start && !s.start) await loadServers();
   } catch (e) {
+    // the settings this save was made for may have closed meanwhile, others
+    // opened, or another tab shown: the toast names the server (AP AppPages
+    // v2.2, Block 32, D46-A, D48-A)
+    if (conn.form !== form || !lineSeen(conn.panel.querySelector(".server-connection"))) return failed(null, s, "save", null, "connect.saveFailedOf", e.message);
     return form.say(t("connect.saveFailed", { error: e.message }), false);
   }
-  settingsClosed();
+  // Only the settings this save was made for close: those of another server
+  // opened while it ran stay (AP AppPages v2.2, Block 32, D42-A).
+  if (conn.open === id) settingsClosed();
   say(t("connect.saved", { name }));
   probeServer(serverById(id));
 }
@@ -1259,6 +1330,8 @@ function fillLogin(panel, s) {
   clear(box);
   if (s.session) {
     const out = button(t("connect.signOut"), "server-sign-out", () => signOut(s.id, out, msg()));
+    // drawn anew while a sign-out runs, it is busy as the button tapped is (AP AppPages v2.2, Block 32, D44-A)
+    if (conn.signingOut.has(s.id) || conn.signingOutAll) setBusy(out, true);
     const line = down ? t("connect.sessionDown", { name: s.session }) : t("connect.sessionLine", { name: s.session });
     box.appendChild(elem("p", "server-fact server-session", line, " ", out));
   }
@@ -1360,7 +1433,8 @@ async function showInProfile(id, keyId, btn) {
 // dialog cannot answer at once, keep nothing, the refusal said in plain
 // words, as a server's page's askedAgain ends (app.js). The list read again
 // shows the login kept; the toast says how it went, and a failure is said
-// in the settings.
+// in the settings while they are open as they were, else in a toast naming
+// the server (AP AppPages v2.2, Block 32, D48-A).
 async function storeLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -1384,14 +1458,19 @@ async function storeLogin(id, btn, msg) {
       }
     });
   } catch (e) {
-    showResult(msg, e.said || t("login.keepError", { error: e.message }), false);
+    // a text already worded (e.said) is the line's as it stands, and the
+    // toast's after the server's name; any other error has login.keepError
+    if (e.said) failed(msg, s, "keep", null, "connect.keepSaidOf", e.said);
+    else failed(msg, s, "keep", "login.keepError", "connect.keepFailedOf", e.message);
     return;
   }
   if (kept === undefined) return; // a second tap while the first runs
   await loadServers();
   renderServers();
-  if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
-  else say(t("login.keepFailed"), { kind: "error" });
+  if (kept === true) {
+    failureGone(["keep"], id);
+    say(t("connect.storeLoginDone", { name: shownName(s) }));
+  } else say(t("login.keepFailed"), { kind: "error" });
 }
 
 // --- the password asked again (AP MobileApp, D162-A) ----------------------
@@ -1562,6 +1641,37 @@ function refusalSaid(e) {
 // the row's ⋯ (no button, no line) the ⋯ shows the work and a failure goes
 // to the toast.
 async function signOut(id, btn, msg) {
+  // one at a time for a server, whichever button or call asks again, and
+  // not while Sign out of all runs (AP AppPages v2.2, Block 32, D44-A): the
+  // busy state is the button's, and a redraw makes another
+  if (conn.signingOut.has(id) || conn.signingOutAll) return;
+  const run = signOutRun(id, btn, msg);
+  conn.signingOut.set(id, run);
+  // the ⋯'s Sign out is drawn off while any sign-out of the server runs, and
+  // from the ⋯ the open settings' own is busy; drawn in a task of its own, for
+  // a ⋯'s item taken out of the page in its own click is not seen by the menu
+  // that closes on it (shared/menu.tsx)
+  setTimeout(() => {
+    if (conn.signingOut.has(id)) renderServers();
+  }, 0);
+  if (!btn && conn.open === id) signOutBusy(true);
+  try {
+    await run;
+  } finally {
+    conn.signingOut.delete(id);
+    renderServers();
+    // the button on the page now, drawn busy meanwhile, is free again, but
+    // while Sign out of all runs
+    if (conn.open === id) signOutBusy(conn.signingOutAll);
+  }
+}
+
+// signOutBusy turns the open settings' Sign out busy or free.
+function signOutBusy(on) {
+  if (conn.panel) setBusy(conn.panel.querySelector(".server-sign-out"), on);
+}
+
+async function signOutRun(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.send : "";
@@ -1569,14 +1679,14 @@ async function signOut(id, btn, msg) {
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge.signOut(id, url)) : conn.bridge.signOut(id, url));
   } catch (e) {
-    if (msg) showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
-    else say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
+    failed(msg, s, "signOut", "connect.signOutFailed", "connect.signOutFailedOf", e.message);
     return;
   }
   const name = s ? s.name : "";
   if (s) s.session = null;
   await loadServers();
   renderServers();
+  failureGone(["signOut", "keep"], id);
   if (res && res.ended) say(t("connect.signedOut", { name }));
   else if (res && res.pending === true) say(t("connect.signedOutPending", { name }), { kind: "info" });
   else say(t("connect.signedOutLocal", { name }), { kind: "info" });
@@ -1597,17 +1707,31 @@ function signOutAll() {
 }
 
 // signedOutAll is signOutAll's action: the sessions dropped, the list drawn again.
+// Once at a time, and after the sign-outs that run (AP AppPages v2.2,
+// Block 32, D44-A); none starts while it runs.
 async function signedOutAll() {
+  if (conn.signingOutAll) return;
+  conn.signingOutAll = true;
+  renderServers(); // the ⋯'s Sign out is drawn off
+  signOutBusy(true);
   try {
-    await conn.bridge.signOutAll();
-  } catch (e) {
-    say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
-    return;
+    await Promise.allSettled([...conn.signingOut.values()]);
+    try {
+      await conn.bridge.signOutAll();
+    } catch (e) {
+      say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
+      return;
+    }
+    for (const s of conn.servers) s.session = null;
+    await loadServers();
+    renderServers();
+    failureGone(["signOut", "keep"]);
+    say(t("connect.signedOutAll"));
+  } finally {
+    conn.signingOutAll = false;
+    renderServers();
+    signOutBusy(false);
   }
-  for (const s of conn.servers) s.session = null;
-  await loadServers();
-  renderServers();
-  say(t("connect.signedOutAll"));
 }
 
 // fmtWhen is a time the app gives (RFC 3339) as a day and the time of
@@ -1924,12 +2048,12 @@ async function forgetLogin(id, btn, msg) {
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge.forget(id, url)) : conn.bridge.forget(id, url));
   } catch (e) {
-    if (msg) showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
-    else say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
+    failed(msg, s, "forget", "connect.loginOffFailed", "connect.loginOffFailedOf", e.message);
     return;
   }
   await loadServers();
   renderServers();
+  failureGone(["forget"], id);
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
@@ -1972,6 +2096,7 @@ function forgetAll() {
     }
     await loadServers();
     renderServers();
+    failureGone(["forget"]);
     if (!res || !Array.isArray(res.revoked) || !Array.isArray(res.left) || !Array.isArray(res.local)) {
       say(t("connect.forgotAllPhone"));
       return;
@@ -2014,8 +2139,8 @@ function askRemove(id, menu) {
 // keys and sessions still valid there, whether their revoke codes end them
 // the next time the app reaches the server (`pending`, contract version 6),
 // and a key listed at the server alone, to revoke under My profile. An
-// error is said in the toast, the list read again for what the app did
-// before it. The row's ⋯ hands the focus on as the row goes (serverhead.tsx).
+// error is said in a toast naming the server, the list read again for what
+// the app did before it. The row's ⋯ hands the focus on as the row goes (serverhead.tsx).
 async function removeServer(id) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -2024,7 +2149,7 @@ async function removeServer(id) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    say(t("connect.removeFailed", { error: e.message }), { kind: "error" });
+    failed(null, s, "remove", null, "connect.removeFailedOf", e.message); // no line: the ⋯'s toast names the server
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
@@ -2842,13 +2967,26 @@ function onFound(svc) {
     conn.heard[node] = name;
   }
   if (saved) {
+    // an entry left at this address, or for this node, is a server saved now
+    // (AP AppPages v2.2, Block 32, D43-A)
+    const left = (x) => x.node === node || x.url === url;
+    if (conn.found.some(left)) {
+      conn.found = conn.found.filter((x) => !left(x));
+      renderFound();
+    }
     takeHeardName(saved, name).then(maybeMoveLan);
     return;
   }
   const f = { name: name || hostOf(url), url, node };
-  const i = conn.found.findIndex((x) => (node && x.node === node) || x.url === url);
-  if (i >= 0) conn.found[i] = f;
-  else conn.found.push(f);
+  // One entry an address and one a server (AP AppPages v2.2, Block 32,
+  // D43-A): what is heard replaces the entry with its node or its address
+  // where the list has one, and an entry left at that address by an older
+  // announcement goes.
+  const same = (x) => (node && x.node === node) || x.url === url;
+  const at = conn.found.findIndex(same);
+  const found = conn.found.filter((x) => !same(x));
+  found.splice(at < 0 ? found.length : at, 0, f);
+  conn.found = found;
   renderFound();
 }
 
@@ -2856,7 +2994,13 @@ function foundRow(f) {
   const li = fromTemplate("tpl-found");
   li.dataset.url = f.url;
   const add = li.querySelector(".found-add");
-  add.addEventListener("click", () => whileBusy(add, () => addServer([f.url], { name: f.name, node: f.node })));
+  // Add adds the entry the list holds for the row's address at the tap, with
+  // the name and the node last heard (AP AppPages v2.2, Block 32, D43-A).
+  add.addEventListener("click", () =>
+    whileBusy(add, () => {
+      const now = conn.found.find((x) => x.url === li.dataset.url);
+      return now ? addServer([now.url], { name: now.name, node: now.node }) : undefined;
+    }));
   return li;
 }
 
