@@ -144,6 +144,8 @@ export interface MoveView {
   text: string;
   yes: string;
   no: string;
+  /** The button that goes on goes against advice: amber (docs/ui.md, "A question shows what it is"). */
+  warn?: boolean;
 }
 
 /** The move sheet's answer: the button pressed, "" for Escape or Back. */
@@ -327,7 +329,7 @@ function MoveSheet() {
       <p id="move-text">{v.text}</p>
       <div class="actions">
         <button type="button" id="move-no" ref={no} onClick={() => move.close("no")}>{asked ? v.no : t("connect.moveNo")}</button>
-        <button type="button" id="move-yes" class="primary" onClick={() => move.close("yes")}>{asked ? v.yes : t("connect.moveYes")}</button>
+        <button type="button" id="move-yes" class={v.warn ? "amber" : "primary"} onClick={() => move.close("yes")}>{asked ? v.yes : t("connect.moveYes")}</button>
       </div>
     </Box>
   );

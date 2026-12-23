@@ -3978,6 +3978,14 @@ A restore, in this order:
    it keeps its keys and its node in memory.
    It restarts also where a file failed after the store's commit,
    which the answer then names.
+   Where no restart follows a restore of TLS files,
+   because the server cannot restart itself or the restart did not start,
+   it checks its own certificate before it answers:
+   a restored one that the box's CA did not sign,
+   another box's, is made again, so that the next handshake shows its own,
+   and one of this CA stays as restored.
+   Not where the restore took users and sign-in or the identity,
+   since the server holds the old CA key until it is restarted.
 
 "Take the backup's identity" takes `node.id` and `tenant.id` only;
 the box's keys change with users and sign-in alone.

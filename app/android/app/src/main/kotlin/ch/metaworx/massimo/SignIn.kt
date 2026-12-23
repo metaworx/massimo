@@ -16,6 +16,7 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.concurrent.thread
 
 /**
  * SignIn is the sign-in at a server the app trusts nothing of yet, by which
@@ -33,7 +34,9 @@ import javax.crypto.spec.SecretKeySpec
  *
  * One sign-in at a time. Its handle is good once, for [TTL_S] seconds. Every
  * end of one that was started, short of the finish's request, sends the server
- * [NO_KE3], which lets the address go and opens nothing. Every failure before
+ * [NO_KE3], which lets the address go and opens nothing; no outcome waits for
+ * that longer than [DROP_WAIT_MS], so that the server cannot hold back what
+ * the user is told of it. Every failure before
  * the check has passed is one of the fixed codes here, never the server's
  * words; nothing of KE1, KE3 or the check is logged or put into one.
  */
@@ -86,6 +89,7 @@ class SignIn(
     fun start(url: String, user: String, ke1: String, node: String, linkCa: String): Started {
         val base = ServerStore.address(url)
         if (Origins.plain(base)) throw BridgeException(R.string.err_bad_call)
+        val wait = DropWait()
         val mine: Int
         val late: Pending?
         synchronized(lock) {
@@ -96,15 +100,15 @@ class SignIn(
             starting = mine
         }
         try {
-            late?.let(::forfeit)
+            late?.let { forfeit(it, wait) }
             val p = try {
-                opened(base, user, ke1, node, linkCa)
+                opened(base, user, ke1, node, linkCa, wait)
             } catch (e: Exception) {
                 throw fault(e)
             }
             val kept = synchronized(lock) { (generation == mine).also { if (it) slot = p } }
             if (!kept) {
-                forfeit(p)
+                forfeit(p, wait)
                 throw told(EXPIRED)
             }
             return Started(p.handle, p.ke2, p.ksf)
@@ -124,7 +128,7 @@ class SignIn(
             checked(p, ke3)
             save(p, name, addresses)
         } catch (e: Exception) {
-            forfeit(p)
+            forfeit(p, DropWait())
             throw fault(e)
         }
         return try {
@@ -140,7 +144,7 @@ class SignIn(
 
     /** drop ends the sign-in of [handle], where it still is one; it never fails. */
     fun drop(handle: String) {
-        take(handle)?.let(::forfeit)
+        take(handle)?.let { forfeit(it, DropWait()) }
     }
 
     /**
@@ -153,22 +157,35 @@ class SignIn(
             generation++
             slot.also { slot = null }
         }
-        return { p?.let(::forfeit) }
+        return { p?.let { forfeit(it, DropWait()) } }
     }
 
     private fun take(handle: String): Pending? = synchronized(lock) { slot?.takeIf { it.handle == handle }?.also { slot = null } }
 
     private fun expired(p: Pending) = nanos() - p.began >= TimeUnit.SECONDS.toNanos(TTL_S)
 
-    // forfeit sends the KE3 no password makes, over the trust of the start; whatever comes of it
-    private fun forfeit(p: Pending) = forfeit(p.base, p.pin, p.login)
+    // forfeit sends the KE3 no password makes, over the trust of the start; whatever comes of it. The request runs on a
+    // thread of its own, which holds nothing, and is waited for only as far as [wait] has time left.
+    private fun forfeit(p: Pending, wait: DropWait) = forfeit(p.base, p.pin, p.login, wait)
 
-    private fun forfeit(base: String, pin: Pin, login: String) {
-        runCatching { api.loginFinish(base, pin, login, NO_KE3) }
+    private fun forfeit(base: String, pin: Pin, login: String, wait: DropWait) {
+        wait.on(thread(isDaemon = true, name = "sign-in-drop") { runCatching { api.loginFinish(base, pin, login, NO_KE3) } })
+    }
+
+    // DropWait is what one outcome has left to wait for its drops, [DROP_WAIT_MS] in all.
+    private class DropWait {
+        private var left = TimeUnit.MILLISECONDS.toNanos(DROP_WAIT_MS)
+
+        fun on(drop: Thread) {
+            if (left <= 0) return
+            val began = System.nanoTime()
+            TimeUnit.NANOSECONDS.timedJoin(drop, left)
+            left -= System.nanoTime() - began
+        }
     }
 
     // opened makes the first contact and keeps what the finish judges; nothing of the answer but KE2 and ksf leaves it
-    private fun opened(base: String, user: String, ke1: String, node: String, linkCa: String): Pending {
+    private fun opened(base: String, user: String, ke1: String, node: String, linkCa: String, wait: DropWait): Pending {
         val began = nanos()
         val linked = if (linkCa.isEmpty()) null else proven.linkedAt(node, linkCa, base)
         val answer: JSONObject
@@ -192,13 +209,15 @@ class SignIn(
         val pin = Pin(ca = ca, node = node)
         val login = ServerStore.str(answer, "login")
         val ke2 = ServerStore.str(answer, "ke2")
-        if (login.isEmpty() || ke2.isEmpty()) {
-            if (login.isNotEmpty()) forfeit(base, pin, login)
+        val ksf = ServerStore.str(answer, "ksf")
+        // the two the page gets before anything is checked: their forms only, so that they carry no words of the server's
+        if (login.isEmpty() || !KE2.matches(ke2) || !KSF.matches(ksf)) {
+            if (login.isNotEmpty()) forfeit(base, pin, login, wait)
             throw told(UNREACHED)
         }
         return Pending(
             handle = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(HANDLE).also(random::nextBytes)),
-            base = base, user = user, login = login, ke2 = ke2, ksf = ServerStore.str(answer, "ksf"), node = node,
+            base = base, user = user, login = login, ke2 = ke2, ksf = ksf, node = node,
             nodeId = ServerStore.str(answer, "node_id"), check = ServerStore.str(answer, "check"), pin = pin, leafFp = leafFp,
             linkCa = if (linked != null) linkCa else "", began = began,
         )
@@ -259,7 +278,8 @@ class SignIn(
         val saved = try {
             servers.savePinned(input, p.pin.ca, p.leafFp)
         } catch (e: IOException) {
-            throw BridgeException(R.string.err_storage, e.message.orEmpty(), code = SAVE_FAILED)
+            // the phone's own reason, after the check has passed: the page says "Not saved: {error}"
+            throw Told(e.message ?: SAVE_FAILED, SAVE_FAILED)
         } ?: throw told(LISTED)
         if (p.linkCa.isNotEmpty()) proven.unlink(p.node, p.linkCa)
         return saved
@@ -271,8 +291,16 @@ class SignIn(
         is ServerApi.Proved.Proof -> {
             sessions.replace(s, end.proof, url)
             val user = runCatching { sessions.look(s, url, tapped = true).user }.getOrNull()
-            // a session the check found refused is forgotten: the sign-in failed
-            if (sessions.held(s) == null) Done(s, url) else Done(s, url, user = user ?: typed)
+            when {
+                // removed from the list meanwhile: no session stays for it, here or at the server
+                servers.get(s.id) == null -> {
+                    runCatching { sessions.signOut(s, url) }
+                    Done(s, url)
+                }
+                // a session the check found refused is forgotten: the sign-in failed
+                sessions.held(s) == null -> Done(s, url)
+                else -> Done(s, url, user = user ?: typed)
+            }
         }
     }
 
@@ -305,6 +333,13 @@ class SignIn(
 
         /** TTL_S is how long a handle is good, the server's minute for its login. */
         const val TTL_S = 60L
+
+        /** DROP_WAIT_MS is the most an outcome waits for the server's answer to its [NO_KE3]. */
+        const val DROP_WAIT_MS = 3_000L
+
+        // OPAQUE's second message, 320 bytes in base64url, and the key stretching as the server writes it
+        private val KE2 = Regex("[A-Za-z0-9_-]{427}")
+        private val KSF = Regex("m=[0-9]{1,8},t=[0-9]{1,3},p=[0-9]{1,3}")
 
         /** KE3 is the length of OPAQUE's third message in bytes. */
         private const val KE3 = 64

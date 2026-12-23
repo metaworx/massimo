@@ -43,9 +43,9 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 // A new server is added over plain HTTP only where typed says that the user
 // typed http:// in front of its address, and after a question (AP AppPages
 // v2.2, Block 31, D57-A). Without it a plain answer adds nothing and is said
-// so, but for one that redirects to https:// on the same host, which goes on
-// at that target, its address saved (savedURL). A server already in the list
-// is left as it is, as above.
+// so, a redirect to another host as that. One that redirects to https:// on
+// the same host goes on at that target, its address saved, typed http:// or
+// not (savedURL). A server already in the list is left as it is, as above.
 export async function addServer(urls: string[], { name, node, keep, follow, typed }: { name?: string; node?: string; keep?: boolean; follow?: string; typed?: boolean }): Promise<boolean> {
   let results: ProbeResult[];
   try {
@@ -58,9 +58,11 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
   const caOverPlain = (x: ProbeResult | undefined): Server | null => (x && x.ok && x.node && plainHTTP(x.moved_to || x.url) && conn.servers.find((s) => s.node === x.node && hasCA(s))) || null;
   const known = (id: string | undefined) => !!id && conn.servers.some((s) => s.node === id);
   // whether what answers may give a server: not a new one over plain HTTP that the user did not ask for
-  const mayAdd = (x: ProbeResult) => !!typed || !plainHTTP(savedURL(x, typed)) || known(x.node || node);
-  const plainOnly = (url: string | undefined) => {
-    say(t("connect.plainFound", { address: hostOf(url) }), { kind: "error" });
+  const mayAdd = (x: ProbeResult) => !!typed || !plainHTTP(savedURL(x)) || known(x.node || node);
+  // why a plain answer adds nothing: it redirects to another host, or it is all the server gives
+  const plainOnly = (x: ProbeResult) => {
+    const away = !!x.moved_to && new URL(x.moved_to).hostname !== new URL(x.url!).hostname;
+    say(away && plainHTTP(x.url) ? t("connect.fpMoved", { from: x.url!, address: x.moved_to! }) : t("connect.plainFound", { address: hostOf(x.url) }), { kind: "error" });
     return false;
   };
   const answers = results.filter((x) => x && !caOverPlain(x) && (x.ok || (x.trusted === false && x.fingerprint)));
@@ -73,7 +75,7 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
     }
     const link = follow && conn.bridge!.followLink ? await conn.bridge!.followLink(follow).catch(() => null) : null;
     if (link) return addLink(link);
-    if (answers.length) return plainOnly(answers[0]!.url);
+    if (answers.length) return plainOnly(answers[0]!);
     const failed = results.find((x) => x && x.error);
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { kind: "error" });
     return false;
@@ -115,31 +117,32 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
     // a server with a CA passes its check at every target; one without trusts the target's certificate beside its own
     if (!(fp && r.ca) && answer.fingerprint !== fp) movedFp = answer.fingerprint!;
   }
-  const url = savedURL({ ...answer, url: answer.url || r.url }, typed);
+  const asked = answer.url || r.url!;
+  const url = savedURL({ ...answer, url: asked });
   // the target itself is saved, so that nothing is trusted beside the server's own address
   if (url === answer.moved_to) movedFp = "";
   const id = answer.node || node || "";
   if (plainHTTP(url) && !known(id)) {
-    if (!typed) return plainOnly(url);
+    if (!typed) return plainOnly({ ...answer, url });
     if (!(await askPlain(url))) return false;
   }
-  return saveNew({ name, url, node: id, fp, movedFp, keep });
+  return saveNew({ name, url, node: id, fp, movedFp, keep, asked });
 }
 
 // savedURL is the address a probe's answer gives a new server: its redirect's
-// target where the redirect gives it (takes), and, for a plain address the
-// user did not type http:// for, where it leads to https:// on the same host;
-// else the address asked (AP AppPages v2.2, Block 31, D57-A).
-export function savedURL(x: ProbeResult, typed?: boolean): string {
+// target where the redirect gives it (takes), and where a plain address leads
+// to https:// on the same host; else the address asked (AP AppPages v2.2,
+// Block 31, D57-A).
+export function savedURL(x: ProbeResult): string {
   const stepsUp = !!x.moved_to && plainHTTP(x.url) && !plainHTTP(x.moved_to) && new URL(x.moved_to).hostname === new URL(x.url!).hostname;
-  return takes(x) || (stepsUp && !typed) ? x.moved_to! : x.url!;
+  return takes(x) || stepsUp ? x.moved_to! : x.url!;
 }
 
 // askPlain asks whether the server at url, typed with http://, is added
 // without encryption, and resolves true at the button that does: the
 // question sheet, the focus on Cancel, at its turn in the sheets' queue.
 async function askPlain(url: string): Promise<boolean> {
-  const what = { text: t("connect.plainAdd", { address: hostOf(url) }), yes: t("connect.plainAddYes"), no: t("action.cancel") };
+  const what = { text: t("connect.plainAdd", { address: hostOf(url) }), yes: t("connect.plainAddYes"), no: t("action.cancel"), warn: true };
   return (await inSheets("move-dialog", () => askSheet(what))) === "yes";
 }
 
@@ -173,7 +176,7 @@ async function fillsKnown(known: Server, where: "lan" | "remote", url: string): 
 // never with keep), and says where its address and certificate are
 // changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-export async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls }: { name?: string; url: string; node?: string; fp?: string; linkCa?: string; movedFp?: string; keep?: boolean; urls?: { lan: string; remote: string } }): Promise<boolean> {
+export async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls, asked }: { name?: string; url: string; node?: string; fp?: string; linkCa?: string; movedFp?: string; keep?: boolean; urls?: { lan: string; remote: string }; asked?: string }): Promise<boolean> {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
@@ -196,7 +199,8 @@ export async function saveNew({ name, url, node, fp, linkCa, movedFp, keep, urls
     return false;
   }
   await loadServers();
-  conn.found = conn.found.filter((f) => !(node && f.node === node) && f.url !== url);
+  // the entry of the server added: by its node, by the address saved, or by the one asked, which a redirect leads from
+  conn.found = conn.found.filter((f) => !(node && f.node === node) && f.url !== url && f.url !== asked);
   showPage(null);
   say(known ? t("connect.known", { name: saved.name }) : t("connect.added", { name: saved.name }));
   const open = document.querySelector<HTMLElement>(`.server-row[data-id="${CSS.escape(saved.id)}"] .server-open`);

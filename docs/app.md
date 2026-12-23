@@ -322,7 +322,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       the version the last probe found the server at (the probe's `version`),
       and its id, the `node` saved for it,
       which the server's Maintenance shows as its node;
-      where the address found is one of plain HTTP,
+      wherever the server's row has the badge "http" (the address found plain,
+      or no answer and every saved address plain; another server answering too),
       a line that it is not private;
       where it does not answer, the id saved,
       and that the version is unknown until the server answers;
@@ -377,9 +378,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and opens when the open one has closed, whichever way
   (its buttons, Escape, Back); its ask settles as it always did,
   and every ask's promise settles, so that a link's flow never stays stuck.
-  The move sheet keeps its rule and never queues:
+  The question of a move keeps its rule and never queues:
   it is not asked while another sheet is asked, open or waiting,
   and asked again at a later discovery.
+  The question of plain HTTP for a new server, which the move sheet asks too,
+  waits its turn like any other.
   The open sheet shows what waits:
   a frame behind it for each, two at most, as the message pile's front card
   has them (`PileFrames`): the sheet is an opaque card (`.sheet-card`, in the
@@ -1245,13 +1248,16 @@ An unknown `type` is ignored by the page.
   It is asked once the address answered, before anything is saved,
   and, where a typed `http://` redirects, after the redirect's own questions,
   only where the address saved is plain.
+  Its answer that goes on is amber, as one that goes against advice.
   Without the typed `http://`, a plain answer adds nothing:
   the toast says that the server answers only without encryption
   and to type its address with `http://` in front.
   An `https://` answer later in the order wins over such a one.
   One plain answer goes on: a redirect to `https://` on the same host,
-  with the target's checks and questions, and the `https://` address is saved;
-  a redirect to another host is not followed.
+  with the target's checks and questions, and the `https://` address is saved,
+  where `http://` was typed too, since nothing then goes unencrypted.
+  Without the typed `http://` a redirect to another host is not followed,
+  and the toast says where it leads (`connect.fpMoved`).
   The found list and a pasted link never count as typed.
   Saved servers, their settings and their probes are unchanged,
   as is Add at an address that answers with a saved server's `node`.
@@ -1323,7 +1329,7 @@ An unknown `type` is ignored by the page.
   **Not now**, Escape and Back change nothing,
   and the same address is not asked again for that server
   until the page loads again (kept in the page, not stored).
-  One sheet shows at a time, and the move sheet none while another sheet is
+  One sheet shows at a time, and the question of a move none while another sheet is
   asked, open or waiting ("One sheet at a time");
   a move that comes meanwhile is dropped,
   and asked at the server's next probe (a `network` event, ↻, a search).
@@ -1736,15 +1742,33 @@ The page gone or loaded anew drops it.
 Every end of a started sign-in before the finish's request sends the server
 64 zero bytes as KE3, over the same trust,
 which opens nothing and lets the address go.
+No call waits for the server's answer to that longer than 3 s;
+the request runs to its end behind the call.
+A drop, or a page gone, does not stop a `signInFinish` already running.
+
+**Arguments and answers.**
+`url` ends in `/`; one that does not is refused.
+`ksf` is `m=<digits>,t=<digits>,p=<digits>`
+and `ke2` 427 characters of base64url;
+an answer of another form is refused (`unreached`),
+so that neither carries words of the server's.
+`step.second` is one of docs/api-v1.md's:
+`signInSecond` answers `totp` alone,
+and `setup_code` and `enrol` go on at the server's page.
+A `user` of `""` is signed in, the name not read.
+A server removed from the list while the finish runs gets no session,
+and the answer is `{server, failed: true}`.
 
 **The codes.**
 A refusal rejects with an error whose `code` is one of these.
 Its message is the code itself, for the page to show its own text,
-except `cert_dates` and `save_failed`, which carry the app's.
+except `cert_dates`, which carries the app's,
+and `save_failed`, whose message is the phone's reason,
+for the page's "Not saved: {error}".
 
 | Code | From | When |
 |---|---|---|
-| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: the page goes on by comparing |
+| `no_box_ca` | start | no box CA signed the certificate shown, and `linkKey` proved none at `url`: for **Add** the page goes on by comparing, for a link it refuses ("The link that adds a server") |
 | `ca_other` | start | the box CA's key is not the one of `ca`, or changed between two handshakes |
 | `cert_dates` | start | the certificate is outside its dates |
 | `no_users` | start | the server has no user yet (`409`) |

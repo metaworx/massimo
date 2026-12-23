@@ -479,7 +479,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 9, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
-| `PasswordConfirmsTest` (two tests) | the password confirms a new server: added, pinned and signed in at; a relay with a CA of its own gets no sign-in (AP AppPages v2.2, Block 31) | 31 |
+| `PasswordConfirmsTest` (four tests) | the password confirms a new server: added, pinned and signed in at, with a second factor of a user of its own (`<user>-factor` at both servers); a relay with a CA of its own gets no sign-in; a drop and the page loaded anew end one (AP AppPages v2.2, Block 31) | 31 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),

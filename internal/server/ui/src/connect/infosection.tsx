@@ -17,7 +17,8 @@ import { useRef } from "preact/hooks";
 import { Copy } from "../shared/copy";
 import { Fingerprint } from "../shared/fingerprint";
 import { type Fact, KvList } from "../shared/kv";
-import { hasCA, hostOf, plainHTTP } from "./addresses";
+import { hasCA, hostOf } from "./addresses";
+import { shownPlain } from "./list";
 import { askAppLink, fmtWhen, seenProbe } from "./info";
 import { versionNote } from "./probe";
 import { keyForm } from "./trust";
@@ -62,13 +63,14 @@ function ServerFacts({ s: kept }: { s: Server }) {
   const p = seenProbe(s);
   const answers = p.state === "lan" || p.state === "remote";
   const other = p.state === "other";
-  const plain = answers && plainHTTP(p.url);
+  const plain = shownPlain(s, p); // wherever the row has the badge "http": a phone shows no tooltip
   const note = answers ? versionNote(p) : { old: false, lacks: [] as string[] };
   return serverRows(s, p, answers, other, plain, note);
 }
 
 function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain: boolean, note: { old: boolean; lacks: string[] }) {
   const none = "—";
+  const notPrivate = plain && <p class="server-fact warn-text server-not-private">{t("connect.info.notPrivate")}</p>;
   if (other) {
     return (
       <>
@@ -78,6 +80,7 @@ function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain
           { name: t("connect.info.nodeNew"), value: p.node!, mono: true, cls: "server-node-new" },
           { name: t("connect.info.versionOther"), value: p.version || none, cls: "server-version" },
         ]} />
+        {notPrivate}
       </>
     );
   }
@@ -88,7 +91,7 @@ function serverRows(s: Server, p: Probe, answers: boolean, other: boolean, plain
         { name: t("connect.info.version"), ...version },
         { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
       ]} />
-      {plain && <p class="server-fact warn-text server-not-private">{t("connect.info.notPrivate")}</p>}
+      {notPrivate}
       {note.old && <p class="server-fact warn-text server-app-old">{t("connect.info.updateApp")}</p>}
       {note.lacks.length > 0 && <p class="server-fact warn-text server-too-old">{t("connect.info.serverTooOld", { features: note.lacks.join(", ") })}</p>}
     </>

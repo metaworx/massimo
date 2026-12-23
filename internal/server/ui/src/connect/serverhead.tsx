@@ -48,7 +48,6 @@ import { type RowBadge, RowHead } from "../shared/listrow";
 import { MenuItem } from "../shared/menu";
 import { menuPagesOf } from "../shared/menupages";
 import { register } from "../shared/region";
-import { PlainBadge } from "./plainbadge";
 
 /** How Open goes, the icon of "Open as": the fingerprint asked first, the kept login's key at once, a held session's person; "" for an app that does not say (a blank place). */
 export type OpenHow = "fingerprint" | "key" | "person" | "";
@@ -59,8 +58,8 @@ export interface ServerHeadState {
   name: string;
   /** The address under the name; "" where it is the name already (nothing is drawn). */
   where: string;
-  /** The badges after the name: what the probe found, a plain address (plain: the badge "http", plainbadge.tsx), the session (its kind carries the classes session-badge and fill-ok or mode). */
-  badges: (RowBadge & { plain?: boolean })[];
+  /** The badges after the name: what the probe found, a plain address, the session (its kind carries the classes session-badge and fill-ok or mode). */
+  badges: RowBadge[];
   /** Open as {user} is there: a login is kept or a session held; else Sign in…. */
   as: boolean;
   /** The user Open as names: the session's where the app holds both, else the login's. */
@@ -157,7 +156,10 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
       titleCls="server-name"
       sub={s.where}
       subCls="server-where mono muted small"
-      badges={s.badges.map((b) => (b.plain ? <PlainBadge key="plain" /> : <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title} />))}
+      badges={s.badges.map((b) => (
+        // a title is read out too, in a child that is not drawn: a screen reader hears no tooltip in a button's name
+        <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title}>{b.title && <span class="visually-hidden"> {b.title}</span>}</Badge>
+      ))}
       items={items}
       label={t("connect.rowMenu", { name: s.name })}
       busy={turning}

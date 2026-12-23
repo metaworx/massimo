@@ -19,10 +19,10 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { addServer } from "./add";
+import { Badge } from "../shared/badge";
 import { hostOf, plainHTTP } from "./addresses";
 import { plainState, search } from "./found";
 import { showWhere } from "./list";
-import { PlainBadge } from "./plainbadge";
 import { conn } from "./state";
 import type { FoundServer } from "./types";
 
@@ -42,7 +42,11 @@ function FoundRow({ f }: { f: FoundServer }) {
     <li class="found-server" data-url={f.url}>
       <span class="found-name">{f.name}</span>
       <span class="found-where mono muted small" ref={where} />
-      {plainHTTP(f.url) && <PlainBadge />}
+      {plainHTTP(f.url) && (
+        <Badge kind="warn" text="http" title={t("connect.info.notPrivate")}>
+          <span class="visually-hidden"> {t("connect.info.notPrivate")}</span>
+        </Badge>
+      )}
       <button
         type="button"
         class="found-add"

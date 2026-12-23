@@ -7,8 +7,10 @@
  * The sheets' queue of the apps' connect page (AP AppPages v2.2, Block 33; carried into a module of its own by Block 34).
  * The three sheets (fp-dialog, move-dialog, link-dialog) are asked one at a time: a sheet asked while one is asked or open
  * waits in this queue, in the order asked, and opens when the open one has closed, whichever way, its ask settling as it
- * always did. Every ask's promise settles. The open sheet shows what waits (paintSheets). The move sheet never queues:
- * askMove does not ask while a sheet is asked, open or waiting. A sheet that cannot be drawn or opened rejects its ask
+ * always did. Every ask's promise settles. The open sheet shows what waits (paintSheets). The question of a move and that of a
+ * public address never queue: askMove and askRemote do not ask while a sheet
+ * is asked, open or waiting; the question of plain HTTP (add.ts), which the
+ * move sheet asks too, waits its turn like any other. A sheet that cannot be drawn or opened rejects its ask
  * (sheets.tsx, Sheet.fail; Block 34), so that it too settles and the next one opens.
  */
 
