@@ -74,6 +74,11 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
 release workflow built it (README.md, "Installing").
+A release carries the Android files too, where the app's signing keys are set:
+the app, `massimo-android.apk` (`massimo-android-play.aab` for Google Play),
+and the add-on that runs a server on the phone, Massimo Server,
+`massimo-server-android.apk` (arm64 only), signed with the app's key;
+the devel and the nightly builds name theirs `-devel` and `-nightly`.
 To build instead, pick the target for the board (all need a 32-bit or 64-bit
 Linux to match):
 

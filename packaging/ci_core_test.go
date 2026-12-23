@@ -273,9 +273,9 @@ func TestCIAppCoreOnAManualRun(t *testing.T) {
 // that a difference keeps are uploaded; Android app and each leg of
 // Android emulator download it into app/android/core, before the first
 // build of Gradle, which takes the core where the .aar is there; the
-// copy of the tree that Android app builds the second APK in gets the
-// same file; the APKs name the library of each of the four ABIs. The
-// job waits for it (needs).
+// copy of the tree that Android app builds the second APKs in gets the
+// same file; the add-on's APKs hold the library of each of the four ABIs,
+// and the app's none (packaging/app-libs.sh). The job waits for it (needs).
 func TestCIAppCoreHandsOverItsAar(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	core := workflowJob(t, ci, "appcore")
@@ -295,11 +295,54 @@ func TestCIAppCoreHandsOverItsAar(t *testing.T) {
 	android := workflowJob(t, ci, "android")
 	wants(t, "Android app", android,
 		"          mkdir -p \"${other}/app/android/core\"\n          cp app/android/core/core.aar \"${other}/app/android/core/core.aar\"\n",
-		"unzip -l \"$apk\" \"lib/${abi}/libgojni.so\"\n")
-	if strings.Count(android, "armeabi-v7a arm64-v8a x86 x86_64") != 2 {
-		t.Errorf("Android app does not name the four ABIs in both the debug APK's check and the release APK's")
-	}
+		// The debug APKs.
+		"          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 app/android/server/build/outputs/apk/foss/debug/server-foss-debug.apk\n",
+		"          packaging/app-libs.sh none app/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk\n",
+		// The release APKs, built at two paths.
+		"          addon=app/android/server/build/outputs/apk/foss/release/server-foss-release-unsigned.apk\n",
+		":app:assembleFossRelease :server:assembleFossRelease)\n",
+		"          packaging/app-libs.sh none \"$apk\"\n          packaging/app-libs.sh core armeabi-v7a,arm64-v8a,x86,x86_64 \"$addon\"\n",
+		// The signing rehearsal.
+		":server:assembleNightlyRelease)\n",
+		"          packaging/app-libs.sh none \"$aab\" \"$nightly\"\n",
+		"packaging/app-sign.sh apk \"$addon\" ", "packaging/app-sign.sh apk \"$addon_nightly\" ")
+	lacks(t, "Android app", android, "lib/${abi}/libgojni.so")
 	if cp, build := strings.Index(android, "cp app/android/core/core.aar"), strings.Index(android, "./gradlew --no-daemon --no-build-cache"); cp < 0 || build < cp {
-		t.Errorf("Android app builds the release APK at two paths before the copy has the .aar")
+		t.Errorf("Android app builds the release APKs at two paths before the copy has the .aar")
+	}
+}
+
+// TestCIAndroidAppForTheBoundAPI: a change to the core's Go sources alone
+// needs neither Gradle's build nor an emulator (owner, 2026-12-21): a pull
+// request that changes a package of the server runs App core, which compiles
+// and binds it, and not Android app. app/core/, the API that the add-on's
+// Kotlin calls, is the exception, which App core cannot check: a change of
+// it runs Android app, whose filter holds app/, as the add-on's own files
+// do. A change of the server's tests alone runs neither.
+func TestCIAndroidAppForTheBoundAPI(t *testing.T) {
+	android, core := conditionOf(t, "android"), conditionOf(t, "appcore")
+	for _, tc := range []struct {
+		name, changed string
+		android, core bool
+	}{
+		{"a source of the server", "internal/server/rooms.go", false, true},
+		{"the bound API, app/core", "app/core/core.go", true, true},
+		// App core runs for it too, for the .aar that Android app takes.
+		{"the add-on's own", "app/android/server/build.gradle.kts", true, true},
+		{"the server's tests alone", "internal/server/rooms_test.go", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, _ := runWhatToTestOnPullRequest(t, "", tc.changed)
+			values := map[string]string{"needs.appcore.result": "success"}
+			for _, k := range []string{"suite", "code", "core", "app", "tested", "app_done"} {
+				values["needs.changes.outputs."+k] = run.outputs[k]
+			}
+			if got := android.holds(t, values); got != tc.android {
+				t.Errorf("Android app runs %v, want %v", got, tc.android)
+			}
+			if got := core.holds(t, values); got != tc.core {
+				t.Errorf("App core runs %v, want %v", got, tc.core)
+			}
+		})
 	}
 }

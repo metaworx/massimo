@@ -160,9 +160,9 @@ never an app:
 
 | Key | Signs | Secrets, environment | Certificate |
 |---|---|---|---|
-| the app signing key, alias `massimo` | the released APK, which every phone and F-Droid's `AllowedAPKSigningKeys` know it by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
+| the app signing key, alias `massimo` | the released APKs, the app's and the add-on's (Massimo Server), which every phone and F-Droid's `AllowedAPKSigningKeys` know them by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
 | Google Play's upload key, alias `upload` | the AAB for Play; Play can reset it | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD`, `signing` | `android/signing/upload-cert.pem` |
-| the rolling key, alias `rolling` | the nightly app's APK, of the devel and the nightly build; the one signer of every APK in the rolling F-Droid repository | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
+| the rolling key, alias `rolling` | the APKs of the devel and the nightly build, the nightly app's and the add-on's; the one signer of every APK in the rolling F-Droid repository | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
 | the F-Droid repository's key, alias `fdroid` | the index of the repository at `https://massimo.metaworx.ch/fdroid/repo`, never an app (`packaging/README.md`, "The F-Droid repository"); its address and its key are for good | `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD`, `signing` | `android/signing/fdroid-cert.pem` |
 | the F-Droid rolling repository's key, alias `fdroid-rolling` | the index of the repository at `https://massimo.metaworx.ch/fdroid/rolling/repo`, which holds the nightly app and no release (`packaging/README.md`, "The rolling F-Droid repository"); a key of its own, never the numbered repository's and never an app's; its address and its key are for good | `MASSIMO_FDROID_ROLLING_KEYSTORE`, `MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/fdroid-rolling-cert.pem` |
 
@@ -170,7 +170,8 @@ Each is a PKCS#12 keystore with an RSA key of 4096 bits,
 in base64 as its secret, with its password beside it.
 `packaging/app-sign.sh` signs with one and checks the signer against its
 certificate before a file is handed on;
-without a key's secrets or its certificate the release warns and carries no app.
+without a key's secrets or its certificate the release warns and carries no app
+and no add-on.
 The two F-Droid keys are used by `packaging/fdroid/sign.sh` the same way,
 with `--kind rolling` for the rolling one:
 a keystore whose certificate is not the committed one signs nothing,
@@ -248,7 +249,8 @@ gh secret set MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD --env signing-rolling
 ```
 
 A downloaded APK is checked against the committed certificate with the
-build-tools' `apksigner`; the digest it prints must be the certificate's:
+build-tools' `apksigner`; the digest it prints must be the certificate's
+(the add-on's `massimo-server-android.apk` has the same signer as the app's):
 
 ```bash
 apksigner verify --print-certs massimo-android.apk

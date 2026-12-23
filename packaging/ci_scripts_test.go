@@ -1121,6 +1121,8 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		want  string
 	}{
 		{[]string{"app/android/app/build.gradle.kts"}, "true"},
+		// The API the add-on's Kotlin calls, which App core cannot check.
+		{[]string{"app/core/core.go"}, "true"},
 		{[]string{"packaging/app-sign.sh"}, "true"},
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},
