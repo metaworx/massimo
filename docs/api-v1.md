@@ -572,6 +572,9 @@ the command line on the box asks nothing either.
   again on the row it writes, and asked where a change made meanwhile,
   a user disabled say, makes it give; a setting,
   right before the settings are written.
+  A user's or a role's write gives up for that and is made once more,
+  so that nothing is asked while the store's transaction is open;
+  a user changed more than once meanwhile is `409`, its fields not written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 

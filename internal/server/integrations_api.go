@@ -376,6 +376,9 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 			passed = true
 		}
 	}
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
 		if !passed && gives(*i) {
 			if err := s.asks(r, askGive); err != nil {

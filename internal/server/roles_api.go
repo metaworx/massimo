@@ -9,6 +9,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -179,21 +180,33 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 			passed = true
 		}
 	}
-	changed, err := st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
-		if !passed && adds(*ro) {
-			if err := s.asks(r, askGive); err != nil {
-				return err
+	write := func() (store.Role, error) {
+		if h := s.opts.writeJudged; h != nil {
+			h()
+		}
+		return st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
+			// Nothing here may read the store, the ask among it
+			// (errJudgeAgain).
+			if !passed && adds(*ro) {
+				return errJudgeAgain
 			}
-			passed = true
+			if req.Name != nil {
+				ro.Name = strings.TrimSpace(*req.Name)
+			}
+			if req.Capabilities != nil {
+				ro.Capabilities = *req.Capabilities
+			}
+			return nil
+		}, byOf(r))
+	}
+	changed, err := write()
+	if errors.Is(err, errJudgeAgain) {
+		if err := s.asks(r, askGive); err != nil {
+			return err
 		}
-		if req.Name != nil {
-			ro.Name = strings.TrimSpace(*req.Name)
-		}
-		if req.Capabilities != nil {
-			ro.Capabilities = *req.Capabilities
-		}
-		return nil
-	}, byOf(r))
+		passed = true // once asked, the write is not given up again
+		changed, err = write()
+	}
 	if err != nil {
 		return userFail(err)
 	}

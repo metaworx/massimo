@@ -22,6 +22,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
@@ -287,6 +288,20 @@ func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) erro
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// errJudgeAgain is a store's update callback giving up a write: the row it
+// is to write is not the row the change was judged on. The callback asks
+// nothing and reads nothing, since its transaction holds the store's one
+// connection; the caller judges and asks after it, and writes once more.
+var errJudgeAgain = errors.New("server: the row has changed since it was judged")
+
+// judgedAlike reports whether two reads of a user are alike in all that
+// judging a change of it rests on: what the caller may manage (mayManage)
+// and whether the change gives access.
+func judgedAlike(a, b store.User) bool {
+	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID &&
+		a.Disabled == b.Disabled && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
 // askRoute is a write route of the people, the sign-ins and the server's

@@ -1037,41 +1037,64 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
-		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
-			// Asked again of the user as the write reads it: another change
-			// since the check above, an owner's making it an owner, say,
-			// leaves what the caller may change of it smaller.
-			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
-				return a.manageFail(*c, "users")
+		// The write is held to the row the change was judged on: where
+		// another has changed meanwhile what that judging rests on, the
+		// write gives up, the change is judged again on the new row, outside
+		// the store's transaction, and written once more, or not at all.
+		// Nothing in the transaction may read the store: it holds the
+		// store's one connection.
+		rests := req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self
+		judged := u
+		write := func() (store.User, error) {
+			if h := s.opts.writeJudged; h != nil {
+				h()
 			}
-			// What gives access judged again on the row written: a user
-			// disabled or demoted since the read is not undone unasked.
-			if !passed && givesTo(*c) {
-				if err := s.asks(r, kindFor(*c)); err != nil {
+			return st.UpdateUser(ctx, judged.Name, func(c *store.User) error {
+				if rests && !judgedAlike(*c, judged) {
+					judged = *c
+					return errJudgeAgain
+				}
+				if req.DisplayName != nil {
+					c.DisplayName = strings.TrimSpace(*req.DisplayName)
+				}
+				if req.Role != nil {
+					c.Role = *req.Role
+				}
+				if req.Disabled != nil {
+					c.Disabled = *req.Disabled
+				}
+				if setEnd {
+					c.ExpiresAt = end
+				}
+				return nil
+			}, by)
+		}
+		written, err := write()
+		if errors.Is(err, errJudgeAgain) {
+			// Another change since the check above, an owner's making the
+			// user an owner, say, leaves what the caller may change of it
+			// smaller; and a user disabled or demoted since is not undone
+			// unasked.
+			if !a.mayManage(judged) {
+				return a.manageFail(judged, "users")
+			}
+			if !passed && givesTo(judged) {
+				if err := s.asks(r, kindFor(judged)); err != nil {
 					return err
 				}
-				passed = true
 			}
-			if req.DisplayName != nil {
-				c.DisplayName = strings.TrimSpace(*req.DisplayName)
-			}
-			if req.Role != nil {
-				c.Role = *req.Role
-			}
-			if req.Disabled != nil {
-				c.Disabled = *req.Disabled
-			}
-			if setEnd {
-				c.ExpiresAt = end
-			}
-			return nil
-		}, by)
+			written, err = write()
+		}
+		if errors.Is(err, errJudgeAgain) {
+			return fail(http.StatusConflict, "the user was changed meanwhile, more than once: try again")
+		}
 		if errors.Is(err, store.ErrNoRole) {
 			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 		}
 		if err != nil {
 			return userFail(err)
 		}
+		u = written
 	}
 	if setsPassword {
 		if !first {
