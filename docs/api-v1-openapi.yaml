@@ -5255,7 +5255,7 @@ paths:
     post:
       summary: Confirm a key made by its last six characters; the owner's alone
       x-capability: owner
-      parameters: [{$ref: "#/components/parameters/serverBackupKeyUUID"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupKeyUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
