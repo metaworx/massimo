@@ -874,7 +874,11 @@ jobs:
   # takes the newest index there is where it fails: a failure here holds
   # back no binary, no apt and no app, and fails no release
   # (continue-on-error, as build.yml's Android app). Without the certificate
-  # it makes nothing, as the signing job signs nothing.
+  # it makes nothing, as the signing job signs nothing. Nor where a newer
+  # release is out (packaging/newer-release.sh): a release of an older line
+  # would write an index with that line's scripts, and the site takes the
+  # index made last. The signing job then finds no artifact and signs
+  # nothing; the next newer release's repository holds this one's app too.
   fdroid-index:
     name: Index the F-Droid repository
     needs: app-publish
@@ -883,12 +887,20 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the certificate
         id: cert
         run: |
+          tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
+          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
+          if [ -n "$newer" ]; then
+            echo "::notice::${newer} is newer than ${TAG}: no F-Droid repository is made, and the site keeps the newer one."
+            exit 0
+          fi
           if [ ! -f app/android/signing/fdroid-cert.pem ]; then
             echo "::warning::app/android/signing/fdroid-cert.pem is not committed: no F-Droid repository is made, and the site keeps the one of the newest index."
             exit 0
