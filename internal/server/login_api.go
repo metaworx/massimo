@@ -357,7 +357,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	defer s.signIns.release(addrKey)
-	if err := st.CheckPassword(ctx, name, req.Password); err != nil {
+	state, err := st.CheckPasswordState(ctx, name, req.Password)
+	if err != nil {
 		if busy := passwordBusy(err); busy != nil {
 			return busy
 		}
@@ -370,9 +371,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 				s.logLockout(ip, "logins")
 			}
 		}
-		auditAction(r, "login.failed")
-		s.logSignIn("login_failed", name, 0, ip)
-		return refuse(http.StatusUnauthorized, codeLoginWrong)
+		return s.wrongPassword(r, name, ip)
 	}
 	u, ok, err := st.User(ctx, name)
 	if err != nil || !ok {
@@ -385,7 +384,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			s.cleared(ctx, started)
 		}
-		proof, end := s.logins.issueProof(u.ID, s.askNow())
+		proof, end := s.logins.issueProof(u.ID, state, s.askNow())
 		if proof == "" {
 			return passwordBusy(store.ErrBusy)
 		}
@@ -393,35 +392,55 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	if started == nil {
-		return s.openSession(w, r, u, req.Label, nil, userKey, addrKey)
+		return s.openPasswordSession(w, r, u, state, req.Label, nil, userKey, addrKey)
 	}
 	var extra map[string]any
 	if u.AuthVersion == 1 {
-		if proof, _ := s.logins.issueProof(u.ID, time.Now()); proof != "" {
+		if proof, _ := s.logins.issueProof(u.ID, state, time.Now()); proof != "" {
 			extra = map[string]any{"upgrade": proof}
 		}
 	}
-	if err := s.openSession(w, r, u, req.Label, extra); err != nil {
+	if err := s.openPasswordSession(w, r, u, state, req.Label, extra); err != nil {
 		return err
 	}
 	s.cleared(ctx, started)
 	return nil
 }
 
-// openSession answers a sign-in whose password matched: a user that may
-// sign in gets a session, with the extra fields, and the counters of the
-// keys are cleared. An integration's user gets none, by whatever it
-// signed in (noWayIn).
+// wrongPassword answers a password sign-in of name that did not match,
+// with its audit and its line in the log. Counting it against the lockout
+// is the caller's.
+func (s *Server) wrongPassword(r *http.Request, name, ip string) error {
+	auditAction(r, "login.failed")
+	s.logSignIn("login_failed", name, 0, ip)
+	return refuse(http.StatusUnauthorized, codeLoginWrong)
+}
+
+// openSession answers a sign-in that matched: a user that may sign in
+// gets a session, with the extra fields, and the counters of the keys are
+// cleared. An integration's user gets none, by whatever it signed in
+// (noWayIn).
 func (s *Server) openSession(w http.ResponseWriter, r *http.Request, u store.User, label string, extra map[string]any, keys ...string) error {
-	return s.openSessionFrom(w, r, u, store.Token{}, label, extra, keys...)
+	return s.openSessionFrom(w, r, u, store.Token{}, nil, label, extra, keys...)
+}
+
+// openPasswordSession is openSession for a sign-in whose password matched,
+// the one of state: the session is made only while the user still has that
+// password, and the sign-in is a wrong one otherwise.
+func (s *Server) openPasswordSession(w http.ResponseWriter, r *http.Request, u store.User, state store.PasswordState, label string, extra map[string]any, keys ...string) error {
+	if h := s.opts.signInChecked; h != nil {
+		h(u.Name)
+	}
+	return s.openSessionFrom(w, r, u, store.Token{}, &state, label, extra, keys...)
 }
 
 // openSessionFrom is openSession for a session made from the API key
 // key, the request's bearer as it was let in, which then names the key
 // and ends the key's earlier session; one of ID 0 for a sign-in. The
 // session is made only while the key still holds the secret the request
-// was let in with (store.AddKeySessionAs; AP KeyLife, Block 5).
-func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store.User, key store.Token, label string, extra map[string]any, keys ...string) error {
+// was let in with (store.AddKeySessionAs; AP KeyLife, Block 5). password,
+// where not nil, is that of a password sign-in (openPasswordSession).
+func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store.User, key store.Token, password *store.PasswordState, label string, extra map[string]any, keys ...string) error {
 	ctx := r.Context()
 	st := s.opts.Store
 	ip := s.clientIP(r)
@@ -444,10 +463,16 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	var tok store.Token
 	var secret string
 	var err error
-	if key.ID != 0 {
+	switch {
+	case key.ID != 0:
 		tok, secret, err = st.AddKeySessionAs(ctx, key, label, now.Add(SessionLifetime))
-	} else {
+	case password != nil:
+		tok, secret, err = st.AddPasswordSession(ctx, u.ID, *password, label, now.Add(SessionLifetime))
+	default:
 		tok, secret, err = st.AddToken(ctx, u.ID, store.TokenSession, label, now.Add(SessionLifetime))
+	}
+	if errors.Is(err, store.ErrPasswordChanged) {
+		return s.wrongPassword(r, u.Name, ip)
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		return refuse(http.StatusUnauthorized, codeTokenWrong) // the key was revoked, or given a new secret, meanwhile: errBadToken's words
@@ -521,7 +546,7 @@ func (s *Server) loginKey(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	return s.openSessionFrom(w, r, p.user, p.token, req.Label, nil)
+	return s.openSessionFrom(w, r, p.user, p.token, nil, req.Label, nil)
 }
 
 // logout handles POST /api/v1/logout: the session that made the call

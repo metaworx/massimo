@@ -270,13 +270,12 @@ func TestOwnPasswordAsks(t *testing.T) {
 		t.Fatalf("the first password: %d %s", code, text)
 	}
 	asked("the second password", "PUT", own, "secret", `{"password":"pw-second-0002"}`, store.BootstrapUser, "password")
-	for _, b := range []struct{ what, body string }{
-		{"with the current password", `{"password":"pw-second-0002","current_password":"pw-first-0001"}`},
-		{"with the body's proof", `{"password":"pw-third-0003","proof":"` + proofFor(t, r.s, owner.ID) + `"}`},
-	} {
-		if code, text := callAPI(t, ts, "PUT", own, "secret", b.body); code != 200 {
-			t.Errorf("%s: %d %s", b.what, code, text)
-		}
+	if code, text := callAPI(t, ts, "PUT", own, "secret", `{"password":"pw-second-0002","current_password":"pw-first-0001"}`); code != 200 {
+		t.Errorf("with the current password: %d %s", code, text)
+	}
+	// the proof is of the password the user has now
+	if code, text := callAPI(t, ts, "PUT", own, "secret", `{"password":"pw-third-0003","proof":"`+proofFor(t, r.s, owner.ID)+`"}`); code != 200 {
+		t.Errorf("with the body's proof: %d %s", code, text)
 	}
 	code, answer := askedWith(t, ts, "PUT", own, "secret", `{"password":"pw-fourth-0004"}`, proofFor(t, r.s, owner.ID))
 	wantAsk(t, "with the header's proof", code, answer, 200, "")

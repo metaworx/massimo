@@ -1438,7 +1438,7 @@ the password sign-in takes it over, so the attempt, counted at its start,
 counts once, and the address it holds is this request's;
 for another name or address it is `400`.
 For a user still of `auth_version` 1, the answer then adds `upgrade`,
-a proof good once for five minutes,
+a proof good once for five minutes, while the password stays the same,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
 With `"purpose": "proof"`, with or without `login`,
@@ -1654,6 +1654,24 @@ an unknown login, one finished already or one past its minute, `401` too.
 `{"proof": "…", "expires_at": "…"}` in place of a session:
 a proof of the password, good once for five minutes,
 for one's own password change.
+
+A sign-in and a proof hold for the password they were begun with.
+Once the user's password is set anew or removed, by anyone,
+the box's `massimo user` included,
+a `login/finish` of a sign-in started before answers `401` "wrong user or password",
+and so does a `POST /api/v1/login` still on its way:
+neither makes a session.
+A proof given before either, `upgrade` among them, is then `403`,
+in `X-Massimo-Password-Proof` too, where it marks no session,
+and so is a change of one's own password that was checked against the old one
+and not yet written, which then changes nothing;
+only the fields a holder of `users` sent with it,
+which that holder writes without the password, are written.
+After a removal a user sets a password without a proof,
+as a user with keys only does.
+Sessions already made are not touched by any of this,
+and one marked by a password entered before the change
+stays marked for the rest of its five minutes.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 

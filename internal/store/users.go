@@ -12,7 +12,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
@@ -577,6 +579,14 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 // revoke (RevokeSessions). An integration's user gets none
 // (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
+	return s.SetPasswordIf(ctx, name, password, nil, by)
+}
+
+// SetPasswordIf is SetPassword that, with expect, writes only while the
+// user's password is the one of that state (ErrPasswordChanged): one's
+// own change, checked against the password it had. The hash is made
+// before the comparison, which is one with the write.
+func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -598,13 +608,99 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+	return s.writePassword(ctx, name, expect, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
+}
+
+// PasswordState is a digest of a user's password as the store holds it.
+// A sign-in started and a proof of the password remember it and are
+// refused once it is another (PasswordStands), whichever process stored
+// the new one. The zero value is no password's.
+type PasswordState [sha256.Size]byte
+
+// passwordState digests the columns of a user's row that hold its
+// password, each after its length.
+func passwordState(hash string, record []byte, ksf string) PasswordState {
+	var b []byte
+	for _, f := range [][]byte{[]byte(hash), record, []byte(ksf)} {
+		b = append(binary.BigEndian.AppendUint64(b, uint64(len(f))), f...)
+	}
+	return sha256.Sum256(b)
+}
+
+// NoPassword is the state of a user that has no password.
+var NoPassword = passwordState("", nil, "")
+
+// ErrPasswordChanged is a write refused because the user's password is no
+// longer the one it expects: SetPasswordIf, SetOpaqueRecordIf and
+// AddPasswordSession.
+var ErrPasswordChanged = errors.New("store: the password has changed")
+
+// CurrentPasswordState is the state of the password of the user id as it
+// is now; false for a user that is removed.
+func (s *Store) CurrentPasswordState(ctx context.Context, id int64) (PasswordState, bool, error) {
+	return readPasswordState(ctx, s.db, "id = ?", id)
+}
+
+// PasswordStands reports whether the password of the user id is still the
+// one of state: false after a new one or its removal, and for a user that
+// is removed. What is written on the strength of the answer is written by
+// a method that asks again in its own transaction (ErrPasswordChanged).
+func (s *Store) PasswordStands(ctx context.Context, id int64, state PasswordState) (bool, error) {
+	return passwordStands(ctx, s.db, "id = ?", id, state)
+}
+
+// passwordStands is PasswordStands of the user that where finds, read
+// through q.
+func passwordStands(ctx context.Context, q queryer, where string, arg any, state PasswordState) (bool, error) {
+	now, ok, err := readPasswordState(ctx, q, where, arg)
+	return ok && now == state, err
+}
+
+// readPasswordState reads through q the state of the password of the user
+// that where finds; false for none.
+func readPasswordState(ctx context.Context, q queryer, where string, arg any) (PasswordState, bool, error) {
+	var hash, ksf string
+	var record []byte
+	err := q.QueryRowContext(ctx, `SELECT password_hash, opaque_record, opaque_ksf FROM users WHERE `+where+` AND deleted_at IS NULL`, arg).Scan(&hash, &record, &ksf)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PasswordState{}, false, nil
+	}
+	if err != nil {
+		return PasswordState{}, false, fmt.Errorf("store: password of %v: %w", arg, err)
+	}
+	return passwordState(hash, record, ksf), true, nil
+}
+
+// writePassword runs the UPDATE of a password of the user name. With
+// expect, the row's password is compared first, in the same transaction:
+// it holds the file's one write lock from its start (_txlock immediate),
+// so that nobody, another process neither, writes between the two.
+// ErrPasswordChanged where it is another.
+func (s *Store) writePassword(ctx context.Context, name string, expect *PasswordState, query string, args ...any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: user %s: %w", name, err)
+	}
+	defer tx.Rollback()
+	if expect != nil {
+		stands, err := passwordStands(ctx, tx, "name = ?", NormalName(name), *expect)
+		if err != nil {
+			return err
+		}
+		if !stands {
+			return fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+		}
+	}
+	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("store: user %s: %w", name, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: user %s: %w", name, err)
 	}
 	return nil
 }
@@ -628,34 +724,42 @@ const userReadWait = 500 * time.Millisecond
 // read of the user waited longer than userReadWait, the store's readWait).
 // A match against a stale hash rehashes the password (rehash).
 func (s *Store) CheckPassword(ctx context.Context, name, password string) error {
+	_, err := s.CheckPasswordState(ctx, name, password)
+	return err
+}
+
+// CheckPasswordState is CheckPassword that also returns the state the
+// password matched, a rehash of this check included.
+func (s *Store) CheckPasswordState(ctx context.Context, name, password string) (PasswordState, error) {
+	var none PasswordState
 	leave, err := s.hashes.enter(ctx)
 	if err != nil {
-		return err
+		return none, err
 	}
 	defer leave()
 	var id int64
-	var hash string
+	var hash, ksf string
+	var record []byte
 	readCtx, endRead := context.WithTimeout(ctx, s.readWait)
-	err = s.db.QueryRowContext(readCtx, `SELECT id, password_hash FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash)
+	err = s.db.QueryRowContext(readCtx, `SELECT id, password_hash, opaque_record, opaque_ksf FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash, &record, &ksf)
 	endRead()
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		// The read's own deadline ended it. Where the caller's context ended
 		// first, the error stays the one that context gives.
 		s.stall.note(s.readWait)
-		return ErrBusy
+		return none, ErrBusy
 	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && hash == "" {
 		DummyVerify(password)
-		return ErrBadPassword
+		return none, ErrBadPassword
 	}
 	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
+		return none, fmt.Errorf("store: user %s: %w", name, err)
 	}
 	if !VerifyPassword(hash, password) {
-		return ErrBadPassword
+		return none, ErrBadPassword
 	}
-	s.rehash(ctx, id, hash, password)
-	return nil
+	return passwordState(s.rehash(ctx, id, hash, password), record, ksf), nil
 }
 
 // rehash replaces a stale hash, whose password has just matched, by one
@@ -664,10 +768,12 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 // parameters. Only the hash is written, as the last login is: the password
 // is the same, so the row keeps its version and update time. A hash
 // changed meanwhile is left alone, and so is the hash of a read-only
-// store; a failure is logged, since the old hash still verifies.
-func (s *Store) rehash(ctx context.Context, id int64, old, password string) {
+// store; a failure is logged, since the old hash still verifies. It returns
+// the hash the row holds for this password: the new one, another sign-in's
+// rehash of it, or old.
+func (s *Store) rehash(ctx context.Context, id int64, old, password string) string {
 	if !stale(old) || s.writable() != nil {
-		return
+		return old
 	}
 	fresh, err := HashPassword(password)
 	var res sql.Result
@@ -676,11 +782,17 @@ func (s *Store) rehash(ctx context.Context, id int64, old, password string) {
 	}
 	if err != nil {
 		s.log.Warn("store: password not rehashed", "user", id, "error", err)
-		return
+		return old
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
 		s.log.Info("store: password rehashed with the current parameters", "user", id)
+		return fresh
 	}
+	var now string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, id).Scan(&now); err != nil || !VerifyPassword(now, password) {
+		return old
+	}
+	return now
 }
 
 // NoteLogin records a login at now.

@@ -155,8 +155,8 @@ func (s *Server) unasked(r *http.Request) bool {
 // session marked within passwordFresh, and for askMake with an API key as
 // the bearer; else a proof in ProofHeader that stands, the user's own,
 // passes, spent at once even where the write then fails, and marks a
-// session; a proof that does not stand is 403 password_proof_wrong, and
-// none 403 password_needed with the user and how it can answer (way).
+// session; a proof that does not stand, a password changed or removed
+// since among the ways, is 403 password_proof_wrong, and none 403 password_needed with the user and how it can answer (way).
 func (s *Server) asks(r *http.Request, k askKind) error {
 	if s.unasked(r) {
 		return nil
@@ -173,7 +173,10 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		at, _, ok, err := s.redeemProof(r.Context(), proof, p.user.ID, now)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
 		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
