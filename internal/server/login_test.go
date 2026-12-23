@@ -248,8 +248,10 @@ func TestLoginProof(t *testing.T) {
 	if tokens, _ := st.Tokens(ctx, anna.ID); len(tokens) != 0 {
 		t.Errorf("a session made: %+v", tokens)
 	}
-	if !s.logins.redeemProof(got.Proof, anna.ID, s.askNow()) || s.logins.redeemProof(got.Proof, anna.ID, s.askNow()) {
-		t.Error("the proof is not good once")
+	for i, want := range []bool{true, false} {
+		if _, _, ok, err := s.redeemProof(ctx, got.Proof, anna.ID, s.askNow()); err != nil || ok != want {
+			t.Errorf("the proof at use %d: %v %v, want %v: good once", i+1, ok, err, want)
+		}
 	}
 	if code, _ := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"placeholder-pass-1","purpose":"session"}`); code != 400 {
 		t.Errorf("another purpose: %d", code)

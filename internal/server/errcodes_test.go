@@ -147,6 +147,10 @@ var withoutCode = map[string]string{
 	// with a row a moment before, under cubeMu: a row gone in between
 	// is a race no page can bring about.
 	`proxy_virtual.go "cube %d has no row"`: "the row read just before, under cubeMu",
+	// putUser gives up where the row it judged, and judged again, is
+	// another once more: two writes by others within one request's write,
+	// which no page can bring about.
+	`users_api.go "the user was changed meanwhile, more than once: try again"`: "changed twice within one request",
 }
 
 // refusalsCarryCodes reads the package's sources (AP ErrorCodes, Block

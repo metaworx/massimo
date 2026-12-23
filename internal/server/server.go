@@ -404,6 +404,17 @@ type Options struct {
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), for the tests; nil is the real one.
 	askClock func() time.Time
+	// passwordChecked and signInChecked, for the tests, are called with
+	// the user's name between what was checked against its password and
+	// what that check lets happen: the write of a new password
+	// (passwordChecked), and the session of a password sign-in
+	// (signInChecked). nil in production.
+	passwordChecked func(name string)
+	signInChecked   func(name string)
+	// writeJudged, for the tests, is called between what a change of a user,
+	// a role or an integration was judged on and its write. nil in
+	// production.
+	writeJudged func()
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.

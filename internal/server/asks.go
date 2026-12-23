@@ -22,6 +22,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
@@ -155,8 +156,8 @@ func (s *Server) unasked(r *http.Request) bool {
 // session marked within passwordFresh, and for askMake with an API key as
 // the bearer; else a proof in ProofHeader that stands, the user's own,
 // passes, spent at once even where the write then fails, and marks a
-// session; a proof that does not stand is 403 password_proof_wrong, and
-// none 403 password_needed with the user and how it can answer (way).
+// session; a proof that does not stand, a password changed or removed
+// since among the ways, is 403 password_proof_wrong, and none 403 password_needed with the user and how it can answer (way).
 func (s *Server) asks(r *http.Request, k askKind) error {
 	if s.unasked(r) {
 		return nil
@@ -173,7 +174,10 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		at, _, ok, err := s.redeemProof(r.Context(), proof, p.user.ID, now)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
 		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
@@ -284,6 +288,20 @@ func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) erro
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// errJudgeAgain is a store's update callback giving up a write: the row it
+// is to write is not the row the change was judged on. The callback asks
+// nothing and reads nothing, since its transaction holds the store's one
+// connection; the caller judges and asks after it, and writes once more.
+var errJudgeAgain = errors.New("server: the row has changed since it was judged")
+
+// judgedAlike reports whether two reads of a user are alike in all that
+// judging a change of it rests on: what the caller may manage (mayManage)
+// and whether the change gives access.
+func judgedAlike(a, b store.User) bool {
+	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID &&
+		a.Disabled == b.Disabled && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
 // askRoute is a write route of the people, the sign-ins and the server's
