@@ -50,6 +50,7 @@
   "server.toUpdate": "Aggiornamento software: {version}",
   "server.reload": "Ricarica la pagina per la nuova versione",
   "server.openHome": "Apri all'indirizzo di casa",
+  "server.backToList": "Torna all'elenco dei server",
   "handover.title": "Continuare come {name}?",
   "handover.text": "Questo browser riprende la sessione. La pagina da cui si arriva viene disconnessa.",
   "handover.continue": "Continua",

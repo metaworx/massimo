@@ -6,7 +6,7 @@ server gone, each its icon in its colour, named in the pile's label; what
 the state offers to do is the second item of the pile's list."""
 import json
 
-from helpers import safe_route, show_view, wait_until
+from helpers import own_page, safe_route, show_view, wait_until
 
 SUM = "#cube-problems .problems-sum"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -145,3 +145,85 @@ def test_server_home_address(page, case, watch):
         page.unroute("**/api/v1/app-link")
         page.evaluate("checkVersion()")
         show_view(page, "tiles")
+
+
+BACK_TO_LIST = {"en": "Back to the server list", "de": "Zurück zur Serverliste"}
+
+
+def connects(page):
+    """How often the page has asked the app for its server list (connect())."""
+    return page.evaluate("window.__fakeBridge.calls.filter((c) => c[0] === 'connect').length")
+
+
+def focused(page, selector):
+    """Whether the element at selector has the focus."""
+    return page.locator(selector).evaluate("(e) => document.activeElement === e")
+
+
+def server_gone(page, watch):
+    """The server answers the page's version check no more, until the route
+    is taken away; the sign shows it."""
+    watch.expected.append(("/healthz", 503))  # the refusal is the test's
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "gone"}'))
+    page.evaluate("checkVersion()")
+    assert wait_until(page, "document.querySelector('.pile').dataset.server === 'down'", 5), "gone"
+
+
+def test_server_gone_in_the_app_offers_the_server_list(new_context, case, watch, guard):
+    """In the app, while the server cannot be reached, the pile's list
+    offers the way back to the app's servers, which calls connect() once,
+    also where the app could not sign the request; none while the server
+    answers (AP AppPages v2.2, Block 30, D53-A)."""
+    page = own_page(new_context, guard, watch, app={}, ready="started")
+    open_list(page)
+    assert page.locator(ITEM).count() == 0, "nothing offered while the server answers"
+    page.keyboard.press("Escape")
+    server_gone(page, watch)
+    open_list(page)
+    item = page.locator(ITEM)
+    assert item.count() == 1, "the way back is offered"
+    assert item.inner_text() == BACK_TO_LIST[case.lang], f"its words: {item.inner_text()!r}"
+    assert item.locator("use").get_attribute("href") == "#icon-servers", "with the icon of the list's entry in ☰"
+    item.click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'connect')", 3) and connects(page) == 1, "connect() once"
+    # the app's refusal to sign the request is a way out of the page too
+    page.evaluate("serverReached(false, 'locked')")
+    open_list(page)
+    assert item.count() == 1, "the way back where the app could not sign"
+    page.keyboard.press("Escape")
+    page.unroute("**/healthz")
+    page.evaluate("checkVersion()")
+    assert wait_until(page, "document.querySelector('.pile').dataset.server === 'up'", 5), "back"
+    open_list(page)
+    assert page.locator(ITEM).count() == 0, "gone once the server answers"
+    assert connects(page) == 1
+
+
+def test_server_list_by_keyboard(new_context, case, watch, guard):
+    """The way back to the server list is reached and taken by the keyboard,
+    in the pile's list after Refresh now (AP AppPages v2.2, Block 30)."""
+    page = own_page(new_context, guard, watch, app={}, ready="started")
+    server_gone(page, watch)
+    page.locator(SUM).focus()
+    page.keyboard.press("Enter")
+    page.locator(ITEM).wait_for(state="visible")
+    page.keyboard.press("Tab")
+    assert focused(page, "#cube-problems .problems-list .refresh-now"), "Refresh now first"
+    page.keyboard.press("Tab")
+    assert focused(page, ITEM), "then the way back"
+    page.keyboard.press("Enter")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'connect')", 3) and connects(page) == 1
+
+
+def test_server_gone_in_a_browser_offers_no_list(page, case, watch):
+    """In a browser, which has no list of servers, a server gone offers no
+    way back to one (AP AppPages v2.2, Block 30)."""
+    try:
+        server_gone(page, watch)
+        open_list(page)
+        assert page.locator(ITEM).count() == 0, "no item"
+        page.keyboard.press("Escape")
+    finally:
+        page.unroute("**/healthz")
+        page.evaluate("checkVersion()")
+    assert wait_until(page, "document.querySelector('.pile').dataset.server === 'up'", 5)

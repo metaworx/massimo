@@ -50,6 +50,7 @@
   "server.toUpdate": "Software-update: {version}",
   "server.reload": "Pagina opnieuw laden voor de nieuwe versie",
   "server.openHome": "Openen op het thuisadres",
+  "server.backToList": "Terug naar de serverlijst",
   "handover.title": "Doorgaan als {name}?",
   "handover.text": "Deze browser neemt je sessie over. De pagina waar je vandaan komt, wordt afgemeld.",
   "handover.continue": "Doorgaan",
