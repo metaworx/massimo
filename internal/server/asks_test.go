@@ -457,3 +457,86 @@ func TestOwnPasswordGuards(t *testing.T) {
 	code, answer = newKey("")
 	wantAsk(t, "6 minutes after the proof's issue", code, answer, 403, "password_needed")
 }
+
+// Confirming a key the server made asks for the password as adding one
+// does: from then on it reads every later backup. A session whose
+// password was entered before the password was changed is refused and the
+// key stays pending; a key made and confirmed within the 5 minutes is
+// asked no second time; an API key used directly is asked, and passes
+// with a proof.
+func TestBackupKeyConfirmAsks(t *testing.T) {
+	t.Parallel()
+	c := newAskClock()
+	r, opts := askedServer(t, "secret", c)
+	ts, st := r.ts, opts.Store
+	ctx := t.Context()
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+store.BootstrapUser, "secret", `{"password":"bolted-gate-1"}`); code != 200 {
+		t.Fatalf("the owner's first password: %d %s", code, text)
+	}
+	owner, _, err := st.User(ctx, store.BootstrapUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// makeKey makes a key, pending, and returns the path and the body that
+	// confirm it, and whether it is pending still.
+	makeKey := func(bearer, proof string) (path, body string, pending func() bool) {
+		t.Helper()
+		resp, text := callWith(t, ts, "POST", "/api/v1/server-backup-keys", bearer, `{"make":"classic"}`, map[string]string{ProofHeader: proof})
+		var out struct {
+			Key      keyView `json:"key"`
+			Identity string  `json:"identity"`
+		}
+		if err := json.Unmarshal([]byte(text), &out); err != nil || resp.StatusCode != 201 || len(out.Identity) < 6 {
+			t.Fatalf("a key made: %d %v", resp.StatusCode, err)
+		}
+		return "/api/v1/server-backup-keys/" + out.Key.UUID + "/confirm", `{"last_six":"` + out.Identity[len(out.Identity)-6:] + `"}`, func() bool {
+			t.Helper()
+			keys, err := st.ServerBackupKeys(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range keys {
+				if k.UUID == out.Key.UUID {
+					return k.Pending
+				}
+			}
+			t.Fatal("the key made is gone")
+			return false
+		}
+	}
+
+	// made before the password was changed, confirmed after it
+	sess := passwordSignIn(t, ts, store.BootstrapUser, "bolted-gate-1")
+	path, body, pending := makeKey(sess, "")
+	if err := st.SetPassword(ctx, store.BootstrapUser, "bolted-gate-2", 0); err != nil {
+		t.Fatal(err)
+	}
+	code, answer := askedWith(t, ts, "POST", path, sess, body, "")
+	wantAsk(t, "a confirmation, the password changed since the session entered it", code, answer, 403, "password_needed")
+	if !pending() {
+		t.Error("refused, the key is no longer pending")
+	}
+
+	// made and confirmed within the 5 minutes: no second ask
+	sess = passwordSignIn(t, ts, store.BootstrapUser, "bolted-gate-2")
+	path, body, pending = makeKey(sess, "")
+	c.step(passwordFresh - time.Second)
+	code, answer = askedWith(t, ts, "POST", path, sess, body, "")
+	wantAsk(t, "a confirmation within the 5 minutes", code, answer, 200, "")
+	if pending() {
+		t.Error("confirmed, the key is still pending")
+	}
+
+	// an API key used directly
+	path, body, pending = makeKey("secret", proofFor(t, r.s, owner.ID))
+	code, answer = askedWith(t, ts, "POST", path, "secret", body, "")
+	wantAsk(t, "a confirmation, an API key without a proof", code, answer, 403, "password_needed")
+	if !pending() {
+		t.Error("refused, the key is no longer pending")
+	}
+	code, answer = askedWith(t, ts, "POST", path, "secret", body, proofFor(t, r.s, owner.ID))
+	wantAsk(t, "a confirmation, an API key with a proof", code, answer, 200, "")
+	if pending() {
+		t.Error("confirmed, the key is still pending")
+	}
+}
