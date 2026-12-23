@@ -579,6 +579,14 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 // revoke (RevokeSessions). An integration's user gets none
 // (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
+	return s.SetPasswordIf(ctx, name, password, nil, by)
+}
+
+// SetPasswordIf is SetPassword that, with expect, writes only while the
+// user's password is the one of that state (ErrPasswordChanged): one's
+// own change, checked against the password it had. The hash is made
+// before the comparison, which is one with the write.
+func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -600,15 +608,8 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+	return s.writePassword(ctx, name, expect, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
 }
 
 // PasswordState is a digest of a user's password as the store holds it.
@@ -627,20 +628,68 @@ func passwordState(hash string, record []byte, ksf string) PasswordState {
 	return sha256.Sum256(b)
 }
 
+// NoPassword is the state of a user that has no password.
+var NoPassword = passwordState("", nil, "")
+
+// ErrPasswordChanged is a write refused because the user's password is no
+// longer the one it expects: SetPasswordIf, SetOpaqueRecordIf and
+// AddPasswordSession.
+var ErrPasswordChanged = errors.New("store: the password has changed")
+
 // PasswordStands reports whether the password of the user id is still the
 // one of state: false after a new one or its removal, and for a user that
-// is removed.
+// is removed. What is written on the strength of the answer is written by
+// a method that asks again in its own transaction (ErrPasswordChanged).
 func (s *Store) PasswordStands(ctx context.Context, id int64, state PasswordState) (bool, error) {
+	return passwordStands(ctx, s.db, "id = ?", id, state)
+}
+
+// passwordStands is PasswordStands of the user that where finds, read
+// through q.
+func passwordStands(ctx context.Context, q queryer, where string, arg any, state PasswordState) (bool, error) {
 	var hash, ksf string
 	var record []byte
-	err := s.db.QueryRowContext(ctx, `SELECT password_hash, opaque_record, opaque_ksf FROM users WHERE id = ? AND deleted_at IS NULL`, id).Scan(&hash, &record, &ksf)
+	err := q.QueryRowContext(ctx, `SELECT password_hash, opaque_record, opaque_ksf FROM users WHERE `+where+` AND deleted_at IS NULL`, arg).Scan(&hash, &record, &ksf)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("store: user %d: %w", id, err)
+		return false, fmt.Errorf("store: password of %v: %w", arg, err)
 	}
 	return passwordState(hash, record, ksf) == state, nil
+}
+
+// writePassword runs the UPDATE of a password of the user name. With
+// expect, the row's password is compared first, in the same transaction:
+// it holds the file's one write lock from its start (_txlock immediate),
+// so that nobody, another process neither, writes between the two.
+// ErrPasswordChanged where it is another.
+func (s *Store) writePassword(ctx context.Context, name string, expect *PasswordState, query string, args ...any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: user %s: %w", name, err)
+	}
+	defer tx.Rollback()
+	if expect != nil {
+		stands, err := passwordStands(ctx, tx, "name = ?", NormalName(name), *expect)
+		if err != nil {
+			return err
+		}
+		if !stands {
+			return fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+		}
+	}
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("store: user %s: %w", name, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: user %s: %w", name, err)
+	}
+	return nil
 }
 
 // CheckPassword verifies a user's password; ErrBadPassword when it is

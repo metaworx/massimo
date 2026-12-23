@@ -1,2 +1,3 @@
-- A sign-in or a proof begun with a password is refused once that
-  password is changed or removed.
+- A sign-in begun with a password that is since changed or removed makes
+  no session, and after a change its proofs and one's own password
+  change begun with it are refused.

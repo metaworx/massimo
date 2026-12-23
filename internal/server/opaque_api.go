@@ -152,7 +152,8 @@ func (o *opaqueLogins) issueProof(user int64, password store.PasswordState, now 
 }
 
 // redeemProof spends a proof: true when it stood and was the user's,
-// with the state of the password it proved.
+// with the state of the password it proved, which the write it allows
+// expects the user to have still (store.SetPasswordIf).
 func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) (store.PasswordState, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -162,16 +163,6 @@ func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) (store.
 		return store.PasswordState{}, false
 	}
 	return p.password, true
-}
-
-// redeemProof spends a proof of the user's password: true when it stood,
-// was the user's and the password it proved is still the user's.
-func (s *Server) redeemProof(ctx context.Context, id string, user int64, now time.Time) (bool, error) {
-	password, ok := s.logins.redeemProof(id, user, now)
-	if !ok {
-		return false, nil
-	}
-	return s.opts.Store.PasswordStands(ctx, user, password)
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.
@@ -302,15 +293,13 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if errors.Is(err, store.ErrBadPassword) {
-		auditAction(r, "login.failed")
-		s.logSignIn("login_failed", p.name, 0, p.ip)
-		return fail(http.StatusUnauthorized, "wrong user or password")
+		return s.wrongPassword(r, p.name, p.ip)
 	}
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if p.purpose != purposeProof {
-		if err := s.openSession(w, r, u, req.Label, nil); err != nil {
+		if err := s.openPasswordSession(w, r, u, p.start.Password(), req.Label, nil); err != nil {
 			return err
 		}
 		s.cleared(ctx, p)

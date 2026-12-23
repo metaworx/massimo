@@ -356,3 +356,53 @@ func TestParseHashRefusesOtherVersionsAndShortSalts(t *testing.T) {
 		}
 	}
 }
+
+// A password written while SetPasswordIf makes its hash is not
+// overwritten: the comparison is after the hash, one with the write. The
+// state of another password makes no session either.
+func TestWritesThatExpectThePassword(t *testing.T) {
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	anna, err := s.AddUser(ctx, User{Name: "anna", Role: RoleViewer}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := HashPassword("set meanwhile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPasswordIf(ctx, "anna", "first password", &NoPassword, 0); err != nil {
+		t.Fatalf("a first password: %v", err)
+	}
+	if err := s.SetPasswordIf(ctx, "anna", "another first", &NoPassword, 0); !errors.Is(err, ErrPasswordChanged) {
+		t.Fatalf("a first password where there is one: %v", err)
+	}
+	state, err := s.CheckPasswordState(ctx, "anna", "first password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AddPasswordSession(ctx, anna.ID, state, "s", time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("a session: %v", err)
+	}
+
+	testkit.Swapping(t)
+	real := argonKey
+	argonKey = func(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+		if _, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, other, anna.ID); err != nil {
+			t.Error(err)
+		}
+		return real(password, salt, time, memory, threads, keyLen)
+	}
+	t.Cleanup(func() { argonKey = real })
+	err = s.SetPasswordIf(ctx, "anna", "overtaken", &state, 0)
+	argonKey = real
+	if !errors.Is(err, ErrPasswordChanged) {
+		t.Fatalf("a password written while the hash was made: %v", err)
+	}
+	if err := s.CheckPassword(ctx, "anna", "set meanwhile"); err != nil {
+		t.Errorf("the password set meanwhile: %v", err)
+	}
+	if _, _, err := s.AddPasswordSession(ctx, anna.ID, state, "s", time.Now().Add(time.Hour)); !errors.Is(err, ErrPasswordChanged) {
+		t.Errorf("a session of the old password: %v", err)
+	}
+}

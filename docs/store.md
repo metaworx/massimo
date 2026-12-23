@@ -1579,6 +1579,9 @@ A sign-in started and a proof keep a digest of the row's password columns
 (`PasswordState`) and are refused once the row holds another,
 whichever process wrote it; the rehash at a sign-in is none,
 since the state is taken after it.
+What rests on such a check is written by a statement that compares the state
+again in its own transaction, the session of a password sign-in
+and one's own new password among them, so that no change falls in between.
 
 A user of version 1 moves to version 2 at the next sign-in in the browser.
 The browser cannot know a user's version, and the start does not say it,

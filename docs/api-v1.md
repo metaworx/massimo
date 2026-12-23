@@ -738,9 +738,14 @@ A sign-in and a proof hold for the password they were begun with.
 Once the user's password is set anew or removed, by anyone,
 the box's `massimo user` included,
 a `login/finish` of a sign-in started before answers `401` "wrong user or password",
-a proof given before, `upgrade` among them, is `403`,
-and a `POST /api/v1/login` still being checked is `401`.
-Sessions already made are not touched by this.
+and so does a `POST /api/v1/login` still on its way:
+neither makes a session.
+Once it is set anew, a proof given before, `upgrade` among them, is `403`,
+and so is a change of one's own password that was checked against the old one
+and not yet written, which then changes nothing.
+After a removal no proof is asked:
+a user without a password sets one as a user with keys only does.
+Sessions already made are not touched by any of this.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,11 +36,14 @@ type changeRig struct {
 	id  int64
 }
 
-func newChangeRig(t *testing.T) changeRig {
+func newChangeRig(t *testing.T, with ...func(*Options)) changeRig {
 	t.Helper()
 	dir := t.TempDir()
 	opts := storeOptions(t, dir, "secret")
 	opts.AuthFailures = 100
+	for _, f := range with {
+		f(&opts)
+	}
 	r := startServer(t, withOptions(opts))
 	st := r.s.opts.Store
 	u, err := st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "", 0)
@@ -133,6 +137,9 @@ var passwordWriters = []struct {
 			t.Fatal(err)
 		}
 	}},
+	// Against a started sign-in this one proves nothing of the password's
+	// state: the finish refuses a name that is gone. A proof is the
+	// user's, not the name's, and is where it tells.
 	{"another process (massimo user rename)", "berta", func(t *testing.T, c changeRig) {
 		t.Helper()
 		if _, err := storekit.Open(t, c.dir).RenameUser(t.Context(), "anna", "berta", changeNew, 0); err != nil {
@@ -232,9 +239,9 @@ func TestSignInsAndProofsStandWithoutAPasswordChange(t *testing.T) {
 // staleHashRig is a server with anna of version 1 whose hash was made
 // with other parameters than a new one's, so that the next password
 // sign-in rehashes it, and the store's file past the store.
-func staleHashRig(t *testing.T) (changeRig, func(query string, args ...any)) {
+func staleHashRig(t *testing.T, with ...func(*Options)) (changeRig, func(query string, args ...any)) {
 	t.Helper()
-	c := newChangeRig(t)
+	c := newChangeRig(t, with...)
 	raw := storekit.Raw(t, c.st)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -292,4 +299,145 @@ func TestPasswordChangeDuringPasswordSignIn(t *testing.T) {
 	if n := c.sessions(t); n != 0 {
 		t.Errorf("sessions: %d", n)
 	}
+}
+
+// meanwhile runs what a test sets, once, where the server is between a
+// check of a password and what the check lets happen (Options'
+// passwordChecked and signInChecked).
+type meanwhile struct{ f atomic.Pointer[func()] }
+
+func (m *meanwhile) set(f func()) { m.f.Store(&f) }
+
+func (m *meanwhile) run(string) {
+	if f := m.f.Swap(nil); f != nil {
+		(*f)()
+	}
+}
+
+// ownerSets is the owner's change while a request is under way: a new
+// password stored, and the sessions ended. It is called from the request's
+// own goroutine.
+func (c changeRig) ownerSets(t *testing.T) func() {
+	return func() {
+		if err := c.st.SetPasswordOpaque(t.Context(), "anna", changeNew, 0); err != nil {
+			t.Error(err)
+		}
+		if err := c.st.RevokeSessions(t.Context(), c.id); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// ownersHolds fails where the password is not the owner's new one.
+func (c changeRig) ownersHolds(t *testing.T) {
+	t.Helper()
+	if _, code, body := opaqueSignIn(t, c.ts, "anna", changeNew, purposeProof); code != 200 {
+		t.Errorf("the owner's password does not hold: %d %s", code, body)
+	}
+}
+
+// A change of one's own password that is past its check does not overwrite
+// a password stored meanwhile: it is refused as the check would refuse it,
+// and writes nothing else it was sent with either.
+func TestOwnPasswordWriteOvertaken(t *testing.T) {
+	t.Parallel()
+	const thief = "thief-password-3"
+	record := func(t *testing.T, c changeRig, token string) string {
+		return `"record":"` + opaqueRecord(t, c.ts, token, "anna", thief) + `","ksf":"` + store.OpaqueKSF + `"`
+	}
+	plain := func(*testing.T, changeRig, string) string { return `"password":"` + thief + `"` }
+	removal := func(*testing.T, changeRig, string) string { return `"password":""` }
+	proof := func(t *testing.T, c changeRig) string { return `,"proof":"` + c.proof(t, changeOld) + `"` }
+	current := func(t *testing.T, c changeRig) string {
+		t.Helper()
+		if err := c.st.SetPassword(t.Context(), "anna", changeOld, 0); err != nil {
+			t.Fatal(err)
+		}
+		return `,"current_password":"` + changeOld + `"`
+	}
+	first := func(t *testing.T, c changeRig) string {
+		t.Helper()
+		if err := c.st.SetPassword(t.Context(), "anna", "", 0); err != nil {
+			t.Fatal(err)
+		}
+		return ""
+	}
+	for _, w := range []struct {
+		what  string
+		check func(t *testing.T, c changeRig) string
+		sends func(t *testing.T, c changeRig, token string) string
+		says  string
+	}{
+		{"a proof, a record", proof, record, "proof is wrong"},
+		{"a proof, a password", proof, plain, "proof is wrong"},
+		{"a proof, the removal", proof, removal, "proof is wrong"},
+		{"the current password, a record", current, record, "current_password is wrong"},
+		{"the current password, a password", current, plain, "current_password is wrong"},
+		{"the first password, a record", first, record, "current_password is wrong"},
+		{"the first password, a password", first, plain, "current_password is wrong"},
+	} {
+		t.Run(w.what, func(t *testing.T) {
+			t.Parallel()
+			var m meanwhile
+			c := newChangeRig(t, func(o *Options) { o.passwordChecked = m.run })
+			checked := w.check(t, c)
+			token := c.session(t)
+			body := `{"display_name":"Intruder",` + w.sends(t, c, token) + checked + `}`
+			m.set(c.ownerSets(t))
+			code, out := callAPI(t, c.ts, "PUT", "/api/v1/users/anna", token, body)
+			if code != 403 || !strings.Contains(out, w.says) {
+				t.Errorf("the overtaken change: %d %s", code, out)
+			}
+			c.ownersHolds(t)
+			if u, _, err := c.st.User(t.Context(), "anna"); err != nil || u.DisplayName == "Intruder" {
+				t.Errorf("the refused change wrote the display name: %q, %v", u.DisplayName, err)
+			}
+		})
+	}
+}
+
+// A password sign-in that is past its check makes no session once another
+// password is stored: the sessions ended with that change stay all.
+func TestPasswordSignInOvertakenAtItsSession(t *testing.T) {
+	t.Parallel()
+	refused := func(t *testing.T, c changeRig, code int, body string) {
+		t.Helper()
+		if code != 401 || !strings.Contains(body, "wrong user or password") {
+			t.Errorf("the overtaken sign-in: %d %s", code, body)
+		}
+		if n := c.sessions(t); n != 0 {
+			t.Errorf("sessions: %d", n)
+		}
+	}
+	t.Run("by OPAQUE", func(t *testing.T) {
+		t.Parallel()
+		var m meanwhile
+		c := newChangeRig(t, func(o *Options) { o.signInChecked = m.run })
+		_, code, body, finish := opaqueStart(t, c.ts, "anna", changeOld, "")
+		if code != 200 {
+			t.Fatalf("start: %d %s", code, body)
+		}
+		m.set(c.ownerSets(t))
+		code, body = finish()
+		refused(t, c, code, body)
+	})
+	t.Run("by password, taking over a start", func(t *testing.T) {
+		t.Parallel()
+		var m meanwhile
+		c, _ := staleHashRig(t, func(o *Options) { o.signInChecked = m.run })
+		m.set(c.ownerSets(t))
+		code, body := c.signInByPassword(t)
+		refused(t, c, code, body)
+	})
+	t.Run("by password alone", func(t *testing.T) {
+		t.Parallel()
+		var m meanwhile
+		c := newChangeRig(t, func(o *Options) { o.signInChecked = m.run })
+		if err := c.st.SetPassword(t.Context(), "anna", changeOld, 0); err != nil {
+			t.Fatal(err)
+		}
+		m.set(c.ownerSets(t))
+		code, body := callAPI(t, c.ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"`+changeOld+`"}`)
+		refused(t, c, code, body)
+	})
 }
