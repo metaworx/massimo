@@ -2888,11 +2888,12 @@ massimo-week-program { display: contents; }
 .server-take-on-warning { font-weight: 600; }
 .server-panel .server-take-on .field { margin-bottom: 0; }
 .server-panel .field { margin-bottom: 12px; }
-.found-server { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.found-name { font-weight: 600; overflow-wrap: anywhere; }
-.found-where { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+/* two columns: the text (.list-row-text) and Add, which never takes a line
+   of its own (AP AppPages v2.2, Block 31, D58-A) */
+.found-server { display: flex; align-items: center; gap: 10px; }
+.found-name { font-weight: 600; }
 /* Add at the row's end, also where the row shows no address (ui/src/connect/list.ts showWhere) */
-.found-add { margin-left: auto; }
+.found-add { flex: none; }
 .found-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 14px; }
 .found-line > :empty { display: none; }
 .add-form .field { margin-bottom: 8px; }

@@ -1350,6 +1350,8 @@ hence `failed_checks_forgotten`.
   a plain address that redirects to `https://` on the same host is saved
   as that, typed `http://` or not,
   and one to another host is said as a redirect;
+  a found row is the name, the badge and the address at the left
+  and Add at the right, the address one line where it fits;
   a private one as the LAN address;
   what is not an address says so and plain HTTP outside the home network is warned of;
   a self-signed certificate opens the fingerprint sheet,

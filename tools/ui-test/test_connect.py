@@ -1211,6 +1211,53 @@ def test_connect_found_server_without_a_node_leaves_the_list(new_context, case, 
     assert bridge_calls(page, "save")[0][1]["lan"] == new, "at the https:// address"
 
 
+def test_connect_found_row_columns(new_context, case, watch, guard):
+    """A found server's row is two columns, its badge there or not: the name,
+    the badge beside or below it, and the address on a line of its own at
+    the left, Add at the right, centred on the row's height; the address is
+    one line wherever it fits its column (AP AppPages v2.2, Block 31,
+    D58-A)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    rows = [("Shed", "192.168.1.60", NODE2, False), ("Massimo garden house", "192.168.100.160", NODE3, False),
+            ("Holiday flat", "massimo-holiday-flat.local", NODE4, False), ("Attic", "192.168.1.20", "", True)]
+    for name, host, node, tls in rows:
+        hear(page, name, host, node, tls)
+        page.locator(".found-server", has_text=name).wait_for()
+    for name, host, _, tls in rows:
+        m = page.locator(".found-server", has_text=name).evaluate("""(li) => {
+            const box = (el) => el.getBoundingClientRect().toJSON();
+            const q = (s) => li.querySelector(s);
+            const where = q(".found-where");
+            const text = document.createRange();
+            text.selectNodeContents(where);
+            const probe = where.cloneNode(true);
+            probe.style.cssText = "position: absolute; white-space: nowrap";
+            li.append(probe);
+            const natural = probe.getBoundingClientRect().width;
+            probe.remove();
+            const order = [...li.querySelectorAll(".found-name, .flag, .found-where, .found-add")]
+                .map((el) => el.matches(".flag") ? "flag" : [...el.classList].find((c) => c.startsWith("found-")));
+            return { row: box(li), column: box(q(".list-row-text")), name: box(q(".found-name")), where: box(where),
+                     add: box(q(".found-add")), flag: q(".flag") && box(q(".flag")), lines: text.getClientRects().length, natural, order };
+        }""")
+        row_, column, shown, where, add, flag = (m[k] for k in ("row", "column", "name", "where", "add", "flag"))
+        assert add["left"] >= column["right"] and add["right"] <= row_["right"] + 0.5, f"{name}: Add at the right: {m}"
+        assert abs((add["top"] + add["bottom"]) - (row_["top"] + row_["bottom"])) <= 2, f"{name}: Add centred: {m}"
+        assert abs(where["left"] - shown["left"]) <= 0.5 and where["top"] >= shown["bottom"] - 0.5, f"{name}: the address below the name: {m}"
+        assert m["lines"] == 1 or m["natural"] > column["width"], f"{name}: the address breaks only where it does not fit: {m}"
+        assert (flag is None) == tls, f"{name}: the badge: {m}"
+        if flag:
+            assert where["top"] >= flag["bottom"] - 0.5 and (flag["left"] >= shown["right"] or flag["top"] >= shown["bottom"] - 0.5), f"{name}: the badge by the name: {m}"
+        assert m["order"] == ["found-name", *([] if tls else ["flag"]), "found-where", "found-add"], f"{name}: in the order seen: {m['order']}"
+        if host.startswith("192."):
+            assert m["lines"] == 1, f"{name}: an address with its port is one line: {m}"
+    assert_axe(page, "the found list's rows")
+
+
 def test_connect_row_badge_http(new_context, case, watch, guard):
     """The badge "http" stands where the address found is plain, and where
     no address answers and every saved one is plain; not where one saved is
