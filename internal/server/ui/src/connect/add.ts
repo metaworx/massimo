@@ -6,16 +6,18 @@
  *
  * Adding a server on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's sections "adding a
  * server" and "the link that adds a server"): the server at the addresses probed, with the rules of AP ServerTrust (addServer,
- * takes), the server already in the list (fillsKnown), the server kept (saveNew) and the address typed (addAddress,
- * warnPlain).
+ * takes), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
+ * list (fillsKnown), the server kept (saveNew) and the address typed (addAddress, warnPlain).
  */
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } from "./addresses";
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
+import { askSheet } from "./move";
 import { showPage } from "./pages";
 import { addEls } from "./addform";
 import { loadServers, probeServer } from "./probe";
+import { inSheets } from "./queue";
 import { askTrust } from "./trust";
 import { conn, say, serverById } from "./state";
 import type { ProbeResult, Server, TrustSheet } from "./types";
@@ -35,7 +37,14 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 // both addresses: on the sheet of the target's certificate, or, where the
 // phone trusts that one, about the redirect itself, whose certificate the
 // server then trusts for that target (movedFp).
-export async function addServer(urls: string[], { name, node, keep, follow }: { name?: string; node?: string; keep?: boolean; follow?: string }): Promise<boolean> {
+//
+// A new server is added over plain HTTP only where typed says that the user
+// typed http:// in front of its address, and after a question (AP AppPages
+// v2.2, Block 31, D57-A). Without it a plain answer adds nothing and is said
+// so, but for one that redirects to https:// on the same host, which goes on
+// at that target, its address saved (savedURL). A server already in the list
+// is left as it is, as above.
+export async function addServer(urls: string[], { name, node, keep, follow, typed }: { name?: string; node?: string; keep?: boolean; follow?: string; typed?: boolean }): Promise<boolean> {
   let results: ProbeResult[];
   try {
     results = (await conn.bridge!.probe(urls, "")) || [];
@@ -45,15 +54,24 @@ export async function addServer(urls: string[], { name, node, keep, follow }: { 
   }
   // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
   const caOverPlain = (x: ProbeResult | undefined): Server | null => (x && x.ok && x.node && plainHTTP(x.moved_to || x.url) && conn.servers.find((s) => s.node === x.node && hasCA(s))) || null;
-  const r = results.find((x) => x && !caOverPlain(x) && (x.ok || (x.trusted === false && x.fingerprint)));
+  const known = (id: string | undefined) => !!id && conn.servers.some((s) => s.node === id);
+  // whether what answers may give a server: not a new one over plain HTTP that the user did not ask for
+  const mayAdd = (x: ProbeResult) => !!typed || !plainHTTP(savedURL(x, typed)) || known(x.node || node);
+  const plainOnly = (url: string | undefined) => {
+    say(t("connect.plainFound", { address: hostOf(url) }), { kind: "error" });
+    return false;
+  };
+  const answers = results.filter((x) => x && !caOverPlain(x) && (x.ok || (x.trusted === false && x.fingerprint)));
+  const r = answers.find(mayAdd);
   if (!r) {
-    const known = results.map(caOverPlain).find(Boolean);
-    if (known) {
-      say(t("connect.knownPlain", { name: shownName(known) }), { kind: "error" });
+    const withCA = results.map(caOverPlain).find(Boolean);
+    if (withCA) {
+      say(t("connect.knownPlain", { name: shownName(withCA) }), { kind: "error" });
       return false;
     }
     const link = follow && conn.bridge!.followLink ? await conn.bridge!.followLink(follow).catch(() => null) : null;
     if (link) return addLink(link);
+    if (answers.length) return plainOnly(answers[0]!.url);
     const failed = results.find((x) => x && x.error);
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { kind: "error" });
     return false;
@@ -86,8 +104,32 @@ export async function addServer(urls: string[], { name, node, keep, follow }: { 
     // a server with a CA passes its check at every target; one without trusts the target's certificate beside its own
     if (!(fp && r.ca) && answer.fingerprint !== fp) movedFp = answer.fingerprint!;
   }
-  const url = takes(answer) ? answer.moved_to! : answer.url || r.url!;
-  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp, keep });
+  const url = savedURL({ ...answer, url: answer.url || r.url }, typed);
+  // the target itself is saved, so that nothing is trusted beside the server's own address
+  if (url === answer.moved_to) movedFp = "";
+  const id = answer.node || node || "";
+  if (plainHTTP(url) && !known(id)) {
+    if (!typed) return plainOnly(url);
+    if (!(await askPlain(url))) return false;
+  }
+  return saveNew({ name, url, node: id, fp, movedFp, keep });
+}
+
+// savedURL is the address a probe's answer gives a new server: its redirect's
+// target where the redirect gives it (takes), and, for a plain address the
+// user did not type http:// for, where it leads to https:// on the same host;
+// else the address asked (AP AppPages v2.2, Block 31, D57-A).
+export function savedURL(x: ProbeResult, typed?: boolean): string {
+  const stepsUp = !!x.moved_to && plainHTTP(x.url) && !plainHTTP(x.moved_to) && new URL(x.moved_to).hostname === new URL(x.url!).hostname;
+  return takes(x) || (stepsUp && !typed) ? x.moved_to! : x.url!;
+}
+
+// askPlain asks whether the server at url, typed with http://, is added
+// without encryption, and resolves true at the button that does: the
+// question sheet, the focus on Cancel, at its turn in the sheets' queue.
+async function askPlain(url: string): Promise<boolean> {
+  const what = { text: t("connect.plainAdd", { address: hostOf(url) }), yes: t("connect.plainAddYes"), no: t("action.cancel") };
+  return (await inSheets("move-dialog", () => askSheet(what))) === "yes";
 }
 
 // takes says whether a probe's redirect gives its target to the server:
@@ -168,7 +210,7 @@ export async function addAddress() {
       input.focus();
       return;
     }
-    add = () => addServer(urls, { follow: /^https:\/\//i.test(text) ? text : "" });
+    add = () => addServer(urls, { follow: /^https:\/\//i.test(text) ? text : "", typed: /^http:\/\//i.test(text) });
   }
   showResult(msg, "", false);
   if (await whileBusy(button, add)) {
@@ -186,4 +228,4 @@ export function warnPlain() {
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
-Object.assign(window, { takes });
+Object.assign(window, { takes, savedURL });

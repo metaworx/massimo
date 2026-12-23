@@ -10,7 +10,7 @@
  * since Block 29 (foundlist.tsx, drawn by addcard.tsx), which follow the fields of conn this module writes.
  */
 
-import { hostOf, serviceURL } from "./addresses";
+import { hostOf, plainHTTP, serviceURL } from "./addresses";
 import { maybeMoveLan } from "./move";
 import { keepServer } from "./probe";
 import { conn, SEARCH_MS, serverById } from "./state";
@@ -73,16 +73,22 @@ export function onFound(svc: FoundService) {
     takeHeardName(saved, name).then(maybeMoveLan);
     return;
   }
-  const f = { name: name || hostOf(url), url, node };
-  // One entry an address and one a server (AP AppPages v2.2, Block 32,
-  // D43-A): what is heard replaces the entry with its node or its address
-  // where the list has one, and an entry left at that address by an older
-  // announcement goes.
-  const same = (x: FoundServer) => (node && x.node === node) || x.url === url;
-  const at = conn.found.findIndex(same);
-  const found = conn.found.filter((x) => !same(x));
+  conn.found = offer(conn.found, { name: name || hostOf(url), url, node });
+}
+
+// offer is the list of servers found once f is heard. One entry an address
+// and one a server (AP AppPages v2.2, Block 32, D43-A): what is heard
+// replaces the entry with its node or its address where the list has one,
+// and an entry left at that address by an older announcement goes. An
+// announcement without TLS never replaces one with TLS of the same node (AP
+// AppPages v2.2, Block 31, D57-A).
+export function offer(list: FoundServer[], f: FoundServer): FoundServer[] {
+  if (f.node && plainHTTP(f.url) && list.some((x) => x.node === f.node && !plainHTTP(x.url))) return list;
+  const same = (x: FoundServer) => (!!f.node && x.node === f.node) || x.url === f.url;
+  const at = list.findIndex(same);
+  const found = list.filter((x) => !same(x));
   found.splice(at < 0 ? found.length : at, 0, f);
-  conn.found = found;
+  return found;
 }
 
 // plainState says a neutral state in its element (the search's, the server
@@ -95,4 +101,4 @@ export function plainState(el: HTMLElement, text: string) {
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
-Object.assign(window, { namedByAddress });
+Object.assign(window, { namedByAddress, offer });

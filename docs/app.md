@@ -1166,7 +1166,9 @@ An unknown `type` is ignored by the page.
   `host:port` as `https://` and then `http://`;
   `host` alone as `https://host/`, `http://host/`, `https://host:8099/`
   and `http://host:8099/`.
-  The first answer in that order wins, an untrusted certificate being an answer.
+  The first answer in that order wins, an untrusted certificate being an answer;
+  for a new server, a plain answer counts only as "Plain HTTP, for a new server"
+  says below.
   An address in the private ranges (RFC 1918, loopback, link-local,
   IPv6 unique local, a `.local` name) becomes the server's `lan`,
   any other its `remote`.
@@ -1201,6 +1203,25 @@ An unknown `type` is ignored by the page.
   Add takes no `http://` answer: where `https://` does not answer,
   the step down to `http://` is refused, the toast says why,
   and nothing is added.
+- **Plain HTTP, for a new server** (AP AppPages v2.2, Block 31, D57-A).
+  A new server is added over plain HTTP only where the user typed `http://`
+  in front of its address, and after a question:
+  "Add the server at {address} without encryption?",
+  on the question sheet, the focus on Cancel,
+  which adds nothing and leaves what was typed.
+  It is asked once the address answered, before anything is saved,
+  and, where a typed `http://` redirects, after the redirect's own questions,
+  only where the address saved is plain.
+  Without the typed `http://`, a plain answer adds nothing:
+  the toast says that the server answers only without encryption
+  and to type its address with `http://` in front.
+  An `https://` answer later in the order wins over such a one.
+  One plain answer goes on: a redirect to `https://` on the same host,
+  with the target's checks and questions, and the `https://` address is saved;
+  a redirect to another host is not followed.
+  The found list and a pasted link never count as typed.
+  Saved servers, their settings and their probes are unchanged,
+  as is Add at an address that answers with a saved server's `node`.
 - **A server's name.**
   A server added from discovery is named as discovery heard it;
   one added by its address is named by its host and port (`192.168.1.20:8099`,
@@ -1211,6 +1232,10 @@ An unknown `type` is ignored by the page.
   A row shows the address only where it differs from the name.
   The found list holds one entry an address and one a server:
   what is heard replaces the entry with its node or its address,
+  but an announcement without TLS never replaces one with TLS of the same node,
+  while one with TLS replaces one without
+  (the Add of a row announced without TLS takes no plain answer,
+  "Plain HTTP, for a new server");
   and an entry left at that address by an older announcement goes, as one does
   where a saved server is heard there, by its address or its node;
   a row's **Add** adds the entry the list holds at the tap, with the name and
