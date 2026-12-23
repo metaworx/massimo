@@ -12,7 +12,8 @@ import java.io.IOException
  * [LinkService]'s binder hands each call here on the binder thread, so that the caller's uid ([callingUid]) is read and checked
  * ([allowed]) before anything is handed to another thread. A caller that is not the add-on's own app gets a
  * [SecurityException] and nothing happens. What the calls throw beyond it is one of the exceptions a binder carries: the
- * argument that is none of a mode's, the phone that cannot run the server or could not keep a choice.
+ * argument that is none of a mode's, the phone that cannot run the server or could not keep a choice, a mode that needs
+ * an owner the server has not ([NoOwnerException]), or a call on the users that failed. Nothing it logs holds a password.
  */
 class LinkEndpoint(
     private val allowed: (Int) -> Boolean,
@@ -48,6 +49,25 @@ class LinkEndpoint(
         return change { it.setBoot(on) }
     }
 
+    fun createOwner(name: String?, password: String?): String {
+        check()
+        val n = name ?: throw IllegalArgumentException("no name")
+        val p = password ?: throw IllegalArgumentException("no password")
+        return users { it.createOwner(n, p) }
+    }
+
+    fun setPassword(name: String?, password: String?, secondFactorOff: Boolean): String {
+        check()
+        val n = name ?: throw IllegalArgumentException("no name")
+        val p = password ?: throw IllegalArgumentException("no password")
+        return users { it.setPassword(n, p, secondFactorOff) }
+    }
+
+    fun users(): String {
+        check()
+        return users { it.users() }
+    }
+
     fun attach(listener: IMassimoServerListener?) {
         check()
         listener?.let(clients::attach)
@@ -70,6 +90,18 @@ class LinkEndpoint(
         if (!allowed(uid)) {
             log.warn("link: a call from uid $uid was refused")
             throw SecurityException("Massimo Server answers its own app alone")
+        }
+    }
+
+    // users is a call on the users of the store, which throws whatever the core threw: the binder carries only a few
+    // kinds, so it goes to the log by its class, and no other words of it cross to the app.
+    private fun users(call: (CoreController) -> String): String {
+        val c = core ?: throw IllegalStateException("this phone cannot run the server")
+        return try {
+            call(c)
+        } catch (e: Exception) {
+            log.warn("link: a call on the users failed: ${e.javaClass.simpleName}: ${e.message}")
+            throw IllegalStateException("the call on the users failed")
         }
     }
 

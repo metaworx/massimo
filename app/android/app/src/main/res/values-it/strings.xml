@@ -61,5 +61,6 @@
     <string name="new_key_title">Nuova chiave del server</string>
     <string name="new_key_text">%1$s ha una nuova chiave, confermata da quella vecchia. Potrebbe essere necessario accedere di nuovo. Un browser in cui è installato il vecchio certificato della CA ha bisogno di quello nuovo.</string>
     <string name="err_no_addon">Massimo Server non è disponibile su questo telefono.</string>
+    <string name="err_no_owner">Il server su questo telefono non ha ancora un proprietario.</string>
     <string name="err_no_browser">Nessuna app di questo telefono può aprire la pagina di download.</string>
 </resources>

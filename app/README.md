@@ -100,12 +100,11 @@ By class (`android/server/src/main/kotlin/ch/metaworx/massimo/server/`):
 |---|---|
 | `LinkService`, `LinkEndpoint`, `CallerCheck` | the link: an exported bound service with no intent filter, every call of which is answered only for the add-on's own app, signed as it is |
 | `Clients` | who holds the link and says the app is in front, forgotten when its binder dies |
-| `CoreHost`, `CoreLib` | the seam to the core: `CoreHost` is what the controller asks of it (`start`, `stop`, `status`, `setEvents`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`); `CoreOnPhone` (in `CoreAndroid.kt`) also makes it `null` on a 32-bit phone below Android 11 |
+| `CoreHost`, `CoreLib` | the seam to the core: `CoreHost` is what the controller asks of it (`start`, `stop`, `status`, `setEvents`, and the calls on the users, `users`, `createOwner`, `setPassword`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`); `CoreOnPhone` (in `CoreAndroid.kt`) also makes it `null` on a 32-bit phone below Android 11 |
 | `CoreSettings`, `CoreRule` | the three choices of the user, kept in a JSON file of the add-on's own and never in the core's store: the mode (`off`, `foreground`, `permanent`), the switch **Other devices may connect** and the switch **Start when the phone starts**; `CoreRule` is the rule of what runs when, pure, with a table of cases for each answer |
-| `CoreController` | the one owner of the server on the phone: knows the choices and whether the app is in front, and brings the core and the service to what the rule wants after each change, one `Start` or `Stop` at a time on a worker thread of its own, never on a caller's; says what went wrong in the add-on's words and tries again only at the next change |
+| `CoreController` | the one owner of the server on the phone: runs it only where it has an owner (`OwnerMark`), knows the choices and whether the app is in front, and brings the core and the service to what the rule wants after each change, one `Start` or `Stop` at a time on a worker thread of its own, never on a caller's; says what went wrong in the add-on's words and tries again only at the next change |
 | `CoreService`, `BootReceiver`, `CoreAndroid` | the mode Always: a foreground service of type `connectedDevice` with a notification, its Switch off action and a Wi-Fi lock, started by the controller, by the add-on's screen, by the phone's start (`BOOT_COMPLETED`, where the choice is on) and again by an update of the add-on (`MY_PACKAGE_REPLACED`, `UpdatedReceiver`, for Always); `CoreAndroid` is what the controller asks of Android: the notification permission, the battery list, the model name, the data directory (`noBackupFilesDir/core`) |
 | `SetupActivity` | the add-on's one screen and launcher entry: the server's state, Switch off and Open Massimo; started by the app with `setup`, it asks what Always needs and starts its service |
-| `KeepOpen` | the one request of the add-on's own: `auth.keep_open` at the loopback, set so that the page opens a server that has no owner yet, shut before the LAN opens; plain HTTP to `127.0.0.1` and to no other host, no token |
 
 The icon is Massimo's mark as an adaptive icon,
 with a monochrome layer for themed icons:
@@ -369,9 +368,7 @@ the rule of the three modes row for row
 (`CoreRuleTest`, `BootTest`, `UpdatedTest`, `CoreOnPhoneTest`),
 the choices kept (`CoreSettingsTest`),
 the controller over a fake core, a fake phone and a fake service
-(`CoreControllerTest`, with `CoreRig`), `auth.keep_open` against a fake server
-(`KeepOpenTest`), the merged manifest (`ManifestTest`)
-and that plain HTTP goes to the loopback alone (`NetworkSecurityTest`).
+(`CoreControllerTest`, with `CoreRig`) and the merged manifest (`ManifestTest`).
 The helpers both use are in `android/testing/`.
 No JVM test bounds the time a thing takes, nor waits a fixed time for one,
 which a loaded host overruns (AP SteadyTests, Block 25):

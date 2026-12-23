@@ -26,7 +26,6 @@ class ServerApp : Application() {
                 dataDir = CoreFiles.data(this),
                 phone = CorePhoneAndroid(this),
                 service = CoreServiceAndroid(this),
-                keepOpen = KeepOpen()::write,
                 texts = Texts { id, args -> getString(id, *args) },
                 log = Logger { Log.w(LOG_TAG, it) },
                 // one thread, which Start and Stop (up to 30 s) never overlap on, and which holds up no other

@@ -46,7 +46,7 @@ class LinkEndpointTest {
     fun everyCallIsRefusedToAnyOtherCaller() {
         val calls = IMassimoServer::class.java.declaredMethods.filter { !it.isSynthetic && it.name != "asBinder" }
         assertEquals(
-            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground"),
+            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users"),
             calls.map { it.name }.toSet(),
         )
         val endpoint = endpoint()
@@ -103,6 +103,34 @@ class LinkEndpointTest {
         assertEquals(CoreMode.OFF, rig.controller.settings().mode)
     }
 
+    // The calls on the users are the controller's; a mode that needs an owner the server has not is refused with the word
+    // the app reads, and what the core throws reaches the app as an IllegalStateException with none of its words.
+    @Test
+    fun theUsersCallsAreTheCoresAndKeepItsWordsFromTheApp() {
+        val ownerless = CoreRig(tmp.newFolder(), owned = false)
+        val bare = endpoint(core = ownerless.controller)
+        val e = assertThrows(IllegalStateException::class.java) { bare.setMode(Link.MODE_PERMANENT) }
+        assertEquals(Link.NO_OWNER, e.message)
+        assertEquals("{}", bare.createOwner("anna", "walnut-river-lantern"))
+        assertEquals("""["anna"]""", bare.users())
+        assertEquals("{}", bare.setPassword("anna", "copper-meadow-violin", false))
+        assertEquals(listOf("createOwner anna", "users", "setPassword anna false"), ownerless.log)
+        assertEquals(listOf("walnut-river-lantern", "copper-meadow-violin"), ownerless.passwords.toList())
+
+        ownerless.failUsers = java.io.IOException("core: the words of the core")
+        for (call in listOf<() -> String>({ bare.users() }, { bare.createOwner("b", "p") }, { bare.setPassword("b", "p", true) })) {
+            val thrown = assertThrows(IllegalStateException::class.java) { call() }
+            assertTrue(thrown.message, "words of the core" !in thrown.message.orEmpty())
+        }
+        assertTrue(warned.toString(), warned.any { "IOException" in it })
+        assertTrue(warned.toString(), warned.none { "walnut" in it || "copper" in it })
+
+        for (call in listOf<() -> String>({ bare.createOwner(null, "p") }, { bare.createOwner("n", null) },
+            { bare.setPassword(null, "p", false) }, { bare.setPassword("n", null, false) })) {
+            assertThrows(IllegalArgumentException::class.java) { call() }
+        }
+    }
+
     // A build without the core, or a phone that cannot run it: the status says so with everything off, and a change is refused.
     @Test
     fun aPhoneThatCannotRunTheServerSaysSo() {
@@ -115,6 +143,9 @@ class LinkEndpointTest {
         assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_PERMANENT) }
         assertThrows(IllegalStateException::class.java) { endpoint.setLan(true) }
         assertThrows(IllegalStateException::class.java) { endpoint.setBoot(true) }
+        assertThrows(IllegalStateException::class.java) { endpoint.users() }
+        assertThrows(IllegalStateException::class.java) { endpoint.createOwner("anna", "walnut-river-lantern") }
+        assertThrows(IllegalStateException::class.java) { endpoint.setPassword("anna", "walnut-river-lantern", false) }
     }
 
     // A choice the phone cannot keep is an IllegalStateException, one of those a binder carries to the app.

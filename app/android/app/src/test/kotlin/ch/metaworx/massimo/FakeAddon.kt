@@ -68,6 +68,32 @@ class FakeAddon : IMassimoServer {
         return says
     }
 
+    /** answers are what the calls on the users answer, and [passwords] the passwords they were given (never in [log]). */
+    @Volatile
+    var users = "[]"
+
+    @Volatile
+    var writes = "{}"
+
+    val passwords: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    override fun users(): String {
+        heard("users")
+        return users
+    }
+
+    override fun createOwner(name: String?, password: String?): String {
+        heard("createOwner $name")
+        passwords += password.orEmpty()
+        return writes
+    }
+
+    override fun setPassword(name: String?, password: String?, secondFactorOff: Boolean): String {
+        heard("setPassword $name $secondFactorOff")
+        passwords += password.orEmpty()
+        return writes
+    }
+
     override fun attach(listener: IMassimoServerListener?) {
         heard("attach")
         this.listener = listener

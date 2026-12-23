@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import org.json.JSONArray
 import org.json.JSONObject
 import ch.metaworx.massimo.link.Link as ServerLink
 
@@ -26,6 +27,18 @@ class CoreCalls(private val addon: AddonClient) {
 
     /** setBoot is `core.setBoot(on)`: a boolean. */
     fun setBoot(on: Any?): JSONObject = addon.setBoot(on as? Boolean ?: throw BridgeException(R.string.err_bad_call))
+
+    /** users is `core.users()`: the names of the server's users. */
+    fun users(): JSONArray = addon.users()
+
+    /** createOwner is `core.createOwner(name, password)`: two texts. */
+    fun createOwner(name: Any?, password: Any?): JSONObject = addon.createOwner(text(name), text(password))
+
+    /** setPassword is `core.setPassword(name, password, secondFactorOff)`: two texts and a boolean. */
+    fun setPassword(name: Any?, password: Any?, secondFactorOff: Any?): JSONObject =
+        addon.setPassword(text(name), text(password), secondFactorOff as? Boolean ?: throw BridgeException(R.string.err_bad_call))
+
+    private fun text(v: Any?): String = v as? String ?: throw BridgeException(R.string.err_bad_call)
 
     /** requireAddon refuses `core.setup()` where the add-on does not answer. */
     fun requireAddon() = addon.requireAddon()

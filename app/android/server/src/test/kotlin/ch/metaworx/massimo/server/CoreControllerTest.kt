@@ -7,12 +7,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import ch.metaworx.massimo.FakeServer
 import ch.metaworx.massimo.HeldAnswer
+import ch.metaworx.massimo.link.Link
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
@@ -35,7 +36,8 @@ class CoreControllerTest {
     @After
     fun end() = pools.forEach { it.shutdownNow() }
 
-    private fun rig(initial: CoreSettings = CoreSettings(), worker: Executor = Executor { it.run() }) = CoreRig(tmp.root, initial, worker)
+    private fun rig(initial: CoreSettings = CoreSettings(), worker: Executor = Executor { it.run() }, owned: Boolean = true) =
+        CoreRig(tmp.newFolder(), initial, worker, owned)
 
     // what the core is asked to start with, as the rig logs it
     private fun start(lan: Boolean) = "start ${CoreRule.listen(lan)} ${CoreRule.options(lan, "Test phone", "0.20.0-test")}"
@@ -66,18 +68,18 @@ class CoreControllerTest {
         assertEquals(0, r.made)
 
         c.appForeground(true)
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
         assertEquals(true, c.status().running)
         // no service in this mode
         assertFalse(r.log.any { it.startsWith("service") })
 
         c.appForeground(false)
-        assertEquals(listOf(start(false), "keep_open true", "stop"), r.log)
+        assertEquals(listOf(start(false), "stop"), r.log)
         assertEquals(false, c.status().running)
 
         // in front again: the same core is started again, the library not made anew
         c.appForeground(true)
-        assertEquals(listOf(start(false), "keep_open true", "stop", start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false), "stop", start(false)), r.log)
         assertEquals(1, r.made)
         assertEquals(true, c.status().running)
     }
@@ -88,11 +90,11 @@ class CoreControllerTest {
         val c = r.controller
         c.setMode(CoreMode.PERMANENT)
         // the service first, which keeps the process, then the core
-        assertEquals(listOf("service start", start(false), "keep_open true"), r.log)
+        assertEquals(listOf("service start", start(false)), r.log)
         c.appForeground(true)
         c.appForeground(false)
         c.appForeground(true)
-        assertEquals("the app's being in front changes nothing", 3, r.log.size)
+        assertEquals("the app's being in front changes nothing", 2, r.log.size)
         assertEquals(true, c.status().running)
     }
 
@@ -101,7 +103,7 @@ class CoreControllerTest {
         val r = rig(CoreSettings(CoreMode.PERMANENT))
         val c = r.controller
         c.serviceStarted() // Android started the service with the process: the core follows
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
         c.appForeground(true)
         r.log.clear()
 
@@ -135,7 +137,7 @@ class CoreControllerTest {
         // Off -> Always starts the service, and the core with it
         r.log.clear()
         c.setMode(CoreMode.PERMANENT)
-        assertEquals(listOf("service start", start(false), "keep_open true"), r.log)
+        assertEquals(listOf("service start", start(false)), r.log)
     }
 
     // Android starts the service of a mode that is not Always (a stale start after the user chose another): it is stopped.
@@ -147,23 +149,23 @@ class CoreControllerTest {
         assertEquals(0, r.made)
     }
 
-    // The LAN switch restarts a running core with the listener beyond the loopback, and shuts `auth.keep_open` first, at the loopback.
+    // The LAN switch restarts a running core with the listener beyond the loopback: the server has an owner, so it may
+    // listen there at once.
     @Test
-    fun theLanSwitchRestartsTheCoreAndShutsTheServerBeforeItOpens() {
+    fun theLanSwitchRestartsTheCore() {
         val r = rig(CoreSettings(CoreMode.FOREGROUND))
         val c = r.controller
         c.appForeground(true)
         r.log.clear()
 
         c.setLan(true)
-        assertEquals(listOf("keep_open false", "stop", start(true)), r.log)
+        assertEquals(listOf("stop", start(true)), r.log)
         assertEquals(true, c.status().lan)
         assertEquals(true, c.status().running)
         r.log.clear()
 
-        // the switch back: the loopback again, and the server is kept open again
         c.setLan(false)
-        assertEquals(listOf("stop", start(false), "keep_open true"), r.log)
+        assertEquals(listOf("stop", start(false)), r.log)
         r.log.clear()
 
         // the boot switch changes nothing that runs
@@ -171,14 +173,11 @@ class CoreControllerTest {
         assertEquals(emptyList<String>(), r.log)
     }
 
-    // A core that starts with the LAN open is started at the loopback first: the setting may be on in the store from an earlier run.
     @Test
-    fun aCoreStartedForTheLanIsShutBeforeItOpens() {
+    fun aCoreStartedForTheLanListensThereAtOnce() {
         val r = rig(CoreSettings(CoreMode.PERMANENT, lan = true))
         r.controller.serviceStarted()
-        assertEquals(listOf(start(false), "keep_open false", "stop", start(true)), r.log)
-        // never `true` once the LAN is to open
-        assertFalse(r.log.contains("keep_open true"))
+        assertEquals(listOf(start(true)), r.log)
         assertEquals(true, r.controller.status().running)
         assertEquals(1, r.made)
     }
@@ -190,70 +189,114 @@ class CoreControllerTest {
         r.controller.appForeground(true)
         assertEquals(emptyList<String>(), r.log)
         r.controller.setMode(CoreMode.FOREGROUND)
-        assertEquals(listOf(start(false), "keep_open false", "stop", start(true)), r.log)
+        assertEquals(listOf(start(true)), r.log)
     }
 
-    // Where the setting could not be shut, the LAN stays shut: the core runs at the loopback with the error.
+    // A server without an owner runs in no mode (D205-C): a mode that runs it is refused and nothing changes, the switches
+    // are kept and start nothing, and the library is not loaded.
     @Test
-    fun theLanStaysShutWhereTheServerCouldNotBeShut() {
-        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+    fun withoutAnOwnerNoModeRunsAndNothingStarts() {
+        val r = rig(owned = false)
         val c = r.controller
         c.appForeground(true)
-        r.log.clear()
-        r.keepOpenAnswer = { KeepOpen.Result.FAILED }
+        for (mode in listOf(CoreMode.FOREGROUND, CoreMode.PERMANENT)) {
+            val e = assertThrows(NoOwnerException::class.java) { c.setMode(mode) }
+            assertEquals(Link.NO_OWNER, e.message)
+        }
+        c.setMode(CoreMode.OFF)
         c.setLan(true)
-        assertEquals(listOf("keep_open false"), r.log)
-        val s = c.status()
-        assertEquals(true, s.running)
-        assertEquals("127.0.0.1:8099", s.address)
-        assertEquals(r.said(R.string.core_err_open), s.error)
-        assertEquals(true, s.lan)
-        // the next change tries again, and then it opens
-        r.keepOpenAnswer = { KeepOpen.Result.WRITTEN }
-        r.log.clear()
-        c.setLan(true)
-        assertEquals(listOf("keep_open false", "stop", start(true)), r.log)
-        assertEquals("", c.status().error)
+        c.setBoot(true)
+        c.phoneChanged()
+        assertEquals(emptyList<String>(), r.log)
+        assertEquals(0, r.made)
+        assertEquals(CoreMode.OFF, c.settings().mode)
+        assertEquals(false, c.status().owner)
+        assertEquals(false, c.status().starting)
     }
 
-    // A server with users has nothing to shut, and a 409 of the first user's arrival is not an error to show.
+    // A mode kept from before (the store was cleared, say, and the note with it) starts nothing either: no service, no core,
+    // and no setup asked for.
     @Test
-    fun aServerWithUsersIsNoError() {
-        val r = rig(CoreSettings(CoreMode.FOREGROUND))
-        r.keepOpenAnswer = { KeepOpen.Result.USERS }
-        r.controller.appForeground(true)
-        r.controller.setLan(true)
-        assertEquals(listOf(start(false), "keep_open true", "keep_open false", "stop", start(true)), r.log)
-        assertEquals("", r.controller.status().error)
-        assertEquals(true, r.controller.status().running)
-    }
-
-    // A 403 of the write that shuts `auth.keep_open` is an open server refusing the caller, not a server with users: the setting
-    // may still be on, so the LAN must stay shut and the status say so (it is no `USERS`, which lets the LAN open).
-    @Test
-    fun aForbiddenWriteLeavesTheLanShut() {
-        FakeServer().use { server ->
-            server.answering = { if (it.startsWith("PUT ")) 403 else null }
-            val r = CoreRig(tmp.root, CoreSettings(CoreMode.FOREGROUND, lan = true), keepOpen = KeepOpen { server.base }::write)
+    fun aKeptModeWithoutAnOwnerStartsNothing() {
+        for (mode in listOf(CoreMode.FOREGROUND, CoreMode.PERMANENT)) {
+            val r = rig(CoreSettings(mode), owned = false)
             r.controller.appForeground(true)
-            // started at the loopback, the write refused: no stop, no start with the LAN
-            assertEquals(listOf(start(false)), r.log)
+            r.controller.serviceStarted()
+            r.controller.phoneChanged()
+            assertEquals("$mode: a service Android started is stopped", listOf("service stop"), r.log)
             val s = r.controller.status()
-            assertEquals(true, s.running)
-            assertEquals("127.0.0.1:8099", s.address)
-            assertEquals(r.said(R.string.core_err_open), s.error)
+            assertEquals("$mode", false, s.running)
+            assertEquals("$mode", false, s.starting)
+            assertEquals("$mode", false, s.needsSetup)
         }
     }
 
-    // A server that could not be kept open at the loopback is no failure of the core: the page asks for the first owner.
+    // The owner made: the server has one, the status says so, the mode kept runs, and the next controller knows without
+    // loading the library.
     @Test
-    fun aFailedKeepOpenLeavesTheCoreRunning() {
+    fun theOwnerMadeLetsTheKeptModeRun() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND), owned = false)
+        val c = r.controller
+        c.appForeground(true)
+        val told = mutableListOf<CoreStatus>()
+        c.listen { told += it }
+        assertEquals("{}", c.createOwner("anna", "walnut-river-lantern"))
+        assertEquals(listOf("createOwner anna", start(false)), r.log)
+        assertEquals(listOf("walnut-river-lantern"), r.passwords.toList())
+        assertEquals(true, c.status().owner)
+        assertEquals(true, c.status().running)
+        assertEquals(true, told.last().owner)
+        assertTrue(OwnerMark.isSet(r.dataDir))
+    }
+
+    // A refused owner is none, except where the server has one already: then the note is made good.
+    @Test
+    fun aRefusedOwnerIsNone() {
+        for ((refused, owned) in listOf("common" to false, "bad_name" to false, "owner_exists" to true)) {
+            val r = rig(owned = false)
+            r.answer = """{"refused":"$refused"}"""
+            assertEquals(r.answer, r.controller.createOwner("anna", "password"))
+            assertEquals(refused, owned, r.controller.status().owner)
+            assertEquals(refused, owned, OwnerMark.isSet(r.dataDir))
+            assertEquals("$refused: nothing started", listOf("createOwner anna"), r.log)
+        }
+    }
+
+    // The names of the users say that there is an owner, where the note was lost; a password set asks only the store.
+    @Test
+    fun theUsersAreAskedOfTheStore() {
+        val r = rig(owned = false)
+        val c = r.controller
+        r.names = "[]"
+        assertEquals("[]", c.users())
+        assertEquals(false, c.status().owner)
+        r.names = """["anna"]"""
+        assertEquals("""["anna"]""", c.users())
+        assertEquals(true, c.status().owner)
+        r.answer = """{"code":"abcde"}"""
+        assertEquals(r.answer, c.setPassword("anna", "copper-meadow-violin", true))
+        assertEquals(listOf("users", "users", "setPassword anna true"), r.log)
+    }
+
+    // The core refuses a store without a user (its data was cleared, the note still there): the note goes, the page is told
+    // so, and the owner made again lifts the error.
+    @Test
+    fun aCoreThatFindsNoOwnerTakesTheNoteAway() {
         val r = rig(CoreSettings(CoreMode.FOREGROUND))
-        r.keepOpenAnswer = { KeepOpen.Result.FAILED }
-        r.controller.appForeground(true)
-        assertEquals(true, r.controller.status().running)
-        assertEquals("", r.controller.status().error)
-        assertTrue(r.warnings.toString(), r.warnings.any { it.contains("kept open") })
+        r.failStart = IOException("core: the server has no owner; the app makes one first")
+        val c = r.controller
+        c.appForeground(true)
+        assertEquals(false, c.status().owner)
+        assertEquals(r.said(R.string.core_err_no_owner), c.status().error)
+        assertFalse(OwnerMark.isSet(r.dataDir))
+        r.log.clear()
+        c.setBoot(true)
+        assertEquals("nothing more is tried", emptyList<String>(), r.log)
+
+        r.failStart = null
+        c.createOwner("anna", "walnut-river-lantern")
+        assertEquals("", c.status().error)
+        assertEquals(true, c.status().running)
     }
 
     // The port is taken: the status says so in the app's words, nothing is tried again by itself, the next change tries.
@@ -276,7 +319,7 @@ class CoreControllerTest {
         c.setBoot(true) // not a change that starts anything, and no retry
         assertEquals(listOf(start(false)), r.log)
         c.setMode(CoreMode.FOREGROUND) // a mode change: the retry
-        assertEquals(listOf(start(false), start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false), start(false)), r.log)
         assertEquals(true, c.status().running)
         assertEquals("", c.status().error)
     }
@@ -333,7 +376,7 @@ class CoreControllerTest {
         c.setBoot(false) // not a retry
         assertEquals(emptyList<String>(), r.log)
         c.setMode(CoreMode.PERMANENT) // a mode change is
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
     }
 
     // A Stop that gave up (30 s) leaves the core counted as up, with the error; the core's goroutine then ends, and its event, which
@@ -359,7 +402,7 @@ class CoreControllerTest {
         r.failStop = null
         r.log.clear()
         c.appForeground(true)
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
         assertEquals(true, c.status().running)
         assertEquals("", c.status().error)
     }
@@ -372,7 +415,7 @@ class CoreControllerTest {
         val c = r.controller
         c.appForeground(true)
         r.failStop = IOException("core: the server did not stop within 30s")
-        c.setLan(true) // shut, then Stop, which gives up
+        c.setLan(true) // Stop, which gives up
         assertEquals(r.said(R.string.core_err_stop), c.status().error)
         r.coreEnds()
         assertEquals(false, c.status().running)
@@ -381,7 +424,7 @@ class CoreControllerTest {
         r.failStop = null
         r.log.clear()
         c.setLan(true)
-        assertEquals(listOf(start(false), "keep_open false", "stop", start(true)), r.log)
+        assertEquals(listOf(start(true)), r.log)
         assertEquals(true, c.status().running)
         assertEquals("", c.status().error)
     }
@@ -401,7 +444,7 @@ class CoreControllerTest {
         r.failStopEnds = false
         r.log.clear()
         c.appForeground(true)
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
     }
 
     // An event of a run that is over: the core ended by itself, the user changed the LAN switch before the event came, a new run
@@ -415,7 +458,7 @@ class CoreControllerTest {
         r.coreEnds("listener: accept failed", told = false) // ended by itself; its event is still on its way
         r.log.clear()
         c.setLan(true)
-        assertEquals("the pass read the core's own status and started a new run", listOf(start(false), "keep_open false", "stop", start(true)), r.log)
+        assertEquals("the pass read the core's own status and started a new run", listOf(start(true)), r.log)
         assertEquals(true, c.status().running)
 
         // the late event of the run that ended, as the core queued it
@@ -458,7 +501,7 @@ class CoreControllerTest {
         // the phone takes the service now: both start, and the error is gone
         r.serviceStarts = true
         c.appForeground(true)
-        assertEquals(listOf("service start", "service start", start(false), "keep_open true"), r.log)
+        assertEquals(listOf("service start", "service start", start(false)), r.log)
         assertEquals("", c.status().error)
         assertEquals(true, c.status().running)
     }
@@ -496,7 +539,7 @@ class CoreControllerTest {
         // back to the mode that needs no service: it runs again with the app in front
         r.log.clear()
         c.setMode(CoreMode.FOREGROUND)
-        assertEquals(listOf(start(false), "keep_open true"), r.log)
+        assertEquals(listOf(start(false)), r.log)
         assertEquals("", c.status().error)
         assertEquals(true, c.status().running)
     }
@@ -515,7 +558,7 @@ class CoreControllerTest {
         c.appForeground(true)
         val s = c.status()
         assertEquals(
-            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false}""",
+            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true}""",
             JSONSorted.of(s.toJson()),
         )
     }
@@ -566,7 +609,7 @@ class CoreControllerTest {
         assertFalse("no stop while the start runs", r.log.contains("stop"))
         held.letGo()
         assertTrue("the stop came after the start", done.await(30, TimeUnit.SECONDS))
-        assertEquals(listOf(start(false), "keep_open true", "stop"), r.log)
+        assertEquals(listOf(start(false), "stop"), r.log)
         assertEquals(listOf("core-worker"), threads)
     }
 
@@ -611,44 +654,12 @@ class CoreControllerTest {
         r.controller.appForeground(false)
         assertEquals(n, told.size)
     }
-
-    // The keep-open writes against the fake server the adapter's own client speaks to: set at the first start, shut before
-    // the LAN opens (seen by the core at its LAN start), and a 409 of users tolerated.
-    @Test
-    fun theKeepOpenSequenceAgainstAServer() {
-        FakeServer().use { server ->
-            val client = KeepOpen { server.base }
-            val r = CoreRig(tmp.root, CoreSettings(CoreMode.FOREGROUND), keepOpen = client::write)
-            r.onStart = { r.log += "at the start: keep_open ${server.keepOpen}" }
-            val c = r.controller
-
-            c.appForeground(true)
-            assertEquals(true, server.keepOpen)
-            assertEquals(listOf(start(false), "at the start: keep_open null"), r.log)
-
-            r.log.clear()
-            c.setLan(true)
-            assertEquals(false, server.keepOpen)
-            // the setting was shut before the core listened beyond the loopback
-            assertEquals(listOf("stop", start(true), "at the start: keep_open false"), r.log)
-            assertEquals("", c.status().error)
-
-            // back at the loopback: kept open again, and users that came meanwhile are no error
-            server.usersCame = true
-            r.log.clear()
-            c.setLan(false)
-            assertEquals(listOf("stop", start(false), "at the start: keep_open false"), r.log)
-            assertEquals(false, server.keepOpen)
-            assertEquals("", c.status().error)
-            assertEquals(true, c.status().running)
-        }
-    }
 }
 
 /** JSONSorted writes a JSON object with its keys in the order its fields have in the status, which org.json's map does not keep. */
 private object JSONSorted {
     fun of(o: org.json.JSONObject): String {
-        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup")
+        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner")
         assertEquals(order.toSet(), o.keys().asSequence().toSet())
         return order.joinToString(",", "{", "}") { k -> "\"$k\":" + o.get(k).let { v -> if (v is String) org.json.JSONObject.quote(v) else v.toString() } }
     }

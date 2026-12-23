@@ -10,18 +10,19 @@ import java.util.concurrent.Executor
 /**
  * CoreRig is a [CoreController] over fakes, for the JVM tests of the server on
  * the phone (AP MobileApp v2.0, Block 7): a core that records its calls, a
- * service, the phone's answers and the loopback write of `auth.keep_open`, all
- * into one [log] in the order the controller made them. The worker is the
- * caller's own thread by default, so that a pass has ended when the call that
- * posted it returns; a test of what the worker does gives its own.
+ * service and the phone's answers, all into one [log] in the order the
+ * controller made them. The server has an owner unless [owned] is false. The
+ * worker is the caller's own thread by default, so that a pass has ended when
+ * the call that posted it returns; a test of what the worker does gives its
+ * own.
  */
 class CoreRig(
     dir: File,
     initial: CoreSettings = CoreSettings(),
     worker: Executor = Executor { it.run() },
-    keepOpen: ((Int, Boolean) -> KeepOpen.Result)? = null,
+    owned: Boolean = true,
 ) {
-    /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `keep_open true`. */
+    /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `users`, `createOwner <name>`, `setPassword <name> <off>`. */
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** warnings are what the controller wrote to the phone's log. */
@@ -43,9 +44,19 @@ class CoreRig(
     @Volatile
     var failStopEnds = false
 
-    /** keepOpenAnswer is what a write of `auth.keep_open` came to, by the value written. */
+    /** names is what the core's Users answers, and [answer] what a write of a user answers (refused, or nothing). */
     @Volatile
-    var keepOpenAnswer: (Boolean) -> KeepOpen.Result = { KeepOpen.Result.WRITTEN }
+    var names = """["anna"]"""
+
+    @Volatile
+    var answer = "{}"
+
+    /** failUsers is the error the next call on the users fails with, null for none. */
+    @Volatile
+    var failUsers: Exception? = null
+
+    /** passwords are the passwords the core was given; they are never in [log]. */
+    val passwords: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** serviceStarts says whether Android takes the service: false for a phone that refuses it. */
     @Volatile
@@ -108,6 +119,26 @@ class CoreRig(
         override fun setEvents(events: CoreEvents?) {
             this@CoreRig.events = events
         }
+
+        override fun users(dataDir: String): String {
+            log += "users"
+            failUsers?.let { throw it }
+            return names
+        }
+
+        override fun createOwner(dataDir: String, name: String, password: String): String {
+            log += "createOwner $name"
+            failUsers?.let { throw it }
+            passwords += password
+            return answer
+        }
+
+        override fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String {
+            log += "setPassword $name $secondFactorOff"
+            failUsers?.let { throw it }
+            passwords += password
+            return answer
+        }
     }
 
     /** address is the address the core says it listens on. */
@@ -122,17 +153,21 @@ class CoreRig(
 
     val settingsFile = File(dir, "core_settings.json")
 
+    /** dataDir is the core's data directory, where the note that there is an owner lies. */
+    val dataDir = File(dir, "core")
+
     val controller: CoreController
 
     init {
         CoreSettingsStore(settingsFile).save(initial)
+        OwnerMark.set(dataDir, owned)
         controller = CoreController(
             factory = {
                 made++
                 host
             },
             store = CoreSettingsStore(settingsFile),
-            dataDir = File(dir, "core"),
+            dataDir = dataDir,
             phone = object : CorePhone {
                 override fun name() = "Test phone"
 
@@ -151,10 +186,6 @@ class CoreRig(
                 override fun stop() {
                     log += "service stop"
                 }
-            },
-            keepOpen = keepOpen ?: { _, on ->
-                log += "keep_open $on"
-                keepOpenAnswer(on)
             },
             texts = texts,
             log = Logger { warnings += it },

@@ -37,13 +37,6 @@ import java.net.InetSocketAddress
  * already. The revoke of 42, 45, 46, 49 and
  * 52 succeeds once (then 404), 44 fails (500), 47 is refused (403), 48
  * drops the connection, and any other id is 404.
- *
- * It is also the phone's own server for the adapter's `PUT /api/v1/settings`
- * (AP MobileApp v2.0, Block 7): on an open server a write of `auth.keep_open`
- * needs no token and is kept ([keepOpen]); with [users] it is refused (401), as
- * a server with users refuses a write with no token, and with [usersCame] a
- * `true` is a 409 `setting_keep_open_users`, as the server answers where the
- * first user came between the app's look and its write.
  */
 class FakeServer : Closeable {
     private val seen = mutableListOf<String>()
@@ -78,24 +71,6 @@ class FakeServer : Closeable {
     @Volatile
     var answering: ((String) -> Int?)? = null
 
-    /** users says the server has users: a settings write with no token is refused, 401 `token_wrong`. */
-    @Volatile
-    var users = false
-
-    /** usersCame makes a write of `auth.keep_open` `true` a 409 `setting_keep_open_users`. */
-    @Volatile
-    var usersCame = false
-
-    private val setting = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
-
-    private val written = mutableListOf<String>()
-
-    /** keepOpen is `auth.keep_open` as the last write left it, null where none was made. */
-    val keepOpen: Boolean? get() = setting.get()
-
-    /** settingsWritten lists the bodies of the `PUT /api/v1/settings` the server took, in their order, each with its Content-Type. */
-    fun settingsWritten(): List<String> = synchronized(written) { written.toList() }
-
     /** end lists the key [id] as ended (`"ended": "idle"`), as a key past its idle limit is listed (D142-A). */
     fun end(id: Long) {
         synchronized(ended) { ended.add(id) }
@@ -126,19 +101,6 @@ class FakeServer : Closeable {
         }
         val anna = setOf("session-anna", "session-anna-fp", "session-anna-expiring", "key-own", "key-secret")
         when {
-            m == "PUT" && path == "/api/v1/settings" -> {
-                val body = ex.requestBody.readBytes().decodeToString()
-                synchronized(written) { written.add(ex.requestHeaders.getFirst("Content-Type").orEmpty() + " " + body) }
-                val on = org.json.JSONObject(body).opt("auth.keep_open")
-                when {
-                    users && bearer.isEmpty() -> answer(ex, 401, """{"code":"token_wrong","error":"missing or wrong token"}""")
-                    usersCame && on == true -> answer(ex, 409, """{"code":"setting_keep_open_users","error":"auth.keep_open: the server has users"}""")
-                    else -> {
-                        setting.set(on as? Boolean)
-                        answer(ex, 200, """{"auth.keep_open":{"value":"$on"}}""")
-                    }
-                }
-            }
             m == "GET" && path == "/api/v1/app-link" && bearer == "session-anna" ->
                 answer(ex, 200, """{"link":"https://app.massimo.metaworx.ch/add#v=1","qr":"data:image/png;base64,AAAA","addresses":[]}""")
             m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")

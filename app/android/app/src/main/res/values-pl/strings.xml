@@ -61,5 +61,6 @@
     <string name="new_key_title">Nowy klucz serwera</string>
     <string name="new_key_text">%1$s ma nowy klucz, potwierdzony przez stary. Może być konieczne ponowne zalogowanie. Przeglądarka z zainstalowanym starym certyfikatem CA potrzebuje nowego.</string>
     <string name="err_no_addon">Massimo Server nie jest dostępny na tym telefonie.</string>
+    <string name="err_no_owner">Serwer na tym telefonie nie ma jeszcze właściciela.</string>
     <string name="err_no_browser">Żadna aplikacja na tym telefonie nie może otworzyć strony pobierania.</string>
 </resources>

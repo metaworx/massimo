@@ -259,10 +259,25 @@ class AddonClientTest {
         r.addon.says = "{}"
         val status = r.client.status()
         assertEquals("ok", status.getString(AddonClient.ADDON))
-        for (key in listOf(ServerLink.MODE, ServerLink.LAN, ServerLink.BOOT, ServerLink.RUNNING, ServerLink.STARTING, ServerLink.ADDRESS, ServerLink.URL, ServerLink.VERSION, ServerLink.ERROR, ServerLink.NOTIFICATIONS, ServerLink.BATTERY, ServerLink.NEEDS_SETUP)) {
+        for (key in listOf(ServerLink.MODE, ServerLink.LAN, ServerLink.BOOT, ServerLink.RUNNING, ServerLink.STARTING, ServerLink.ADDRESS, ServerLink.URL, ServerLink.VERSION, ServerLink.ERROR, ServerLink.NOTIFICATIONS, ServerLink.BATTERY, ServerLink.NEEDS_SETUP, ServerLink.OWNER)) {
             assertTrue(key, status.has(key))
         }
         assertEquals(ServerLink.MODE_OFF, status.getString(ServerLink.MODE))
+    }
+
+    // A mode refused for want of an owner is `err_no_owner`, with the code the page reads; the link stands.
+    @Test
+    fun aModeThatNeedsAnOwnerIsRefusedAsSuch() {
+        val r = rig()
+        r.client.foreground(true)
+        r.client.status()
+        r.addon.fails = IllegalStateException(ServerLink.NO_OWNER)
+        val e = assertThrows(BridgeException::class.java) { r.client.setMode(ServerLink.MODE_FOREGROUND) }
+        assertEquals(R.string.err_no_owner, e.text)
+        assertEquals(ServerLink.NO_OWNER, e.code)
+        r.addon.fails = null
+        assertEquals("ok", r.client.status().getString(AddonClient.ADDON))
+        assertEquals("the link was not ended", 0, r.host.unbinds)
     }
 
     // What the add-on says comes back with `ok`, the changes through it.

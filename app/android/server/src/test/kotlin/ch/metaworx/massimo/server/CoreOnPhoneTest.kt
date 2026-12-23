@@ -48,8 +48,8 @@ class CoreOnPhoneTest {
                     val settings = CoreSettings(mode, lan = true, boot = boot)
                     var atBoot = 0
                     var afterUpdate = 0
-                    Boot.receive(Intent.ACTION_BOOT_COMPLETED, settings, built) { atBoot++ }
-                    Updated.receive(Intent.ACTION_MY_PACKAGE_REPLACED, settings, built) { afterUpdate++ }
+                    Boot.receive(Intent.ACTION_BOOT_COMPLETED, settings, built, owned = true) { atBoot++ }
+                    Updated.receive(Intent.ACTION_MY_PACKAGE_REPLACED, settings, built, owned = true) { afterUpdate++ }
                     val label = "64-bit $is64Bit, API $sdkInt, $mode, boot $boot"
                     assertEquals("$label: at the phone's start", if (runs && mode == CoreMode.PERMANENT && boot) 1 else 0, atBoot)
                     assertEquals("$label: after an update", if (runs && mode == CoreMode.PERMANENT) 1 else 0, afterUpdate)

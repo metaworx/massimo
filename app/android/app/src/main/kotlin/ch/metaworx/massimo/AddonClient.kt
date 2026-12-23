@@ -6,6 +6,7 @@ package ch.metaworx.massimo
 import android.os.RemoteException
 import ch.metaworx.massimo.link.IMassimoServer
 import ch.metaworx.massimo.link.IMassimoServerListener
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -82,6 +83,16 @@ class AddonClient(
 
     fun setMode(mode: String): JSONObject = change { it.setMode(mode) }
 
+    /** users is the names of the server's users. */
+    fun users(): JSONArray = ask { JSONArray(it.users()) }
+
+    /** createOwner makes the server's first owner: the add-on's answer, `refused` or nothing. */
+    fun createOwner(name: String, password: String): JSONObject = ask { JSONObject(it.createOwner(name, password)) }
+
+    /** setPassword sets a user's password, with [secondFactorOff] the second factor off too: the add-on's answer. */
+    fun setPassword(name: String, password: String, secondFactorOff: Boolean): JSONObject =
+        ask { JSONObject(it.setPassword(name, password, secondFactorOff)) }
+
     fun setLan(on: Boolean): JSONObject = change { it.setLan(on) }
 
     fun setBoot(on: Boolean): JSONObject = change { it.setBoot(on) }
@@ -97,19 +108,28 @@ class AddonClient(
         return { listeners.remove(l) }
     }
 
-    private fun change(ask: (IMassimoServer) -> String): JSONObject = onWorker {
+    private fun change(call: (IMassimoServer) -> String): JSONObject = ask {
+        last = JSONObject(call(it))
+        announce()
+        current()
+    }
+
+    // ask is a call of the add-on's for the page: no add-on, or a link that broke, is `err_no_addon`; a mode that needs an
+    // owner the server has not is `err_no_owner`. Another failure of the call keeps the add-on's words.
+    private fun <T> ask(call: (IMassimoServer) -> T): T = onWorker {
         val s = ensure() ?: throw BridgeException(R.string.err_no_addon)
         try {
-            last = JSONObject(ask(s))
+            call(s)
         } catch (e: RemoteException) {
             lose(e)
             throw BridgeException(R.string.err_no_addon)
         } catch (e: SecurityException) {
             lose(e)
             throw BridgeException(R.string.err_no_addon)
+        } catch (e: IllegalStateException) {
+            if (e.message == ServerLink.NO_OWNER) throw BridgeException(R.string.err_no_owner, code = ServerLink.NO_OWNER)
+            throw e
         }
-        announce()
-        current()
     }
 
     // ensure is the add-on's binder, checked, bound and spoken to; null where there is none, [state] saying why.
@@ -346,6 +366,7 @@ class AddonClient(
             ServerLink.NOTIFICATIONS to false,
             ServerLink.BATTERY to false,
             ServerLink.NEEDS_SETUP to false,
+            ServerLink.OWNER to false,
         )
     }
 }

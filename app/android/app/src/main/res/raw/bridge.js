@@ -125,14 +125,19 @@
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
     // the server on the phone, in the add-on "Massimo Server" (AP MobileApp v2.0, Block 7): the mode, the two switches and
     // the status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that
-    // is no boolean is refused as it is. install opens the page to get the add-on from, setup the add-on's own screen for what
-    // the mode Always lacks; both answer null
+    // is no boolean is refused as it is. users answers the names of the server's users, createOwner and setPassword the core's
+    // answer (refused, or the one-time code of a second factor turned off): a password goes to the add-on and nowhere else.
+    // install opens the page to get the add-on from, setup the add-on's own screen for what the mode Always lacks; both
+    // answer null
     if (hasCore === true) {
       api.core = Object.freeze({
         status: () => call("core.status"),
         setMode: (mode) => call("core.setMode", mode),
         setLan: (on) => call("core.setLan", on),
         setBoot: (on) => call("core.setBoot", on),
+        users: () => call("core.users"),
+        createOwner: (name, password) => call("core.createOwner", name, password),
+        setPassword: (name, password, secondFactorOff) => call("core.setPassword", name, password, secondFactorOff),
         install: () => call("core.install"),
         setup: () => call("core.setup"),
       });

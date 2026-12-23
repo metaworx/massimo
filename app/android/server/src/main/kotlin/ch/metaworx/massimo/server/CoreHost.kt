@@ -5,7 +5,7 @@ package ch.metaworx.massimo.server
 
 /**
  * CoreHost is the server the add-on carries (docs/app.md, "The core"): the
- * four calls of the Go package `app/core` that the adapter makes, as the
+ * calls of the Go package `app/core` that the adapter makes, as the
  * controller ([CoreController]) sees them, so that its rule is tested with a
  * fake. The real one, `GoCore`, wraps gomobile's `core.Core` and exists only
  * in a build that has the `.aar` ([CoreLib]); calling it loads the native
@@ -28,6 +28,15 @@ interface CoreHost {
 
     /** setEvents registers what the core tells the app, or takes it away with null. */
     fun setEvents(events: CoreEvents?)
+
+    /** users is the names of the server's users in [dataDir]'s store, a JSON array. */
+    fun users(dataDir: String): String
+
+    /** createOwner makes the server's first owner, only while there is none, and answers the core's JSON (`refused` or nothing). */
+    fun createOwner(dataDir: String, name: String, password: String): String
+
+    /** setPassword sets a user's password, with [secondFactorOff] takes the second factor away too, and answers the core's JSON. */
+    fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String
 }
 
 /** CoreEvents is what the core tells the add-on, as `core.Events` has it, JSON as text. */

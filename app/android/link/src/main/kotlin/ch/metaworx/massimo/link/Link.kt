@@ -36,6 +36,15 @@ object Link {
     const val NOTIFICATIONS = "notifications"
     const val BATTERY = "battery"
     const val NEEDS_SETUP = "needs_setup"
+    /** OWNER says whether the server has an owner: none, and no mode but off is taken. */
+    const val OWNER = "owner"
+
+    /** NO_OWNER is the message of the add-on's refusal of a mode that needs an owner (an IllegalStateException). */
+    const val NO_OWNER = "no_owner"
+
+    /** REFUSED is the key of a write's answer that says why it was not done; OWNER_EXISTS, that the server has an owner already. */
+    const val REFUSED = "refused"
+    const val OWNER_EXISTS = "owner_exists"
 
     /** ADDON_SUFFIX is what the add-on's application id has over the app's of the same flavour. */
     const val ADDON_SUFFIX = ".server"
