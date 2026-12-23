@@ -21,6 +21,7 @@ package store
 // backup writes a compact copy.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -275,7 +276,8 @@ func (s *Store) RunEvents(ctx context.Context) {
 		if len(batch) == 0 {
 			return nil
 		}
-		err := s.writeEvents(context.WithoutCancel(ctx), batch)
+		// a row refused is dropped and logged: the others are readable
+		_, err := s.insertEvents(context.WithoutCancel(ctx), batch)
 		batch = batch[:0]
 		return err
 	}
@@ -360,10 +362,23 @@ func (s *Store) RunEvents(ctx context.Context) {
 	}
 }
 
-// writeEvents writes a batch in one transaction; a failure drops the
-// batch, and is logged once a minute.
+// writeEvents writes a batch in one transaction (insertEvents); the
+// error is the batch's, or the first row's the store refused.
 func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
-	err := func() error {
+	refused, err := s.insertEvents(ctx, batch)
+	return cmp.Or(err, refused)
+}
+
+// insertEvents writes a batch in one transaction. A row the store refuses
+// for what it holds (refusedRow), such as one that names a command or a
+// user a restore removed while it waited, is dropped alone, as AddEvent
+// drops one without JSON: refused is the first such row's error, and the
+// rest of the batch is written. Any other failure, err, drops the batch.
+// Either drop is counted and logged once a minute.
+func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
+	var bad Event // the first row refused
+	n := 0        // the rows refused
+	err = func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -388,8 +403,15 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 			if realID == 0 {
 				realID = e.EffectiveUserID
 			}
-			if _, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis); err != nil {
+			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis)
+			switch {
+			case err == nil:
+			case refusedRow(err):
+				if n++; refused == nil {
+					bad, refused = e, fmt.Errorf("store: events: %w", err)
+				}
+			default:
 				return err
 			}
 		}
@@ -400,12 +422,30 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 		if s.warn("write") {
 			s.log.Error("store: events not written", "events", len(batch), "error", err)
 		}
-		return fmt.Errorf("store: events: %w", err)
+		return nil, fmt.Errorf("store: events: %w", err)
 	}
-	s.ev.written.Add(int64(len(batch)))
+	if n > 0 {
+		s.ev.dropped.Add(int64(n))
+		if s.warn("refused") {
+			s.log.Warn("store: events dropped, the store refused their rows", "events", n, "kind", bad.Kind, "cube_id", bad.CubeID,
+				"user_id", bad.EffectiveUserID, "command_id", bad.CommandID, "error", refused)
+		}
+	}
+	s.ev.written.Add(int64(len(batch) - n))
 	s.ev.flushes.Add(1)
-	return nil
+	return refused, nil
 }
+
+// refusedRow reports whether err is a constraint of the log that a row
+// broke, a reference to a row the store no longer holds among them:
+// SQLite then undoes that insert alone, and the transaction goes on.
+func refusedRow(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code()&0xff == sqliteConstraint
+}
+
+// sqliteConstraint is SQLite's primary result code SQLITE_CONSTRAINT.
+const sqliteConstraint = 19
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

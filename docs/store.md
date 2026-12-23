@@ -3361,6 +3361,8 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
   before a read, before a server backup and at the stop;
+  a line the store refuses, such as one of a command that a restore removed
+  while the line waited, is dropped alone, counted and warned of;
   the paging query;
   the daily prune per Cube in chunks of 5000,
   answering a read and a stop between two chunks);
