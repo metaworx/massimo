@@ -483,8 +483,18 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if key.ID == 0 {
 		// A sign-in by a password, OPAQUE's included, or by a provider is
 		// a password entered on the session; a key's session starts
-		// unmarked (asks.go; AP KeyLife, D29-A).
-		s.marks.mark(tok.ID, s.askNow())
+		// unmarked (asks.go; AP KeyLife, D29-A). The mark is of the
+		// password the user has at the sign-in; a provider's takes it as
+		// it is now.
+		state, live := store.PasswordState{}, password != nil
+		if live {
+			state = *password
+		} else if state, live, err = st.CurrentPasswordState(ctx, u.ID); err != nil {
+			s.log.Warn("api: session not marked: the password not read", "error", err)
+		}
+		if live {
+			s.marks.mark(tok.ID, s.askNow(), state)
+		}
 	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
@@ -771,7 +781,11 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	// (principal.has).
 	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled}, heldCaps(setOf(caps), setOf(off)), &tok
 	if p.token.Kind == store.TokenSession {
-		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
+		until, _, ok, err := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
+		if err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if ok {
 			me.PasswordUntil = &until
 		}
 	}

@@ -423,6 +423,11 @@ without it the headers are ignored, since anyone can set them,
 and behind a reverse proxy the limit then applies to the proxy as a whole
 (docs/reverse-proxy.md).
 
+A request with a body is checked when it arrives and again once its body has been read:
+a caller revoked, ended, disabled or demoted in between,
+or without a token on a server that has its first owner by then,
+is answered as that request would be now, and nothing is changed.
+
 The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
@@ -505,7 +510,8 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
 
-- **A session** is not asked within 5 minutes after a password was entered on it:
+- **A session** is not asked within 5 minutes after a password was entered on it,
+  while the user still has the password it had then:
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
@@ -1551,7 +1557,8 @@ the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
-entered a password, absent for none and for a key;
+entered a password, absent for none, for a key
+and once the password is another;
 `first_password` is true while the server has never had a password or an account
 at a provider, and absent otherwise (Authentication,
 "The password asked again").
@@ -1672,9 +1679,16 @@ only the fields a holder of `users` sent with it,
 which that holder writes without the password, are written.
 After a removal a user sets a password without a proof,
 as a user with keys only does.
-Sessions already made are not touched by any of this,
-and one marked by a password entered before the change
-stays marked for the rest of its five minutes.
+Sessions already made are not ended by any of this,
+but one marked by a password entered before the change is marked no longer
+and is asked again;
+the session that changed its own user's password stays marked,
+from when that password was entered.
+One's own password write that a mark let through
+changes nothing where the password has changed since,
+and an upload of a server backup is not kept
+where its sender's password changed while the file came:
+both `403 password_needed`.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -1890,6 +1904,8 @@ A record that does not decode, or a `ksf` below the cost of
 The last enabled owner without an end date cannot be disabled, demoted
 or given an end date (`409`): an owner with one does not count,
 nor does an integration's user, whatever its role.
+A change made while another changes the same user is judged again on the row it writes;
+a user changed more than once meanwhile is `409`, its fields not written.
 
 `DELETE /api/v1/users/{name}` removes a user: its sessions and keys are revoked,
 with the keys its keys made ("Tokens", below),
@@ -1940,6 +1956,10 @@ an integration's user gets none (`403`, "Acting for an integration's users").
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
+The request's own session or key is checked again as the key is written,
+and as a key's life or secret is (below):
+one that ended since the request was let in writes nothing, `401`,
+as the same request would be answered now:
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -2386,6 +2406,8 @@ An integration is registered by the owner, without a key typed anywhere:
    whose address is not known is `400`.
    The key is refused from any other address, so an installation that moves
    registers again.
+   An approval whose session or key ended before it was written approves nothing,
+   `401`.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,

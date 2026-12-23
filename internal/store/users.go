@@ -579,33 +579,36 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 // revoke (RevokeSessions). An integration's user gets none
 // (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
-	return s.SetPasswordIf(ctx, name, password, nil, by)
+	_, err := s.SetPasswordIf(ctx, name, password, nil, by)
+	return err
 }
 
 // SetPasswordIf is SetPassword that, with expect, writes only while the
 // user's password is the one of that state (ErrPasswordChanged): one's
 // own change, checked against the password it had. The hash is made
-// before the comparison, which is one with the write.
-func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) error {
+// before the comparison, which is one with the write. It returns the
+// state of the password it wrote, read in the write's transaction.
+func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) (PasswordState, error) {
+	var none PasswordState
 	if err := s.writable(); err != nil {
-		return err
+		return none, err
 	}
 	hash := ""
 	if password != "" {
 		if err := noWayIn(ctx, s.db, "name = ?", NormalName(name)); err != nil {
-			return err
+			return none, err
 		}
 		// No hash for a user that is not there.
 		var live int
 		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&live); err != nil {
-			return fmt.Errorf("store: user %s: %w", name, err)
+			return none, fmt.Errorf("store: user %s: %w", name, err)
 		}
 		if live == 0 {
-			return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+			return none, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
 		}
 		var err error
 		if hash, err = s.hashPassword(ctx, password); err != nil {
-			return err
+			return none, err
 		}
 	}
 	return s.writePassword(ctx, name, expect, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
@@ -676,33 +679,39 @@ func readPasswordState(ctx context.Context, q queryer, where string, arg any) (P
 // expect, the row's password is compared first, in the same transaction:
 // it holds the file's one write lock from its start (_txlock immediate),
 // so that nobody, another process neither, writes between the two.
-// ErrPasswordChanged where it is another.
-func (s *Store) writePassword(ctx context.Context, name string, expect *PasswordState, query string, args ...any) error {
+// ErrPasswordChanged where it is another. It returns the state of the
+// password as the UPDATE left it.
+func (s *Store) writePassword(ctx context.Context, name string, expect *PasswordState, query string, args ...any) (PasswordState, error) {
+	var none PasswordState
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
+		return none, fmt.Errorf("store: user %s: %w", name, err)
 	}
 	defer tx.Rollback()
 	if expect != nil {
 		stands, err := passwordStands(ctx, tx, "name = ?", NormalName(name), *expect)
 		if err != nil {
-			return err
+			return none, err
 		}
 		if !stands {
-			return fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+			return none, fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
 		}
 	}
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
+		return none, fmt.Errorf("store: user %s: %w", name, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+		return none, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	written, _, err := readPasswordState(ctx, tx, "name = ?", NormalName(name))
+	if err != nil {
+		return none, err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
+		return none, fmt.Errorf("store: user %s: %w", name, err)
 	}
-	return nil
+	return written, nil
 }
 
 // userReadWait is how long CheckPassword's read of the user may wait,
