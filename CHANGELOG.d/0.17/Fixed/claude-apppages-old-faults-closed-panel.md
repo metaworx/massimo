@@ -1,2 +1,2 @@
-- In the app, a Remove, Sign out or Turn off that fails says so in the
-  toast, naming the server, where its settings were closed meanwhile.
+- In the app, a failed Save, Remove, Sign out or Turn off whose settings
+  were closed meanwhile is said in a toast that names the server.

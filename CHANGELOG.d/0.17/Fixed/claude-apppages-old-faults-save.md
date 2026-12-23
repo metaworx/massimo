@@ -1,2 +1,3 @@
-- In the app, a Save that takes long no longer closes the settings of
-  another server opened meanwhile, and Open at start shows as saved.
+- In the app, a slow Save or Remove no longer closes another server's
+  settings opened meanwhile, and their Open at start switch shows what
+  was saved.
