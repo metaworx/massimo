@@ -41,6 +41,7 @@
     <string name="err_server">Il server non ha risposto come previsto: %1$s</string>
     <string name="err_internal">Qualcosa è andato storto nell\'app: %1$s</string>
     <string name="probe_unreachable">Non raggiungibile: %1$s</string>
+    <string name="probe_no_name">Il nome del server non si riesce a risolvere: controlla la connessione a internet del telefono.</string>
     <string name="probe_timeout">Nessuna risposta entro quattro secondi.</string>
     <string name="probe_not_massimo">Questo non è un server Massimo.</string>
     <string name="probe_status">Il server ha risposto con lo stato %1$d.</string>

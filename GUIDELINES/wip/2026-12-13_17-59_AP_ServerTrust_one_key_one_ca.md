@@ -1,4 +1,4 @@
-# AP ServerTrust v1.6: One key, one CA
+# AP ServerTrust v1.7: One key, one CA
 
 ## TL;DR
 
@@ -17,9 +17,11 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 - first contact: also a link; a stolen key: a command, apps follow
 - own password change: ends the other sessions and API keys on request
   (`end_others`), a box ticked in My profile (D70-A)
-- built: Blocks 1 to 10, 12 to 18; 11 moved to AP AppPages; 16, 17 merged;
-  18 in its pull request
-- retirement waits: the owner's word, the release, his phone checks
+- app, home or away: where the network looks like home, home and public are
+  tried together, else public first (D54-D)
+- built: Blocks 1 to 10, 12 to 18; 11 moved to AP AppPages; 19 to 21 new,
+  for the owner's tests (D72-A)
+- retirement waits: the owner's word, the release, the owner's phone checks
 
 ### Blocks
 
@@ -42,6 +44,9 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 16. The review's small answers
 17. `session_moved`: a session ended by a handover says so
 18. A password change that ends the other sessions and API keys
+19. The app: home and public by what the network looks like, and a sign of work
+20. The handover's refusal, and the self-signed line at the public address
+21. Documents: installing the CA, and password sign-in by the API
 
 ## Discussion
 
@@ -61,8 +66,10 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13 to 2026-12-22; the next is D71.
-D54 is open and D56 withdrawn (below).
+The owner's, on 2026-12-13 to 2026-12-24; the next is D73.
+D56 is withdrawn (below).
+D71, whether confirming a server backup key asks for the password,
+was asked and built outside this plan's revisions.
 
 Taken:
 
@@ -522,6 +529,41 @@ Taken:
   under the user's name would survive the change;
   C, leave as it is: the words would send the user to a change that ends
   nothing.
+- **D54-D.**
+  The question, whose text was lost until now:
+  the app tries the reverse proxy's home address on every network,
+  a café's included;
+  a device that holds that private address there would learn the server's public
+  name, and nothing else.
+  Keep it (B), or try the home address only where the public one fails (C)?
+  Taken: D.
+  On a network that looks like home (its range holds the home address,
+  or a home way has answered on this range and gateway before) home and public
+  are both tried, home with a head start of 50 ms;
+  the first that has **proven** itself wins and the other is dropped.
+  A mere TCP connection drops nothing,
+  or a stranger's device at that address would cancel the public attempt.
+  A home answer is preferred for 1 s no more.
+  Elsewhere public first, home only where public fails or is silent for 1 s.
+  No setting, no server change.
+  Not taken: A, the box first (withdrawn, it cannot work);
+  B, as built;
+  C, public first and home only after it failed;
+  a server setting yes, no or auto for the router's loop-back
+  (the server's own test is not the phone's view);
+  an app setting of two bits, which address is tried first and whether that was
+  set by hand (one order for all networks brings the café's attempts back).
+- **D72-A.**
+  The other open points,
+  the findings of the owner's tests and the review's N2 and N3:
+  - findings 1, 2, 3, 6, 7 and 9 are fixed (Blocks 19 to 21);
+  - 4 is closed, since a page cannot know what the browser trusts;
+    its one unchecked case, the public address, is checked in Block 20;
+  - 5 is closed, reworded by D60-A (Block 16);
+  - 8 is left as it is;
+  - N2, a link's pin not bound to the address that proved it, is dropped,
+    being consistent with the design;
+  - N3 goes to the iOS work (the roadmap, at the retirement).
 
 The other letters of D40 were weighed and are not taken, by the owner's wish;
 none is reused:
@@ -565,15 +607,6 @@ Considered by the owner and not decided:
   version could not run Block 12's command by itself.
   It needs `PLAN+` and is for later; nothing is built.
   Its cost is that every password is set again (D23-A).
-
-Waiting for the owner:
-
-- **D54.**
-  Put to the owner on 2026-12-17, and not answered.
-  The text of the question is lost (it is in no tracked document), and this
-  revision does not guess it: the owner restates it or withdraws it.
-  The work goes on as B, as built.
-  It stays an open point (Before the retirement).
 
 Withdrawn:
 
@@ -2301,12 +2334,12 @@ D57-B; merged, #846).
   R4, a `ca` link needs the signed answer reachable at its public address, is
   in `docs/app.md`; N1, `Proven.linked` never emptied, is met by using the
   proof up after the pin.
-  N2 and N3 stay open.
+  N2 is dropped and N3 goes to the iOS work (D72-A).
 - The review's notes 7 to 12 stand as the owner's answers D63-A to D68-A have
   them (Blocks 16 and 17).
 
-**The owner's tests of 2026-12-21, findings left open.**
-The owner ranks them; none is decided here.
+**The owner's tests of 2026-12-21, their findings.**
+D72-A decides them.
 
 - A black screen of about 8 seconds on opening the app, with no spinner.
 - An entry with no LAN address and no internet says "Unable to resolve the
@@ -2321,6 +2354,12 @@ The owner ranks them; none is decided here.
 - A refused handover leaves no line in the box log.
 - The handover dialog says "no longer works" where the plan says the token is
   used.
+- Plain password sign-in by `POST /api/v1/login` fails for a user made on the
+  command line (the ninth).
+  It is by design, reproduced on 2026-12-24 on a throwaway server:
+  such a password is of `auth_version` 2 (OPAQUE only),
+  and the call takes version 1 alone,
+  answering "wrong user or password" on purpose; only the documents miss it.
 
 ### As built: Block 18
 
@@ -2432,12 +2471,10 @@ its NOTEs, its revisions and its retirement.
 - Block 16, the review's small answers (#857), and Block 17, `session_moved`
   (#858), are merged.
 - Block 18, the password change that ends the other sessions and API keys
-  (D70-A), is built in a pull request of its own into `main`, after the second
-  Opus review that plays the attacker (D16-A).
-- Open for the owner: D54 and the ranking of the eight findings of his tests;
-  N2, N3 and the app host's steps are open points too.
-  The findings still open are in "As built: Blocks 1 to 10 and 12 to 15";
-  those marked the owner's wait for his word, none gates a block.
+  (D70-A), is merged (#861),
+  after the second Opus review that plays the attacker (D16-A).
+- Blocks 19 to 21 (D54-D, D72-A) are new; the app host's last steps are open
+  (Before the retirement).
 
 Each block: a Sonnet sub-agent builds it on a branch of its own,
 an Opus sub-agent reviews it from the code alone, then the commit,
@@ -2482,6 +2519,7 @@ Block 13, then Block 9, Block 14 after Block 13, the review of the whole,
 Block 15.
 Blocks 16 and 17 follow Block 15 and need nothing of each other;
 Block 18 follows Block 17, whose words it changes.
+Blocks 19 to 21 follow them and need nothing of each other.
 Every block starts from `origin/main`.
 
 Block 2 may land alone.
@@ -3547,7 +3585,8 @@ mark that reads as live; the readers named above are covered.
 ### Block 18: A password change that ends the other sessions and API keys
 
 D70-A, D23-A (`end_others` of the second factor), D63-A (the words it changes).
-Built, in a pull request of its own into `main`, after Block 17 (merged, #858).
+Merged (#861), in a pull request of its own into `main`, after Block 17 (merged,
+#858).
 Read first: `internal/server/users_api.go` (`putUser`, `userRequest`,
 `targetUser`), `internal/server/second_api.go` (`factorStored`,
 `confirmSecondFactor`), `internal/store/tokens.go` (`RevokeOtherTokens`),
@@ -3640,6 +3679,84 @@ the UI tests also cover Set a password, the switch after a hand-close and the
 the six languages' keys (`TestUITranslations`), `make ui-check`, the OpenAPI
 file and its types (`go test ./tools/apitypes`).
 
+### Block 19: The app: home and public by what the network looks like
+
+D54-D, D53-A, D72-A (findings 1 and 2).
+It replaces D53-A's order between the home ways and the public one.
+Read first: the app's `Routes.kt` (`choose`), `Addresses.kt` (`pick`,
+`GRACE_MS`), `MainActivity.kt` (`openAtStart`, the network callback),
+`Prober.kt` and `Dialer.kt`; `docs/app.md`, "The way at home".
+
+- **Looks like home.**
+  The network's own addresses with their prefix lengths,
+  and its default gateway,
+  are read from `ConnectivityManager.getLinkProperties` (no location permission,
+  no network name).
+  It looks like home where one of its ranges holds a home address of the server,
+  the box's or the reverse proxy's (a name is resolved first,
+  and one that does not resolve is not home),
+  or where a home way has answered on this range and gateway before.
+  What answered is kept with the server, bounded, and goes with it.
+- **At home** home and public are both tried, home 50 ms ahead,
+  and the first that has proven itself wins; the other is dropped.
+  A TCP connection drops nothing.
+  Among the home ways the box's stays first (D53-A),
+  waited for only a moment after a later one has proven itself.
+- **Elsewhere** public first, and home where public fails or is silent for 1 s.
+- **Unchanged:**
+  a box's way is probed by its address and its CA checked before anything goes
+  there that names the public host;
+  nothing is routed before a certificate or a proof;
+  the saved LAN address of a server without ways (`Addresses.pick`).
+- **Finding 1**, read from the code, not timed on a phone:
+  `openAtStart` shows only the app's background while it asks,
+  and with no way holding, `Routes.choose` and then `Addresses.pick` ask one
+  after the other.
+  A sign of work from the first frame, and no address asked a second time.
+- **Finding 2:**
+  a name that cannot be looked up is one plain sentence,
+  in the list and where the server is opened.
+- The documents: `docs/app.md` and a `CHANGELOG.d` fragment;
+  the new text in the six languages.
+
+**Verification:**
+JVM tests of the choice (the head start, the first proven wins,
+a failed or silent home way drops nothing,
+elsewhere public first and home not asked where public answers, the range,
+what answered before, a name that does not resolve), of what is kept per server,
+and that no address is asked twice at the start;
+the owner's phone check (Before the retirement).
+
+### Block 20: The handover's refusal, and the self-signed line
+
+D72-A (findings 3 and 7, and finding 4's check).
+
+- A handover link that the box refuses no longer asks to continue first (finding
+  3).
+- The box logs one line for each refused exchange,
+  with the reason and the peer address, never the token (finding 7).
+- The sign-in card's self-signed line is checked at the public address (finding
+  4), where the browser sees the public certificate and the line would be wrong;
+  it is changed only if it shows there.
+
+**Verification:**
+Go tests of the refusals and the line, UI tests of the page.
+
+### Block 21: Documents: the CA's installation, and password sign-in
+
+D72-A (findings 6 and 9).
+
+- The CA's installation (`docs/ca.md`):
+  the step that names the store stands out,
+  with a check of where the certificate must end,
+  and the PowerShell import comes first (finding 6).
+- `POST /api/v1/login` (`docs/api-v1.md`): whom it works for,
+  a user of `auth_version` 1 alone, and what a user of version 2,
+  as one made on the command line, is answered (finding 9).
+
+**Verification:**
+the documents read against the code; no code changes.
+
 ### The review of the whole
 
 Done on 2026-12-21, after Blocks 10, 12 and 13, on `main` at the merge of
@@ -3670,49 +3787,38 @@ Block 11 gets the attacker's review of its own, as AP AppPages' Block 31.
 
 ### Before the retirement
 
-The plan retires only on the owner's word, and not before a build of `main`
-that carries Blocks 4 to 10, 12 to 15 and 16 to 18 where they are merged (an
-alpha or a CI build) has passed the owner's phone checks of D57-B and D69-C.
+The plan retires only on the owner's word, and not before Blocks 19 to 21 are
+merged or carried over, and a build of `main` that carries Blocks 4 to 10 and
+12 to 19 (an alpha or a CI build) has passed the owner's phone checks,
+in one round.
 The shared rule retires a plan before its release is cut, so the retirement
 may come before the cut with those builds' checks; the gate that offers it
 names the conflict if the checks need the release itself.
 Open points, each named; none is carried silently, and the owner decides each
 before the retirement is offered (fix, carry to another plan, or drop):
 
-- **The owner's ranking of the eight findings of his tests**
-  ("As built"): the black screen of about 8 seconds with no spinner;
-  the error text for an entry with no LAN address and no internet;
-  the refused handover card that keeps the question's title, and a refused
-  link that asks first; the sign-in card's self-signed CA line after the CA is
-  installed; the handover refusal text that names a proxy where the box's own
-  host was the cause (D60-A, Block 16, touches this one); the CA install wizard
-  putting the file in the Intermediate store; a refused handover that leaves no
-  line in the box log; "no longer works" against the plan's "token used".
-- **D54**, open: the text of the question is lost; the owner restates it or
-  withdraws it; the work goes on as B, as built.
-- **N2.** A link's pin is not bound to the address that proved it:
-  `saveNow` pins the key for the node and the hash whatever addresses the save
-  carries; under a pinned CA an address that is not the box's gets nothing, so
-  it is consistent with the design, and the bridge holding the proven origin
-  itself is not a one-line fix.
-- **N3.** A future iOS adapter must add `linkKey` before it claims bridge
-  contract version 12; without it a link's `ca` stays unused silently.
-- **The owner's steps of Block 10's app host:** the DNS record of the app's
-  host and HTTPS enforced, the SHA-256 fingerprint of Play's app signing key,
-  the F-Droid key, and running the host repository's publish workflow
-  (the host's files are built; the workflow was not run).
-- **Blocks 16 and 17**, merged (#857, #858); **Block 18** is built and joins
-  them: merged before the cut or not holding it, or dropped by the owner.
+- **The app host's steps (Block 10):**
+  the DNS record resolves, HTTP redirects to HTTPS,
+  `assetlinks.json` serves the release and nightly keys (seen 2026-12-24),
+  and the publish workflow ran on 2026-12-17.
+  Still the owner's: compare the SHA-256 of Play's app signing key with that of
+  `app/android/signing/app-cert.pem`;
+  an F-Droid key only if f-droid.org builds and signs.
 - **The owner's check of Block 18:** the page with a second session open;
   Change password with the box ticked signs the other session out and an API key
   stops working, unticked it does not, the app's WebView included.
-- **The owner's phone checks:** of D57-B and D69-C (the protocol's rows B12 to
-  B16) and of Block 16's D65-A (B17), and, as v1.4 listed them, of Blocks 7,
-  10 and 12, of which this revision records none as done.
+- **The owner's phone checks,** in one round on one build:
+  of D57-B and D69-C (the protocol's rows B12 to B16),
+  of Block 16's D65-A (B17), of Blocks 7, 10 and 12,
+  of Block 18 (above) and of Block 19 (at home, at a foreign network,
+  and the start with no internet); this revision records none as done.
 - The roadmap: item 21 is done by Blocks 6 and 7;
   item 22's open point on a plain LAN address is settled by Blocks 1 and 8;
   item 7's local CA is Block 4's, for the box itself.
-  The roadmap gains: `opaque.key` and `node.key` retired in the release
+  The roadmap gains: N3 for the iOS work (D72-A), an iOS adapter adding
+  `linkKey` before it claims bridge contract version 12,
+  or a link's `ca` stays unused silently;
+  `opaque.key` and `node.key` retired in the release
   after the one that carries Block 2, with the rule for a downgrade;
   and, told to the "Android app" session,
   the finding on API 37 and `ACCESS_LOCAL_NETWORK` ("Not this plan's").
@@ -3728,8 +3834,9 @@ before the retirement is offered (fix, carry to another plan, or drop):
 - Revision v1.3: `chore(aps): +ServerTrust v1.3`, committed
 - Revision v1.4: `chore(aps): +ServerTrust v1.4`, committed
 - Revision v1.5: `chore(aps): +ServerTrust v1.5`, committed
-- This revision: `docs(plan/servertrust): AP ServerTrust v1.6, Block 18 and D70-A`,
+- Revision v1.6: `docs(plan/servertrust): AP ServerTrust v1.6, Block 18 and D70-A`,
   and its attacker review's findings, in Block 18's list below
+- This revision: `chore(aps): +ServerTrust v1.7`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -3774,7 +3881,8 @@ before the retirement is offered (fix, carry to another plan, or drop):
   - `docs(app): The name limit protects nothing inside the app`
 - Block 17: `feat(server/handover): A session ended by a handover answers
   session_moved, and the page says so`, merged (#858)
-- Block 18, five commits (the last three answer the attacker's review):
+- Block 18, merged (#861),
+  five commits (the last three answer the attacker's review):
   - `feat(server/users): An own password change ends the other sessions and API
     keys on request`
   - `feat(ui/profile): Change password has a box that ends the other sessions
@@ -3784,6 +3892,12 @@ before the retirement is offered (fix, carry to another plan, or drop):
   - `fix(ui/profile): Set a password has the box too, and a failed ending stays
     as an error`
   - `docs(plan/servertrust): Block 18's attacker review, R1 to R8`
+- Block 19:
+  `feat(app): The app tries home and public by what the network looks like`
+- Block 20:
+  `fix(server/handover): A refused handover link asks nothing and leaves a log line`
+- Block 21:
+  `docs(server/ca): Installing the CA and password sign-in by the API as they work`
 
 Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`;
 the review's: `merge(ServerTrust/review): <headline>`.
@@ -3931,3 +4045,12 @@ the review's: `merge(ServerTrust/review): <headline>`.
   among them a sign-in by OPAQUE begun with the old password that finished after
   any password change, which the block now closes for every change.
   Nothing else is folded; no NOTE.
+- v1.7 (2026-12-24): by `PLAN++`, on the owner's signal of 2026-12-24.
+  D54-D and D72-A recorded as taken, D54's question restored with its options;
+  the next decision is D73.
+  New: Blocks 19 to 21, for D54-D and the findings D72-A keeps.
+  The owner's tests' ninth finding added (by design; the documents miss it);
+  N2 dropped, N3 to the iOS work.
+  Recorded: Block 18 as merged (#861),
+  and the app host's steps as seen on 2026-12-24.
+  Nothing folded; no NOTE.
