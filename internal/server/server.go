@@ -59,6 +59,7 @@
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
+//	POST /api/v1/login/handover/check                at the home address, whether the exchange would take a handover token, which stays (handover_api.go)
 //	POST /api/v1/login/handover/discard              at the home address, a handover token ended unexchanged (handover_api.go)
 //	POST /api/v1/me/handover                         a handover token for the session of a sign-in (handover_api.go)
 //	POST /api/v1/logout                              end the session
@@ -554,9 +555,9 @@ type Server struct {
 	// plainRefusals keeps when a refused plain request was last logged
 	// (plain.go).
 	plainRefusals plainRefusals
-	// noALPNRefusals keeps when a handover refused for a handshake with no
-	// ALPN was last logged at warn, for each address (handover_api.go).
-	noALPNRefusals plainRefusals
+	// handoverRefusals keeps when a refused handover was last logged at warn,
+	// for each address and reason (handover_api.go).
+	handoverRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -1044,7 +1045,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
-		proofs: requestLimit{burst: proofBurst, window: proofWindow}, noALPNRefusals: plainRefusals{every: noALPNLogEvery}}
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -1793,6 +1794,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/login/handover", "none", s.loginHandover)
+	api("POST /api/v1/login/handover/check", "none", s.checkHandover)
 	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
 	api("POST /api/v1/me/handover", "read", s.postMyHandover)
 	api("POST /api/v1/logout", "any", s.logout)

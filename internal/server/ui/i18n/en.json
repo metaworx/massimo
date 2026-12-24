@@ -53,6 +53,7 @@
   "handover.title": "Continue as {name}?",
   "handover.text": "This browser takes over your session. The page you came from is signed out.",
   "handover.continue": "Continue",
+  "handover.refused": "Session not taken over",
   "header.cubeTime": "cube time",
   "header.pending": "{n} pending, states may still change",
   "header.pendingExpert.one": "{n} radiogram not yet acknowledged, states may still change",

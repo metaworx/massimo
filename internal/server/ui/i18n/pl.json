@@ -54,6 +54,7 @@
   "handover.title": "Kontynuować jako {name}?",
   "handover.text": "Ta przeglądarka przejmuje Twoją sesję. Strona, z której przychodzisz, zostaje wylogowana.",
   "handover.continue": "Kontynuuj",
+  "handover.refused": "Sesja nieprzejęta",
   "header.cubeTime": "czas Cube",
   "header.pending": "Oczekujące: {n}, stany mogą się jeszcze zmienić",
   "header.pendingExpert.one": "{n} telegram radiowy nie został jeszcze potwierdzony, stany mogą się jeszcze zmienić",

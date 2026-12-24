@@ -1584,7 +1584,12 @@ and say "Update the app" below it.
 The answer is not signed, so the field only shows a message:
 nothing is allowed, loosened or hidden by it, and no step of a client asks it.
 `tls`, over TLS, describes the certificate the connection showed,
-and is absent over plain HTTP:
+and is absent over plain HTTP
+and to a request that came through a reverse proxy
+(as `GET /ca.crt` says it, "The CA certificate"):
+there the browser sees the proxy's certificate,
+so that the web page says nothing of the box's own,
+neither under its header nor on its sign-in card:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
 `self-signed` (the server's own certificate)
@@ -2198,7 +2203,7 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
-### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
 takes its session to the box's home address
@@ -2237,7 +2242,24 @@ so that its first change that gives access answers `403` `password_needed`
 and a label that names the old one.
 It gets no handover token of its own.
 
-The exchange is taken at home alone; anything else is `403`
+`POST /api/v1/login/handover/check` with `{"token": "…"}`, without a bearer,
+answers `204` where the exchange of this token would be taken now,
+and else exactly what the exchange would answer, status, code and words:
+the page at home asks it before it asks its user,
+so that a link the box refuses is not asked about.
+It uses the token up not and ends no session.
+It tells nothing the exchange would not tell, and less where the exchange
+succeeds: no name and no session.
+It is bounded as the exchange is:
+a token the box does not know counts toward the address's lockout,
+a locked address is `429`,
+and a check that passes lifts no count, unlike an exchange,
+so that a token held buys no guesses.
+Its audit action is `session.handover_check`,
+whose detail names the session the exchange would end, `from_token`,
+never the token.
+
+The exchange, and with it the check, is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
@@ -2286,12 +2308,16 @@ nginx at its default is thought to send none, and the project's browser
 checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
 a Go proxy at their defaults are thought to send none, and Apache to offer
 `http/1.1`, none of them verified.
-The box logs a refusal for no ALPN at warn once in five minutes for an
-address, and at debug otherwise.
 "Refused" proves no proxy, and "not refused" no browser.
 Browsers are expected to offer `h2` and `http/1.1`;
 that is not yet verified in Chrome, Firefox and Safari.
-The discard route has the same test.
+The check and the discard route have the same test.
+
+Every refusal of the three routes is a line of the box's log,
+`api: handover refused, <reason>`, with the peer's address, the path and the
+`Host`, never the token:
+at warn once in five minutes for an address and a reason, and at debug
+otherwise, since these requests need no sign-in.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,

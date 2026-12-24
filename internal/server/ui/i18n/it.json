@@ -54,6 +54,7 @@
   "handover.title": "Continuare come {name}?",
   "handover.text": "Questo browser riprende la sessione. La pagina da cui si arriva viene disconnessa.",
   "handover.continue": "Continua",
+  "handover.refused": "Sessione non ripresa",
   "header.cubeTime": "ora del Cube",
   "header.pending": "{n} in sospeso, gli stati possono ancora cambiare",
   "header.pendingExpert.one": "{n} radiotelegramma non ancora confermato, gli stati possono ancora cambiare",

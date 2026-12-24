@@ -3,13 +3,15 @@
 """A browser takes its session to the home address (AP ServerTrust, Block
 14, D46-B, D52-A): the link "Open at home address" carries the session's
 handover token and the user's name after the # (header.js homeLink), and
-the page it opens reads them away, asks "Continue as <name>?" and on
-Continue alone exchanges the token (login.js takeHandover,
-ui/src/signin/Handover.tsx).
+the page it opens reads them away, has the box check the token, asks
+"Continue as <name>?" where the box would take it (else it says why not,
+with a title of its own; AP ServerTrust, Block 20), and on Continue alone
+exchanges the token (login.js takeHandover, ui/src/signin/Handover.tsx).
 
 The suite's server is on the loopback in plain HTTP, where no exchange is
-taken (server/handover_api.go, which Go's tests hold), so the exchange is
-stubbed, its answer a real session of a user of the suite."""
+taken (server/handover_api.go, which Go's tests hold), so the check and the
+exchange are stubbed, the exchange's answer a real session of a user of the
+suite."""
 import datetime
 import json
 import urllib.error
@@ -24,6 +26,7 @@ HOME = "https://box.example.invalid:62910/"
 ITEM = "#cube-problems .problems-list .server-item"
 ASK = "#handover-ask dialog[open]"
 EXCHANGE = "**/api/v1/login/handover"
+CHECK = "**/api/v1/login/handover/check"
 DISCARD = "**/api/v1/login/handover/discard"
 ISSUE = "**/api/v1/me/handover"
 ME = "**/api/v1/me"
@@ -60,9 +63,29 @@ def alive(token):
         return False
 
 
+def checks(page, status=204, code=None):
+    """The check of the link's token answered, its bodies noted in the list
+    returned: 204, the exchange would take it; a refusal with code; or, with
+    status None, no answer at all."""
+    sent = []
+
+    def answer(route):
+        sent.append(route.request.post_data_json)
+        if status is None:
+            return route.abort("aborted")
+        if status == 204:
+            return route.fulfill(status=204)
+        route.fulfill(status=status, content_type="application/json", body=json.dumps({"error": "refused", "code": code}))
+    safe_route(page, CHECK, answer)
+    return sent
+
+
 def opened(new_context, guard, watch, token=False):
-    """A page of its own, not loaded yet, with token as its own."""
-    return own_page(new_context, guard, watch, token=token)
+    """A page of its own, not loaded yet, with token as its own, whose link's
+    token the box's check takes (checks answers otherwise)."""
+    page = own_page(new_context, guard, watch, token=token)
+    checks(page)
+    return page
 
 
 def discards(page):
@@ -82,6 +105,13 @@ def link(user):
 
 def dialog_title(page, user):
     return page.evaluate("(u) => t('handover.title', { name: u })", user)
+
+
+def refused_title(page):
+    """The dialog's title once it says a refusal, which names no user."""
+    title = page.evaluate("t('handover.refused')")
+    assert title and title != "handover.refused", "the page has the words"
+    return title
 
 
 @pytest.mark.fresh_session
@@ -126,13 +156,15 @@ def test_link_carries_token_on_the_click_alone(page, case, watch):
 
 def test_the_new_page_asks_before_the_exchange(new_context, case, watch, guard):
     """The link's fragment is read away before anything else starts, and the
-    page asks "Continue as <name>?" with nothing exchanged; Cancel discards
-    the token, exchanges nothing and shows the sign-in."""
+    page has the box check the token and asks "Continue as <name>?" with
+    nothing exchanged; Cancel discards the token, exchanges nothing and shows
+    the sign-in."""
     page = opened(new_context, guard, watch)
-    sent, discarded = [], discards(page)
+    sent, discarded, checked = [], discards(page), checks(page)
     answered_with(page, {}, sent)
     page.goto(link("operator"))
     page.locator(ASK).wait_for()
+    assert checked == [{"token": "abc123"}] and not sent, "checked before the question, nothing exchanged"
     assert page.evaluate("location.hash") == "" and "abc123" not in page.url, "the fragment is gone"
     assert page.locator(ASK + " h3").inner_text() == dialog_title(page, "operator")
     assert page.evaluate("handedOver") is None
@@ -174,6 +206,7 @@ def test_another_name_is_ended(new_context, case, watch, guard):
     page.locator(ASK + " .handover-continue").click()
     said = page.locator(ASK + " .handover-error")
     said.filter(has_text=page.evaluate("t('err.handover_gone')")).wait_for()
+    assert page.locator(ASK + " h3").inner_text() == refused_title(page), "not under the question's title"
     assert page.locator(ASK + " .handover-continue").count() == 0, "nothing to try again"
     assert settled(page, lambda: alive(made["token"]), lambda up: not up)[0], "the session of the other name is ended"
     page.locator(ASK + " .handover-close").click()
@@ -192,8 +225,55 @@ def test_a_gone_token_shows_the_sign_in(new_context, case, watch, guard):
     page.locator(ASK).wait_for()
     page.locator(ASK + " .handover-continue").click()
     page.locator(ASK + " .handover-error").filter(has_text=page.evaluate("t('err.handover_gone')")).wait_for()
+    assert page.locator(ASK + " h3").inner_text() == refused_title(page), "not under the question's title"
     page.locator(ASK + " .handover-close").click()
     page.locator("#login-dialog[open]").wait_for()
+
+
+@pytest.mark.parametrize("status, code, discard", [
+    (401, "handover_gone", False),
+    (403, "handover_not_home", False),
+    (429, "address_locked_out", True),
+])
+def test_a_refused_link_is_not_asked_about(new_context, case, watch, guard, status, code, discard):
+    """A link the box's check refuses asks nothing: the dialog says why, with
+    a title of its own, and Close leads to the sign-in. Nothing is exchanged,
+    and the token is discarded only where the box might still take it."""
+    page = opened(new_context, guard, watch)
+    sent, discarded = [], discards(page)
+    answered_with(page, {}, sent)
+    checks(page, status, code)
+    watch.expected.append(("/api/v1/login/handover/check", status))
+    page.goto(link("operator"))
+    page.locator(ASK).wait_for()
+    assert page.locator(ASK + " h3").inner_text() == refused_title(page)
+    said = page.locator(ASK + " .handover-error").inner_text()
+    assert said == page.evaluate("(k) => t(k)", "err." + code), "why"
+    assert page.locator(ASK + " .handover-continue").count() == 0 and page.locator(ASK + " .handover-cancel").count() == 0, "no question"
+    page.locator(ASK + " .handover-close").click()
+    page.locator("#login-dialog[open]").wait_for()
+    if discard:
+        assert wait_held(page, discarded) and discarded == [{"token": "abc123"}]
+    else:
+        answered(page)
+        assert not discarded, "nothing to discard"
+    assert not sent, "nothing exchanged"
+
+
+def test_a_check_without_an_answer_asks(new_context, case, watch, guard):
+    """A check that got no answer says nothing of the link: the question is
+    asked, and the exchange has the last word."""
+    made, name = a_session()
+    page = opened(new_context, guard, watch)
+    sent = []
+    answered_with(page, made, sent)
+    checked = checks(page, None)
+    page.goto(link(name))
+    page.locator(ASK).wait_for()
+    assert checked and page.locator(ASK + " h3").inner_text() == dialog_title(page, name)
+    page.locator(ASK + " .handover-continue").click()
+    page.locator(ASK).wait_for(state="hidden")
+    assert wait_until(page, "state.me && state.me.user && state.me.user.name === " + json.dumps(name), 10), "signed in"
 
 
 def test_a_time_out_may_be_tried_again(new_context, case, watch, guard):
