@@ -127,6 +127,15 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 	}
 	f.budgetAfter = now.Add(f.settle)
 	f.mu.Unlock()
+	f.rouse()
+}
+
+// rouse has the follow-up's loop work out its next step anew; nothing
+// without a follow-up.
+func (f *followUp) rouse() {
+	if f == nil {
+		return
+	}
 	select {
 	case f.wake <- struct{}{}:
 	default:
@@ -226,6 +235,9 @@ func (f *followUp) nextDue(now time.Time, rt *runtime) time.Time {
 	if at, ok := rt.confirms.nextDue(); ok && at.Before(due) {
 		due = at
 	}
+	if at, ok := rt.nextLapse(now); ok && at.Before(due) {
+		due = at
+	}
 	if len(f.devices) == 0 && !f.budgetAfter.IsZero() {
 		at := f.budgetAfter
 		if next := f.lastReconnect.Add(f.gap); next.After(at) {
@@ -311,9 +323,17 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 		for _, ev := range check.events {
 			rt.emit(ev)
 		}
-		// Once the device is followed no more: a room that agrees lets its
-		// warning go, and one that still differs may be warned of
-		// (congruence.go).
+		// Each re-read is judged at once. A room that is on its way still,
+		// by another member, a pending programme or a hold, only lets a
+		// warning go that its members agree on; it is judged in full once
+		// that ends (congruence.go). Not at the server's end, where a
+		// re-read that failed has read nothing.
+		if ctx.Err() == nil {
+			s.checkMismatches(ctx, rt)
+		}
+	}
+	// No event tells of a pending programme or a hold that ran out.
+	if rt.dropLapsed() {
 		s.checkMismatches(ctx, rt)
 	}
 

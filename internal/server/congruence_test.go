@@ -7,8 +7,9 @@ package server
 // each finding warned of once, marked on its device and its rooms and
 // cleared when the two agree again; a room master's warned again once
 // read; the members of a room whose programme or temperatures differ, and
-// their warnings while a write to the room is on its way; the hidden, the parked and the device of Massimo's own structure change
-// left out; the log's findings taken at the start.
+// their warnings while a write to the room is on its way; the hidden, the
+// parked and the device of Massimo's own structure change left out; the
+// log's findings taken at the start.
 
 import (
 	"context"
@@ -653,16 +654,135 @@ func TestMismatchCheckedAfterTheFollowUp(t *testing.T) {
 	c.rt.pumpSync(t)
 	c.counted(t, "followed", 0, 0)
 	n := c.checks()
-	// the re-reads now, not an hour on
-	fu := c.rt.follow
-	fu.mu.Lock()
-	for _, d := range fu.devices {
-		d.next = time.Now()
-	}
-	fu.mu.Unlock()
-	fu.wake <- struct{}{}
+	c.followUpNow()
 	c.waitChecks(t, n+2*len(room1Three))
 	c.counted(t, "the follow-up over", 1, 0)
+}
+
+// followUpNow makes the follow-up's next re-reads due now, not an hour on.
+func (c *mismatchCube) followUpNow() {
+	f := c.rt.follow
+	f.mu.Lock()
+	for _, d := range f.devices {
+		d.next = time.Now()
+	}
+	f.mu.Unlock()
+	f.rouse()
+}
+
+// unfollowed waits until the follow-up follows no device and the pump has
+// handled what the re-reads brought.
+func (c *mismatchCube) unfollowed(t *testing.T) {
+	t.Helper()
+	testkit.Eventually(t, "no device followed", func() bool {
+		f := c.rt.follow
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.devices) == 0
+	})
+	c.rt.pumpSync(t)
+}
+
+// A week programme written to a room that one member does not take stays
+// pending after the follow-up has ended, and the room on its way; no event
+// tells of the pending programme running out, so the follow-up wakes for it
+// and checks: the member that did not take the write is warned of then, and
+// the one that differed before it, which took it, no longer (AP
+// SetpointModes v1.0, Block 4).
+func TestMismatchCheckedWhenAPendingProgrammeLapses(t *testing.T) {
+	t.Parallel()
+	f := loadThreeInRoom1(t)
+	f.raws[0x0a0a01][0x1d+2*2*cube.DaySlots+1] ^= 0x02 // Monday's first switch point
+	c := startMismatchCube(t, f.greeting(), nil, nil, withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	c.counted(t, "one differs", 1, 0)
+	c.fc.SetDeaf(0x0a0a02, true)
+	code, body := callAPI(t, c.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/program", mismatchToken,
+		`{"monday": [{"until": "06:00", "temp": 17}, {"until": "24:00", "temp": 20}]}`)
+	if code != 200 {
+		t.Fatalf("the programme's write: %d %s", code, body)
+	}
+	c.followUpNow()
+	c.unfollowed(t)
+	c.counted(t, "the follow-up over, the programme pending", 1, 0)
+	// its time is up
+	p := &c.rt.programs
+	p.mu.Lock()
+	for rf, w := range p.set {
+		w.until = time.Now()
+		p.set[rf] = w
+	}
+	p.mu.Unlock()
+	c.rt.follow.rouse()
+	testkit.Eventually(t, "the check at the lapse", func() bool {
+		return c.event(t, view.MismatchProgramme, "0a0a02", "found") != nil && c.event(t, view.MismatchProgramme, "0a0a01", "cleared") != nil
+	})
+	c.counted(t, "lapsed", 2, 1)
+}
+
+// The hold of a structure change runs out by time alone, and the follow-up
+// wakes for it: what differs in the room is warned of then (AP
+// SetpointModes v1.0, Block 4).
+func TestMismatchCheckedWhenAHoldLapses(t *testing.T) {
+	t.Parallel()
+	f := loadThreeInRoom1(t)
+	c := startMismatchCube(t, f.greeting(), nil, nil)
+	c.rt.watchStructure(c.rt.beginStructure("config", 0x0a0a01, 1))
+	c.greet(t, f.comfort(true, false, false))
+	c.counted(t, "held", 0, 0)
+	c.clock.Add(mismatchSettle + time.Second)
+	c.rt.follow.rouse() // the loop's timer is the real time's, the hold's the test's clock's
+	testkit.Eventually(t, "the check at the hold's end", func() bool {
+		return c.event(t, view.MismatchTemperatures, "0a0a01", "found") != nil
+	})
+}
+
+// A write to a room reads its members' C lines back one by one, each check
+// between them seeing a room half read: the members are followed from
+// before the first, so that none of them warns (AP SetpointModes v1.0,
+// Block 4). The queue's gap leaves the event pump time to check between two
+// re-reads.
+func TestMismatchNoneWhileARoomWriteIsReadBack(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]struct{ path, body string }{
+		"configuration": {"/api/v1/cubes/KEQ0000100/rooms/1/config", `{"comfort_temp": 19}`},
+		"programme":     {"/api/v1/cubes/KEQ0000100/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := loadThreeInRoom1(t)
+			c := startMismatchCube(t, f.greeting(), nil, nil, withFake(func(fc *fakecube.Server) { fc.Apply = true }),
+				editOptions(func(o *Options) { o.Queue.Gap = 100 * time.Millisecond }))
+			c.counted(t, "agreeing", 0, 0)
+			if code, body := callAPI(t, c.ts, "PUT", write.path, mismatchToken, write.body); code != 200 {
+				t.Fatalf("the write: %d %s", code, body)
+			}
+			c.rt.pumpSync(t)
+			c.counted(t, "read back", 0, 0)
+		})
+	}
+}
+
+// A device put into a room is given its settings command by command, while
+// the follow-up reads its C line, which names the new room by then: the
+// room's members are on their way until the copy is sent, and the newcomer
+// is not warned of (AP SetpointModes v1.0, Block 4). The follow-up's re-read
+// comes between the copy's commands, the queue's gap apart.
+func TestMismatchNoneWhileACopyIsSent(t *testing.T) {
+	t.Parallel()
+	c := startMismatchCube(t, copyGreeting(t), nil, nil, withFake(func(fc *fakecube.Server) { fc.Apply = true }),
+		editOptions(func(o *Options) {
+			o.Queue.Gap, o.FollowUpDelays = 100*time.Millisecond, []time.Duration{time.Millisecond}
+		}))
+	code, body := callAPI(t, c.ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/"+copyNew.String(), mismatchToken, `{"room_id": 1}`)
+	if code != 200 || !strings.Contains(body, `"days": 5`) {
+		t.Fatalf("the add: %d %s", code, body)
+	}
+	c.unfollowed(t)
+	for _, finding := range []string{view.MismatchProgramme, view.MismatchTemperatures} {
+		if ev := c.event(t, finding, copyNew.String(), "found"); ev != nil {
+			t.Fatalf("the newcomer warned of while it was given the settings: %+v", ev.Summary)
+		}
+	}
 }
 
 // restarted is the greeting of a Cube just restarted: every entry of its

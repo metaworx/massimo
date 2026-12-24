@@ -4059,8 +4059,10 @@ a previous owner's unlisted devices, their C lines in two rooms,
 made the Cube discard those rooms' commands.
 So at every complete greeting, every C line and every change of the room list,
 when the Cube gains or loses a device's state,
-when a structure change's lines are answered
-and after each re-read of a written device's C line,
+when a structure change's lines are answered,
+after each re-read of a written device's C line,
+when a device put into a room has been given its settings
+and when a pending programme or a structure change's hold runs out,
 the server compares the two, which costs no radio time,
 and gives a device, and each room a finding concerns, `mismatches`,
 a list of what it found, absent where nothing:
@@ -4090,8 +4092,9 @@ acknowledged); and the whole Cube while a restore runs.
 
 A room's thermostats are on their way while the server still follows a
 configuration write to one of them (see the re-reads after writes, above),
-a programme written to one is pending,
-or a structure change that concerns the room is left out as above.
+a programme written to one is pending (10 minutes at most),
+a structure change that concerns the room is left out as above,
+or a device put into the room is being given the room's settings.
 They are compared all the same,
 but their `programme` and `temperatures` findings change only one way:
 none is new,
@@ -4103,6 +4106,8 @@ while another differs or is not judged,
 since a write reaches the members one by one.
 While a structure change's lines are still being sent,
 nothing of its devices and rooms is found or cleared.
+What the server still follows, pends and holds it does not keep over a restart:
+a room half written then is judged as its thermostats' C lines stand.
 
 ```json
 "mismatches": [{"finding": "room", "device": "0a010a", "name": "Living room radiator", "room": 1, "room_name": "Living room",

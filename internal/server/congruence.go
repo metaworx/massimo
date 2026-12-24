@@ -45,8 +45,9 @@ package server
 //
 // A room's members are on their way while the follow-up still follows one
 // of their configuration writes (followup.go) or a programme of one is on
-// its way (etag.go), and while a structure change that concerns the room
-// is left out. They are compared all the same, but the third tier's
+// its way (etag.go), while a structure change that concerns the room is
+// left out, and while a device put into it is given its settings
+// (holdCopy). They are compared all the same, but the third tier's
 // findings of such a room change only one way: none is new, and one is
 // cleared only where the whole room was judged and no member differs in
 // its kind (AP SetpointModes v1.0, Block 4). That a finding's own device
@@ -57,9 +58,10 @@ package server
 //
 // The checks run at every complete greeting, at every C line, at every
 // change of the metadata, when the Cube gains or loses a device's state,
-// when a structure change's lines are answered (structure.go) and after
-// each re-read of a written device's C line (followup.go). One check runs
-// at a time.
+// when a structure change's lines are answered (structure.go), when a
+// copy to a device is through, after each re-read of a written device's C
+// line and when a pending programme or a structure change's hold runs out
+// (followup.go). One check runs at a time.
 //
 // Each finding is the Cube's log event mismatch at warn, once, and a mark
 // in the device's and its rooms' mismatches in the API, until a check
@@ -116,7 +118,8 @@ type congruence struct {
 	seeded   bool // the log's unsettled findings taken
 	active   map[string]*activeMismatch
 	settling map[cube.RFAddress]*settling
-	checks   int // the checks run, which the tests wait for
+	copying  map[uint8]int // the rooms a copy is being sent in (holdCopy), how many each
+	checks   int           // the checks run, which the tests wait for
 }
 
 // activeMismatch is a finding warned of and not cleared.
@@ -151,6 +154,7 @@ func (rt *runtime) settleMismatches(device cube.RFAddress, rooms []uint8, now ti
 		c.settling = map[cube.RFAddress]*settling{}
 	}
 	c.settling[device] = &settling{rooms: slices.Clone(rooms), room: room, until: now.Add(mismatchBusy)}
+	rt.follow.rouse() // to wake when the hold runs out (nextLapse)
 }
 
 // settledMismatches says that the structure change of a device ended,
@@ -162,7 +166,81 @@ func (rt *runtime) settledMismatches(device cube.RFAddress, now time.Time) {
 	defer c.mu.Unlock()
 	if st := c.settling[device]; st != nil {
 		st.until, st.ended = now.Add(mismatchSettle), true
+		rt.follow.rouse()
 	}
+}
+
+// holdCopy holds room as one whose members are on their way until release
+// is called, which checks it: a device put into it is given the room's
+// settings command by command, and its C line may follow the change, and a
+// re-read be checked, before they are all sent.
+func (rt *runtime) holdCopy(room uint8) (release func()) {
+	c := &rt.cong
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.copying == nil {
+		c.copying = map[uint8]int{}
+	}
+	c.copying[room]++
+	return func() {
+		c.mu.Lock()
+		if c.copying[room]--; c.copying[room] == 0 {
+			delete(c.copying, room)
+		}
+		c.mu.Unlock()
+		rt.judge()
+	}
+}
+
+// nextLapse is when the first of what holds a check back by time alone
+// runs out, a pending programme (followedRooms) or a structure change's
+// hold (leftOut), as a time from now on; false for none. No event tells of
+// it, so the follow-up wakes for it and checks (dropLapsed).
+func (rt *runtime) nextLapse(now time.Time) (at time.Time, ok bool) {
+	earlier := func(t time.Time) {
+		if !ok || t.Before(at) {
+			at, ok = t, true
+		}
+	}
+	p := &rt.programs
+	p.mu.Lock()
+	for _, w := range p.set {
+		earlier(w.until)
+	}
+	p.mu.Unlock()
+	c := &rt.cong
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, st := range c.settling {
+		earlier(now.Add(st.until.Sub(rt.clock()))) // the hold's time is the checks' clock's
+	}
+	return at, ok
+}
+
+// dropLapsed removes the pending programmes and the structure changes'
+// holds that ran out, which count no more, and reports whether there were
+// any.
+func (rt *runtime) dropLapsed() (dropped bool) {
+	now := time.Now()
+	p := &rt.programs
+	p.mu.Lock()
+	for rf, w := range p.set {
+		if !now.Before(w.until) {
+			delete(p.set, rf)
+			dropped = true
+		}
+	}
+	p.mu.Unlock()
+	c := &rt.cong
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for rf, st := range c.settling {
+		if !rt.clock().Before(st.until) {
+			delete(c.settling, rf)
+			dropped = true
+		}
+	}
+	return dropped
 }
 
 // lineFinding reports whether a finding is of a device's C line against
@@ -437,6 +515,9 @@ func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
 	c.mu.Lock()
 	if c.active == nil {
 		c.active = map[string]*activeMismatch{}
+	}
+	for room := range c.copying {
+		followed[room] = true // on its way too, beside followedRooms' rooms
 	}
 	for rf, st := range c.settling {
 		// the C line followed: it names another room than at the start,
