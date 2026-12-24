@@ -1477,6 +1477,7 @@
   "log.unconfirmed.why.busy": "a command to the room is waiting or being sent",
   "log.unconfirmed.why.boost": "a boost ends by itself",
   "log.unconfirmed.why.today": "once a day at most, and it was today",
+  "log.unconfirmed.why.switched": "a switch point of the week programme came before its turn",
   "log.sum.watchBackNext": "communication error back at the device's next report, {minutes} min after the automatic reset",
   "log.sum.watchBack": "communication error back {minutes} min after the automatic reset",
   "log.sum.watchHeld": "no automatic reset until it stays clear a day",

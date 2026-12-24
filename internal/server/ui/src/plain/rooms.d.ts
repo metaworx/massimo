@@ -35,7 +35,7 @@ declare global {
     sending: string | null;
     hold: boolean;
     result: { text: string; ok: boolean } | null;
-    awaiting: { mode: string; setpoint?: number } | null;
+    awaiting: { mode: string; was: string[]; setpoint?: number; until?: string } | null;
     awaitTimer: number | null;
   }
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
@@ -80,7 +80,7 @@ declare global {
   function cancelSetpoint(room: PageRoom): void;
   /** Sends the stepper's value waiting to be sent, now. */
   function flushSetpoint(room: PageRoom): Promise<void>;
-  /** Marks a setpoint the Cube took for the room (res its answer, body what was sent) as waiting until the room's thermostats show it, five minutes at most; a boost the Cube took ends the wait before it and starts none. */
+  /** Marks a setpoint the Cube took for the room (res its answer, body what was sent) as waiting until the room's thermostats show it, five minutes at most, its mode the one the next write keeps; a boost the Cube took ends the wait before it and starts none. */
   function awaitMembers(room: PageRoom, body: Record<string, unknown>, res: unknown): void;
   /** Sends a mode or a setpoint of the tile as the write key. */
   function sendRoomSetpoint(room: PageRoom, body: Record<string, unknown>, label: string, key: string): Promise<unknown>;

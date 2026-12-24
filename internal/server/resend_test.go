@@ -440,3 +440,86 @@ func TestSetpointAsked(t *testing.T) {
 		t.Fatal("a room setpoint not by its room")
 	}
 }
+
+// A room temperature in auto whose re-send waits behind the hold while a
+// switch point passes is dropped at its turn, nothing sent, and the room's
+// day stays free. The fake Cube's clock cannot be moved past the queued
+// write, so the members' programme gets the switch point instead.
+func TestResendDroppedPastSwitchPoint(t *testing.T) {
+	t.Parallel()
+	r := startDrift(t, nil, resendOptions(time.Hour, time.Millisecond))
+	day := radiatorLines(t, cube.SwitchPoint{Temp: 17, Until: 24 * 60})
+	fixture, err := fakecube.RoomsFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := func(lines []cube.Message) {
+		for _, m := range lines {
+			if m.Type == 'C' {
+				r.fc.SetConfig(m)
+			}
+		}
+		regreeted(t, r.fc, r.rt)
+	}
+	program(day(fixture))
+	r.fc.SetDeaf(0x0a0205, true)
+	r.fc.SetFreeSlots(2)
+	sent := r.lines.Mark()
+	release := r.holdQueue()
+	if code, out := do(t, r.ts, "PUT", room2, `{"mode":"auto","temp":19}`); code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("room setpoint: %d %v", code, out)
+	}
+	sentBefore(r.rt, 2, 30*time.Minute)
+	r.dueNow(2)
+	r.waitOutcome("not_confirmed", 1)
+	r.queueHeld()
+	if !r.rt.queue.Pending(func(c engine.Command) bool { return c.Key == resendKey(2) }) {
+		t.Fatal("the held command is not the re-send")
+	}
+	program(radiatorLines(t, evening...)(fixture)) // 19:30, since the write
+	release()
+	if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whySwitched {
+		t.Fatalf("not re-sent: %+v", ev)
+	}
+	if got := r.radioSince(sent); len(got) != 1 {
+		t.Fatalf("sent: %v", got)
+	}
+	if r.dayTaken(2) {
+		t.Fatal("the dropped re-send took the room's day")
+	}
+}
+
+// A temperature in auto a member took and that shows something else at the
+// deadline of the others was changed by hand: another temperature, or the
+// programme's with no switch point passed. It is not sent again.
+func TestResendNotAfterChangeByHand(t *testing.T) {
+	t.Parallel()
+	for name, shows := range map[string]struct {
+		mode     string
+		setpoint float64
+	}{
+		"another temperature":                       {"manual", 12},
+		"the programme's, no switch point since it": {"auto", 17},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startDrift(t, radiatorLines(t, cube.SwitchPoint{Temp: 17, Until: 24 * 60}), resendOptions(time.Hour, 0))
+			r.fc.SetDeaf(0x0a0205, true)
+			if code, out := do(t, r.ts, "PUT", room2, `{"mode":"auto","temp":19}`); code != 200 || out["confirmation"] != "pending" {
+				t.Fatalf("room setpoint: %d %v", code, out)
+			}
+			testkit.Eventually(t, "the others showing it", func() bool {
+				c := r.rt.roomConfirmation(2)
+				return c != nil && slices.Equal(c.Devices, []string{"0a0205"})
+			})
+			r.set(0x0a0204, shows.mode, shows.setpoint)
+			r.waitSetting(0x0a0204, shows.mode, shows.setpoint)
+			r.rt.pumpSync(t)
+			r.dueNow(2)
+			r.waitOutcome("not_confirmed", 1)
+			if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whyChanged {
+				t.Fatalf("not re-sent: %+v", ev)
+			}
+		})
+	}
+}

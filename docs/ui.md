@@ -1061,8 +1061,11 @@ Every room has a tile:
   The mode is that of the tile's latest write the Cube took
   while the room's thermostats do not all show it yet, for five minutes at most,
   else the room thermostat's,
-  as a thermostat may show a new temperature before its new mode;
-  another tab does not see the write that waits.
+  as a thermostat may show a new temperature before its new mode.
+  The write no longer counts once every thermostat shows one mode
+  that is neither its own nor one from before it, as another was set since;
+  a change back to a mode from before it cannot be told from a late report.
+  Another tab does not see the write that waits.
   More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
@@ -1117,6 +1120,7 @@ Every room has a tile:
   from the answer of the tile's or the House tile's write the Cube took until
   every thermostat shows it, five minutes at most,
   the server's confirmation's time (a write without a temperature, such as AUTO,
+  or one that replaces a waiting write of another mode,
   until they show its mode and agreeing setpoints taken since the write,
   which another report, a valve's or a window contact's, does not end);
   while a thermostat shows a write of its mode or setpoint not confirmed yet (pending),
@@ -1124,8 +1128,8 @@ Every room has a tile:
   and while a window of the room is open,
   its radiator thermostats then at their window-open temperature,
   an out-of-date contact by its last report, as the room checks count it.
-  A boost waits for nothing, and a write that failed or that the Cube discarded
-  leaves an earlier wait as it was.
+  A boost waits for nothing and ends an earlier wait,
+  and a write that failed or that the Cube discarded leaves an earlier wait as it was.
   The line goes once they agree,
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
@@ -1137,7 +1141,9 @@ Every room has a tile:
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
     in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end.
+    in Manual held, on holiday until the holiday's end;
+    the mode is the one the chevrons' value keeps,
+    in a boost too, which ends with it.
   - **Hold (Manual)**, a switch shown while the room is in Auto:
     on, Eco and Comfort put the room into Manual, holding the temperature.
     It stays as set for the tile until the page is loaded again.
