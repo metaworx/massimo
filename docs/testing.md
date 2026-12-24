@@ -104,6 +104,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a deadline of the test's own that the kit's waits do not hold | `testkit.Scale(d)`, `MASSIMO_TEST_SCALE` | "The scale" |
 | a port the test holds, or an address a product takes alone | `testkit.Listen(t)`, `testkit.Ports`; `testkit.FreeAddr(t)` | "Ports" |
 | a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
+| a product that stopped listening, where a dial of its port is not to be asserted | `testkit.Closed(t, ln)`; `ports.Closed(t, addr)` of `testkit.Ports` | "Ports" |
 | a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
 | a Cube that goes and comes back on its address, or whose error flags last | `fc.Pause()`, `fc.Resume()`; `fc.KeepErrors(true)` | "Ports"; "The kit" |
 | a store of the test's own | `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | "The store's template" |
@@ -481,6 +482,7 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.FreeUDPAddr(t)` | a UDP address the product opens by itself and shares, where a socket at port 0 can be given a port another test's holds: the server's `Options.DiscoveryAddr`, which the rig sets from `127.0.0.1:0` | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
+| Go | `testkit.Closed(t, ln)`, `testkit.Ports.Closed(t, addr)` | a test that a product stopped listening: it asks the listener the product was handed or opened, never a dial of the freed port that is to be refused, which another package's test, running beside this one, can take and answer | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Scripts | `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]` of `tools/workdir/workdir.sh` | a script that starts a program in the background and stops it later, never with a `&` of its own around a subshell or a function: in `<dir>`, with a clean environment, its output in `<log>`, and `$!` the program's own PID, so that its `kill` stops the program | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
@@ -595,11 +597,12 @@ or a row names one that is gone):
 | `testkit.HeadersOnly()`, `testkit.OpenBody()` | the answer's headers and no more: the body unread and closed at once, within 5 s scaled, for a stream whose end the test does not wait for; the body unread and open, for `testkit.StreamWatch`, closed at the test's end (`Request`) or by its caller (`TryRequest`) |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.Closed(t, ln)` | whether a listener is closed, asked of its own socket, at once and without taking a deadline or a connection from an accept in progress: the check that a product stopped listening, where a dial of its port would not show it, since the freed port is another program's to take; a kept port's listener is closed where the product closed it ("Ports") |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
 | `testkit.FreeUDPAddr(t)` | a UDP address of the loopback where no socket is, for a product that opens a socket there by the address alone and shares it: in FreeAddr's range, below those the system picks from for a socket at port 0, and none twice in the process ("Ports") |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.HoldAsRename(t, path)` | Windows only: holds the file as a rename does for its moment, so that `os.Open` is refused with a sharing violation until the returned function or the test's end lets go |
-| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
+| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Closed(t, addr)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); whether the product closed the listener of the last listen (`Closed`), the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
 | `testkit.FileTemplate(name, build, check)`, `testkit.WriteNew(path, b)` | a file built once per test binary and copied for each test, and the copy's write ("The store's template") |
@@ -1721,6 +1724,17 @@ such as another package's tests under `make race`.
   The `server` package's start gives it to an `Options.DiscoveryAddr` of
   `127.0.0.1:0`, so that a test needs nothing but that address;
   a test that sends to its own discovery socket takes one from it.
+- **`testkit.Closed(t, ln)`** says whether a listener is closed.
+  A test that a product stopped listening asks the listener the product
+  was handed or opened, never a dial of its port that is to be refused:
+  a port the product has given up is nobody's,
+  so that another program, such as another package's tests,
+  can take it, and the dial then connects and says nothing of the product.
+  It asks the listener's own socket, and answers at once:
+  it takes no deadline and no connection from an accept in progress,
+  and it fails the test for a listener that gives no socket (a TLS listener).
+  `internal/serve`'s `TestCloseWithoutRun` asks the instance's listener,
+  and the server's `ports.Closed(t, addr)` the proxy's, as below.
 - **The server's proxies** listen through `testkit.Ports`,
   whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
   the `server` package's start with `listenOn(ports)`,
@@ -1739,6 +1753,11 @@ such as another package's tests under `make race`.
   `ports.Listens(addr)` counts the listens at an address:
   `TestProxyRetryStops` holds a port it never gives,
   and checks that a stopped slot tries it no more.
+  `ports.Closed(t, addr)` is whether the proxy closed the listener the last
+  listen at the address got, a `Keep`'s too, whose port stays the test's;
+  it fails the test for an address where no listen got a listener of the test:
+  `TestPutCube` checks that the old address of a moved proxy is closed
+  and was listened at once.
 - **The announcer** takes its two sockets through `options.listen`
   (`heldSockets` in `internal/announce`).
 - **The Cube goes and comes back** with `fc.Pause()` and `fc.Resume()`,

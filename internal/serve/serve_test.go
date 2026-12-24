@@ -184,14 +184,14 @@ func TestCloseWithoutRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := inst.Addr()
 	for range 2 {
 		if err := inst.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if c, err := net.Dial("tcp", addr); err == nil {
-		c.Close()
+	// Not a dial of the instance's address, which is nobody's once it is
+	// closed: another program can take the port, and the dial then connects.
+	if !testkit.Closed(t, inst.ln) {
 		t.Fatal("still listening after Close")
 	}
 	if _, err := os.Stat(filepath.Join(data, store.FileName+"-wal")); err == nil {
