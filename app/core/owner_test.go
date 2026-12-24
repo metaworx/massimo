@@ -326,10 +326,50 @@ func TestSetPasswordEndsSessionsAndDropsTheFactorOnlyWhereAsked(t *testing.T) {
 		t.Fatalf("bert's tokens after: %v %v", tok, err)
 	}
 
-	// a user without a factor: nothing to take away, no code
+	// the code lost: with the factor off again, a new one takes its place,
+	// which the sign-in asks as it asked the lost one, expired or void ones
+	// too; without the switch the one there is stays
+	asked := func(code string) bool {
+		t.Helper()
+		_, ok, _, err := st.JudgeSetupCode(ctx, bert.ID, code, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	js, err = h.setPassword(dir, "bert", newPassword, false)
+	if b := answered(t, js, err); b != (userAnswer{}) || !asked(a.Code) {
+		t.Fatalf("SetPassword without the switch: %+v, the code still good %v", b, asked(a.Code))
+	}
+	for range store.FactorMaxFailures {
+		if _, _, _, err := st.JudgeSetupCode(ctx, bert.ID, "wrong-code0", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	js, err = h.setPassword(dir, "bert", ownerPassword, true)
+	again := answered(t, js, err)
+	if again.Refused != "" || len(again.Code) != 11 || again.Code == a.Code || again.Until == "" {
+		t.Fatalf("SetPassword with the factor off again: %+v", again)
+	}
+	if c, ok, err := st.SetupCodeOf(ctx, bert.ID); err != nil || !ok || !c.AtSignIn || c.ReplacesPassword || c.Failures != 0 {
+		t.Fatalf("bert's code after: %+v %v %v", c, ok, err)
+	}
+	if asked(a.Code) || !asked(again.Code) || !signsIn(t, st, "bert", ownerPassword) {
+		t.Fatalf("the lost code good %v, the new one %v", asked(a.Code), asked(again.Code))
+	}
+
+	// a user without a factor and whose sign-in asks no code: nothing to take
+	// away, no code, though one stands that sets a factor up
 	js, err = h.setPassword(dir, "anna", newPassword, true)
 	if a := answered(t, js, err); a != (userAnswer{}) {
 		t.Fatalf("SetPassword of a user without a factor: %+v", a)
+	}
+	if _, _, err := st.MakeSetupCode(ctx, anna.ID, store.SetupCodeUse{}); err != nil {
+		t.Fatal(err)
+	}
+	js, err = h.setPassword(dir, "anna", ownerPassword, true)
+	if a := answered(t, js, err); a != (userAnswer{}) {
+		t.Fatalf("SetPassword of a user with a code the sign-in does not ask: %+v", a)
 	}
 }
 

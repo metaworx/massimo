@@ -486,7 +486,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     and takes a new password (`core.setPassword`),
     with the switch **Also turn off the second factor**, off unless switched,
     and shows once the one-time code that a second factor turned off leaves
-    (Escape does not close it then).
+    (Escape does not close it then),
+    a new one for a code lost, where the switch is on once more.
     The app asks for no screen lock first;
   - the notice that the Cube takes one connection at a time,
     which the phone holds while the server runs,
@@ -946,7 +947,7 @@ the page sees only what follows.
 | `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone; rejects with `err_no_addon` where `addon` is not `ok` |
 | `core.users()` | an array of names | the users of the phone's server (D206-C), an integration's not among them, none without one; read from the store alone, while the server runs or is off |
 | `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
-| `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error |
+| `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error |
 | `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
 | `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -2653,7 +2654,10 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   `[]` with no store made where there is none.
   `CreateOwner` makes the first user, an owner, only while there is none.
   `SetPassword` sets a user's password, ending the user's sessions,
-  and turns the second factor off where asked.
+  and turns the second factor off where asked;
+  where there is none and the sign-in still asks the one-time code
+  that an earlier reset left, lost maybe, expired or void,
+  it makes a new one as `massimo user totp <name> code` does.
   A write answers JSON: `{}`, `{"refused": …}`, or, with a factor turned off,
   `{"code": …, "code_expires_at": …}`.
   No password goes to the log, an answer or an error.

@@ -100,9 +100,13 @@ func CreateOwner(dataDir, name, pw string) (string, error) {
 // sessions, as massimo user passwd does; with secondFactorOff it also
 // takes the user's second factor away, as massimo user totp off does,
 // where the user has one, and answers the one-time code the next sign-in
-// asks beside the password: {"code", "code_expires_at"}. It answers {}
-// where it did no more than set the password, else {"refused": why}: as
-// CreateOwner's for the password, and no_user where there is no such user.
+// asks beside the password: {"code", "code_expires_at"}. Where the user
+// has no factor and the sign-in still asks such a code, left by an earlier
+// reset whose code may be lost, it makes a new one, as massimo user totp
+// code does, and answers that: a phone has no command line to make it. It
+// answers {} where it did no more than set the password, else {"refused":
+// why}: as CreateOwner's for the password, and no_user where there is no
+// such user.
 func SetPassword(dataDir, name, pw string, secondFactorOff bool) (string, error) {
 	return guardString(std, "SetPassword", func() (string, error) { return std.setPassword(dataDir, name, pw, secondFactorOff) })
 }
@@ -228,6 +232,29 @@ func (h *host) createOwner(dataDir, name, pw string) (string, error) {
 	return answerJSON(userAnswer{}, err)
 }
 
+// factorOff takes us's second factor away and returns the code the next
+// sign-in asks beside the password, "" where it asks none. A user without
+// a factor whose sign-in still asks a code, good, expired or void (an
+// earlier reset's), gets a new one.
+func factorOff(ctx context.Context, a server.UserAdmin, us store.User) (string, store.SetupCode, error) {
+	if us.HasFactor {
+		code, c, err := a.ResetFactor(ctx, us)
+		if !errors.Is(err, store.ErrNoFactor) {
+			return code, c, err
+		}
+		// taken away meanwhile, which may have left a code
+	}
+	c, has, err := a.Store.SetupCodeOf(ctx, us.ID)
+	if err != nil || !has || !c.AtSignIn {
+		return "", store.SetupCode{}, err
+	}
+	code, c, err := a.NewCode(ctx, us)
+	if errors.Is(err, store.ErrHasFactor) {
+		return "", store.SetupCode{}, nil // a new factor was set up meanwhile, which the code is not for
+	}
+	return code, c, err
+}
+
 // setPassword is SetPassword.
 func (h *host) setPassword(dataDir, name, pw string, secondFactorOff bool) (string, error) {
 	var answer userAnswer
@@ -242,17 +269,16 @@ func (h *host) setPassword(dataDir, name, pw string, secondFactorOff bool) (stri
 		if err := a.SetPassword(ctx, us, pw); err != nil {
 			return err
 		}
-		if !secondFactorOff || !us.HasFactor {
+		if !secondFactorOff {
 			return nil
 		}
-		code, c, err := a.ResetFactor(ctx, us)
-		if errors.Is(err, store.ErrNoFactor) {
-			return nil // taken away meanwhile
-		}
+		code, c, err := factorOff(ctx, a, us)
 		if err != nil {
 			return fmt.Errorf("the password is set, but the second factor was not turned off: %w", err)
 		}
-		answer = userAnswer{Code: code, Until: c.ExpiresAt.UTC().Format(time.RFC3339)}
+		if code != "" {
+			answer = userAnswer{Code: code, Until: c.ExpiresAt.UTC().Format(time.RFC3339)}
+		}
 		return nil
 	})
 	return answerJSON(answer, err)

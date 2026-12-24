@@ -88,6 +88,17 @@ func (a UserAdmin) ResetFactor(ctx context.Context, us store.User) (string, stor
 	return code, c, nil
 }
 
+// NewCode makes a new one-time code for us, in place of any it had, as
+// massimo user totp code does: it keeps what the one before asked of the
+// sign-in, so that it serves for a code lost or expired (AP SecondFactor
+// v1.12, Block 14; store.ErrHasFactor for a user with a factor whose code
+// takes no password's place). The code is returned to be shown this once.
+func (a UserAdmin) NewCode(ctx context.Context, us store.User) (string, store.SetupCode, error) {
+	code, c, err := a.Store.MakeSetupCode(ctx, us.ID, store.SetupCodeUse{})
+	a.Audit(ctx, "second_factor.code", "user:"+us.Name, nil, err)
+	return code, c, err
+}
+
 // TellOpenSetup writes, where anything was set up before the first
 // regular user, created, and still works (store.OpenSetup), the log's
 // open_setup line at warn, as the server writes it for its first owner
