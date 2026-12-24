@@ -778,6 +778,17 @@ such as another package's tests under `make race`.
   QEMU) name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
+- **`testkit.Closed(t, ln)`** says whether a listener is closed.
+  A test that a product stopped listening asks the listener the product
+  was handed or opened, never a dial of its port that is to be refused:
+  a port the product has given up is nobody's,
+  so that another program, such as another package's tests,
+  can take it, and the dial then connects and says nothing of the product.
+  It asks the listener's own socket, and answers at once:
+  it takes no deadline and no connection from an accept in progress,
+  and it fails the test for a listener that gives no socket (a TLS listener).
+  `internal/serve`'s `TestCloseWithoutRun` asks the instance's listener,
+  and the server's `ports.closed(t, addr)` the proxy's, as below.
 - **The server's proxies** listen through `heldPorts` (`ports_test.go`)
   and the start's `listenOn(ports)`, over the hook `Options.proxyListen`.
   `ports.hold(t)` is an address whose listener goes to the first listen at it.
@@ -787,6 +798,9 @@ such as another package's tests under `make race`.
   `ports.listens(addr)` counts the listens at an address:
   `TestProxyRetryStops` holds a port it never gives,
   and checks that a stopped slot tries it no more.
+  `ports.closed(t, addr)` is whether the proxy closed the listener it was given:
+  `TestPutCube` checks that the old address of a moved proxy is closed
+  and was listened at once.
 - **The announcer** takes its two sockets through `options.listen`
   (`heldSockets` in `internal/announce`).
 - **The Cube goes and comes back** with `fc.Pause()` and `fc.Resume()`,

@@ -7,8 +7,9 @@
 // records, a stream's events, a channel's values - that waits for the
 // next one of a kind (Watch), a clock the test moves on in place of
 // waiting for the real one (Clock), a port the test holds while it
-// hands its listener on (Listen, ListenPacket), the rule of parallel
-// tests, which a package's guard holds its tests to (ParallelOrListed,
+// hands its listener on (Listen, ListenPacket), the check that a product
+// closed a listener it was handed (Closed), the rule of parallel tests,
+// which a package's guard holds its tests to (ParallelOrListed,
 // Swapping), a file made once per test binary, of which each test
 // writes a copy (FileTemplate, WriteNew), and the short timings of a
 // quick test Cube client (QuickReplyTimeout, QuickPollInterval). Of its

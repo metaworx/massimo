@@ -20,10 +20,14 @@ import (
 // it, the listens before failing as at a port another program holds,
 // since the test holds it. Any other address listens as net.Listen does.
 // The listens at each address are counted (listens), so that a test can
-// see that a proxy tries no more.
+// see that a proxy tries no more, and a listener held is asked whether
+// the proxy closed it (closed), which says that the proxy no longer
+// serves at its address where a dial of it would not: once the proxy
+// gave the port up, another program can take it.
 type heldPorts struct {
 	mu    sync.Mutex
 	held  map[string]*heldPort
+	all   map[string]net.Listener // every listener held, given or not
 	tries map[string]int
 }
 
@@ -61,11 +65,28 @@ func (h *heldPorts) taken(t *testing.T) (addr string, give func()) {
 		h.held = map[string]*heldPort{}
 	}
 	h.held[addr] = p
+	if h.all == nil {
+		h.all = map[string]net.Listener{}
+	}
+	h.all[addr] = ln
 	return addr, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		p.given = true
 	}
+}
+
+// closed reports whether the listener held at addr is closed, as the
+// proxy that was given it closes it where it stops (testkit.Closed).
+func (h *heldPorts) closed(t *testing.T, addr string) bool {
+	t.Helper()
+	h.mu.Lock()
+	ln := h.all[addr]
+	h.mu.Unlock()
+	if ln == nil {
+		t.Fatalf("no listener held at %s", addr)
+	}
+	return testkit.Closed(t, ln)
 }
 
 // listens is how many listens came at addr so far.
