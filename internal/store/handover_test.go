@@ -429,3 +429,42 @@ func TestHandoverDiscarded(t *testing.T) {
 		}
 	})
 }
+
+// CheckHandover says what ExchangeHandover would, for the same token, and
+// changes nothing: the token stays good and its session lives.
+func TestHandoverCheck(t *testing.T) {
+	t.Parallel()
+	b := newHandoverBox(t)
+	ctx := t.Context()
+	check := func(secret string, let func(User) error) (Token, User, error) {
+		return b.s.CheckHandover(ctx, secret, let)
+	}
+	in := func(User) error { return nil }
+	for range 2 {
+		from, u, err := check(b.secret, in)
+		if err != nil || from.ID != b.session.ID || u.ID != b.user.ID {
+			t.Fatalf("%+v %+v %v", from, u, err)
+		}
+	}
+	if n := b.held(t); n != 1 {
+		t.Fatalf("%d hashes held", n)
+	}
+	refused := errors.New("not let in")
+	if _, _, err := check(b.secret, func(User) error { return refused }); !errors.Is(err, refused) {
+		t.Errorf("a user not let in: %v", err)
+	}
+	if _, _, err := check("no-such-token", in); !errors.Is(err, ErrNoHandover) {
+		t.Errorf("unknown: %v", err)
+	}
+	b.now = b.now.Add(HandoverLifetime)
+	if _, _, err := check(b.secret, in); !errors.Is(err, ErrHandoverEnded) {
+		t.Errorf("past its end: %v", err)
+	}
+	b.now = b.now.Add(-time.Minute)
+	if _, err := b.exchange(b.secret); err != nil {
+		t.Fatalf("still good: %v", err)
+	}
+	if _, _, err := check(b.secret, in); !errors.Is(err, ErrHandoverEnded) {
+		t.Errorf("exchanged: %v", err)
+	}
+}

@@ -10,9 +10,11 @@ package server
 // exchanges it for a session of its own, and the exchange ends the one it
 // came from. The token is exchanged at the box's home address alone: from
 // the home network, straight to the box, under one of the names the app's
-// link lists (notHome). The page at home discards one its user does not
-// take, by the same rule. Every refusal of the two is logged, with its
-// reason and the peer, never the token (Block 20).
+// link lists (notHome). The page at home asks first whether the exchange
+// would take the token, so that it asks its user nothing about a link the
+// box refuses (Block 20), and discards one its user does not take, both by
+// the same rule. Every refusal of the three is logged, with its reason and
+// the peer, never the token.
 
 import (
 	"context"
@@ -114,7 +116,7 @@ func (s *Server) notHome(r *http.Request) string {
 	return ""
 }
 
-// logHandoverRefused writes the log's line of a refused exchange or
+// logHandoverRefused writes the log's line of a refused check, exchange or
 // discard of a handover token: the reason, the peer and the Host, never the
 // token. These requests need no sign-in, so the line is a warning once for an
 // address and a reason in handoverLogEvery and a debug line for the rest.
@@ -241,8 +243,8 @@ func (s *Server) handoverAtHome(r *http.Request) (handoverRequest, error) {
 	return req, nil
 }
 
-// handoverUnlocked refuses an exchange from an address that is locked out,
-// before its token is looked up.
+// handoverUnlocked refuses a check or an exchange from an address that is
+// locked out, before its token is looked up.
 func (s *Server) handoverUnlocked(w http.ResponseWriter, r *http.Request) error {
 	err := s.lockedOut(w, r.Context(), store.LockoutAddr(s.clientIP(r)), "")
 	if err != nil {
@@ -251,9 +253,9 @@ func (s *Server) handoverUnlocked(w http.ResponseWriter, r *http.Request) error 
 	return err
 }
 
-// handoverRefusal is the answer to what the store refused an exchange for. A
-// token the box does not know counts against the address, as a wrong bearer
-// does.
+// handoverRefusal is the answer to what the store refused a check or an
+// exchange for, the same for both. A token the box does not know counts
+// against the address, as a wrong bearer does.
 func (s *Server) handoverRefusal(r *http.Request, err error) error {
 	var refused *httpError
 	switch {
@@ -275,6 +277,30 @@ func (s *Server) handoverRefusal(r *http.Request, err error) error {
 		return refused
 	}
 	return fail(http.StatusInternalServerError, "%v", err)
+}
+
+// checkHandover handles POST /api/v1/login/handover/check: 204 where the
+// exchange of the body's token would be taken now, else what the exchange
+// would answer. It changes nothing but what a refused exchange changes too:
+// the token is not used up, and a passing check lifts no count of the
+// address's, so that a token held buys no guesses. The page at home asks it
+// before it asks its user (Block 20).
+func (s *Server) checkHandover(w http.ResponseWriter, r *http.Request) error {
+	req, err := s.handoverAtHome(r)
+	if err != nil {
+		return err
+	}
+	if err := s.handoverUnlocked(w, r); err != nil {
+		return err
+	}
+	now := time.Now()
+	from, u, err := s.opts.Store.CheckHandover(r.Context(), req.Token, func(u store.User) error { return mayOpen(u, now) })
+	if err != nil {
+		return s.handoverRefusal(r, err)
+	}
+	auditHandoverCheck(r, u, from)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // loginHandover handles POST /api/v1/login/handover: a session of the user

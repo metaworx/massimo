@@ -2666,9 +2666,15 @@ with `#handover=<token>&user=<name>`, and this page keeps both.
 The app's page does neither.
 
 The page opened so reads the two and removes them from the address bar
-before anything else (`boot.js`), and asks **Continue as <name>?**
+before anything else (`boot.js`), and has the box check the token
+(`POST /api/v1/login/handover/check`), which uses it not up.
+Where the box would take it, the page asks **Continue as <name>?**
 in a dialog, also where this browser has a session there already,
 saying that the page it came from is signed out.
+A check that got no answer asks too: the exchange then has the last word.
+Where the box refuses it, the dialog asks nothing:
+under the title **Session not taken over**, which names no user,
+it says why, and its **Close** leads to the sign-in or the page.
 **Cancel** exchanges nothing and has the box discard the token
 (`POST /api/v1/login/handover/discard`);
 the page goes on as it was, or to the sign-in.
@@ -2686,10 +2692,10 @@ refusal takes the line.
 A session that merely expired gets no such line.
 The name only words the question:
 an answer of another user ends the new session.
-Where the token no longer works
+A refusal of the exchange is said the same way, under the same title:
+the token no longer works
 (replaced, used, ended, or a password changed),
-or the box does not take it because the request did not come from home,
-the dialog says so, and its **Close** leads to the sign-in or the page.
+or the box does not take it because the request did not come from home.
 Where the exchange got no answer, the dialog says so and stays.
 The try may have gone through all the same, the answer alone lost:
 the next try then says that the handover no longer works,

@@ -1,2 +1,3 @@
-- Each refused "Open at home address" leaves a line in the server's log,
-  with why and from where.
+- "Open at home address" asks nothing about a link the server refuses:
+  the page says why, under its own title, and each refused handover
+  leaves a line in the server's log.

@@ -659,6 +659,46 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/login/handover/check:
+    post:
+      summary: Whether the exchange would take a handover token, which stays
+      x-capability: none
+      security: []
+      description: |
+        Taken from the home network only, as the exchange is, and refused
+        exactly as the exchange would be (docs/api-v1.md,
+        "A session taken to the home address"). It uses the token up not and
+        ends no session. An unknown token counts toward the address's
+        lockout; a check that passes lifts no count.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "204":
+          description: The exchange would take the token
+        "400":
+          description: The body is not JSON with a token
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401":
+          description: The token is no longer good (handover_gone)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/login/handover/discard:
     post:
       summary: A handover token ended unexchanged

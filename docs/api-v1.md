@@ -2198,7 +2198,7 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
-### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
 takes its session to the box's home address
@@ -2237,7 +2237,24 @@ so that its first change that gives access answers `403` `password_needed`
 and a label that names the old one.
 It gets no handover token of its own.
 
-The exchange is taken at home alone; anything else is `403`
+`POST /api/v1/login/handover/check` with `{"token": "…"}`, without a bearer,
+answers `204` where the exchange of this token would be taken now,
+and else exactly what the exchange would answer, status, code and words:
+the page at home asks it before it asks its user,
+so that a link the box refuses is not asked about.
+It uses the token up not and ends no session.
+It tells nothing the exchange would not tell, and less where the exchange
+succeeds: no name and no session.
+It is bounded as the exchange is:
+a token the box does not know counts toward the address's lockout,
+a locked address is `429`,
+and a check that passes lifts no count, unlike an exchange,
+so that a token held buys no guesses.
+Its audit action is `session.handover_check`,
+whose detail names the session the exchange would end, `from_token`,
+never the token.
+
+The exchange, and with it the check, is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
@@ -2289,11 +2306,11 @@ a Go proxy at their defaults are thought to send none, and Apache to offer
 "Refused" proves no proxy, and "not refused" no browser.
 Browsers are expected to offer `h2` and `http/1.1`;
 that is not yet verified in Chrome, Firefox and Safari.
-The discard route has the same test.
+The check and the discard route have the same test.
 
-Every refusal of the exchange and of the discard route is a line of the box's
-log, `api: handover refused, <reason>`, with the peer's address, the path and
-the `Host`, never the token:
+Every refusal of the three routes is a line of the box's log,
+`api: handover refused, <reason>`, with the peer's address, the path and the
+`Host`, never the token:
 at warn once in five minutes for an address and a reason, and at debug
 otherwise, since these requests need no sign-in.
 At the exchange every token the box does not know is `401` `handover_gone`

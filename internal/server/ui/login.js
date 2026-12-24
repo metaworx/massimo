@@ -349,17 +349,27 @@ async function oidcReturn() {
 // takeHandover asks about the session the page was opened with (handedOver,
 // boot.js; AP ServerTrust, Block 14, D46-B, D52-A): "Continue as <name>?",
 // also where this browser has a session of its own, and only on Continue is
-// the token exchanged. The name only says what is asked: where the server
+// the token exchanged. The box is asked first whether it would take the token
+// (the check, which uses it not up; Block 20): a link it refuses is not asked
+// about, the dialog says why instead. A check with no refusal of the box's,
+// none at all among them, leaves the question and the exchange as they are. The name only says what is asked: where the server
 // answers another user's session, that session is ended and the handover no
 // longer works. A session the page held is ended as a new token replaces it.
 // A dialog left without the exchange's answer discards the token, so that it
-// is not good for its four hours. Nothing in the app, which takes its own way
-// home.
+// is not good for its four hours; not one the box does not know, or does not
+// take from here, where there is nothing to discard. Nothing in the app,
+// which takes its own way home.
 async function takeHandover() {
   const link = handedOver;
   handedOver = null;
   if (!link || appBridge()) return;
-  endLoading(); // the question is the page's next state
+  let refused = null;
+  try {
+    await apiRequest("POST", "api/v1/login/handover/check", { token: link.token }, { auth: false });
+  } catch (e) {
+    if (e.status >= 400 && e.status < 500) refused = e;
+  }
+  endLoading(); // the question, or the refusal, is the page's next state
   let answered = false;
   await MassimoParts.askHandover(link.user, async () => {
     const made = await apiRequest("POST", "api/v1/login/handover", { token: link.token }, { auth: false });
@@ -371,8 +381,9 @@ async function takeHandover() {
     const old = state.token;
     setToken(made.token);
     endSession(old);
-  });
-  if (!answered) apiRequest("POST", "api/v1/login/handover/discard", { token: link.token }, { auth: false }).catch(() => {});
+  }, refused ? refused.message : "");
+  const nothing = refused && (refused.code === "handover_gone" || refused.code === "handover_not_home");
+  if (!answered && !nothing) apiRequest("POST", "api/v1/login/handover/discard", { token: link.token }, { auth: false }).catch(() => {});
 }
 
 // renderLoginProviders hands the sign-in's card the enabled providers,
