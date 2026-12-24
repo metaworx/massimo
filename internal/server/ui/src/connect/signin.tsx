@@ -13,8 +13,8 @@
  * is done, the answer opened by the password, signInFinish. A start that is not finished is dropped, and the drop awaited,
  * before the next start. While signInFinish runs the sheet is held, since its answer decides. The password stays in the
  * field, which is emptied after each try and at every close. Once the password has opened the server's answer, the sheet
- * offers no other way, and a link whose server's answer was judged, opened or not, offers none again in this run of the app
- * unless it added its server (barred).
+ * offers no other way, and a link whose server's answer was judged, opened or not, offers none again for a day, kept on the
+ * phone, unless a sign-in with the right password adds its server, by the link or by its address (barred, D59-D).
  *
  * Where no check can be made (no box CA, no users, a password that opened nothing and the user's own choice, or a stretching
  * above the ceiling), a new server typed or found is compared instead (D56-A): the sheet asks for its link or its
@@ -113,32 +113,60 @@ const FAILURES: Record<SignInCode, { key: string | null; other?: boolean }> = {
 const KSF = /^m=(\d+),t=(\d+),p=(\d+)$/;
 const CEILING = [65536, 4, 4];
 
-// The nodes and CA keys of the links whose server's answer was judged and added no server, in this run of the app: kept in
-// sessionStorage, which lasts as long as the app's web view does, over the page's loads, and ends with it; where the storage
-// refuses, the set holds them until the page is loaded anew. Node ids and CA fingerprints alone.
+// The nodes and CA keys of the links whose server's answer was judged and added no server, each with the time it was barred
+// at, for a day from then (D59-D): kept in localStorage, on the phone, over the app's closing; where the storage refuses, the
+// map holds them until the page is loaded anew. Node ids, CA fingerprints and those times alone.
 const BARRED = "massimo.barred";
-const barred = new Set<string>(barredBefore());
+const DAY_MS = 24 * 60 * 60 * 1000;
+const barred = new Map<string, number>(barredBefore());
+nowAtMost();
 
-function barredBefore(): string[] {
+// barredBefore is what the storage kept; a value of another shape reads as none.
+function barredBefore(): [string, number][] {
   try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(BARRED) || "[]");
-    return Array.isArray(kept) ? (kept as string[]) : [];
+    const kept: unknown = JSON.parse(localStorage.getItem(BARRED) || "{}");
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) return [];
+    return Object.entries(kept).filter((e): e is [string, number] => typeof e[1] === "number");
   } catch (e) {
     return [];
   }
 }
 
-// bar bars the link's node and CA key, or takes the bar back.
-function bar({ node, ca }: SignInView, on: boolean) {
-  for (const id of [node, ca]) {
-    if (on) barred.add(id);
-    else barred.delete(id);
+// keepBarred writes the entries that still count.
+function keepBarred() {
+  const now = Date.now();
+  for (const [id, at] of barred) {
+    if (now - at >= DAY_MS) barred.delete(id);
   }
   try {
-    sessionStorage.setItem(BARRED, JSON.stringify([...barred]));
+    localStorage.setItem(BARRED, JSON.stringify(Object.fromEntries(barred)));
   } catch (e) {
-    // the set holds them for this page
+    // the map holds them for this page
   }
+}
+
+// nowAtMost takes a time later than now, the phone's clock set back since, as now, and keeps it so: such a bar lasts a day
+// from here, no more and no less.
+function nowAtMost() {
+  const now = Date.now();
+  let later = false;
+  for (const [id, at] of barred) {
+    if (at > now) {
+      barred.set(id, now);
+      later = true;
+    }
+  }
+  if (later) keepBarred();
+}
+
+// bar bars the ids, a link's node and CA key, from now, or lifts their bar.
+function bar(ids: (string | undefined)[], on: boolean) {
+  for (const id of ids) {
+    if (!id) continue;
+    if (on) barred.set(id, Date.now());
+    else barred.delete(id);
+  }
+  keepBarred();
 }
 
 // The tries one after the other, each with its drop, so that no start finds the last one's handle still held.
@@ -187,8 +215,13 @@ function tell(s: SignInState, key: string, error = "") {
   s.said.value = { text: t(key, { address: hostOf(s.url), error }), ok: false };
 }
 
-// isBarred says whether a link's server was judged and not added: its node or CA key is barred.
-export const isBarred = ({ node, ca }: { node: string; ca: string }) => barred.has(node) || barred.has(ca);
+// isBarred says whether a link's server was judged and not added within the last day: its node or CA key is barred. The
+// time is judged here, at each ask, so that a page left open past the day is right too.
+export function isBarred({ node, ca }: { node: string; ca: string }): boolean {
+  nowAtMost();
+  const now = Date.now();
+  return [node, ca].some((id) => now - (barred.get(id) ?? -Infinity) < DAY_MS);
+}
 
 // close closes the sheet of s where it still is open: by the time an answer comes, the dialog may hold the next ask.
 function close(s: SignInState) {
@@ -300,7 +333,7 @@ async function attempt(s: SignInState, user: string, password: string) {
     if (CEILING.some((most, i) => Number(asked[i + 1]) > most)) return another(s, t("connect.signin.ksf"));
     // from here the server's answer is judged: one outcome for a link, and no other way when it comes again
     if (s.link) {
-      bar(s, true);
+      bar([s.node, s.ca], true);
       s.noOther.value = true;
     }
     const end = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: got.ke2, password, keyStretching: keyStretching(got.ksf) });
@@ -367,8 +400,9 @@ async function finish(s: SignInState, handle: string, ke3: string) {
   }
   s.held.value = false;
   s.result = true;
-  if (s.link) bar(s, false); // the link added its server
   const server = done.server;
+  // the right password added this server, by a link or by its address: its bar is lifted, and a link's own
+  bar([server.node, server.ca_fingerprint, ...(s.link ? [s.node, s.ca] : [])], false);
   const named = { name: server.name };
   s.added = { server, note: t("connect.added", named), open: true, session: !done.step && !done.failed };
   if (done.failed) s.added.note = t("connect.signin.failed");

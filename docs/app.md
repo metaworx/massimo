@@ -1190,13 +1190,25 @@ An unknown `type` is ignored by the page.
   A stretching above `m=65536,t=4,p=4` is refused before any of it runs.
   "I sign in another way" is offered only until the password has opened the
   server's answer.
-  On a link the server's answer is judged once: opened or not, the link's node
-  and CA key get no other way again in this run of the app,
-  unless `signInFinish` added the server.
-  "Only the link says…" reads the bar again at its Add and refuses a barred
+  On a link the server's answer is judged: opened or not, the link's node and
+  CA key get no other way again for one day.
+  Each further judged try starts the day anew.
+  A password that only opened the answer lifts nothing,
+  since a server in the middle can pass that exchange on:
+  where `signInFinish` refuses, the block stays.
+  The block is lifted when `signInFinish` added the server,
+  asked by the link, by its address or from the found list:
+  for the node and `ca_fingerprint` of the server it answers,
+  and for a link its own node and CA key.
+  A sign-in that added another server, and a server added by the comparison,
+  lift nothing.
+  "Only the link says…" reads the block again at its Add and refuses a blocked
   link, another of the server judged meanwhile.
-  A run is as long as the app's web view lives: the page keeps the two in
-  `sessionStorage`, over its loads, and an app closed starts clean.
+  The page keeps the ids, each with the time of its block, in `localStorage`
+  as `massimo.barred`, on the phone, over the app's closing.
+  A time later than the phone's clock shows counts as now,
+  so that a clock set back neither ends a block early nor makes it last more
+  than a day from then.
   An answer that comes after its sheet was closed changes no other sheet and is
   not told; only where a held sheet was closed all the same (Escape twice) are
   `check_failed`, `other_server` and `save_failed` said as a message.
