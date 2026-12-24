@@ -2843,7 +2843,7 @@ def test_connect_password_confirms_after_a_redirect(new_context, case, watch, gu
     add_typed(page, typed)
     page.locator("#signin-dialog").wait_for(state="visible")
     assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(typed), "address": origin(target)})
-    assert "box.example.org" in page.locator("#signin-text").inner_text()
+    assert page.locator("#signin-text").inner_text() == page_text(page, "connect.signin.above", address="box.example.org")
     sign_new(page)
     wait_toast(page, "box.example.org")
     assert bridge_calls(page, "signInStart")[0][1] == target
