@@ -3176,17 +3176,98 @@ def test_connect_password_mistyped_after_a_failed_check_takes_the_focus_back(new
     assert wait_until(page, "document.activeElement.id === 'login-password'", 5)
 
 
-def test_connect_link_judged_is_barred_after_the_page_loads_again(new_context, case, watch, guard):
-    """The bar holds over the page's loads in one run of the app."""
-    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
-    open_link(page)
+# what the page keeps of the judged links: each id with the time it was barred at
+STORED = "JSON.parse(localStorage.getItem('massimo.barred') || '{}')"
+NOT_OPENED = "192.168.1.60:62910"
+
+
+def judge_wrong(page):
+    """A wrong password at the open sign-in sheet of a link, which judges the
+    server's answer, and the sheet closed."""
     sign_new(page, "not-the-password", nobody())
-    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
-    page.reload()
-    page.locator("#add-address").wait_for(state="attached")
+    signin_says(page, page_text(page, "connect.signin.notOpened", address=NOT_OPENED))
+    cancel_sheet(page)
+
+
+def offered(page):
+    """Opens the link again and says whether its sheet offers another way;
+    the sheet is closed again."""
+    open_link(page)
+    count = page.locator("#signin-other").count()
+    cancel_sheet(page)
+    return count == 1
+
+
+@pytest.mark.parametrize("judged", ["not-opened", "check_failed"])
+def test_connect_link_judged_is_barred_after_the_app_is_opened_again(new_context, case, watch, guard, judged):
+    """The bar is kept on the phone: a new page, as of an app closed and opened
+    again, offers no other way either (D59-D)."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={} if judged == "not-opened" else {"error": {"finish": judged}})
+    open_link(page)
+    if judged == "not-opened":
+        judge_wrong(page)
+    else:
+        sign_new(page)
+        signin_says(page, page_text(page, "connect.signin.checkFailed", address=NOT_OPENED))
+    context = page.context
+    page.close()
+    page = context.new_page()
+    guard.page = page
+    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page.goto(CONNECT)
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert not offered(page)
+
+
+def test_connect_link_barred_ends_after_a_day(new_context, case, watch, guard):
+    """The bar holds for a day and no longer, on a page left open too."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    watch.expected += [("/api/v1/login/finish", 401)]
     open_add(page)
     open_link(page)
-    assert page.locator("#signin-other").count() == 0
+    judge_wrong(page)
+    page.clock.fast_forward("23:59:00")
+    assert not offered(page), "shortly before the day ends"
+    page.clock.fast_forward("01:01")
+    assert offered(page), "a day after"
+
+
+def test_connect_link_barred_later_than_now_ends_a_day_from_now(new_context, case, watch, guard):
+    """A time later than the phone's clock, which was set back, counts as now:
+    the bar neither ends early nor lasts more than a day from then."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    page.evaluate("([ids, later]) => localStorage.setItem('massimo.barred', JSON.stringify(Object.fromEntries(ids.map((id) => [id, Date.now() + later]))))",
+                  [[NODE2, CA1], 10 * 24 * 3600 * 1000])
+    page.reload()
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert not offered(page), "it does not end early"
+    assert page.evaluate(f"Object.values({STORED}).every((at) => at <= Date.now())"), "kept as now"
+    page.clock.fast_forward("24:00:01")
+    assert offered(page)
+
+
+@pytest.mark.parametrize("other_ca", [False, True], ids=["the-same-ca", "a-link-of-another-ca"])
+def test_connect_password_by_address_lifts_the_bar_of_its_server(new_context, case, watch, guard, other_ca):
+    """A right password at the server's address adds it and lifts the bar of
+    its node and CA key, and of nothing else: a link of the same node that
+    names another CA key stays barred (D59-D)."""
+    other = "https://192.168.1.77:62910/"
+    link = a_link(ca=CA2, addresses=(other,)) if other_ca else a_link()
+    page = open_new_server(new_context, guard, watch, links={LINK: link}, answers={LINK_LAN: a_box(), other: a_box(NODE2, CA2)})
+    open_link(page)
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.77:62910" if other_ca else NOT_OPENED))
+    cancel_sheet(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, "192.168.1.60")
+    assert page.evaluate(f"Object.keys({STORED})") == ([CA2] if other_ca else [])
+    page.reload()  # the fake bridge's list is empty again: the server removed
+    page.locator("#servers").wait_for(state="visible")
+    open_add(page)
+    assert offered(page) is not other_ca
 
 
 def test_connect_link_that_added_its_server_is_not_barred(new_context, case, watch, guard):
