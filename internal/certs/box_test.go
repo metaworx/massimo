@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net"
@@ -487,11 +488,12 @@ func TestBoxRenewal(t *testing.T) {
 }
 
 // The server on a phone gives the addresses of its LAN (RenewFor): a start
-// makes a new server certificate under the same CA where it lacks one of
-// them. Without RenewFor, as serve on a box runs, the certificate stays.
+// makes a new server certificate under the same CA where it lacks an IPv4
+// one of them. Without RenewFor, as serve on a box runs, the certificate
+// stays.
 func TestBoxRenewsForANewAddress(t *testing.T) {
 	t.Parallel()
-	const moved, addedLater = "192.168.9.30", "fd00::30"
+	const moved, addedLater, sixth = "192.168.9.30", "192.168.9.31", "fd00::30"
 	dir := t.TempDir()
 	key := newKey(t)
 	first, ca := served(t, openBox(t, boxOptions(dir, key)))
@@ -506,12 +508,15 @@ func TestBoxRenewsForANewAddress(t *testing.T) {
 	}
 	logged.Has(t, 0, "the box's notice", testkit.Contains(RegenerateCommand, moved))
 
-	o.RenewFor = []string{"192.168.1.20", moved}
+	// A new IPv6 address is listed by the certificate made for the IPv4
+	// one.
+	o.Names = append(o.Names, sixth)
+	o.RenewFor = []string{"192.168.1.20", sixth, moved}
 	second, sent := served(t, openBox(t, o))
 	if bytes.Equal(second.Raw, first.Raw) || !bytes.Equal(sent.Raw, ca.Raw) {
 		t.Fatalf("a new address: new certificate %v, same CA %v", !bytes.Equal(second.Raw, first.Raw), bytes.Equal(sent.Raw, ca.Raw))
 	}
-	for _, n := range append(boxNames(), moved) {
+	for _, n := range append(boxNames(), moved, sixth) {
 		if err := verify(second, ca, n); err != nil {
 			t.Errorf("%s: %v", n, err)
 		}
@@ -545,6 +550,7 @@ func TestBoxKeepsTheCertificate(t *testing.T) {
 	for what, c := range map[string]struct{ names, renewFor []string }{
 		"outside the CA's limit": {names: []string{"203.0.113.5", "2001:db8::5"}, renewFor: []string{"203.0.113.5", "2001:db8::5"}},
 		"not among the names":    {renewFor: []string{"192.168.9.99"}},
+		"a new IPv6 address":     {names: []string{"fd00::30"}, renewFor: []string{"fd00::30"}},
 		"a new host name alone":  {names: []string{"renamed-box.local"}, renewFor: []string{"192.168.1.20"}},
 		"no network":             {},
 	} {
@@ -561,6 +567,57 @@ func TestBoxKeepsTheCertificate(t *testing.T) {
 			}
 			if kept, _ := served(t, openBox(t, o)); !bytes.Equal(kept.Raw, first.Raw) {
 				t.Errorf("a new certificate: %v", entries(kept))
+			}
+		})
+	}
+}
+
+// A new address is no reason to fail a start that worked before: where the
+// new certificate is not written, whichever of its two files fails, the
+// pair there stays and is served. An issue for another reason fails the
+// start, and leaves the pair too.
+func TestBoxKeepsThePairWhereARenewalIsNotWritten(t *testing.T) {
+	t.Parallel()
+	const moved = "192.168.9.30"
+	full := errors.New("no space left on device")
+	for what, fails := range map[string]int{"the key": 1, "the certificate": 0} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			key := newKey(t)
+			first, _ := served(t, openBox(t, boxOptions(dir, key)))
+			certPath, keyPath := BoxPaths(dir)
+			path := []string{certPath, keyPath}[fails]
+			o := boxOptions(dir, key)
+			o.Names = append(o.Names, moved)
+			o.RenewFor = []string{moved}
+			o.write = func(p string, b []byte) error {
+				if p == path {
+					return full
+				}
+				return writeAtomic(p, b)
+			}
+			log, logged := testkit.LogWatch(nil)
+			o.Log = log
+			if kept, _ := served(t, openBox(t, o)); !bytes.Equal(kept.Raw, first.Raw) {
+				t.Error("not the certificate there is served")
+			}
+			logged.Has(t, 0, "the failed renewal", testkit.Contains("the old one stays", moved, full.Error()))
+
+			// For its end, the same failure is the start's.
+			late := o
+			late.RenewFor = nil
+			late.Now = func() time.Time { return first.NotAfter.Add(-RenewBefore / 2) }
+			if _, err := OpenBox(late); !errors.Is(err, full) {
+				t.Errorf("a renewal for the certificate's end: %v", err)
+			}
+			if _, _, err := Load("self-signed", certPath, keyPath); err != nil {
+				t.Fatalf("the pair: %v", err)
+			}
+
+			o.write = nil
+			if next, _ := served(t, openBox(t, o)); !slices.Contains(entries(next), moved) {
+				t.Errorf("the next start, with room again: %v", entries(next))
 			}
 		})
 	}

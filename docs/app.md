@@ -2661,9 +2661,12 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   as a box's is,
   and a phone has no command that makes a new one.
   So `Start` makes a new certificate under the same authority
-  where the phone has an address on the LAN that the certificate lacks
-  and the authority may sign (AP MobileApp, D207-A):
-  an app that pinned the authority, and a browser that installed it,
+  where the phone has an IPv4 address on the LAN that the certificate lacks
+  and the authority may sign (AP MobileApp, D207-A),
+  and `listen` lets others on the LAN connect:
+  a server on a loopback address alone,
+  as the add-on's with `lan` off, renews nothing.
+  An app that pinned the authority, and a browser that installed it,
   ask nothing,
   and a browser that only let the certificate pass asks once more.
   An address on the LAN is one of an interface that is up and broadcast-capable,
@@ -2671,8 +2674,13 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   neither loopback nor link-local (`certs.LANAddresses`):
   a mobile network's address and a VPN's are none,
   or the certificate would change at nearly every start.
+  An IPv6 address renews nothing either,
+  since a network may give the phone temporary ones that change;
+  a new certificate lists the IPv6 addresses there are, as before.
   A changed host name alone and a start without a network keep the certificate,
   and a running server does too, until its next start.
+  Where the new certificate is not written,
+  the start logs that and serves the old one.
   `massimo serve` on a box renews for no address:
   it logs what the certificate lacks.
 - `Users`, `CreateOwner` and `SetPassword` work on the store of `dataDir`,
@@ -3222,8 +3230,8 @@ of `lan`, of the app's being in front or of the service.
   and a running server makes none for a new one:
   a browser then warns at an address it lacks,
   while the app, which trusts the server's CA, connects.
-  The server's next start makes the certificate anew for a new address on the LAN
-  ("The core").
+  The server's next start with `lan` on makes the certificate anew
+  for a new IPv4 address on the LAN ("The core").
   A server that started with no network that takes multicast
   is announced once there is one,
   and an interface that comes up after another,

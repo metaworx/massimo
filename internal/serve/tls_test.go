@@ -200,15 +200,17 @@ func TestTLSSourceBox(t *testing.T) {
 
 // RenewForAddress, which app/core sets, reaches the box's certificate: a
 // start makes it anew for an address of the LAN that it lacks, under the
-// same CA. Without it, as serve on a box runs, the certificate stays.
+// same CA. Without it, as serve on a box runs, and where the server listens
+// on a loopback address alone, the certificate stays.
 func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 	testkit.Swapping(t)
+	on := TLS{RenewForAddress: true}
 	// Unswapped, the addresses are the LAN's of this machine.
-	if got, want := (TLS{RenewForAddress: true}).renewFor(), certs.LANAddresses(); !slices.Equal(got, want) {
+	if got, want := on.renewFor(":8443"), certs.LANAddresses(); !slices.Equal(got, want) {
 		t.Errorf("renews for %v, want the LAN's addresses %v", got, want)
 	}
 	old := lanAddresses
-	lanAddresses = func() []string { return []string{"192.168.77.2"} }
+	lanAddresses = func() []string { return []string{"192.168.77.2", "192.168.77.3"} }
 	t.Cleanup(func() { lanAddresses = old })
 	data := t.TempDir()
 	keys, err := store.DeriveKeys(store.NewIdentityKey())
@@ -217,9 +219,9 @@ func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 	}
 	// The listen host is one of the box's names, so it stands for the
 	// address the box has at a start.
-	start := func(o TLS, address string) (names []string, leaf, ca string) {
+	start := func(o TLS, listen string) (names []string, leaf, ca string) {
 		t.Helper()
-		src, err := sourceFor(o, address+":8443", data, boxIdentity{key: keys.CA})
+		src, err := sourceFor(o, listen, data, boxIdentity{key: keys.CA})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,13 +231,24 @@ func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 		}
 		return box.Status().Names, box.Status().Fingerprint, certs.Fingerprint(box.CACertificate().Raw)
 	}
-	_, first, ca := start(TLS{}, "192.168.77.1")
-	if _, leaf, _ := start(TLS{}, "192.168.77.2"); leaf != first {
+	_, first, ca := start(TLS{}, "192.168.77.1:8443")
+	if _, leaf, _ := start(TLS{}, "192.168.77.2:8443"); leaf != first {
 		t.Error("serve on a box made a new certificate for a new address")
 	}
-	names, leaf, ca2 := start(TLS{RenewForAddress: true}, "192.168.77.2")
-	if leaf == first || ca2 != ca || !slices.Contains(names, "192.168.77.2") {
-		t.Errorf("a new address: new certificate %v, same CA %v, names %v", leaf != first, ca2 == ca, names)
+	names, second, ca2 := start(on, "192.168.77.2:8443")
+	if second == first || ca2 != ca || !slices.Contains(names, "192.168.77.2") {
+		t.Errorf("a new address: new certificate %v, same CA %v, names %v", second != first, ca2 == ca, names)
+	}
+	// A second address, among the names by a setting: the server on
+	// loopback alone keeps the certificate, one the LAN reaches does not.
+	more := TLS{RenewForAddress: true, LocalNames: "192.168.77.3"}
+	for _, listen := range []string{"127.0.0.1:8443", "localhost:8443", "[::1]:8443"} {
+		if _, leaf, _ := start(more, listen); leaf != second {
+			t.Errorf("listening on %s: a new certificate", listen)
+		}
+	}
+	if names, leaf, _ := start(more, ":8443"); leaf == second || !slices.Contains(names, "192.168.77.3") {
+		t.Errorf("listening on every address: new certificate %v, names %v", leaf != second, names)
 	}
 }
 

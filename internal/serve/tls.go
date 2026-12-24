@@ -57,9 +57,10 @@ type TLS struct {
 	// through this executable.
 	DNSHook string
 	// RenewForAddress renews the box's own certificate at a start where it
-	// lacks an address of the LAN (certs.LANAddresses) that its CA may
-	// sign. serve has no flag and no variable for it: the server an app
-	// carries sets it (app/core), on a phone, where no command makes a
+	// lacks an IPv4 address of the LAN (certs.LANAddresses) that its CA
+	// may sign, unless the server listens on a loopback address alone.
+	// serve has no flag and no variable for it: the server an app carries
+	// sets it (app/core), on a phone, where no command makes a
 	// certificate.
 	RenewForAddress bool
 }
@@ -69,9 +70,11 @@ type TLS struct {
 var lanAddresses = certs.LANAddresses
 
 // renewFor are the addresses whose absence from the box's certificate
-// renews it at the start, none without RenewForAddress.
-func (o TLS) renewFor() []string {
-	if !o.RenewForAddress {
+// renews it at the start: none without RenewForAddress, and none where
+// listen is reached from this computer alone, since nobody on the LAN
+// connects there.
+func (o TLS) renewFor(listen string) []string {
+	if !o.RenewForAddress || LoopbackListen(listen) {
 		return nil
 	}
 	return lanAddresses()
@@ -276,7 +279,7 @@ func boxSource(public certs.Named, o TLS, listen, dataDir string, box boxIdentit
 		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names,
 			Current: func() []string { return BoxNames(listen, BoxAdded(o), box.node) },
 			Local:   local, TLSNames: tlsNames, Supplied: supplied, Files: TLSMode(o.Mode, o.Cert, o.Key) == "files", Log: log,
-			RenewFor: o.renewFor()})
+			RenewFor: o.renewFor(listen)})
 	case TLSMode(o.Mode, o.Cert, o.Key) == "self-signed":
 		src, err = certs.OpenSelfSigned(dataDir, names, log, nil)
 	default:
