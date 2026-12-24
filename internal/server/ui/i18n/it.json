@@ -323,7 +323,7 @@
   "err.reboot_waiting": "un riavvio del computer è in attesa",
   "err.reload_no_settings_file": "questo server non legge alcun file di impostazioni",
   "err.repair_changed": "la riparazione è cambiata dalla sua anteprima; guarda la nuova anteprima prima di eseguirla",
-  "err.repair_config_pending": "una scrittura verso un termostato della stanza {room} è ancora in corso e, con due termostati, una riparazione ora potrebbe copiare impostazioni che stanno per cambiare; riprova tra qualche minuto",
+  "err.repair_config_pending": "una scrittura verso un termostato della stanza {room} è ancora in corso e una riparazione ora potrebbe copiare impostazioni che stanno per cambiare; riprova tra qualche minuto",
   "err.repair_config_same": "{device} ha già le temperature e il programma settimanale della stanza {room} (termostati da cui sono presi: {thermostats}; in una stanza con due termostati, l’altro): niente da reinviare",
   "err.repair_device_no_room": "il Cube non ha {device} in nessuna stanza",
   "err.repair_device_unlisted": "l'elenco del Cube non contiene {device}: invece «Elenca dove lo ha il Cube»",

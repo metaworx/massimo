@@ -286,6 +286,10 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 			v.Steps = append(v.Steps, step)
 		}
 	}
+	// A warning the preview did not show is a change of the repair too.
+	if u, ok := a.details["unconfirmed"].([]string); ok {
+		fmt.Fprintf(h, "unconfirmed %s\n", strings.Join(u, " "))
+	}
 	v.Plan = hex.EncodeToString(h.Sum(nil))
 	v.DutyCostPct = float64(v.Radiograms) * radioCostPct
 	if err := s.repairRefused(v); err != nil {
@@ -476,7 +480,8 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 // written (programs.note) where the whole step was taken. before is what
 // the device's C line held before the run.
 func (rt *runtime) recordRepair(ctx context.Context, a *repairAction, cmd engine.Command, res engine.Result, before *cube.DeviceConfig) {
-	if cmd.Target == 0 || !cubeio.Reached(cmd, res) {
+	lines := takenLines(cmd, res)
+	if cmd.Target == 0 || len(lines) == 0 {
 		return
 	}
 	if res.Err == nil && !res.Discarded && len(a.days) > 0 {
@@ -487,7 +492,26 @@ func (rt *runtime) recordRepair(ctx context.Context, a *repairAction, cmd engine
 			rt.programs.note(cmd.Target, prog)
 		}
 	}
-	rt.configConfirm(ctx, cmd.Target, cmd.Lines, "device:"+cmd.Target.String(), 0, before)
+	rt.configConfirm(ctx, cmd.Target, lines, "device:"+cmd.Target.String(), 0, before)
+}
+
+// takenLines are the lines of cmd the Cube may have taken: those sent,
+// but for one it answered discarded; all where the wait ended before the
+// command did, their fate unknown.
+func takenLines(cmd engine.Command, res engine.Result) []cube.Message {
+	if errors.Is(res.Err, context.Canceled) || errors.Is(res.Err, context.DeadlineExceeded) {
+		return cmd.Lines
+	}
+	var out []cube.Message
+	for i, l := range cmd.Lines[:min(res.Sent, len(cmd.Lines))] {
+		if i < len(res.Replies) {
+			if sr, err := cube.ParseSendResult(res.Replies[i].Data); err == nil && sr.Discarded {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // unconfirmedConfig reports whether a configuration write to rf was not
@@ -766,18 +790,17 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 		return nil, passed(http.StatusBadRequest, err, codeRepairNotResendable, c.RFAddress.String())
 	case len(cmds) == 0:
 		return nil, refuse(http.StatusConflict, codeRepairConfigSame, c.RFAddress.String(), room, agree.Others)
-	case sent.Source != 0 && rt.followedRooms(snap)[room]:
+	case rt.followedRooms(snap)[room]:
 		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	}
 	days := []string{}
 	for _, d := range sent.Days {
 		days = append(days, d.String())
 	}
-	a := &repairAction{name: "config", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
+	a := &repairAction{name: "config", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress}, config: true,
 		details: map[string]any{"room": room, "others": others, "thermostats": agree.Others, "temperatures_by": agree.TempsBy, "program_by": agree.ProgramBy(),
 			"temperatures": sent.Temperatures, "days": days, "agreed_temperatures": agree.Temps}}
 	if sent.Source != 0 {
-		a.config = true
 		a.details["source"] = sent.Source.String()
 	}
 	if len(sent.Days) > 0 {

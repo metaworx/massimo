@@ -1253,11 +1253,6 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
-	if !ok {
-		return noThermostat(rt, http.StatusConflict, room.ID)
-	}
-	radiators, walls := roomThermostats(rt, room.ID)
 	body, err := readBody(r)
 	if err != nil {
 		return err
@@ -1269,6 +1264,12 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer unlock()
+	// The room's addressee and members as they are under the lock.
+	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
+	if !ok {
+		return noThermostat(rt, http.StatusConflict, room.ID)
+	}
+	radiators, walls := roomThermostats(rt, room.ID)
 	before, _ := rt.programOfRoom(room.ID)
 	if err := checkIfMatch(r, before.etag); err != nil {
 		return err

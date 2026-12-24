@@ -321,7 +321,7 @@
   "err.reboot_waiting": "ein Neustart des Computers wartet",
   "err.reload_no_settings_file": "dieser Server liest keine Einstellungsdatei",
   "err.repair_changed": "die Reparatur hat sich seit ihrer Vorschau geändert; die neue ansehen, bevor sie ausgeführt wird",
-  "err.repair_config_pending": "eine Änderung an einem Thermostat des Raums {room} ist noch unterwegs, und bei zwei Thermostaten könnte eine Reparatur jetzt Einstellungen übernehmen, die sich gerade ändern; in einigen Minuten erneut versuchen",
+  "err.repair_config_pending": "eine Änderung an einem Thermostat des Raums {room} ist noch unterwegs, und eine Reparatur könnte jetzt Einstellungen übernehmen, die sich gerade ändern; in einigen Minuten erneut versuchen",
   "err.repair_config_same": "{device} hat die Temperaturen und das Wochenprogramm des Raums {room} schon (Thermostate, von denen sie stammen: {thermostats}; in einem Raum mit zwei Thermostaten das andere): nichts erneut zu senden",
   "err.repair_device_no_room": "der Cube hat {device} in keinem Raum",
   "err.repair_device_unlisted": "die Liste des Cubes führt {device} nicht: stattdessen „Dort listen, wo der Cube es hat“",

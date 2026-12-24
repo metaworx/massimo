@@ -328,7 +328,7 @@
   "err.reboot_waiting": "ponowne uruchomienie komputera czeka",
   "err.reload_no_settings_file": "ten serwer nie czyta żadnego pliku ustawień",
   "err.repair_changed": "naprawa zmieniła się od podglądu; obejrzyj nowy podgląd, zanim ją uruchomisz",
-  "err.repair_config_pending": "zapis do termostatu w pomieszczeniu {room} jest jeszcze w drodze, a przy dwóch termostatach naprawa mogłaby teraz skopiować ustawienia, które właśnie się zmieniają; spróbuj ponownie za kilka minut",
+  "err.repair_config_pending": "zapis do termostatu w pomieszczeniu {room} jest jeszcze w drodze, a naprawa mogłaby teraz skopiować ustawienia, które właśnie się zmieniają; spróbuj ponownie za kilka minut",
   "err.repair_config_same": "{device} ma już temperatury i program tygodniowy pomieszczenia {room} (termostaty, od których pochodzą: {thermostats}; w pomieszczeniu z dwoma termostatami — ten drugi): nic do ponownego wysłania",
   "err.repair_device_no_room": "Cube nie ma {device} w żadnym pomieszczeniu",
   "err.repair_device_unlisted": "lista Cube nie zawiera {device}: zamiast tego „Wpisz tam, gdzie ma je Cube”",

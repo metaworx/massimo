@@ -322,7 +322,7 @@
   "err.reboot_waiting": "er wacht een herstart van de computer",
   "err.reload_no_settings_file": "deze server leest geen instellingenbestand",
   "err.repair_changed": "de reparatie is gewijzigd sinds haar voorbeeld; bekijk het nieuwe voorbeeld voordat u haar uitvoert",
-  "err.repair_config_pending": "een wijziging aan een thermostaat van de ruimte {room} is nog onderweg, en met twee thermostaten zou een reparatie nu instellingen kunnen kopiëren die op het punt staan te veranderen; probeer het over een paar minuten opnieuw",
+  "err.repair_config_pending": "een wijziging aan een thermostaat van de ruimte {room} is nog onderweg, en een reparatie zou nu instellingen kunnen kopiëren die op het punt staan te veranderen; probeer het over een paar minuten opnieuw",
   "err.repair_config_same": "{device} heeft de temperaturen en het weekprogramma van de ruimte {room} al (thermostaten waarvan ze komen: {thermostats}; in een ruimte met twee thermostaten de andere): niets opnieuw te verzenden",
   "err.repair_device_no_room": "de Cube heeft {device} in geen enkele ruimte",
   "err.repair_device_unlisted": "de lijst van de Cube vermeldt {device} niet: in plaats daarvan „Vermelden waar de Cube het heeft”",

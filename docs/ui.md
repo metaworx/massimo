@@ -1447,10 +1447,12 @@ every box is closed and forgotten with what it held.
   the room's temperatures and each day of its week programme,
   where its own differ. In a room of two thermostats, the other one's,
   so that the two can be made to match from either side;
-  the preview says which it copies from, and the repair waits while a change
-  to a thermostat of the room is still on its way.
-  The preview also names a thermostat that has not confirmed the last change,
-  whose settings may be old.
+  the preview says which it copies from.
+  In a room of any size the repair waits while a change
+  to a thermostat of the room is still on its way,
+  and the preview names a thermostat that has not confirmed the last change,
+  whose settings may be old; a **Run…** previewed before that warning
+  is refused, and the preview read again shows it.
   In a larger room, what most of the room's thermostats share,
   its own included, as the room's differences name them, else its master's,
   its wall thermostat's or its first radiator thermostat's,

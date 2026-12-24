@@ -323,7 +323,7 @@
   "err.reboot_waiting": "un redémarrage de l'ordinateur est en attente",
   "err.reload_no_settings_file": "ce serveur ne lit aucun fichier de réglages",
   "err.repair_changed": "la réparation a changé depuis son aperçu ; regardez le nouvel aperçu avant de la lancer",
-  "err.repair_config_pending": "une écriture vers un thermostat de la pièce {room} est encore en cours, et avec deux thermostats une réparation maintenant pourrait copier des réglages sur le point de changer ; réessayez dans quelques minutes",
+  "err.repair_config_pending": "une écriture vers un thermostat de la pièce {room} est encore en cours, et une réparation maintenant pourrait copier des réglages sur le point de changer ; réessayez dans quelques minutes",
   "err.repair_config_same": "{device} a déjà les températures et le programme hebdomadaire de la pièce {room} (thermostats dont ils viennent : {thermostats} ; dans une pièce à deux thermostats, l’autre) : rien à renvoyer",
   "err.repair_device_no_room": "le Cube n'a {device} dans aucune pièce",
   "err.repair_device_unlisted": "la liste du Cube ne contient pas {device} : plutôt « Lister là où le Cube l'a »",
