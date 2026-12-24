@@ -556,13 +556,14 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
 
     /**
      * homeNet keeps [keys], the ranges and gateways of a network a way at home answered on (NetFacts.keys), the newest
-     * last, at most [MAX_NETS]; nothing of a server whose node is no longer [node].
+     * last, at most [MAX_NETS]: one seen again is the newest, so that the network of every day is not the first to go.
+     * Nothing of a server whose node is no longer [node].
      */
     @Synchronized
     fun homeNet(id: String, node: String, keys: List<String>) {
-        val s = servers.firstOrNull { it.id == id && it.node == node } ?: return
-        if (s.homeNets.containsAll(keys)) return
-        change(id) { it.copy(homeNets = (it.homeNets + keys).distinct().takeLast(MAX_NETS)) }
+        if (servers.none { it.id == id && it.node == node }) return
+        // change writes nothing where the order stays as it is
+        change(id) { it.copy(homeNets = (it.homeNets - keys.toSet() + keys).takeLast(MAX_NETS)) }
     }
 
     /**

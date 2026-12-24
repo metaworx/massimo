@@ -177,8 +177,12 @@ class RoutesTest {
         assertFalse("a link's own says nothing of where the phone is", holds("fe80::2"))
         assertFalse(holds("127.0.0.2"))
         assertFalse("a range of everything is none", Lan("10.0.0.1/0").facts.holds(InetAddress.getByName("192.0.2.1")))
-        // what is remembered of it: each range with its gateway, a link's own and the loopback's left out
-        assertEquals(listOf("192.168.1.0/24 192.0.2.1", "2001:db8:1:0:0:0:0:0/64 "), facts.keys())
+        // what is remembered of it: each range with its gateway, a link's own and the loopback's left out, and one with
+        // no gateway of its family
+        assertEquals(listOf("192.168.1.0/24 192.0.2.1"), facts.keys())
+        // a VPN's: no gateway, so that no network under it looks like home by memory
+        val vpn = NetFacts(listOf(LinkRange(InetAddress.getByName("10.8.0.2"), 32)), listOf(InetAddress.getByName("0.0.0.0")))
+        assertEquals(emptyList<String>(), vpn.keys())
     }
 
     // AP ServerTrust, the owner's finding 1: no second round at the app's start.

@@ -1603,7 +1603,8 @@ address.
   A network looks like home where one of its address ranges holds an address of
   a way at home (a name is resolved first,
   and one that does not resolve is not home),
-  or where a way at home has answered on this range with this gateway before;
+  or where a way at home has answered on this range with this gateway before
+  (a range without a gateway, as a VPN's, is not remembered);
   the app keeps that with the server, the newest twelve,
   and forgets them with it.
   The ranges and the gateway are what Android says of the network without a

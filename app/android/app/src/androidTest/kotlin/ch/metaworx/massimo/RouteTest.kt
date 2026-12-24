@@ -6,10 +6,12 @@ package ch.metaworx.massimo
 import android.net.ConnectivityManager
 import android.webkit.WebView
 import androidx.test.uiautomator.By
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 import java.io.Closeable
 import java.io.File
@@ -39,6 +41,18 @@ import kotlin.concurrent.thread
  */
 class RouteTest : EmulatorTest() {
     private val route get() = (Rig.app.applicationContext as MassimoApp).route
+
+    // The tests that expect the way at home have the public address answer as well: the head start of 50 ms would
+    // decide them by a race. A way at home that fails still has the public address asked at once.
+    @Before
+    fun homeFirst() {
+        homeHeadStartMs = MOVE_MS
+    }
+
+    @After
+    fun homeHeadStartAsShipped() {
+        homeHeadStartMs = Routes.HEAD_MS
+    }
 
     @Test
     fun onePageAtHomeAndAway() {

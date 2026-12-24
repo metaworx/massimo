@@ -22,10 +22,13 @@ data class NetFacts(val ranges: List<LinkRange> = emptyList(), val gateways: Lis
     fun holds(a: InetAddress): Boolean =
         telling.any { it.address.address.size == a.address.size && masked(a, it.prefix).contentEquals(masked(it.address, it.prefix)) }
 
-    /** keys name each range with its gateway, as `192.168.1.0/24 192.168.1.1`: what is remembered of a network. */
-    fun keys(): List<String> = telling.map { r ->
-        val gateway = gateways.firstOrNull { it.address.size == r.address.address.size && !it.isAnyLocalAddress }
-        "${text(masked(r.address, r.prefix))}/${r.prefix} ${gateway?.let { text(it.address) }.orEmpty()}"
+    /**
+     * keys name each range with its gateway, as `192.168.1.0/24 192.168.1.1`: what is remembered of a network. A range
+     * with no gateway of its family is left out: a VPN's, which would make every network under it look like home.
+     */
+    fun keys(): List<String> = telling.mapNotNull { r ->
+        gateways.firstOrNull { it.address.size == r.address.address.size && !it.isAnyLocalAddress }
+            ?.let { "${text(masked(r.address, r.prefix))}/${r.prefix} ${text(it.address)}" }
     }.distinct()
 
     // text is an address's, without the interface an IPv6 one of a link's can carry

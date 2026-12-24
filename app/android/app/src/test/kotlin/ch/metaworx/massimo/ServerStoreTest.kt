@@ -464,17 +464,22 @@ class ServerStoreTest {
         assertEquals("another node's", emptyList<String>(), st.get(a.id)!!.homeNets)
         st.homeNet(a.id, "node-a", listOf(key(1), key(2)))
         st.homeNet(a.id, "node-a", listOf(key(1)))
-        assertEquals(listOf(key(1), key(2)), st.get(a.id)!!.homeNets)
+        assertEquals("one seen again is the newest", listOf(key(2), key(1)), st.get(a.id)!!.homeNets)
         (3..40).forEach { st.homeNet(a.id, "node-a", listOf(key(it))) }
         assertEquals("bounded", ServerStore.MAX_NETS, st.get(a.id)!!.homeNets.size)
         assertEquals("the newest stay", key(40), st.get(a.id)!!.homeNets.last())
+        // the network of every day is not the first to go: seen again, it outlives the one kept longer after it
+        st.homeNet(a.id, "node-a", listOf(key(29)))
+        st.homeNet(a.id, "node-a", listOf(key(41)))
+        assertTrue(key(29) in st.get(a.id)!!.homeNets)
+        assertFalse(key(30) in st.get(a.id)!!.homeNets)
         assertEquals(emptyList<String>(), st.get(other.id)!!.homeNets)
         assertFalse("the page is told nothing of it", st.get(a.id)!!.toJson().has("home_nets"))
         // read again, and kept through a save of the same node
         val again = ServerStore(file())
         assertEquals(ServerStore.MAX_NETS, again.get(a.id)!!.homeNets.size)
         again.save(input("id" to a.id, "name" to "House", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
-        assertEquals(key(40), again.get(a.id)!!.homeNets.last())
+        assertEquals(key(41), again.get(a.id)!!.homeNets.last())
         again.save(input("id" to a.id, "name" to "House", "node" to "node-c", "remote" to "https://massimo.example.invalid/"))
         assertEquals("another server", emptyList<String>(), again.get(a.id)!!.homeNets)
     }
@@ -496,6 +501,24 @@ class ServerStoreTest {
         assertEquals("the public way says nothing of the network", emptyList<String>(), st.get(a.id)!!.homeNets)
         assertEquals(true, st.chooseWay(st.get(a.id)!!, net, probe("https://192.0.2.10:62910/"))?.home)
         assertEquals(net.facts.keys(), st.get(a.id)!!.homeNets)
+    }
+
+    @Test
+    fun aWayThatHasProvenItselfHoldsWhereTheNetworkCannotBeKept() {
+        // AP ServerTrust, D54-D: the memory of a home network is a help; a full disk takes it, and not the way
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.0.2.10:62910/", "remote" to "https://massimo.example.invalid/"))
+        st.pinned(a.id, "the CA's key")
+        val net = object : Net {
+            override val key: Any = "lan"
+            override val facts = NetFacts(listOf(LinkRange(java.net.InetAddress.getByName("192.0.2.7"), 24)), listOf(java.net.InetAddress.getByName("192.0.2.1")))
+            override fun addresses(host: String) = arrayOf(java.net.InetAddress.getByName(host))
+            override fun socket() = java.net.Socket()
+        }
+        // the store writes beside its file first: a folder in that place fails every write
+        assertTrue(java.io.File(file().path + ".new").mkdir())
+        val way = st.chooseWay(st.get(a.id)!!, net) { u, _ -> ProbeResult(u, ok = u == "https://192.0.2.10:62910/", node = "node-a") }
+        assertEquals("https://192.0.2.10:62910/", way?.api)
     }
 
     // What one server tells as its address at home never stands for an address another server has: the app would take

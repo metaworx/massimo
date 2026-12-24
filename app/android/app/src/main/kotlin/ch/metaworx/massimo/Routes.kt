@@ -205,16 +205,26 @@ object Routes {
         return way to if (way != null) publicUrl(s) else Addresses.pick(s, { answers[it] ?: probe(it, null) })
     }
 
-    private const val HEAD_MS = 50L
+    const val HEAD_MS = 50L
     private const val FALLBACK_MS = 1000L
     private const val MOMENT_MS = 250L
     private const val RESOLVE_MS = 300L
 }
 
-/** chooseWay is Routes.choose of [s] on [net], which is kept with the server where a way at home answered on it (D54-D). */
+/**
+ * homeHeadStartMs is the head start chooseWay gives the home ways where the network looks like home: the instrumented
+ * tests of the way at home raise it, so that no race decides them; nothing else writes it.
+ */
+@Volatile
+internal var homeHeadStartMs = Routes.HEAD_MS
+
+/**
+ * chooseWay is Routes.choose of [s] on [net], which is kept with the server where a way at home answered on it (D54-D).
+ * A store that cannot be written loses that memory, not the way, which has proven itself.
+ */
 internal fun ServerStore.chooseWay(s: Server, net: Net?, probe: (String, String?) -> ProbeResult): Route? {
-    val way = Routes.choose(s, probe, net)
-    if (way?.home == true && net != null) homeNet(s.id, s.node, net.facts.keys())
+    val way = Routes.choose(s, probe, net, headMs = homeHeadStartMs)
+    if (way?.home == true && net != null) runCatching { homeNet(s.id, s.node, net.facts.keys()) }
     return way
 }
 
