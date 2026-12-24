@@ -1443,14 +1443,16 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
 
 
 def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, reads):
-    """In a boost the stepper and SET's list send the mode the room
-    thermostat had before it (mode_before_boost, rooms.js stepperBody):
-    auto from auto; manual from manual, from a holiday and where the
-    server does not say. The other thermostat's field is not taken. The
-    states are told to the rooms' read as well (Told)."""
+    """In a boost the stepper and SET's list send auto where any boosting
+    thermostat of the room was in auto before it (mode_before_boost,
+    rooms.js stepperBody), else manual: all in manual or on holiday, or
+    none's known. All in the boost are asked, not the room thermostat
+    alone, and one not in the boost is not. The states are told to the
+    rooms' read as well (Told)."""
     told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
     rid = told.rid
     rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
+    assert len(rfs) > 1, "a second thermostat to differ"
     room = "state.rooms.find((r) => r.id === %d)" % rid
     held, sent = [], []
     hold(page, PUT, "PUT", held, sent)
@@ -1462,20 +1464,28 @@ def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, read
         assert wait_until(page, "!roomUI(%s).sending" % room, 5), f"{how}: answered"
 
     try:
-        for before, other, mode in (("auto", "manual", "auto"), ("manual", "auto", "manual"),
-                                    ("vacation", "auto", "manual"), (None, "auto", "manual")):
-            told.set({rf: {"setpoint": 20.5, "mode": "boost", "before": before if rf == rfs[0] else other} for rf in rfs})
-            assert wait_until(page, "((r) => roomState(r).mode === 'boost' && (roomThermostat(r).mode_before_boost || null) === %s)(%s)"
-                              % (json.dumps(before), room), 5), f"a boost from {before}"
+        # the room thermostat's mode before, the other's and its mode now,
+        # and the mode sent
+        for before, other, now, mode in (("auto", "auto", "boost", "auto"), ("auto", "manual", "boost", "auto"),
+                                         ("manual", "auto", "boost", "auto"), (None, "auto", "boost", "auto"),
+                                         ("manual", "manual", "boost", "manual"), ("vacation", "manual", "boost", "manual"),
+                                         (None, None, "boost", "manual"), ("manual", "auto", "manual", "manual")):
+            how = f"a boost from {before}, the other from {other} ({now})"
+            told.set({rf: {"setpoint": 20.5, "mode": "boost", "before": before} if rf == rfs[0]
+                      else {"setpoint": 20.5, "mode": now, "before": other} for rf in rfs})
+            assert wait_until(page, "((r) => roomState(r).mode === 'boost' && JSON.stringify(%s.map((rf) => "
+                              "((d) => [d.state.mode, d.mode_before_boost || null])(r.devices.find((d) => d.rf_address === rf)))) === %s)(%s)"
+                              % (json.dumps(rfs), json.dumps(json.dumps([["boost", before]] + [[now, other]] * (len(rfs) - 1), separators=(",", ":"))), room),
+                              5), how
             assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
             tile.hover()
             tile.locator(".step-plus").click()
             tile.locator(".pending-save").click()
-            answered_with(21, mode, f"the stepper, a boost from {before}")
+            answered_with(21, mode, f"the stepper, {how}")
             assert wait_until(page, armed(sel), 5), "the chevron is on"
             tile.locator(".set-open").click()
             tile.locator(".set-item[data-value='22']").click()
-            answered_with(22, mode, f"SET's list, a boost from {before}")
+            answered_with(22, mode, f"SET's list, {how}")
     finally:
         answer_all(held, DISCARDED)
         unhold(page, PUT, held)

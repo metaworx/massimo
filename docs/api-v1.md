@@ -3964,10 +3964,16 @@ shutter contacts carry `window_open`.
 A radiator or wall thermostat in a boost has, beside `state`,
 `mode_before_boost`, read-only:
 the mode it had when the boost began, `auto`, `manual` or `vacation`.
+A device the Cube marked out of date right before the boost
+counts with its last report's mode.
 It is absent outside a boost,
 and where the server did not see the boost begin:
 it had no state of the device right before it,
-or saw the boost first at a connect, as a server started during a boost does.
+or saw the boost first at a connect,
+as a server started during a boost does,
+or after a lost connection it held resumed.
+It is dropped too where a connect or such a resumption finds a boost
+more than 60 minutes, the longest boost, after the one seen began.
 The server keeps it in memory alone.
 As a device's mode lags its setpoint,
 a boost started right after a change of mode,

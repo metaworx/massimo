@@ -21,7 +21,13 @@ func entry(setpoint float64, valve int, actualTenths int) cube.Message {
 
 // entryIn is entry in the mode given.
 func entryIn(mode cube.Mode, setpoint float64, valve int, actualTenths int) cube.Message {
-	b := []byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x12, byte(mode), byte(valve), byte(setpoint * 2), byte(actualTenths >> 8), byte(actualTenths), 0}
+	return entryOf(0x12, mode, setpoint, valve, actualTenths)
+}
+
+// entryOf is entryIn with the flags given: 0x12 valid and initialized,
+// 0x02 out of date, 0 neither.
+func entryOf(flags byte, mode cube.Mode, setpoint float64, valve int, actualTenths int) cube.Message {
+	b := []byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, flags, byte(mode), byte(valve), byte(setpoint * 2), byte(actualTenths >> 8), byte(actualTenths), 0}
 	return cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(b)}
 }
 
@@ -287,8 +293,10 @@ func TestModeBeforeBoost(t *testing.T) {
 	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
 	auto, manual := entryIn(cube.ModeAuto, 21, 0, 0), entryIn(cube.ModeManual, 21, 0, 0)
 	holiday, boost := entryIn(cube.ModeVacation, 21, 0, 0), entryIn(cube.ModeBoost, 21, 80, 0)
-	// An entry neither valid nor initialized, as after a Cube restart.
-	invalid := cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString([]byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x00, 0, 0, 0, 0, 0, 0})}
+	// An entry neither valid nor initialized, as after a Cube restart,
+	// and one out of date, its values the last report's.
+	invalid := entryOf(0, cube.ModeAuto, 0, 0, 0)
+	outOfDate := entryOf(0x02, cube.ModeManual, 21, 0, 0)
 	// A greeting with e as 0a010d's entry, or a device list by itself.
 	greet := func(e cube.Message) []cube.Message {
 		out := append([]cube.Message(nil), lines...)
@@ -308,6 +316,8 @@ func TestModeBeforeBoost(t *testing.T) {
 		"a later boost takes its own":      {lists: []cube.Message{auto, boost, manual, boost}, want: "manual"},
 		"an invalid entry between":         {lists: []cube.Message{auto, boost, invalid, boost}},
 		"an invalid entry before":          {lists: []cube.Message{auto, invalid, boost}},
+		"an out-of-date entry before":      {lists: []cube.Message{auto, outOfDate, boost}, want: "manual"},
+		"out of date at its first sight":   {lists: []cube.Message{outOfDate, boost}, want: "manual"},
 		"first seen in a greeting":         {greeted: []cube.Message{auto, boost}},
 		"the boost goes on into one":       {greeted: []cube.Message{auto}, lists: []cube.Message{boost}, want: "auto"},
 		"a boost from a greeting's manual": {greeted: []cube.Message{manual}, lists: []cube.Message{boost}, want: "manual"},
@@ -339,6 +349,67 @@ func TestModeBeforeBoost(t *testing.T) {
 			if tm, _ := s.Times(rf); tm.ModeBeforeBoost != c.want {
 				t.Errorf("%s: %q after a greeting in the boost, want %q", name, tm.ModeBeforeBoost, c.want)
 			}
+		}
+	}
+}
+
+// A greeting, and the first device list after a hold, keep the mode
+// before the boost seen only while it can still be that boost: more than
+// the longest boost after it was first seen it is another, the same
+// bytes as before too. A device list of a connection that never stopped
+// is of the same boost. A boost such a line shows first has no mode
+// before it, one the list after it shows has (AP SetpointModes v1.0,
+// Block 2).
+func TestModeBeforeAnotherBoost(t *testing.T) {
+	t.Parallel()
+	const rf cube.RFAddress = 0x0a010d
+	lines := cubewatch.Greeting(t)
+	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
+	auto, manual := entryIn(cube.ModeAuto, 21, 0, 0), entryIn(cube.ModeManual, 21, 0, 0)
+	boost, other := entryIn(cube.ModeBoost, 21, 80, 0), entryIn(cube.ModeBoost, 21, 60, 0)
+	const (
+		list    = iota // a device list of the connection
+		greeted        // a new connection's greeting
+		held           // the first device list after a hold began
+	)
+	type step struct {
+		how   int
+		at    time.Duration
+		entry cube.Message
+	}
+	from := []step{{list, 0, auto}, {list, 0, boost}}
+	for name, c := range map[string]struct {
+		steps []step
+		want  string
+	}{
+		"a greeting within the longest":       {[]step{{greeted, 59 * time.Minute, boost}}, "auto"},
+		"a greeting past it":                  {[]step{{greeted, 61 * time.Minute, boost}}, ""},
+		"a greeting past it, the entry moved": {[]step{{greeted, 61 * time.Minute, other}}, ""},
+		"after a hold within it":              {[]step{{held, 59 * time.Minute, boost}}, "auto"},
+		"after a hold past it":                {[]step{{held, 61 * time.Minute, boost}}, ""},
+		"after a hold past it, moved":         {[]step{{held, 61 * time.Minute, other}}, ""},
+		"a list past it":                      {[]step{{list, 61 * time.Minute, other}}, "auto"},
+		"seen first after a hold":             {[]step{{list, 0, manual}, {held, time.Minute, boost}}, ""},
+		"seen in the second list after one":   {[]step{{held, 0, manual}, {list, time.Minute, boost}}, "manual"},
+	} {
+		s := newSnapshot()
+		for _, st := range append(append([]step(nil), from...), c.steps...) {
+			msgs := []cube.Message{listedFirst(lines[len(lines)-1], st.entry)}
+			switch st.how {
+			case greeted:
+				s.beginGreeting()
+				msgs = append(append([]cube.Message(nil), lines[:len(lines)-1]...), msgs...)
+			case held:
+				s.noteHold()
+			}
+			for _, m := range msgs {
+				if err := s.Apply(m, t0.Add(st.at)); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+		}
+		if tm, ok := s.Times(rf); !ok || tm.ModeBeforeBoost != c.want {
+			t.Errorf("%s: %q before the boost, want %q (%v)", name, tm.ModeBeforeBoost, c.want, ok)
 		}
 	}
 }

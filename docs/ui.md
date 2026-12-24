@@ -1052,11 +1052,12 @@ Every room has a tile:
   any other room gets it in Manual,
   which ends a holiday.
   In a boost the temperature ends the boost
-  and takes the mode the room thermostat had before it:
-  Auto where that was Auto,
-  else Manual, after a boost from a holiday too,
-  and where the server did not see the boost begin,
-  as one started during the boost did not.
+  and goes in Auto where any thermostat of the room in the boost
+  was in Auto before it,
+  else in Manual:
+  where they were in Manual or on holiday,
+  and where the server saw none's boost begin,
+  as a server started during the boost did not.
   The mode is that of the tile's latest write the Cube took
   while the room's thermostats do not all show it yet, for five minutes at most,
   else the room thermostat's,
