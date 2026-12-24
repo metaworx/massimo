@@ -1,20 +1,25 @@
-# AP ConfigWrites v1.0: Lost and late configuration writes
+# AP ConfigWrites v1.1: Lost and late configuration writes
 
 ## TL;DR
 
 A write answered as timed out is never sent afterwards,
-and a second configuration write no longer puts the first one's values back.
+and a second configuration write no longer puts the first one's values back,
+nor does the copy of a room's settings or the repair of a configuration.
 
 - late send: withdrawn at its time limit, held commands too (D1-A)
 - closed page: the write still goes, within its time, and is confirmed (D2-A)
 - lost change: one configuration write at a time per Cube,
   merged over the values still on their way (D3-A)
-- line: `maint/0.17`, then merged upward; 0.18 and `main` have both faults
+- copy and repair: built over the values on their way,
+  what they send remembered, not reported (D4-A, D5-A)
+- line: `maint/0.17`, then merged upward;
+  Blocks 1 and 2 are on 0.17, 0.18 and `main`, which all need Block 3
 
 ### Blocks
 
-1. The late send
-2. The lost change
+1. The late send (merged)
+2. The lost change (merged)
+3. The copy and the repair
 
 ## Analysis
 
@@ -46,11 +51,30 @@ and a second configuration write no longer puts the first one's values back.
 - **D3-A.** A write reported not confirmed no longer counts as on its way:
   the next one starts from what the device shows.
 
+- **D4-A.** The copy of a room's settings and the repair that re-sends
+  a configuration are looked into here, as Block 3.
+- **D5-A.** What a copy or that repair sent is remembered for the next write
+  and not reported as a write:
+  the room checks pause while a room has a write not confirmed,
+  so that one silent new device would end the protection of its room's setpoint.
+
+### The copy and the repair (Block 3)
+
+Both read the configurations as the Cube shows them,
+and what they sent was not recorded as on its way:
+
+- a device brought into a room got the settings from before a pending change,
+  and the copy's 0x11 put them back on the room's other thermostats;
+- the re-sent configuration did so to its device;
+- a write made soon after either put back part of what it had sent.
+
 ### Not in this plan
 
-The copy of a room's settings to a device brought into it, and the repairs,
-read the devices' configurations as the Cube shows them:
-while a write is on its way they take the values from before it.
+- A restore compares its backup with what the Cube shows,
+  and may leave out a value that a pending write is about to change:
+  read in the code, not tested.
+- The room checks pause for a configuration write not confirmed
+  until a later write clears it, as before this plan.
 
 ## Implementation Plan
 
@@ -72,13 +96,32 @@ while a write is on its way they take the values from before it.
 - **Verification:** `TestConfigWriteKeepsThePendingOne`,
   `TestConfigWriteKeepsTheWaitingOne`, `TestConfigWriteLeavesTheUnconfirmedOne`
 
-Then the pull request into `maint/0.17`; the full suite is CI's.
+### Block 3: The copy and the repair
+
+- `cubeio.CopyCommands`, `ResendCommands` and `RoomAgreement`
+  take the configurations from the server: `written`,
+  the C line with the values on their way, the week programme's days too
+- `noteSent` holds what a copy or a repair sent until the C line shows it,
+  for `pendingTimeout` at most; a newer write replaces it
+- the copy, the repair and the week programmes take `lockConfig`;
+  a programme's `If-Match` is checked once it has it
+- `docs/api-v1.md`: the copy, the repair and the writes' order
+- **Verification:** `TestCopyKeepsThePendingConfig`,
+  `TestConfigWriteKeepsTheCopy`, `TestResendKeepsThePendingConfig`,
+  `TestConfigWriteKeepsTheResent`, `TestConfigWriteReplacesTheResent`,
+  `TestProgramWaitsItsTurn`; `TestCopyKeepsTheRoomsManualSetpoint` stays green
+
+A pull request into `maint/0.17` for Blocks 1 and 2, and one for Block 3;
+the full suite is CI's.
 
 ## Proposed commit messages
 
 - `fix(api): A write answered as timed out is not sent afterwards`
 - `fix(api): A configuration write keeps the one still on its way`
+- `fix(api): A copy or repair of settings keeps the changes still on their way`
 
 ## Change History
 
+- v1.1 (2026-12-24): Block 3 added with D4-A and D5-A;
+  Blocks 1 and 2 merged.
 - v1.0 (2026-12-24): first revision.

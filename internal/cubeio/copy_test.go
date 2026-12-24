@@ -95,7 +95,7 @@ func TestCopyCommandsTakeTheRoomsState(t *testing.T) {
 		{"no other thermostat", 3, &RoomState{Mode: cube.ModeManual, Temp: 5}, setTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			steps, err := CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, c.room, nil, c.state)
+			steps, err := CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, c.room, nil, c.state, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func TestCopyCommandsTakeTheRoomsState(t *testing.T) {
 			}
 		})
 	}
-	if steps, err := CopyCommands(snap, 0x0a0207, cube.DeviceShutterContact, 1, nil, &RoomState{}); err != nil || steps != nil {
+	if steps, err := CopyCommands(snap, 0x0a0207, cube.DeviceShutterContact, 1, nil, &RoomState{}, nil); err != nil || steps != nil {
 		t.Fatalf("a contact: %+v %v", steps, err)
 	}
 }
@@ -133,7 +133,7 @@ func TestCopyCommandsTakeTheRoomsState(t *testing.T) {
 // thermostat.
 func TestCopyCommandsTakeTheRoomsConfiguration(t *testing.T) {
 	snap := roomsSnapshot(t)
-	steps, err := CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, 1, nil, nil)
+	steps, err := CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, 1, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestCopyCommandsTakeTheRoomsConfiguration(t *testing.T) {
 	}
 
 	snap = roomsSnapshot(t, 0x0a0202, 0x0a0203)
-	steps, err = CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, 1, nil, nil)
+	steps, err = CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, 1, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestCopyCommandsTakeTheRoomsConfiguration(t *testing.T) {
 		{"every other member dead", roomsSnapshot(t, 0x0a0201, 0x0a0202, 0x0a0203), 1, SkipNoState},
 		{"no other thermostat", roomsSnapshot(t), 3, SkipNoOther},
 	} {
-		steps, err := CopyCommands(c.snap, 0x0a0204, cube.DeviceRadiatorThermostat, c.room, nil, nil)
+		steps, err := CopyCommands(c.snap, 0x0a0204, cube.DeviceRadiatorThermostat, c.room, nil, nil, nil)
 		if err != nil || len(steps) != 1 || !steps[0].Mode || steps[0].Copies.ConfigSkipped != c.why {
 			t.Fatalf("%s: %+v %v, want the 0x40 alone and %q", c.name, steps, err, c.why)
 		}
