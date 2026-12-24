@@ -1271,12 +1271,6 @@ no certificate committed yet, or no numbered repository on the site.
 A fault of the numbered repository still fails the build, as before.
 
 **Known limits.**
-- A numbered release cut from `maint/0.18` or `maint/0.17` deploys the site from that line's own tree,
-  which has no rolling support:
-  the rolling repository and its page are then off the site
-  until the next devel or nightly run on `main` deploys it again.
-  The repository's files on GitHub are untouched in the meantime,
-  and F-Droid's app keeps the last index it has.
 - A signing job still pending in the group `fdroid-rolling` is cancelled when a newer one queues,
   since GitHub keeps one waiting job per group.
   The run can show it as cancelled; the next run indexes both releases.
@@ -1310,6 +1304,10 @@ is built by `packaging/site/build.sh`, without a key,
 and deployed to GitHub Pages by `.github/workflows/site.yml`,
 which the release workflow calls at every run: a release,
 a push to `main` (the devel build) and the nightly build.
+A release calls `main`'s `site.yml` and builds from `main`'s tree,
+not from its tag's:
+a deploy replaces the whole site,
+so an older line's copy would drop what it does not know of.
 A release commit is deployed by its tag's run alone:
 its push to `main` runs no release workflow, since the tag's run tests it,
 and a nightly build that finds it at `main`'s head builds and deploys nothing

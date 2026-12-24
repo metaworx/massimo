@@ -1311,7 +1311,12 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    uses: ./.github/workflows/site.yml
+    # main's workflow and main's tree, not the tag's: a deploy replaces the
+    # whole site, and an older line's site.yml and build.sh would drop what
+    # it does not know of, the rolling F-Droid repository among it, and put
+    # older docs over newer ones.
+    uses: metaworx/massimo/.github/workflows/site.yml@main
     with:
+      ref: main
       apt-artifact: ${{ needs.apt-build.outputs.built == 'true' && 'apt' || '' }}
       fdroid-artifact: ${{ needs.fdroid-sign.outputs.built == 'true' && 'fdroid' || '' }}
