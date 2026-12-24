@@ -3117,6 +3117,87 @@ def test_connect_start_that_can_check_nothing_asks_the_comparison(new_context, c
     assert_unproven_silent(page, code)
 
 
+def open_link(page):
+    """Adds by the link typed into Add, to the sign-in sheet."""
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+
+
+def cancel_sheet(page):
+    page.locator("#signin-cancel").click()
+    page.locator("#signin-dialog").wait_for(state="hidden")
+
+
+@pytest.mark.parametrize("judged", ["check_failed", "expired", "not-opened"])
+def test_connect_link_whose_answer_was_judged_offers_no_other_way(new_context, case, watch, guard, judged):
+    """Once the server's answer to a link's sign-in was judged, opened or not,
+    there is one outcome: the same link offers no other way again (D55-A).
+    After a check that failed, the focus is on Cancel."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()},
+                           signIn={} if judged == "not-opened" else {"error": {"finish": judged}})
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+    if judged == "not-opened":
+        sign_new(page, "not-the-password", nobody())
+        key = "connect.signin.notOpened"
+    else:
+        sign_new(page)
+        key = "connect.signin.checkFailed" if judged == "check_failed" else "connect.signin.unreached"
+    signin_says(page, page_text(page, key, address="192.168.1.60:62910"))
+    assert page.locator("#signin-other").count() == 0
+    focused = "signin-cancel" if judged == "check_failed" else "login-password"
+    assert wait_until(page, f"document.activeElement.id === '{focused}'", 5), "the focus where it goes on"
+    cancel_sheet(page)
+    open_link(page)
+    assert page.locator("#signin-other").count() == 0, "nor when the link is opened again"
+
+
+def test_connect_link_judged_is_barred_after_the_page_loads_again(new_context, case, watch, guard):
+    """The bar holds over the page's loads in one run of the app."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
+    open_link(page)
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    page.reload()
+    page.locator("#add-address").wait_for(state="attached")
+    open_add(page)
+    open_link(page)
+    assert page.locator("#signin-other").count() == 0
+
+
+def test_connect_link_that_added_its_server_is_not_barred(new_context, case, watch, guard):
+    """A link whose sign-in added the server offers the other way again, the
+    server removed since."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={"removed": True})
+    open_link(page)
+    sign_new(page)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+
+
+def test_connect_link_that_waited_behind_a_judged_one_offers_no_other_way(new_context, case, watch, guard):
+    """The bar is read as the sheet's turn comes, not as it is asked: a second
+    link of the same server, asked while the first's sheet was open."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link(name="First")}, holdProbe=True)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 1", 5)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(name="Second"))
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5)
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second waits"
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    page.locator("#signin-cancel").click()
+    assert wait_until(page, "window.sheets.waiting.length === 0 && window.sheets.id === 'signin-dialog'", 5), "the second's turn"
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-other").count() == 0
+
+
 def test_connect_link_another_way_pins_as_the_link_says(new_context, case, watch, guard):
     """"I sign in another way" on a link saves what the link says after its
     sentence; Cancel saves nothing. After a password that did not open, a link

@@ -1188,8 +1188,13 @@ An unknown `type` is ignored by the page.
   and empties the password field after each try and at every close.
   A stretching above `m=65536,t=4,p=4` is refused before any of it runs.
   "I sign in another way" is offered only until the password has opened the
-  server's answer, and on a link no more once it has not opened one,
-  for that node or CA key in this run.
+  server's answer.
+  On a link the server's answer is judged once: opened or not, the link's node
+  and CA key get no other way again in this run of the app,
+  unless `signInFinish` added the server.
+  A run is as long as the app's web view lives: the page keeps the two in
+  `sessionStorage`, over its loads, and an app closed starts clean.
+  After `check_failed` the focus is on Cancel.
   A user with a second factor gives its code in the same sheet;
   a factor to set up, or a sign-in that failed after the check, is said,
   the server staying added and its page opened.
