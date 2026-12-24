@@ -224,6 +224,9 @@ type Copied struct {
 	ConfigSkipped string           `json:"config_skipped,omitempty"`
 	ModeNotSet    bool             `json:"mode_not_set,omitempty"`
 	RoomMode      bool             `json:"room_mode,omitempty"`
+	// Sent are the configuration lines the Cube took, which the devices
+	// show later.
+	Sent []cube.Message `json:"-"`
 }
 
 func (c *Copied) add(o Copied) {
@@ -231,6 +234,10 @@ func (c *Copied) add(o Copied) {
 	c.Valve = c.Valve || o.Valve
 	c.Days += o.Days
 }
+
+// Configs gives a device's configuration, nil for none: snap.Config, or
+// the server's with the writes still on their way.
+type Configs = func(cube.RFAddress) *cube.DeviceConfig
 
 // CopyStep is one command of a copy of a room's settings and what it
 // copies. Mode marks the device's 0x40, whose discard ends nothing;
@@ -277,10 +284,14 @@ type CopyStep struct {
 // saying why (Copied.ConfigSkipped); a shutter contact or an eco switch
 // gets nothing. Each command's key names the
 // device, so that the copies of two devices put into one room do not
-// supersede each other.
-func CopyCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, room uint8, skip view.Hidden, state *RoomState) ([]CopyStep, error) {
+// supersede each other. The configurations are config's, snap.Config
+// where it is nil.
+func CopyCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType, room uint8, skip view.Hidden, state *RoomState, config Configs) ([]CopyStep, error) {
 	if !typ.IsThermostat() {
 		return nil, nil
+	}
+	if config == nil {
+		config = snap.Config
 	}
 	members := roomMembers(snap, room, rf, skip)
 	others := slices.ContainsFunc(members, func(d cube.DeviceMeta) bool { return d.RFAddress != rf })
@@ -300,13 +311,13 @@ func CopyCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType
 		from = StateOfRoom
 	}
 	steps := []CopyStep{{Command: engine.Command{Key: "copy-mode:" + rf.String(), Lines: []cube.Message{mode}}, Copies: Copied{State: st, StateFrom: from}, Mode: true}}
-	switch ref, ok := RoomConfig(snap, RoomMaster(snap, room), members, rf, nil); {
+	switch ref, ok := RoomConfig(snap, RoomMaster(snap, room), members, rf, config); {
 	case ok:
-		config, err := configSteps(snap, rf, room, members, ref)
+		copies, err := configSteps(snap, rf, room, members, ref, config)
 		if err != nil {
 			return nil, err
 		}
-		steps = append(steps, config...)
+		steps = append(steps, copies...)
 	case others:
 		steps[0].Copies.ConfigSkipped = SkipNoState
 	default:
@@ -329,11 +340,11 @@ func CopyCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceType
 // configuration ref (RoomConfig) for rf, put into room, whose
 // thermostats are members; the 0x11 goes to rf and to those of them the
 // Cube holds a valid state for.
-func configSteps(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, members []cube.DeviceMeta, ref RoomSettings) ([]CopyStep, error) {
+func configSteps(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, members []cube.DeviceMeta, ref RoomSettings, config Configs) ([]CopyStep, error) {
 	temps := func(dev cube.RFAddress) (cube.Message, error) {
 		t := ref.Temps
 		return cube.CmdSetTemperatures(cube.Target{RFAddress: dev}, cube.TemperatureSettings{Comfort: t.Comfort, Eco: t.Eco, Max: t.Max, Min: t.Min,
-			Offset: ownOffset(snap.Config(dev)), WindowOpen: t.WindowOpen, WindowOpenMinutes: ref.WindowOpenMins})
+			Offset: ownOffset(config(dev)), WindowOpen: t.WindowOpen, WindowOpenMinutes: ref.WindowOpenMins})
 	}
 	var steps []CopyStep
 	var lines []cube.Message
@@ -365,7 +376,7 @@ func configSteps(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, members 
 	}
 	steps = append(steps, CopyStep{Command: engine.Command{Key: "copy-valve:" + rf.String(), Target: rf, RoomID: room, Wakeup: true,
 		Lines: []cube.Message{valve}}, Copies: Copied{Valve: true}})
-	days := ref.Days(snap.Config(rf))
+	days := ref.Days(config(rf))
 	if len(days) == 0 {
 		return steps, nil
 	}
@@ -449,7 +460,7 @@ type RoomSettings struct {
 // temperature offset and display mode, which are not the room's. False
 // where no thermostat among members but leave has a configuration and
 // is not dead.
-func RoomConfig(snap *cubelan.Snapshot, master cube.RFAddress, members []cube.DeviceMeta, leave cube.RFAddress, config func(cube.RFAddress) *cube.DeviceConfig) (RoomSettings, bool) {
+func RoomConfig(snap *cubelan.Snapshot, master cube.RFAddress, members []cube.DeviceMeta, leave cube.RFAddress, config Configs) (RoomSettings, bool) {
 	if config == nil {
 		config = snap.Config
 	}
@@ -619,8 +630,8 @@ func sameDay(a, b cube.DayProgram) bool {
 // Copied says what was sent until then, and the result is that of the
 // last command run. The error is set only when the room's settings
 // cannot be encoded.
-func (w Writer) CopySettings(ctx context.Context, rf cube.RFAddress, typ cube.DeviceType, room uint8, skip view.Hidden, state *RoomState) (Copied, engine.Result, error) {
-	steps, err := CopyCommands(w.Client.Snapshot(), rf, typ, room, skip, state)
+func (w Writer) CopySettings(ctx context.Context, rf cube.RFAddress, typ cube.DeviceType, room uint8, skip view.Hidden, state *RoomState, config Configs) (Copied, engine.Result, error) {
+	steps, err := CopyCommands(w.Client.Snapshot(), rf, typ, room, skip, state, config)
 	if err != nil {
 		return Copied{}, engine.Result{}, err
 	}
@@ -643,6 +654,9 @@ func (w Writer) CopySettings(ctx context.Context, rf cube.RFAddress, typ cube.De
 			return done, res, nil
 		}
 		done.add(st.Copies)
+		if !st.Mode && !st.RoomMode {
+			done.Sent = append(done.Sent, st.Command.Lines...)
+		}
 		done.RoomMode = done.RoomMode || st.RoomMode
 	}
 	return done, res, nil

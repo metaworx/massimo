@@ -682,7 +682,9 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 	}
 }
 
-// lockConfig takes the Cube's lock of the configuration writes, so that
+// lockConfig takes the Cube's lock of the configuration writes, the week
+// programmes, the copies of a room's settings and the re-sent
+// configurations among them, so that
 // one at a time is merged into the devices' configurations, sent and
 // recorded as on its way (writtenConfig): two merged into the same
 // configuration would each put the other's change back, since a 0x11 or
