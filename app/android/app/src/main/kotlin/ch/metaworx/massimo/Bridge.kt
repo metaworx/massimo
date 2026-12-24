@@ -112,6 +112,9 @@ class Bridge(
         /** routes reports whether [s] is opened by one of its ways (Routes), its page at its public address. */
         fun routes(s: Server): Boolean = false
 
+        /** network is the phone's default network, which says whether it looks like home (D54-D), null for none. */
+        fun network(): Net? = null
+
         /** load loads [url], the page of [s] at [publicUrl], by [route]. */
         fun load(s: Server, publicUrl: String, route: Route, url: String) = open(url)
 
@@ -928,7 +931,7 @@ class Bridge(
             val now: Server
             val public = Routes.publicUrl(s)
             try {
-                way = Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() })
+                way = servers.chooseWay(s, host.network()) { u, via -> prober.probe(listOf(u), s.pin, via).single() }
                 now = servers.get(s.id) ?: s
                 if (public != null) host.take(public, way)
                 if (way != null) {

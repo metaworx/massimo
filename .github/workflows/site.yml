@@ -9,10 +9,10 @@ name: Site
 # release.yml calls it once per run, after the release or the rolling
 # build, and ci.yml's Deploy site for a push to main of the site's
 # documents alone, which builds and releases nothing, with no input.
-# A release hands over the apt repository it has just signed, as
-# the artifact named by apt-artifact; every other run (a push to main, the
-# nightly build) takes the signed index of the newest release that carries
-# one (massimo-apt-index.tar.gz), so that the docs follow main without a
+# A caller may hand over an apt repository it has just signed, as
+# the artifact named by apt-artifact; every other run (a release of an older
+# line, a push to main, the nightly build) takes the signed index made last among the releases
+# (massimo-apt-index.tar.gz), so that the docs follow main without a
 # release and the apt key stays with the tags. Either way build.sh adds
 # the rolling suites from the indexes release/devel and release/nightly
 # carry, signed by their own runs with the rolling apt key, and leaves out
@@ -21,8 +21,8 @@ name: Site
 # replaces the whole site, and one without the repository would take the
 # repository offline.
 #
-# The F-Droid repository the same way (AP MobileApp, Block 23): a release
-# hands over the one it has just signed, as the artifact named by
+# The F-Droid repository the same way (AP MobileApp, Block 23): a caller
+# may hand over the one it has just signed, as the artifact named by
 # fdroid-artifact, and every other run, and a release whose F-Droid jobs
 # failed or signed nothing, takes the signed index of the version tag's
 # release whose index was made last (massimo-fdroid-index.tar.gz), its
@@ -46,6 +46,12 @@ name: Site
 # the site is built without fdroid/rolling/, with a warning, and deployed;
 # a faulty rolling build takes no site offline. The one exit of 1 it has is
 # a repository's own fault: the certificate committed without its QR code.
+#
+# An older line's release.yml calls this workflow of main's: its inputs are
+# that line's interface. An input is added here, on main, before a caller
+# passes it, none that such a line does not pass is required, and the jobs
+# ask no more permissions than its call grants, since GitHub refuses the
+# whole run otherwise (packaging/older_line_test.go).
 on:
   workflow_call:
     inputs:

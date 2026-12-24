@@ -26,6 +26,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -54,6 +55,37 @@ func commandOf(ctx context.Context) string {
 func (rt *runtime) enqueue(ctx context.Context, cmd engine.Command) *engine.Ticket {
 	cmd.ID = commandOf(ctx)
 	return rt.queue.Enqueue(cmd)
+}
+
+// writeContext is the context of a write to the Cube: r's, ended by its
+// time limit alone (limit, or a deadline r has before it) and not by a
+// client that goes away, whose write is still sent within its time, and
+// confirmed (AP ConfigWrites v1.0, D2-A).
+func writeContext(r *http.Request, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx := context.WithoutCancel(r.Context())
+	if at, ok := r.Context().Deadline(); ok && time.Until(at) < limit {
+		return context.WithDeadline(ctx, at)
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
+// sendWrite runs cmd through the queue as a step of the context's command.
+// When ctx ends before the queue began to send it, it is withdrawn and
+// never sent (D1-A); one being sent by then is waited for, a few seconds at the
+// most, so that the answer is the Cube's. The devices of reread have
+// their C lines read back once it succeeded.
+func (rt *runtime) sendWrite(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
+	t := rt.enqueue(ctx, cmd)
+	res := t.Wait(ctx)
+	if ctx.Err() != nil && errors.Is(res.Err, ctx.Err()) && !rt.queue.Withdraw(t, res.Err) {
+		res = <-t.Done()
+	}
+	if res.Err == nil {
+		for _, rf := range reread {
+			rt.writerOf(ctx).Reread(ctx, rf)
+		}
+	}
+	return res
 }
 
 // writerOf is the runtime's writer whose commands are steps of the

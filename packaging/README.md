@@ -34,6 +34,9 @@ on a Mac LaunchDaemons (see "macOS").
   the Debian package `make packages` builds (see "Debian package").
 - `apt/`:
   the apt repository the release workflow publishes (see "The apt repository").
+- `newer-line.sh` and `numbered-releases.sh`:
+  whose scripts an older line's release makes its repositories with
+  (see "A release of an older line").
 - `fdroid/`:
   the F-Droid repository the release workflow publishes, its scripts, their
   requirements and their test (see "The F-Droid repository").
@@ -902,10 +905,8 @@ CI runs it once, on trixie, in the Debian package job.
    "Sign and publish" under the one approval and waiting inside for the first
    (`packaging/wait-for-job.sh`): `sign.sh` with the key, no fdroidserver and
    no cache of any kind.
-   It attaches `massimo-fdroid-index.tar.gz` to the release and hands the
-   signed repository to the site as the artifact `fdroid`;
-   its output `built`, by which the site knows to ask for that artifact, is set
-   by its last step, after the index is attached and the artifact uploaded.
+   It attaches `massimo-fdroid-index.tar.gz` to the release,
+   from which the site takes the repository.
    Without the key's two secrets or without
    `app/android/signing/fdroid-cert.pem` it warns and signs nothing,
    as the app's signing job does, and so where the first job did not succeed
@@ -920,11 +921,14 @@ CI runs it once, on trixie, in the Debian package job.
    alone: it takes the same artifact, which is kept one day, and within that
    day signs the same index again; after it the download fails, and the job
    ends green with the warning and signs nothing.
-   To get an index then, run the whole release workflow again, both jobs.
+   To get an index then, re-run "Index the F-Droid repository" on its own,
+   then "Sign the F-Droid repository";
+   the repository goes online with the next deploy of another commit,
+   since Pages keeps the first deploy of a commit (see "The site").
 
 The site (`site.yml`) waits for these two and for the rolling repository's two
 and is built whatever they answer:
-from the artifact where there is one, else from the index made last (below).
+from the index made last (below).
 A failed F-Droid job stops no deploy of the apt repository or the docs.
 A fault that `build.sh` finds in a repository once a release carries an index
 stops all of it: the build ends in exit 1 and nothing is deployed (below).
@@ -965,8 +969,8 @@ its path under `repo/`, its SHA-256,
 and the download URL of the release file it is.
 `sign.sh --index-asset <file>` writes it.
 
-**On the site** (see "The site"): `packaging/site/build.sh` takes the repository
-the release's run has just signed (`--fdroid`), or the index asset of the
+**On the site** (see "The site"): `packaging/site/build.sh` takes a repository
+just signed (`--fdroid`), or, in a release's run too, the index asset of the
 numbered release whose index was made last (`--fdroid-index newest`),
 and puts the repository at `fdroid/repo/`.
 The index asset's own time counts and not the highest version:
@@ -1271,12 +1275,6 @@ no certificate committed yet, or no numbered repository on the site.
 A fault of the numbered repository still fails the build, as before.
 
 **Known limits.**
-- A numbered release cut from `maint/0.18` or `maint/0.17` deploys the site from that line's own tree,
-  which has no rolling support:
-  the rolling repository and its page are then off the site
-  until the next devel or nightly run on `main` deploys it again.
-  The repository's files on GitHub are untouched in the meantime,
-  and F-Droid's app keeps the last index it has.
 - A signing job still pending in the group `fdroid-rolling` is cancelled when a newer one queues,
   since GitHub keeps one waiting job per group.
   The run can show it as cancelled; the next run indexes both releases.
@@ -1303,6 +1301,41 @@ with fdroidserver installed once into a virtual environment that the three tests
 `packaging/rolling_fdroid_test.go` and `packaging/rolling_fdroid_site_test.go`
 hold the workflows' jobs, conditions and wiring.
 
+## A release of an older line
+
+A release of a line, where a newer version is published,
+reaches F-Droid, apt and the site, and takes nothing newer offline,
+since both repositories list every published release.
+What it does not take from its own tag is what a newer line may have added to:
+
+- The site is `main`'s `site.yml`, building `main`'s tree (see "The site").
+- The scripts of the repositories, their requirements and their certificates
+  are the newest release's (`packaging/newer-line.sh`, in the jobs that build
+  apt, index F-Droid and sign it): the newest newer release that carries the
+  job's index asset, at the commit its manifest names,
+  signed by the release key of the run's own tree, checked out into
+  `newer-line/`; the job summary names the tag and the commit.
+  Where no newer release carries one, F-Droid is skipped with a warning
+  and apt fails.
+  The two F-Droid jobs choose each for itself, and the signing one signs
+  nothing where they differ: re-run "Index the F-Droid repository" on its own,
+  then "Sign the F-Droid repository";
+  the repository goes online with the next deploy of another commit,
+  since Pages keeps the first deploy of a commit (see "The site").
+- The apt job lists the releases again before it attaches its index,
+  and attaches nothing where they changed: run the job again.
+
+apt keeps the ten newest releases of each channel (`publish.sh --releases`),
+by version, so an older line's patch can fall out of apt
+once ten newer releases of its channel exist.
+
+Approve one release run at a time, so that two runs do not overlap.
+
+What an older line relies on in `main`'s side is listed and tested in
+`packaging/older_line_test.go`: `site.yml`'s inputs and permissions,
+the scripts' options, variables and outputs.
+An input is added on `main` before a caller passes it.
+
 ## The site
 
 The project's site, <https://massimo.metaworx.ch>,
@@ -1310,6 +1343,10 @@ is built by `packaging/site/build.sh`, without a key,
 and deployed to GitHub Pages by `.github/workflows/site.yml`,
 which the release workflow calls at every run: a release,
 a push to `main` (the devel build) and the nightly build.
+A release calls `main`'s `site.yml` and builds from `main`'s tree,
+not from its tag's:
+a deploy replaces the whole site,
+so an older line's copy would drop what it does not know of.
 A release commit is deployed by its tag's run alone:
 its push to `main` runs no release workflow, since the tag's run tests it,
 and a nightly build that finds it at `main`'s head builds and deploys nothing
@@ -1326,15 +1363,15 @@ where `main`'s head was never deployed,
 such as a commit of documents alone, whose push deploys nothing.
 It holds:
 
-- `apt/`, the apt repository: the one a release's run has just signed, or,
-  in every other run, the newest release's `massimo-apt-index.tar.gz`, its
+- `apt/`, the apt repository, from the `massimo-apt-index.tar.gz` made last,
+  in a release's run too, its
   pool downloaded by `pool.tsv` and every package checked by its sum.
   v0.13.0-alpha.2 is the first release that carries one.
   A build that finds none deploys nothing,
   since a deploy replaces the whole site and one without `apt/` would take
   the repository offline (`build.sh` exits 3, and the job ends green).
-- `fdroid/repo/`, the F-Droid repository (see "The F-Droid repository"): the one a
-  release's run has just signed, or, in every other run, the `massimo-fdroid-index.tar.gz`
+- `fdroid/repo/`, the F-Droid repository (see "The F-Droid repository"),
+  from the `massimo-fdroid-index.tar.gz`
   of the numbered release whose index was made last, its APKs downloaded by `apks.tsv`
   and every one checked by the sum of the signed index, the jars verified and held to
   the certificate, and `fdroid/`, its page, with the fingerprint of
@@ -1770,10 +1807,10 @@ and `.github/workflows/release.yml` signs and publishes the release,
 then fast-forwards the release branch `release/<flavour>` to it.
 A security release of an older line, where a newer version is out,
 is published as the others are, but leaves the newer release what it has
-(`packaging/newer-release.sh`): the release branch of its flavour,
-that flavour's Homebrew formula, the site and the F-Droid repository,
-which holds the older line's app once a newer release makes it again.
-The apt repository it builds goes online with the site's next deploy.
+(`packaging/newer-release.sh`): the release branch of its flavour and
+that flavour's Homebrew formula.
+Its F-Droid and apt repositories are made, and the site is deployed
+(see "A release of an older line").
 Each release has a **flavour**, from the least stable to the most:
 `devel`, every commit of `main` whose tests passed;
 `nightly`, once a day the newest of those;

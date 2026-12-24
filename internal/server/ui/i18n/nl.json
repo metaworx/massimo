@@ -54,6 +54,7 @@
   "handover.title": "Doorgaan als {name}?",
   "handover.text": "Deze browser neemt je sessie over. De pagina waar je vandaan komt, wordt afgemeld.",
   "handover.continue": "Doorgaan",
+  "handover.refused": "Sessie niet overgenomen",
   "header.cubeTime": "Cube-tijd",
   "header.pending": "{n} in behandeling, toestanden kunnen nog veranderen",
   "header.pendingExpert.one": "{n} radiotelegram nog niet bevestigd, toestanden kunnen nog veranderen",

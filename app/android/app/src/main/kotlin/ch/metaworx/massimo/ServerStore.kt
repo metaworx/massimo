@@ -137,7 +137,9 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * of (AP ServerTrust, D45-A), and [homeProxy] the reverse proxy's there that
  * it told of (D53-A), both kept in the file alone, and [declined] the
  * public addresses the user answered No to when asked to use one when away
- * from home (D57-B, [PublicOffer]), kept in the file alone as well.
+ * from home (D57-B, [PublicOffer]), kept in the file alone as well, and
+ * [homeNets] the networks a way at home answered on (NetFacts.keys; AP
+ * ServerTrust, D54-D), kept in the file alone too.
  */
 data class Server(
     val id: String,
@@ -163,6 +165,7 @@ data class Server(
     val home: List<String> = emptyList(),
     val homeProxy: List<String> = emptyList(),
     val declined: Set<String> = emptySet(),
+    val homeNets: List<String> = emptyList(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -232,6 +235,7 @@ data class Server(
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
         if (home.isNotEmpty()) put("home", JSONArray(home))
         if (homeProxy.isNotEmpty()) put("home_proxy", JSONArray(homeProxy))
+        if (homeNets.isNotEmpty()) put("home_nets", JSONArray(homeNets))
         if (declined.isNotEmpty()) put("declined_remote", JSONArray(declined.toList()))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
@@ -390,6 +394,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             homeProxy = if (old != null && old.node == node) old.homeProxy else emptyList(),
             // an address declined is the node's too
             declined = if (old != null && old.node == node) old.declined else emptySet(),
+            homeNets = if (old != null && old.node == node) old.homeNets else emptyList(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -569,6 +574,18 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             .distinct().take(MAX_HOME)
         val dialled = valid(proxy).filter { runCatching { URI(it).rawPath.orEmpty() in setOf("", "/") }.getOrDefault(false) }
         change(id) { if (it.node == node) it.copy(home = valid(box), homeProxy = dialled) else it }
+    }
+
+    /**
+     * homeNet keeps [keys], the ranges and gateways of a network a way at home answered on (NetFacts.keys), the newest
+     * last, at most [MAX_NETS]: one seen again is the newest, so that the network of every day is not the first to go.
+     * Nothing of a server whose node is no longer [node].
+     */
+    @Synchronized
+    fun homeNet(id: String, node: String, keys: List<String>) {
+        if (servers.none { it.id == id && it.node == node }) return
+        // change writes nothing where the order stays as it is
+        change(id) { it.copy(homeNets = (it.homeNets - keys.toSet() + keys).takeLast(MAX_NETS)) }
     }
 
     /**
@@ -919,6 +936,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     home = strings(o.optJSONArray("home")).toList(),
                     homeProxy = strings(o.optJSONArray("home_proxy")).toList(),
                     declined = strings(o.optJSONArray("declined_remote")),
+                    homeNets = strings(o.optJSONArray("home_nets")).toList(),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )
@@ -943,6 +961,9 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     companion object {
         const val MAX_TEXT = 200
         private const val MAX_HOME = 6
+
+        /** MAX_NETS is how many ranges with their gateway are remembered of a server (D54-D). */
+        const val MAX_NETS = 12
 
         /** CA_KEPT is the code of a refusal to change what the app trusts of a server with a CA (docs/app.md, `trust`; D39-D). */
         const val CA_KEPT = "ca_kept"

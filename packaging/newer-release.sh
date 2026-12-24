@@ -3,7 +3,8 @@
 # that is newer than <tag>, of <flavour> alone where one is given (stable:
 # a tag without a label), and nothing where <tag> is the newest. A release
 # of an older line leaves what a newer one has published: the release
-# branch, the Homebrew formula and the site (release.yml, publish.yml).
+# branch and the Homebrew formula (release.yml, publish.yml); newer-line.sh
+# asks it whose scripts make the repositories.
 # Stdin is tag names or `git ls-remote` lines; other names are passed over.
 # Versions sort as apt's do, the flavour's label before the release itself.
 set -euo pipefail
