@@ -1996,7 +1996,10 @@ the roles and their sets are rows (section 5), seeded by the first migration.
 
 ### Login in the web UI
 
-`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers
+`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers,
+for a password of `auth_version` 1 only
+(one of version 2 signs in by OPAQUE; a script takes an API key,
+docs/api-v1.md),
 `{"token": "…", "expires_at": "…", "user": {"name": …, "role": …}}`;
 `POST /api/v1/logout` revokes the session; `GET /api/v1/me` returns the user,
 the role and its effective capabilities,
