@@ -26,9 +26,10 @@ package server
 // (drift.go): one lost room command, one extra write (D199-A). The first
 // two are asked again once the queue's turn has come
 // (engine.Command.Wanted), and a temperature in auto that a switch point
-// has passed while it waited is dropped then (switched). A LAN proxy
-// client's write is only reported, as its room-list writes are left to it
-// (D193-B), and so is a device's. Each outcome is a line of the
+// has passed while it waited is dropped then: not sent where every member
+// that did not show it is in auto (switched), else sent on the programme.
+// A LAN proxy client's write is only reported, as its room-list writes are
+// left to it (D193-B), and so is a device's. Each outcome is a line of the
 // unconfirmed kind.
 
 import (
@@ -259,6 +260,8 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 // its turn (superseded, changed or past a switch point by then),
 // giveBack frees the room's day; sent, its own confirmation follows, st
 // what the members are to show, on the programme where program says so.
+// Past a switch point with a member not in auto, it goes once more
+// through the queue, on the programme.
 func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport, m cube.Message, st cube.SetTemperature, program bool, giveBack func()) {
 	room := r.w.room
 	why := ""
@@ -286,6 +289,22 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 	}
 	switch {
 	case errors.Is(res.Err, engine.ErrUnwanted):
+		// Past a switch point, a member in auto follows its programme by
+		// itself, but one in another mode never took the write and would
+		// be left there: the command goes on the programme instead, on
+		// the same day's re-send.
+		notAuto := func(rf cube.RFAddress) bool {
+			st, ok := rt.client.Snapshot().State(rf)
+			return !ok || st.Mode != cube.ModeAuto
+		}
+		if why == whySwitched && slices.ContainsFunc(r.devices, notAuto) {
+			st.Setpoint = 0
+			m, err := cube.CmdSetTemperature(r.w.sent.target, st.Setpoint, st.Mode, st.Until)
+			if err == nil { // as it was for the temperature
+				s.sendOnceMore(ctx, rt, r, m, st, true, giveBack)
+				return
+			}
+		}
 		giveBack()
 		ev := s.resendEvent(r.w, outcomeNotResent, "info")
 		ev.Summary["why"] = why

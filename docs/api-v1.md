@@ -4625,7 +4625,10 @@ which ended a temperature sent in auto, is no change);
 while a command of Massimo's to the room waits or runs in the queue (`busy`);
 for a boost, which ends by itself (`boost`);
 for a temperature in auto built before a switch point
-whose turn in the queue comes after it (`switched`);
+whose turn in the queue comes after it,
+where every thermostat that did not show it is in auto
+and so follows its programme (`switched`;
+with one in another mode it is sent as auto on the week programme instead);
 and where the room was sent a state once more within the day,
 by this or by the room checks (`today`, see "The room checks").
 `superseded` and `changed` are asked again when the queue's turn comes,
