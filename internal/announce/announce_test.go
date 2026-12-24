@@ -384,6 +384,61 @@ func TestAnnounceWaitsForANetwork(t *testing.T) {
 	}
 }
 
+// Interfaces come up one after another, as the Wi-Fi's IPv6 link-local
+// address does before the IPv4 one of DHCP: the group is asked for on after
+// the first took it, and one more that does is announced on at once, not at
+// the next round.
+func TestAnnounceAnnouncesOnAnInterfaceThatJoinsLater(t *testing.T) {
+	log, logged := testkit.LogWatch(slog.LevelDebug)
+	var joined, tries atomic.Int32
+	joined.Store(1)
+	port, listen := heldSockets(t)
+	s := sink(t)
+	r, err := start(context.Background(), testService(), log, options{port: port, listen: listen, sendTo: []net.Addr{s.LocalAddr()},
+		hostAddrs: func() []net.IP { return testAddrs }, retry: time.Millisecond,
+		join: func() int { tries.Add(1); return int(joined.Load()) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Stop)
+	announced := func(what string) {
+		t.Helper()
+		if m := receive(t, s, testkit.Scale(5*time.Second)); m == nil || len(byType(m, dnsmessage.TypePTR)) != 1 {
+			t.Fatalf("not announced %s: %+v", what, m)
+		}
+	}
+	announced("at the start")
+	announced("a second after the start")
+	joined.Store(2)
+	announced("once another interface took the group")
+	announced("a second after that")
+	seen := tries.Load()
+	testkit.Eventually(t, "the group asked for on and on", func() bool { return tries.Load() > seen+3 })
+	// A short read: the next round is two minutes away, so anything here is one sent for nothing new.
+	if m := receive(t, s, 5*time.Millisecond); m != nil {
+		t.Fatalf("announced with nothing new: %+v", m)
+	}
+	if n := logged.Count(0, nil); n != 0 {
+		t.Errorf("%d lines logged at the asking", n)
+	}
+}
+
+// Once the first minutes are over the group is asked for at the
+// announcements' rhythm, with nothing joined too, so that a phone away from
+// any network does not wake every few seconds.
+func TestAnnounceAsksAtTheRoundsRhythmOnceSettled(t *testing.T) {
+	var tries atomic.Int32
+	port, listen := heldSockets(t)
+	r, err := start(context.Background(), testService(), quietLog(), options{port: port, listen: listen, sendTo: []net.Addr{sink(t).LocalAddr()},
+		hostAddrs: func() []net.IP { return testAddrs }, settle: -1, retry: time.Hour, interval: time.Millisecond,
+		join: func() int { tries.Add(1); return 0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Stop)
+	testkit.Eventually(t, "the group asked for every interval", func() bool { return tries.Load() > 3 })
+}
+
 // Stop ends the asking while nothing has joined: it returns, and nothing
 // is said goodbye to that was never announced.
 func TestAnnounceStopsWhileWaiting(t *testing.T) {

@@ -24,9 +24,16 @@ import (
 // interval is how often the responder announces itself unasked.
 const interval = 2 * time.Minute
 
-// retry is how often the responder asks for the group again while no
-// interface has joined it, as before the network is up.
+// retry is how often the responder asks for the group again while its
+// start is settle old: the interfaces of a machine that has just booted, or
+// of a phone, come up one after another, the Wi-Fi's IPv6 link-local
+// address before the IPv4 one of DHCP, a container's bridge before either.
 const retry = 10 * time.Second
+
+// settle is how long from the start the responder asks every retry; after
+// it, every interval, so that a phone away from any network does not wake
+// every few seconds for good.
+const settle = 5 * time.Minute
 
 // ErrNoInterface says that no interface has joined the mDNS group, so
 // that nothing is announced until one does.
@@ -66,7 +73,8 @@ type conn struct {
 type options struct {
 	port     int           // the mDNS port, Port when 0
 	interval time.Duration // between announcements, interval when 0
-	retry    time.Duration // between tries while nothing has joined, retry when 0
+	retry    time.Duration // between tries in the first settle, retry when 0
+	settle   time.Duration // the length of it, settle when 0, none when negative
 	// join joins the group and returns how many interfaces are joined; when
 	// nil the responder's own, or, with sendTo, one that counts one.
 	join func() int
@@ -83,9 +91,12 @@ type options struct {
 // Start announces svc on every interface that takes multicast, answers
 // the queries for it, and announces it again every two minutes until ctx
 // ends or Stop is called; then it says goodbye. It fails when no socket
-// can be opened, and the server then runs unannounced. Where no interface
-// takes the group, as before the network is up, it asks again every ten
-// seconds until one does, and announces from then on; Joined says when.
+// can be opened, and the server then runs unannounced. Interfaces come up
+// one after another, or not at all yet: it asks for the group every ten
+// seconds in the first five minutes and every two minutes after, and
+// announces at once when one more takes it. Where none does at first, as
+// before the network is up, nothing is announced until one does; Joined
+// says when.
 func Start(ctx context.Context, svc Service, log *slog.Logger) (*Responder, error) {
 	return start(ctx, svc, log, options{})
 }
@@ -102,6 +113,9 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 	}
 	if o.retry == 0 {
 		o.retry = retry
+	}
+	if o.settle == 0 {
+		o.settle = settle
 	}
 	if o.listen == nil {
 		o.listen = listenShared
@@ -146,7 +160,8 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 			r.opts.join = func() int { return 1 } // nothing joins a group
 		}
 	}
-	if r.opts.join() > 0 {
+	joined := r.opts.join()
+	if joined > 0 {
 		close(r.joined)
 	}
 	for _, err := range errs {
@@ -157,7 +172,7 @@ func start(ctx context.Context, svc Service, log *slog.Logger, o options) (*Resp
 		r.readers.Add(1)
 		go r.serve(c)
 	}
-	go r.run(ctx)
+	go r.run(ctx, joined)
 	return r, nil
 }
 
@@ -173,52 +188,51 @@ func (r *Responder) Stop() {
 	<-r.done
 }
 
-// run announces the service once an interface has joined, a second later
-// and then every interval, and says goodbye when ctx ends.
-func (r *Responder) run(ctx context.Context) {
+// run asks for the group, every retry in the first settle and every interval
+// after, and announces at once when the number of joined interfaces (joined
+// at the start) grows, a second later and then every interval; when ctx ends
+// it says goodbye, where anything was announced.
+func (r *Responder) run(ctx context.Context, joined int) {
 	defer close(r.done)
-	if !r.awaitJoin(ctx) { // stopped with nothing announced
-		r.close()
-		r.readers.Wait()
-		return
+	started := time.Now()
+	wait := func() time.Duration {
+		if time.Since(started) < r.opts.settle {
+			return r.opts.retry
+		}
+		return r.opts.interval
 	}
-	r.announce(false)
-	t := time.NewTimer(time.Second)
-	defer t.Stop()
+	ask := time.NewTimer(wait())
+	defer ask.Stop()
+	// again is the next unasked announcement, stopped while nothing has joined
+	again := time.NewTimer(time.Second)
+	defer again.Stop()
+	if joined > 0 {
+		r.announce(false)
+	} else {
+		again.Stop()
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			r.announce(true)
+			if joined > 0 {
+				r.announce(true)
+			}
 			r.close()
 			r.readers.Wait()
 			return
-		case <-t.C:
-			r.opts.join() // an interface that came up since
-			r.announce(false)
-			t.Reset(r.opts.interval)
-		}
-	}
-}
-
-// awaitJoin returns true once an interface has joined the group, asking
-// for it again every retry until one does, and false where ctx ends first.
-func (r *Responder) awaitJoin(ctx context.Context) bool {
-	select {
-	case <-r.joined:
-		return true
-	default:
-	}
-	t := time.NewTicker(r.opts.retry)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-			if r.opts.join() > 0 {
-				close(r.joined)
-				return true
+		case <-ask.C:
+			if n := r.opts.join(); n > joined {
+				if joined == 0 {
+					close(r.joined)
+				}
+				joined = n
+				r.announce(false)
+				again.Reset(time.Second)
 			}
+			ask.Reset(wait())
+		case <-again.C:
+			r.announce(false)
+			again.Reset(r.opts.interval)
 		}
 	}
 }

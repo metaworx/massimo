@@ -3197,8 +3197,13 @@ of `lan`, of the app's being in front or of the service.
   a browser then warns at an address it lacks,
   while the app, which trusts the server's CA, connects.
   A server that started with no network that takes multicast
-  is announced once there is one:
-  until then it asks every ten seconds.
+  is announced once there is one,
+  and an interface that comes up after another,
+  as IPv4 by DHCP after the Wi-Fi's own IPv6 address,
+  is announced on too:
+  the server looks every ten seconds in the first five minutes after its start,
+  and every two minutes after that,
+  so a phone away from any network is then not woken every few seconds.
 - **A file picker takes the app out of the front.**
   The page opens the phone's file picker where it asks for a file:
   a backup to upload, a key file to read (Maintenance → Server backups, and

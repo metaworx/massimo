@@ -1138,6 +1138,11 @@ where no interface takes multicast, as in a container without it
 or before the network is up,
 `serve` logs that it is not announced, runs on,
 and announces itself once one does.
+Interfaces come up one after another,
+as IPv4 by DHCP after the Wi-Fi's own IPv6 address:
+`serve` looks for one more every ten seconds in the first five minutes
+and every two minutes after that,
+and announces itself on it at once.
 
 `serve` refuses a new password that is one of the commonest
 (["Command line"](#command-line), `massimo user`).
