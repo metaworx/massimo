@@ -83,6 +83,9 @@ type repairAction struct {
 	// structure says the run holds the Cube's structure lock, as the
 	// moves and removals do.
 	structure bool
+	// config says the run holds the Cube's lock of the configuration
+	// writes and its lines are held as sent (lockConfig, noteSent).
+	config bool
 	// hold is the room a placement brings a thermostat into, whose state
 	// the run reads before its steps and holds for the room checks once
 	// its last step, the link half, reached a member (Server.roomBefore,
@@ -338,6 +341,16 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 			return repairRefusal(w, err)
 		}
 	}
+	if a.config {
+		unlock, err := rt.lockConfig(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if a, err = build(r, rt); err != nil { // with what was written meanwhile
+			return repairRefusal(w, err)
+		}
+	}
 	v := s.repairView(rt, a)
 	if v.Plan != want {
 		return fail(http.StatusConflict, "the repair changed since its preview (plan %s, now %s); preview it again", want, v.Plan)
@@ -381,6 +394,9 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		results = append(results, sr)
 		if failed != nil {
 			break
+		}
+		if a.config {
+			rt.noteSent(st.cmd.Lines)
 		}
 	}
 	if failed == nil && a.metadata != nil {
@@ -651,7 +667,7 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	if listed != nil && listed.RoomID != room {
 		return nil, fail(http.StatusConflict, "the Cube has device %s in room %d and its list in room %d: place or list it first", c.RFAddress, room, listed.RoomID)
 	}
-	cmds, sent, agree, others, err := cubeio.ResendCommands(rt.client.Snapshot(), c.RFAddress, room, rt.hidden())
+	cmds, sent, agree, others, err := cubeio.ResendCommands(rt.client.Snapshot(), c.RFAddress, room, rt.hidden(), rt.written)
 	var none *cubeio.NoMajorityError
 	switch {
 	case errors.As(err, &none):
@@ -666,7 +682,7 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	for _, d := range sent.Days {
 		days = append(days, d.String())
 	}
-	a := &repairAction{name: "config", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
+	a := &repairAction{name: "config", config: true, device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
 		details: map[string]any{"room": room, "others": others, "thermostats": agree.Others, "temperatures_by": agree.TempsBy, "program_by": agree.ProgramBy(),
 			"temperatures": sent.Temperatures, "days": days, "agreed_temperatures": agree.Temps}}
 	for _, cmd := range cmds {
