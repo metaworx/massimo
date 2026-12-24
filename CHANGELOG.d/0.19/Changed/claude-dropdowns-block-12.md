@@ -1,3 +1,3 @@
-- A Cube's actions, Pair a device, Set the clocks, Refresh the Cube,
-  Repair…, Reboot the Cube and Remove, are in a ⋯ menu at the right end
-  of its panel's head, right of the problems pill, as a room tile's is.
+- A Cube's actions, such as Pair a device, Reboot and Remove, are in a ⋯
+  menu at the right end of its panel's head; its problems wrap under its
+  name where they do not fit beside it.

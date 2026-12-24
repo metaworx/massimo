@@ -1,3 +1,3 @@
-- A reset of a second factor is settled by a holder of audit alone, not
-  by who made it, nor as the user it names or one they reach, unless an
-  owner; My profile keeps a line of the last reset until then.
+- Whoever may set a user's password may reset and prepare their second
+  factor; the user is told, and a holder of audit alone settles the
+  reset.

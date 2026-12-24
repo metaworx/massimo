@@ -1,2 +1,3 @@
-- My profile shows when the password was last changed, beside Change
-  password; a change is said by a toast, and the section closes.
+- My profile and the API's users (`password_changed_at`, store migration
+  0203) say when the password was last changed; one set before this
+  release has no date.

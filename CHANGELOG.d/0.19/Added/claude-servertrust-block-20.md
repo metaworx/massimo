@@ -1,3 +1,3 @@
-- "Open at home address" asks nothing about a link the server refuses:
-  the page says why, under its own title, and each refused handover
-  leaves a line in the server's log.
+- A link that "Open at home address" made and the server refuses, such as
+  one through a proxy with no ALPN, says why at once, and each refused
+  handover leaves a line in the server's log.
