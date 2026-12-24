@@ -744,6 +744,7 @@ type runtime struct {
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
 	structure chan struct{}
+	configs   chan struct{} // one configuration write at a time (lockConfig)
 
 	// evlog takes the events' lines (eventline.go): the server's root
 	// logger, each line saying its own source.
@@ -781,6 +782,22 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 		return func() { <-rt.structure }, nil
 	case <-ctx.Done():
 		return nil, refuse(http.StatusServiceUnavailable, codeStructureBusy)
+	}
+}
+
+// lockConfig takes the Cube's lock of the configuration writes, so that
+// one at a time is merged into the devices' configurations, sent and
+// recorded as on its way (writtenConfig): two merged into the same
+// configuration would each put the other's change back, since a 0x11 or
+// a 0x12 carries every value of its kind (AP ConfigWrites v1.0). It
+// waits as long as ctx lets it and returns the function that releases
+// the lock.
+func (rt *runtime) lockConfig(ctx context.Context) (func(), error) {
+	select {
+	case rt.configs <- struct{}{}:
+		return func() { <-rt.configs }, nil
+	case <-ctx.Done():
+		return nil, refuseSaying(http.StatusBadGateway, ctx.Err().Error(), codeCommandTimedOut)
 	}
 }
 
@@ -1114,16 +1131,27 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	// The log's writer (log.go), before the Cubes connect, on a context
 	// of its own: it ends once the server's goroutines have, so that what
-	// they emit as they stop is written, and Run waits for it.
-	writerDone, stopWriter := make(chan struct{}), func() {}
+	// they emit as they stop is written, and Run waits for it. It is
+	// registered when StartEvents returns, so that a read of the log
+	// (storedLog) waits for it from here on; and what was queued before
+	// Run, by a seed or by New, is written before the listeners and the
+	// Cubes start, so that a watch that reads the log once, at a Cube's
+	// first greeting, or reads the store without a flush, finds it there.
+	var writerDone <-chan struct{}
+	stopWriter := func() {}
 	if st := s.opts.Store; st != nil {
 		wctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		stopWriter = cancel
-		go func() { defer close(writerDone); st.RunEvents(wctx) }()
+		writerDone = st.StartEvents(wctx)
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.pruneBackupsDaily(ctx, st) }()
+		if err := st.FlushEvents(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("the log's events queued before the start not written", "error", err)
+		}
 	} else {
-		close(writerDone)
+		none := make(chan struct{})
+		close(none)
+		writerDone = none
 	}
 	s.logStarted(ctx)
 	// The listeners before the Cubes' connections: a runtime that has not
@@ -2458,9 +2486,9 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "body must be {\"locked\": true|false}")
 	}
 	m := cube.CmdLockControls(cube.Target{RFAddress: rf}, *req.Locked)
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	res := rt.enqueue(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}})
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
@@ -2584,10 +2612,10 @@ func (s *Server) setpoint(w http.ResponseWriter, r *http.Request, rt *runtime, t
 	if err != nil {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
 	rt.setpointAsked(t) // a newer write than a waiting re-send to its room (resend.go)
-	res := rt.enqueue(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}})
 	var roomCmd uint8
 	if t.Room {
 		roomCmd = t.RoomID

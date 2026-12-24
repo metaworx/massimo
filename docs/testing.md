@@ -1510,6 +1510,11 @@ the server's start included: the same for every test,
 which waits for none of it again.
 With `withCubes` it waits for nothing:
 no Cube, and not the store's writer, which `Run` may not have started yet.
+`Run` starts the writer before it starts a listener or a Cube:
+the writer is registered when `Run` has started it,
+so that a flush or a read of the log waits for it from then on,
+and the events queued before `Run` are written before the first Cube is dialled
+(`TestRunWritesWhatWasQueuedBeforeIt`).
 The rig it returns:
 
 | Field | What it is |
@@ -1539,17 +1544,17 @@ The options:
 
 An event of the log is seeded by `seedEvent(t, st, cubeID, ev)`,
 in the function `seedStore` is given:
-it writes at once (`Store.InsertEvent`) and fails the test on an error.
-`st.AddEvent` only queues the event for the writer that `Run` starts after the seed.
-A watch that reads the log once, at the Cube's first greeting,
-as the slots' and the mismatches' do,
-finds the log without it if that greeting comes before the writer is up,
-and does not read again.
+it writes at once (`Store.InsertEvent`) and fails the test on an error,
+so that the seed does not depend on the start.
+`st.AddEvent` only queues the event for the writer that `Run` starts after the seed;
+`Run` writes it before the first Cube is dialled,
+so that a watch that reads the log once, at the Cube's first greeting,
+as the slots' and the mismatches' do, finds it there too.
 The writer prunes the events older than `log.keep_days`, 30 days, as it starts,
 the log's newest row excepted:
 a seed dated more than that before the real day takes `storeOn(clock)` too.
-An event the server emits after the start reaches the API's log
-only once the writer is up:
+An event the server emits after the start, a watch's at the first greeting,
+is queued by the pump, which the test's read can be ahead of ("The pump"):
 a test that reads one waits for it, as `waitSlotsEvents` does,
 and does not read the log once.
 
