@@ -23,9 +23,11 @@ import java.net.Socket
 import java.net.URL
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import ch.metaworx.massimo.link.Link as ServerLink
 
@@ -43,6 +45,7 @@ object Local {
 
     private const val SETTINGS = "com.android.settings"
     private const val LIBRARY = "libgojni.so"
+    private const val CORE_LOG = "GoLog"
     private const val CHANNEL = "massimo_core"
     private const val WIFI_LOCK = "massimo:core"
     private const val CORE_SERVICE = "CoreService"
@@ -172,20 +175,28 @@ object Local {
 
     /**
      * tls is `GET /<path>` at [host] in TLS, trusting no authority but [ca], a certificate in PEM: the status of the answer.
-     * The certificate's chain is checked, and not the names in it, which lack the phone's address: an app may not list it.
+     * The certificate's chain is checked, and not the names in it, which [certificateNames] gives.
      */
-    fun tls(host: String, path: String, ca: String): Int {
+    fun tls(host: String, path: String, ca: String): Int = secured(host, ca) { statusLine(it, host, path).first }
+
+    /** certificateNames are the DNS names and addresses of the certificate the server presents at [host], chained to [ca]. */
+    fun certificateNames(host: String, ca: String): List<String> = secured(host, ca) { s ->
+        (s.session.peerCertificates.first() as X509Certificate).subjectAlternativeNames.orEmpty().map { it[1].toString() }
+    }
+
+    // secured runs [on] over a TLS connection to [host] whose chain ends at [ca]; a socket of the factory checks the chain
+    // alone, where HttpsURLConnection would check the name too.
+    private fun <T> secured(host: String, ca: String, on: (SSLSocket) -> T): T {
         val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
             setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(ca.byteInputStream()))
         }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trusted) }
         val context = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
-        // a socket of the factory checks the chain alone, where HttpsURLConnection would check the name too
-        context.socketFactory.createSocket().use { s ->
+        (context.socketFactory.createSocket() as SSLSocket).use { s ->
             s.connect(InetSocketAddress(host, PORT), CONNECT_MS)
             s.soTimeout = HTTP_MS
-            return statusLine(s, host, path).first
+            return on(s)
         }
     }
 
@@ -370,8 +381,11 @@ object Local {
         assertTrue("am start of $component: $said", !said.contains("Error"))
     }
 
-    /** logged is what the log holds under [tag]. */
-    fun logged(tag: String): String = Rig.device.executeShellCommand("logcat -d -s $tag:*")
+    /** logged is what the log holds under [tag], of the process [pid] alone where one is given. */
+    fun logged(tag: String, pid: Int? = null): String = Rig.device.executeShellCommand("logcat -d ${pid?.let { "--pid=$it " }.orEmpty()}-s $tag:*")
+
+    /** coreLog is what the server in the add-on's process has logged: the core's own log goes to the log under `GoLog`. */
+    fun coreLog(): String = pid()?.let { logged(CORE_LOG, it) }.orEmpty()
 
     /**
      * stopAll brings everything a test started to an end, whatever it came to: the mode off through the link, the core and

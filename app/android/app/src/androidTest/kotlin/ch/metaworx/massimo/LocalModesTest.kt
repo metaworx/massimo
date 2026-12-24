@@ -5,8 +5,10 @@ package ch.metaworx.massimo
 
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,7 +76,8 @@ class LocalModesTest : LocalTest() {
     }
 
     // The switch for other devices: off, the server listens at the loopback alone; on, at the phone's own address too, in TLS by
-    // the phone's own certificate authority, and a caller from another address is answered in TLS alone.
+    // the phone's own certificate authority, and a caller from another address is answered in TLS alone. Its certificate names
+    // the phone's address, its link holds it and it is announced on the LAN, all from the listing of the phone's interfaces.
     @Test
     fun otherDevicesConnectInTlsOnlyWhereSwitchedOn() {
         launchOwned()
@@ -93,6 +96,22 @@ class LocalModesTest : LocalTest() {
         assertEquals("the phone's certificate authority", 200, code)
         assertEquals("TLS at the phone's own address, by that authority", 200, Local.tls(lan, "healthz", ca))
         assertEquals("plain HTTP to another device", 302 to "https://$lan:8099/healthz", Local.fromAnotherAddress(lan, "healthz"))
+
+        // what another device finds the server by: the certificate names the phone's address, the link holds it
+        val names = Local.certificateNames(lan, ca)
+        assertTrue("the certificate names the phone's address $lan: $names", lan in names)
+        openOnPhone()
+        val token = session(PASSWORD)
+        assertNotEquals("no session for the link", REFUSED, token)
+        toConnect()
+        val (linkCode, said) = Local.get("api/v1/app-link", token)
+        assertEquals("the link: $said", 200, linkCode)
+        val link = JSONObject(said)
+        val addresses = link.getJSONArray("addresses").let { a -> (0 until a.length()).map(a::getString) }
+        assertTrue("the link's addresses hold the phone's own, https://$lan:8099/: $addresses", "https://$lan:8099/" in addresses)
+        assertTrue("the link names it: ${link.getString("link")}", link.getString("link").contains("&a=https://$lan:8099/"))
+        // and the announcement on the LAN is made: the mDNS group was joined
+        Wait.until("the server announced on the LAN") { Local.coreLog().contains("INFO announced on the LAN") }
 
         assertFalse("lan", core("setLan", false).getBoolean("lan"))
         Wait.until("the server no longer listens at the phone's own address") { !Local.connects(lan) }

@@ -481,7 +481,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     A mode kept without an owner
     has **Create the owner** beside a line that says so;
   - **Forgot the password** (D206-C), where `owner` is `true`, in every mode,
-    beside "Whoever holds this phone unlocked can reset the owner's password.":
+    beside "Whoever holds this phone unlocked can reset any user's password
+    and turn that user's second factor off.":
     the dialog lists the server's users (`core.users`)
     and takes a new password (`core.setPassword`),
     with the switch **Also turn off the second factor**, off unless switched,
@@ -3110,8 +3111,10 @@ of `lan`, of the app's being in front or of the service.
   which it has from its first start, never running open.
   The plan accepts this; the owner decides on a mitigation.
 - **The unlocked phone is the key.**
-  Whoever holds this phone unlocked can reset the owner's password,
-  and turn the second factor off, with **Forgot the password** (D206-C);
+  Whoever holds this phone unlocked can reset the password
+  of any user of the server, the owner's among them,
+  and turn that user's second factor off,
+  with **Forgot the password** (D206-C);
   the app asks for no screen lock first.
   The card says so.
 - **No kept login at the phone's own address.**
@@ -3141,8 +3144,13 @@ of `lan`, of the app's being in front or of the service.
   With `lan` on the link holds the node, the key of the server's CA and the
   addresses the server finds:
   its announced name, `massimo-<id>.local`, at port 8099,
-  and those of the phone's interfaces, which Android may not let the core read;
-  that is not known from here.
+  and those of the phone's interfaces.
+  From Android 11 an app may not list the interfaces the way Go does (b/155595000),
+  so the core lists them by the C library's `getifaddrs` (`internal/netif`);
+  the server's certificate, its announcement and its Cube search
+  take them from there too.
+  On the emulator with Android 14 the certificate and the link name the phone's address,
+  and the server announces itself.
   None of it has been tried on a phone.
   Without the link another phone finds the server by its search ("On this network"),
   which the announcement of `lan` serves,
@@ -3151,6 +3159,15 @@ of `lan`, of the app's being in front or of the service.
   both go through the app's own
   check of the certificate and ask the user to trust it,
   where the link names the CA and asks for nothing of the kind.
+- **A network that comes or changes while the server runs.**
+  The link names the addresses of the moment it is asked for.
+  The certificate names those of the server's first start
+  and is not made again for a new one, the next start included:
+  a browser then warns at an address it lacks,
+  while the app, which trusts the server's CA, connects.
+  A server that started with no network that takes multicast
+  is announced once there is one:
+  until then it asks every ten seconds.
 - **A file picker takes the app out of the front.**
   The page opens the phone's file picker where it asks for a file:
   a backup to upload, a key file to read (Maintenance → Server backups, and

@@ -3282,7 +3282,7 @@
   "connect.coreSetup": "Terminer la configuration",
   "connect.coreNoOwner": "Le serveur de ce téléphone n'a pas encore de propriétaire.",
   "connect.coreMakeOwner": "Créer le propriétaire",
-  "connect.coreUnlocked": "Quiconque tient ce téléphone déverrouillé peut redéfinir le mot de passe du propriétaire.",
+  "connect.coreUnlocked": "Quiconque tient ce téléphone déverrouillé peut redéfinir le mot de passe de n'importe quel utilisateur et désactiver son second facteur.",
   "connect.coreForgot": "Mot de passe oublié",
   "connect.phoneOwnerTitle": "Le propriétaire du serveur",
   "connect.phoneOwnerText": "Avant que le serveur ne tourne, créez son propriétaire : le nom et le mot de passe de votre connexion. Le propriétaire gère le serveur.",

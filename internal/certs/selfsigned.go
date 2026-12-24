@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/safefile"
 )
 
@@ -263,7 +264,7 @@ func writeAtomic(path string, b []byte) error {
 func Names(listenHost string, extra []string) []string {
 	host, _ := os.Hostname()
 	var addrs []net.IP
-	if ifaces, err := net.InterfaceAddrs(); err == nil {
+	if ifaces, err := netif.InterfaceAddrs(); err == nil {
 		for _, a := range ifaces {
 			if n, ok := a.(*net.IPNet); ok {
 				addrs = append(addrs, n.IP)

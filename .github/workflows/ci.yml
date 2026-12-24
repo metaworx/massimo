@@ -419,9 +419,10 @@ jobs:
             changed="$(awk '!/\.md$/ || /^internal\/server\/ui\//' <<<"$listed")"
             # The announcement, which the LAN, macOS and Windows jobs each
             # test beside another mDNS (AP TestSpeed, D3-A): the announcer,
-            # the shared port, serve's setup and flags, and the Go module,
-            # whose golang.org/x/net it sends with.
-            announce='internal/announce/|internal/sharedport/|internal/serve/|cmd/massimo/serve\.go$|go\.(mod|sum)$'
+            # the listing of the interfaces it joins on, the shared port,
+            # serve's setup and flags, and the Go module, whose
+            # golang.org/x/net it sends with.
+            announce='internal/announce/|internal/netif/|internal/sharedport/|internal/serve/|cmd/massimo/serve\.go$|go\.(mod|sum)$'
             # The UI tests' paths, the server's own Go files but its tests
             # (D9-A), which the binary under test does not hold.
             uifiles="$(grep -vE '^internal/server/[^/]+_test\.go$' <<<"$changed" | grep -E '^(internal/server/ui/|internal/server/[^/]+\.go$|docs/api-v1-openapi\.yaml$|tools/ui-test/|tools/workdir/|tools/uibundle/|third_party/preact/|\.github/workflows/ci\.yml$)' || true)"
@@ -454,7 +455,7 @@ jobs:
             # page, internal/server/ui/, which the core embeds and no
             # change of makes it build or differ between two paths
             # (TestCICoreGateHoldsTheCoreSources checks the list).
-            corefiles="$(grep -E '^(app/core/|Makefile$|go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$|\.github/workflows/ci\.yml$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
+            corefiles="$(grep -E '^(app/core/|Makefile$|go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|netif|netif/ifaddrs|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$|\.github/workflows/ci\.yml$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
             [ -n "$corefiles" ] || core=false
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.

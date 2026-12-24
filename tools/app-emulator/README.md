@@ -539,7 +539,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `LocalModesTest.offIsTheDefaultAndNothingRuns` | the app and the add-on installed anew: mode `off`, nothing listens at 8099, no service, the core's library not loaded into the add-on's process, which the app has bound, and the page's calls for servers still answer | v2.0, 7 |
 | `LocalModesTest.whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground` | mode `foreground`: with the app in front `GET /healthz` answers at the loopback, no service; after Home the port is closed (the Cube is freed), and open again when the app returns | v2.0, 7 |
 | `LocalModesTest.whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff` | the same with the screen going off: the port closes, and opens again with the app | v2.0, 7 |
-| `LocalModesTest.otherDevicesConnectInTlsOnlyWhereSwitchedOn` | the switch for other devices: off, nothing listens at the phone's own address; on, the server listens there too, answers TLS by the box's own certificate authority, and redirects a plain request from another address (added to the loopback as root) to `https://`; off again, the address is closed | v2.0, 7 |
+| `LocalModesTest.otherDevicesConnectInTlsOnlyWhereSwitchedOn` | the switch for other devices: off, nothing listens at the phone's own address; on, the server listens there too, answers TLS by the box's own certificate authority, and redirects a plain request from another address (added to the loopback as root) to `https://`; its certificate and its link name the phone's address, and the core's log says it was announced on the LAN; off again, the address is closed | v2.0, 7 |
 | `LocalServiceTest.alwaysRunsInTheBackgroundAndTheNotificationSwitchesItOff` | mode `permanent`: the add-on's `CoreService` a foreground service of the type `connectedDevice`, its notification and Wi-Fi lock, the server answering with the app in the background; the notification's Switch off ends the port, the service, the notification and the lock, the mode kept off | v2.0, 7 |
 | `LocalServiceTest.aSecondSwitchOffToAStoppedServiceLeavesNothingRunning` | a double tap on Switch off: after the first the service, the notification and the Wi-Fi lock are gone; the second command, sent to the service as the button sends it (as root, since the service is the add-on's alone), starts a new one that stops itself and holds nothing (3 s without a service, a notification or a lock), the mode stays off and Always can be chosen again | v2.0, 7 |
 | `LocalServiceTest.alwaysGivesWayToWhileTheAppIsOpenAndToOffThroughTheBridge` | `permanent` to `foreground` ends the service, the notification and the lock and leaves the server up while the app is in front, which then follows the app; `off` ends everything | v2.0, 7 |
@@ -618,8 +618,8 @@ What the tests of the server on the phone do not cover:
 the start with the phone (a `BOOT_COMPLETED` is the system's to send),
 what a phone maker does to a foreground service and to the Wi-Fi lock with the screen off,
 another device's connection over a real network,
-what the server says of itself to the LAN (its mDNS announcement, and the address
-in its certificate and its link), and the card's two dialogs
+what another device hears of the server's mDNS announcement,
+and the card's two dialogs
 for the owner and a forgotten password on the phone (the UI tests hold them,
 with a fake bridge),
 a forgotten password with the second factor turned off (the Go tests of `app/core` hold it),

@@ -3399,7 +3399,7 @@
   "connect.coreSetup": "Dokończ konfigurację",
   "connect.coreNoOwner": "Serwer na tym telefonie nie ma jeszcze właściciela.",
   "connect.coreMakeOwner": "Utwórz właściciela",
-  "connect.coreUnlocked": "Każdy, kto trzyma ten telefon odblokowany, może ustawić na nowo hasło właściciela.",
+  "connect.coreUnlocked": "Każdy, kto trzyma ten telefon odblokowany, może ustawić na nowo hasło dowolnego użytkownika i wyłączyć jego drugi składnik.",
   "connect.coreForgot": "Nie pamiętam hasła",
   "connect.phoneOwnerTitle": "Właściciel serwera",
   "connect.phoneOwnerText": "Zanim serwer zacznie działać, utwórz jego właściciela: nazwę i hasło, którymi się logujesz. Właściciel zarządza serwerem.",
