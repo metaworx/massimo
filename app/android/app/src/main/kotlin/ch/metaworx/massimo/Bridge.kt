@@ -166,7 +166,7 @@ class Bridge(
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
-    // the sign-in by which the password confirms a new server's CA (contract version 12; AP AppPages v2.2, Block 31)
+    // the sign-in by which the password confirms a new server's CA (contract version 13; AP AppPages v2.2, Block 31)
     private val signIn = SignIn(api, servers, sessions, proven)
 
     // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
@@ -349,7 +349,7 @@ class Bridge(
                     relay(answer) { JSONObject().put("match", linkKey.ask(url, node, ca)) }
                 }
             }
-            // the sign-in at a server not trusted yet (contract version 12; AP AppPages v2.2, Block 31, D55-A): SignIn holds
+            // the sign-in at a server not trusted yet (contract version 13; AP AppPages v2.2, Block 31, D55-A): SignIn holds
             // its state and order; KE3 leaves the phone only after the server's check passed, and the server is saved first
             "signInStart" -> {
                 val url = string(args, 0)

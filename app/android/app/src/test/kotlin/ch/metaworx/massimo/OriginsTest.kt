@@ -117,7 +117,7 @@ class OriginsTest {
         val second = listOf("proofSecond", "secondFactor", "oneTimeCode")
         // contract version 12: the link that adds a server (AP ServerTrust, Block 10)
         val v12 = listOf("readLink", "followLink", "takeLink", "appLink")
-        // within version 12: the sign-in by which the password confirms a new server's CA (AP AppPages v2.2, Block 31)
+        // version 13: the sign-in by which the password confirms a new server's CA (AP AppPages v2.2, Block 31)
         val signIn = listOf("signInStart", "signInFinish", "signInDrop", "signInSecond")
         for (call in connect + v3 + v7 + v9 + v10 + second + v12 + signIn) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))

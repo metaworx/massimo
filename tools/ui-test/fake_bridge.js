@@ -150,10 +150,10 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract the bridge's `version` for both kinds, 12 by default (the number
-//            current when AP AppPages v1.4, Block 22 merged, so that a real
-//            app_contract.min is no notice on every page; a test sets a lower
-//            one for an app older than a server needs); for kind "connect", 6
+//   contract the bridge's `version` for both kinds, 13 by default (the number
+//            the app has now, so that a real app_contract.min is no notice on
+//            every page; a test sets a lower one for an app older than a
+//            server needs); for kind "connect", 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
 //            takeNode, 9 version 10's backOpen, 11 version 12's readLink,
 //            followLink, takeLink and appLink
@@ -370,7 +370,7 @@
 
   if (cfg.kind === "server") {
     const api = {
-      version: cfg.contract || 12,
+      version: cfg.contract || 13,
       token() {
         call("token");
         return later(rec.token, 20);
@@ -617,7 +617,7 @@
     });
   };
   window.massimo = {
-    version: cfg.contract || 12,
+    version: cfg.contract || 13,
     signInStart(url, user, ke1, node, ca) {
       call("signInStart", url, user, node, ca);
       const code = (signIn.error || {}).start;

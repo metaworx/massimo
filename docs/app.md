@@ -860,9 +860,9 @@ the page sees only what follows.
   number (AP AppPages v1.4, Block 18).
   The probe result's `app_min` and `features` came within version 12 with no
   new number (AP AppPages v1.4, Block 22).
-  The connect page's `signInStart`, `signInFinish`, `signInDrop` and
-  `signInSecond` came within version 12, with no new number
-  (AP AppPages v2.2, Block 31; "The password confirms the server").
+  Version 13 (AP AppPages v2.2, Block 31) adds on the connect page
+  `signInStart`, `signInFinish`, `signInDrop` and `signInSecond`
+  ("The password confirms the server").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -1002,10 +1002,10 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `appLink(id, url)` | `{link, qr, addresses, lan, proxy_lan}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `addresses`, `lan` and `proxy_lan` are the strings among the answer's of those names (the link's addresses, and the box's and the proxy's at home), `[]` for none; `null` without a session; the session never goes to the page |
 | `remoteOffer(id, url)` | `{address, host, unicode}` or `null` | within version 12 (AP ServerTrust v1.4, Block 13, D57-B): the public address a server with no `remote` address may be asked to use when away from home, read from its link at `url`, an `https://` address of the server that answered, with the session held (`GET /api/v1/app-link`, `addresses`; "A public address for a server found on the LAN"); `null` for none, or without a session, and rejected where the link cannot be read. `address` is what Yes saves, `host` the host (and port, unless 443) the question names, as the app dials it, `unicode` its name in its own letters where `host` is written in punycode (`xn--`), absent otherwise. Nothing is saved and nothing dialled |
 | `remoteAnswer(id, address, yes, url)` | the server as saved, or `null` | the user's answer to that offer (within version 12; D57-B): `yes` true writes `address` as the server's `remote` through `save`'s address check, only where it is the address offered last for the server and the server has no `remote` address and the node it had then, and has the app learn the box's addresses at home at `url` again (`GET /api/v1/app-link`, "Where the box is at home"); the server as it was where it has a `remote` address meanwhile; `yes` false notes `address`'s origin as declined for the server (kept with it in the file, up to six, never in `servers()`), which is then not offered again, and answers `null` |
-| `signInStart(url, user, ke1, node, ca)` | `{handle, ke2, ksf}` | within version 12: the first request of a sign-in at a server not saved yet ("The password confirms the server"): `url` an `https://` address, `ke1` OPAQUE's first message, `node` the server id a link or an announcement named and `ca` a link's CA fingerprint, both `""` for none |
-| `signInFinish(handle, ke3, name, addresses)` | `{server, user}`, `{server, step}` or `{server, failed: true}` | within version 12: checks the server, saves it as `name` with its CA pinned and `url` and the link's `addresses`, and only then sends `ke3` |
-| `signInDrop(handle)` | `null` | within version 12: ends a sign-in not gone on with, as where KE2 did not open; a handle no longer good is no error |
-| `signInSecond(id, url, pending, code)` | `{user}`, `{step}` or `{failed: true}` | within version 12: the second factor's `code` for the pending step of `signInFinish`, at the saved server `id`; the app keeps the session |
+| `signInStart(url, user, ke1, node, ca)` | `{handle, ke2, ksf}` | version 13: the first request of a sign-in at a server not saved yet ("The password confirms the server"): `url` an `https://` address, `ke1` OPAQUE's first message, `node` the server id a link or an announcement named and `ca` a link's CA fingerprint, both `""` for none |
+| `signInFinish(handle, ke3, name, addresses)` | `{server, user}`, `{server, step}` or `{server, failed: true}` | version 13: checks the server, saves it as `name` with its CA pinned and `url` and the link's `addresses`, and only then sends `ke3` |
+| `signInDrop(handle)` | `null` | version 13: ends a sign-in not gone on with, as where KE2 did not open; a handle no longer good is no error |
+| `signInSecond(id, url, pending, code)` | `{user}`, `{step}` or `{failed: true}` | version 13: the second factor's `code` for the pending step of `signInFinish`, at the saved server `id`; the app keeps the session |
 
 ### The calls of a server's page
 
@@ -1089,7 +1089,7 @@ A server's page, whose sign-in the WebView sends itself,
 calls `codeTaken` and `codeWasTaken`;
 for an app before them it keeps its own record in the page's memory,
 as a browser does.
-The calls come within contract version 12, which is unreleased: no new number.
+The calls came within contract version 12, with no new number.
 
 ### The events
 
