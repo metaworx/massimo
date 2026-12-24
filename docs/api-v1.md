@@ -500,7 +500,18 @@ which its setpoint, its configuration and its week programme go to:
 | `command_unwanted` | 502 | – | the command was no longer wanted when its turn came |
 | `cube_not_connected` | 502 | – | the server's connection to the Cube is down |
 | `cube_busy` | 502 | – | another command is waiting for the Cube's reply |
-| `command_timed_out` | 502 | – | the command's time ran out before the Cube answered, waiting for the radio budget or its turn |
+| `command_timed_out` | 502 | – | the command's time ran out while it waited for the radio budget or its turn: it was withdrawn, and nothing of it is sent later |
+
+A write has its time, two minutes, or five for a room's configuration,
+a week programme and a device's move, the wait for its turn included.
+One not begun by then is withdrawn;
+one the queue is sending by then is answered with the Cube's result.
+While the Cube has few free memory slots (under 5) or its duty cycle is used up,
+the queue holds radio commands for longer than that,
+so a write is refused then, not sent late.
+A client that goes away does not end its setpoint, key lock,
+configuration or week programme:
+it is still sent within its time, and confirmed.
 
 **A call through an integration** (see "Acting for an integration's users"),
 whose `error` names the link that refused:

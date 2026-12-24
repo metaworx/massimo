@@ -2113,9 +2113,9 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "body must be {\"locked\": true|false}")
 	}
 	m := cube.CmdLockControls(cube.Target{RFAddress: rf}, *req.Locked)
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	res := rt.enqueue(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}})
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
@@ -2228,10 +2228,10 @@ func (s *Server) setpoint(w http.ResponseWriter, r *http.Request, rt *runtime, t
 	if err != nil {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
 	rt.setpointAsked(t) // a newer write than a waiting re-send to its room (resend.go)
-	res := rt.enqueue(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}})
 	var roomCmd uint8
 	if t.Room {
 		roomCmd = t.RoomID
