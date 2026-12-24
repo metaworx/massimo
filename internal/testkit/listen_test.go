@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +37,84 @@ func TestListen(t *testing.T) {
 	})
 	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("Accept after the test's end: %v, want the listener closed", err)
+	}
+}
+
+// Closed says a listener is open while it is, without taking a
+// connection or a deadline from the accept that is running on it, and
+// says it is closed once it is, whatever listens at its port then: the
+// port a product gave up is another program's to take, and a dial of it
+// connects there.
+func TestClosed(t *testing.T) {
+	t.Parallel()
+	ln := Listen(t)
+	addr := ln.Addr().String()
+	accepted := make(chan error, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			c.Close()
+		}
+		accepted <- err
+	}()
+	if Closed(t, ln) {
+		t.Fatal("an open listener is closed")
+	}
+	// The accept that was running is still the listener's: a client now
+	// is taken by it, not refused by a deadline the check set.
+	conn, err := net.DialTimeout("tcp", addr, Scale(5*time.Second))
+	if err != nil {
+		t.Fatalf("dial of the open listener after the check: %v", err)
+	}
+	conn.Close()
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Fatalf("the accept the check found running ended with %v", err)
+		}
+	case <-time.After(Scale(5 * time.Second)):
+		t.Fatal("the accept the check found running took no connection")
+	}
+
+	// A close by another goroutine is seen by a wait, as a test sees the
+	// product's.
+	go ln.Close()
+	Eventually(t, "the listener to be closed", func() bool { return Closed(t, ln) })
+	if !Closed(t, ln) {
+		t.Error("a closed listener is open the second time it is asked")
+	}
+
+	// Another program takes the freed port: a dial connects to it, and the
+	// closed listener is closed as before.
+	other, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("the freed port was taken by another program, as the test would have it: %v", err)
+	}
+	defer other.Close()
+	foreign, err := net.DialTimeout("tcp", addr, Scale(5*time.Second))
+	if err != nil {
+		t.Fatalf("dial of the port another listener took: %v", err)
+	}
+	foreign.Close()
+	if !Closed(t, ln) {
+		t.Error("a closed listener is open where another listener took its port")
+	}
+	if Closed(t, other) {
+		t.Error("the listener that took the port is closed")
+	}
+}
+
+// Closed fails the test for a listener that gives no socket, as one that
+// wraps another does, and names its type.
+func TestClosedOfAListenerWithoutASocket(t *testing.T) {
+	t.Parallel()
+	inner := Listen(t)
+	failed := run(t, func(tb testing.TB) {
+		type wrapped struct{ net.Listener }
+		Closed(tb, wrapped{inner})
+	})
+	if !strings.Contains(failed, "wrapped") || !strings.Contains(failed, "gives no socket") {
+		t.Fatalf("failure %q, want one that names the listener's type and that it gives no socket", failed)
 	}
 }
 
