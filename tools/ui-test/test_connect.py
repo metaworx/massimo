@@ -3160,6 +3160,22 @@ def test_connect_link_whose_answer_was_judged_offers_no_other_way(new_context, c
     assert page.locator("#signin-other").count() == 0, "nor when the link is opened again"
 
 
+def test_connect_password_mistyped_after_a_failed_check_takes_the_focus_back(new_context, case, watch, guard):
+    """The focus on Cancel is the failed check's alone: a try after it whose
+    password opens nothing puts the focus into the password again."""
+    page = open_new_server(new_context, guard, watch, signIn={"error": {"finish": "check_failed"}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, "connect.signin.checkFailed", address="192.168.1.60:62910"))
+    assert wait_until(page, "document.activeElement.id === 'signin-cancel'", 5)
+    # by the button, as on a phone: Enter would leave the focus in the field
+    page.locator("#login-user").fill(nobody())
+    page.locator("#login-password").fill("not-the-password")
+    page.locator("#login-form button[type=submit]").click()
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    assert wait_until(page, "document.activeElement.id === 'login-password'", 5)
+
+
 def test_connect_link_judged_is_barred_after_the_page_loads_again(new_context, case, watch, guard):
     """The bar holds over the page's loads in one run of the app."""
     page = open_new_server(new_context, guard, watch, links={LINK: a_link()})

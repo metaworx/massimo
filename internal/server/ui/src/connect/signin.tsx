@@ -77,7 +77,7 @@ export interface SignInState extends SignInView {
   opened: Signal<boolean>;
   /** True where "I sign in another way" is not offered. */
   noOther: Signal<boolean>;
-  /** True once the app's check failed ("Do not go on"): the focus goes to Cancel. */
+  /** True where the last try ended in the app's failed check ("Do not go on"): the focus goes to Cancel. */
   distrust: Signal<boolean>;
   keep: Signal<boolean>;
   step: Signal<CodeWait | null>;
@@ -263,6 +263,7 @@ async function submit(s: SignInState, user: string, password: string) {
     return;
   }
   s.busy.value = true;
+  s.distrust.value = false;
   s.said.value = { text: t("connect.signin.checking"), ok: true, state: true };
   const run = tries.then(() => (s.closed ? undefined : attempt(s, user, password)));
   tries = run.catch(() => undefined);
