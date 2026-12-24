@@ -800,6 +800,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // busyView is a spinner in the middle of the window, hidden until something is looked for.
+    private fun busyView(): View = FrameLayout(this).apply {
+        visibility = View.GONE
+        addView(ProgressBar(this@MainActivity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    }
+
     // coverView is what covers a page asked at each return while the app
     // is hidden: the app's background, a line, and Unlock.
     private fun coverView(): View {
@@ -822,12 +828,6 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { unlock() }
             })
         }
-    }
-
-    // busyView is a spinner in the middle of the window, hidden until something is looked for.
-    private fun busyView(): View = FrameLayout(this).apply {
-        visibility = View.GONE
-        addView(ProgressBar(this@MainActivity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
     private fun script(kind: String): String =
