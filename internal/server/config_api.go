@@ -755,10 +755,11 @@ func (q configRequest) validate() error {
 	return nil
 }
 
-// merged returns the thermostat settings with the request applied. For a
+// merged returns the thermostat settings with written, the writes to the
+// device still on their way (writtenConfig), and the request applied. For a
 // wall thermostat, the values it does not store come from ref, a
 // radiator thermostat of the room or the software's defaults.
-func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig) cube.ThermostatConfig {
+func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig, written func(cube.ThermostatConfig) cube.ThermostatConfig) cube.ThermostatConfig {
 	var t cube.ThermostatConfig
 	switch {
 	case c.Thermostat != nil:
@@ -769,6 +770,7 @@ func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig) c
 		t.ComfortTemp, t.EcoTemp, t.MaxSetpoint, t.MinSetpoint = w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint
 		t.TempOffset, t.WindowOpenTemp, t.BoostMinutes, t.BoostValvePct = w.TempOffset, w.WindowOpenTemp, w.BoostMinutes, w.BoostValvePct
 	}
+	t = written(t)
 	set := func(dst *float64, v *float64) {
 		if v != nil {
 			*dst = *v
@@ -803,7 +805,8 @@ func configLines(rt *runtime, rf cube.RFAddress, c *cube.DeviceConfig, q configR
 		return nil, fail(http.StatusBadRequest, "device %s is a %s and has no settings to write", rf, c.Type)
 	}
 	t := cube.Target{RFAddress: rf}
-	m := q.merged(c, cubeio.RoomRadiator(rt.client.Snapshot(), c.RoomID, rf))
+	m := q.merged(c, cubeio.RoomRadiator(rt.client.Snapshot(), c.RoomID, rf),
+		func(t cube.ThermostatConfig) cube.ThermostatConfig { return rt.writtenConfig(rf, t) })
 	var lines []cube.Message
 	if q.temperatures() {
 		l, err := cube.CmdSetTemperatures(t, cube.TemperatureSettings{Comfort: m.ComfortTemp, Eco: m.EcoTemp, Max: m.MaxSetpoint, Min: m.MinSetpoint,
@@ -855,6 +858,14 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if now := rt.client.Snapshot().Config(rf); now != nil {
+		c = now // as it is once the write before is through
+	}
 	lines, err := configLines(rt, rf, c, q)
 	if err != nil {
 		return err
@@ -916,6 +927,11 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	radiators, walls := roomThermostats(rt, room.ID)
 	if len(radiators)+len(walls) == 0 {
 		return noThermostat(rt, http.StatusConflict, room.ID)

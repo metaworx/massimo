@@ -574,6 +574,7 @@ type runtime struct {
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
 	structure chan struct{}
+	configs   chan struct{} // one configuration write at a time (lockConfig)
 
 	// evlog takes the events' lines (eventline.go): the server's root
 	// logger, each line saying its own source.
@@ -608,6 +609,22 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 		return func() { <-rt.structure }, nil
 	case <-ctx.Done():
 		return nil, fail(http.StatusServiceUnavailable, "another change of the cube's rooms and devices is still running")
+	}
+}
+
+// lockConfig takes the Cube's lock of the configuration writes, so that
+// one at a time is merged into the devices' configurations, sent and
+// recorded as on its way (writtenConfig): two merged into the same
+// configuration would each put the other's change back, since a 0x11 or
+// a 0x12 carries every value of its kind (AP ConfigWrites v1.0). It
+// waits as long as ctx lets it and returns the function that releases
+// the lock.
+func (rt *runtime) lockConfig(ctx context.Context) (func(), error) {
+	select {
+	case rt.configs <- struct{}{}:
+		return func() { <-rt.configs }, nil
+	case <-ctx.Done():
+		return nil, refuseSaying(http.StatusBadGateway, ctx.Err().Error(), codeCommandTimedOut)
 	}
 }
 

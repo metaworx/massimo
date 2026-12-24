@@ -3374,7 +3374,10 @@ Such a device is parked in room 255 instead, and hidden (above).
 ### PUT /api/v1/cubes/{sn}/devices/{rf}/config
 
 Write a thermostat's settings.
-Every field is optional and merged into the device's current configuration:
+Every field is optional and merged into the device's current configuration,
+the writes still on their way to it (`confirmation` `pending`) counted as written;
+one reported not confirmed no longer counts.
+A Cube's configuration writes, a device's and a room's, run one after the other:
 
 ```json
 {"comfort_temp": 21, "eco_temp": 17, "max_setpoint": 30.5, "min_setpoint": 4.5,
