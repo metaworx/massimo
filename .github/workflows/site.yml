@@ -9,9 +9,9 @@ name: Site
 # release.yml calls it once per run, after the release or the rolling
 # build, and ci.yml's Deploy site for a push to main of the site's
 # documents alone, which builds and releases nothing, with no input.
-# A release hands over the apt repository it has just signed, as
-# the artifact named by apt-artifact; every other run (a push to main, the
-# nightly build) takes the signed index made last among the releases
+# A caller may hand over an apt repository it has just signed, as
+# the artifact named by apt-artifact; every other run (a release of an older
+# line, a push to main, the nightly build) takes the signed index made last among the releases
 # (massimo-apt-index.tar.gz), so that the docs follow main without a
 # release and the apt key stays with the tags. Either way build.sh adds
 # the rolling suites from the indexes release/devel and release/nightly
@@ -21,8 +21,8 @@ name: Site
 # replaces the whole site, and one without the repository would take the
 # repository offline.
 #
-# The F-Droid repository the same way (AP MobileApp, Block 23): a release
-# hands over the one it has just signed, as the artifact named by
+# The F-Droid repository the same way (AP MobileApp, Block 23): a caller
+# may hand over the one it has just signed, as the artifact named by
 # fdroid-artifact, and every other run, and a release whose F-Droid jobs
 # failed or signed nothing, takes the signed index of the version tag's
 # release whose index was made last (massimo-fdroid-index.tar.gz), its

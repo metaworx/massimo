@@ -771,7 +771,7 @@ jobs:
   # The apt repository: the packages of the newest releases of every
   # flavour, one suite per flavour, signed with the repository key
   # (MASSIMO_APT_KEY, with its passphrase, in the signing environment)
-  # and handed to the site as the artifact apt; nothing of it runs
+  # for the site, which takes it from the release; nothing of it runs
   # without the key. It has no state: every release rebuilds it from
   # GitHub.
   # The signed index also goes onto the release as
@@ -789,8 +789,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-    outputs:
-      built: ${{ steps.site.outputs.built }}
     env:
       HAS_APT_KEY: ${{ secrets.MASSIMO_APT_KEY != '' }}
     steps:
@@ -840,7 +838,6 @@ jobs:
           cache: false
 
       - name: Build the apt repository from the releases
-        id: site
         if: env.HAS_APT_KEY == 'true'
         env:
           APT_KEY: ${{ secrets.MASSIMO_APT_KEY }}
@@ -858,7 +855,6 @@ jobs:
           # is attached only where they are still the same.
           packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"
           "$SCRIPTS/packaging/apt/publish.sh" --out site --key "$key" --index-asset "$RUNNER_TEMP/massimo-apt-index.tar.gz"
-          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Attach the signed index to the release
         if: env.HAS_APT_KEY == 'true'
@@ -875,14 +871,6 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" --clobber "$RUNNER_TEMP/massimo-apt-index.tar.gz"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.HAS_APT_KEY == 'true'
-        with:
-          name: apt
-          path: site/apt
-          if-no-files-found: error
-          retention-days: 1
 
   # The F-Droid repository (packaging/README.md, "The F-Droid repository";
   # AP MobileApp, Block 23), made from the releases without a key:
@@ -1004,9 +992,8 @@ jobs:
   # needs no fdroidserver, so that no Python package and no cache runs beside
   # the key (as apt-build). The signed index goes onto the release as
   # massimo-fdroid-index.tar.gz, without the APKs and with the list of where
-  # each came from, so that a site rebuilt from main serves the repository
-  # without the key, which only the tags reach, and the repository goes to
-  # the site as the artifact fdroid. Without the key's two secrets or its
+  # each came from, so that the site, this run's included, serves the
+  # repository without the key, which only the tags reach. Without the key's two secrets or its
   # certificate it warns and signs nothing, as Sign the Android app does.
   # It starts beside sign under the one approval, and waits inside for Index
   # the F-Droid repository (packaging/wait-for-job.sh), which comes after
@@ -1014,9 +1001,7 @@ jobs:
   # succeed, or its artifact is not to be had, this job warns and signs
   # nothing, and the site takes the newest index there is. A refusal of
   # sign.sh, on the other hand, fails it: an index that is not the releases'
-  # is what the owner must see. The output built, which the site reads to ask
-  # for the artifact fdroid, is the last step's, after the index is attached
-  # and the repository uploaded.
+  # is what the owner must see.
   # actions: the wait reads this run's jobs.
   fdroid-sign:
     name: Sign the F-Droid repository
@@ -1026,8 +1011,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-    outputs:
-      built: ${{ steps.handed.outputs.built }}
     env:
       HAS_FDROID_KEY: ${{ secrets.MASSIMO_FDROID_KEYSTORE != '' && secrets.MASSIMO_FDROID_KEYSTORE_PASSWORD != '' }}
       TAG: ${{ inputs.tag }}
@@ -1137,29 +1120,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" --clobber "${RUNNER_TEMP}/massimo-fdroid-index.tar.gz"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.sign.outcome == 'success'
-        with:
-          name: fdroid
-          path: fdroid-signed/fdroid/repo
-          if-no-files-found: error
-          retention-days: 1
-
-      # The output the site reads is set last: a run that fails in the
-      # attaching or the uploading leaves it empty, and the site then takes
-      # the newest index there is, and does not ask for an artifact that was
-      # never uploaded.
-      - name: Hand the repository to the site
-        id: handed
-        if: steps.sign.outcome == 'success'
-        run: echo "built=true" >> "$GITHUB_OUTPUT"
-
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
-  # published; the apt repository apt-build has just signed, or else the
-  # signed index made last, and the F-Droid repository Sign the
-  # F-Droid repository has just signed, or else the newest signed index of
-  # that too. For every run, so that a push to main
+  # published; the apt and the F-Droid repository from the signed index of
+  # each made last, which apt-build and Sign the F-Droid repository have
+  # attached. For every run, so that a push to main
   # brings its docs onto the site (one of the site's documents alone has no
   # build and no release, and ci.yml's Deploy site calls site.yml for it
   # instead); not where apt-build or the rolling build failed, nor where
@@ -1191,5 +1156,8 @@ jobs:
     uses: metaworx/massimo/.github/workflows/site.yml@main
     with:
       ref: main
-      apt-artifact: ${{ needs.apt-build.outputs.built == 'true' && 'apt' || '' }}
-      fdroid-artifact: ${{ needs.fdroid-sign.outputs.built == 'true' && 'fdroid' || '' }}
+      # No artifact: both repositories from the index made last, which the
+      # jobs above have attached to the release, so that a re-run of an
+      # older release's run deploys nothing stale over a newer release.
+      apt-artifact: ''
+      fdroid-artifact: ''

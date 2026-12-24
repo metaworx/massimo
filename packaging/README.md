@@ -854,10 +854,8 @@ CI runs it once, on trixie, in the Debian package job.
    "Sign and publish" under the one approval and waiting inside for the first
    (`packaging/wait-for-job.sh`): `sign.sh` with the key, no fdroidserver and
    no cache of any kind.
-   It attaches `massimo-fdroid-index.tar.gz` to the release and hands the
-   signed repository to the site as the artifact `fdroid`;
-   its output `built`, by which the site knows to ask for that artifact, is set
-   by its last step, after the index is attached and the artifact uploaded.
+   It attaches `massimo-fdroid-index.tar.gz` to the release,
+   from which the site takes the repository.
    Without the key's two secrets or without
    `app/android/signing/fdroid-cert.pem` it warns and signs nothing,
    as the app's signing job does, and so where the first job did not succeed
@@ -875,7 +873,7 @@ CI runs it once, on trixie, in the Debian package job.
    To get an index then, run the whole release workflow again, both jobs.
 
 The site (`site.yml`) waits for both and is built whatever they answer:
-from the artifact where there is one, else from the index made last (below).
+from the index made last (below).
 A failed F-Droid job stops no deploy of the apt repository or the docs.
 A fault that `build.sh` finds in a repository once a release carries an index
 stops all of it: the build ends in exit 1 and nothing is deployed (below).
@@ -916,8 +914,8 @@ its path under `repo/`, its SHA-256,
 and the download URL of the release file it is.
 `sign.sh --index-asset <file>` writes it.
 
-**On the site** (see "The site"): `packaging/site/build.sh` takes the repository
-the release's run has just signed (`--fdroid`), or the index asset of the
+**On the site** (see "The site"): `packaging/site/build.sh` takes a repository
+just signed (`--fdroid`), or, in a release's run too, the index asset of the
 numbered release whose index was made last (`--fdroid-index newest`),
 and puts the repository at `fdroid/repo/`.
 The index asset's own time counts and not the highest version:
@@ -1080,15 +1078,15 @@ where `main`'s head was never deployed,
 such as a commit of documents alone, whose push deploys nothing.
 It holds:
 
-- `apt/`, the apt repository: the one a release's run has just signed, or,
-  in every other run, the `massimo-apt-index.tar.gz` made last, its
+- `apt/`, the apt repository, from the `massimo-apt-index.tar.gz` made last,
+  in a release's run too, its
   pool downloaded by `pool.tsv` and every package checked by its sum.
   v0.13.0-alpha.2 is the first release that carries one.
   A build that finds none deploys nothing,
   since a deploy replaces the whole site and one without `apt/` would take
   the repository offline (`build.sh` exits 3, and the job ends green).
-- `fdroid/repo/`, the F-Droid repository (see "The F-Droid repository"): the one a
-  release's run has just signed, or, in every other run, the `massimo-fdroid-index.tar.gz`
+- `fdroid/repo/`, the F-Droid repository (see "The F-Droid repository"),
+  from the `massimo-fdroid-index.tar.gz`
   of the numbered release whose index was made last, its APKs downloaded by `apks.tsv`
   and every one checked by the sum of the signed index, the jars verified and held to
   the certificate, and `fdroid/`, its page, with the fingerprint of

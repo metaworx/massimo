@@ -165,3 +165,11 @@ func TestSiteForAnOlderLine(t *testing.T) {
 	lacks(t, "Site's condition", cond, "newest")
 	wants(t, "Sign and publish", workflowJob(t, wf, "sign"), "NEWER_OF_FLAVOUR=")
 }
+
+// TestSiteTakesTheIndexMadeLast: a release's Site hands site.yml no artifact,
+// so that a re-run of an older release's run deploys nothing stale over a
+// newer release.
+func TestSiteTakesTheIndexMadeLast(t *testing.T) {
+	site := workflowJob(t, readWorkflow(t, "release.yml"), "site")
+	wants(t, "Site", site, "      apt-artifact: ''\n", "      fdroid-artifact: ''\n")
+}
