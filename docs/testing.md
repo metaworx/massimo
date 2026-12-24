@@ -60,6 +60,13 @@ The room checks' clock of the drift tests (`checkClock`) is another:
 the real time plus an offset the test moves on,
 so that the Cube's time, read at the greeting, moves on by itself too.
 
+A date the code under test compares with the real clock is never a literal:
+it is future when written and past some day later,
+and the test then fails with no change to the code
+(`TestUserCommands` gave a guest an end date written out).
+The test takes the day from the clock, as `time.Now().UTC().Add(48 * time.Hour)`,
+or pins the code's clock.
+
 ## The scale
 
 `MASSIMO_TEST_SCALE` multiplies every wait: a positive number,
