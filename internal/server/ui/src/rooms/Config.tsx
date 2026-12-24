@@ -29,6 +29,7 @@ import { Choices } from "../shared/choices";
 import { FormFooter, TextField, numberNorm, useDraft } from "../shared/field";
 import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
+import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import {
@@ -37,6 +38,7 @@ import {
   closeConfig,
   configOf,
   configWrite,
+  matchProgram,
   reloadProgram,
   sending,
   sendCopy,
@@ -156,6 +158,9 @@ function kept(slot: { base: Programme | null; value: Programme | null; stored: P
  * resets beside Cancel and Send; Send is on while a day differs from the
  * programme loaded, and from a key typed in the editor until its change
  * says whether it does. Its form's Cancel puts every day back as loaded.
+ * Where the room's thermostats have different programmes, a notice above
+ * the editor offers Make them match (matchProgram), off while the editor
+ * holds edits and while a write runs.
  */
 function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -198,6 +203,15 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       at.changed();
     }}>
       {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
+      {prog?.differs && (
+        <div class="prog-differs">
+          <p class="small">{t("prog.differs")}</p>
+          <button type="button" {...busyProps("prog-match", sending(cs, "match").busy)} disabled={changed || !!cs.sending} onClick={() => {
+            void configWrite(cs, "match", () => matchProgram(room, cs, prog)).then(() => editor.current?.render());
+          }}>{t("prog.match")}</button>
+          {changed && <p class="muted small">{t("prog.matchEdited")}</p>}
+        </div>
+      )}
       {p && <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
         let ed = editor.current;
         if (!ed) {

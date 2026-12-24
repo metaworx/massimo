@@ -15,8 +15,9 @@
  * tabs, line for line as config.js sent them: the room's name, its
  * temperatures and radiator settings, a device's name, room, offset and
  * display, a device removed from the Cube, the week programme with its
- * tag, and the copy to other rooms. One write runs at a time, so that a
- * double click sends one radio command.
+ * tag, the thermostats' programmes made to match it, and the copy to
+ * other rooms. One write runs at a time, so that a double click sends one
+ * radio command.
  */
 
 import type { Budget, Device, DeviceResult, ProgramWithTag, RoomConfig } from "../api";
@@ -45,17 +46,19 @@ export type ConfigResult = Outcome & { reload?: boolean };
  * A week programme as the configuration keeps it: the editor's model
  * (MassimoWeekProgram.model) and the tag it was loaded with, which its
  * write sends back; replace where it was loaded again on the user's word
- * (Load the current programme), in place of the one edited.
+ * (Load the current programme), in place of the one edited; differs where
+ * the room's thermostats have different programmes (program_consistent).
  */
 export interface Programme {
   model: WeekModel;
   etag: string;
   replace?: boolean;
+  differs: boolean;
 }
 
 /** programmeOf is a programme as GET /rooms/{id}/program gives it, as the configuration keeps it; null gives every day 17 °C, as config.js had it. */
 function programmeOf(prog: ProgramWithTag | null, replace?: boolean): Programme {
-  return { model: MassimoWeekProgram.model(prog), etag: (prog && prog.etag) || "", replace };
+  return { model: MassimoWeekProgram.model(prog), etag: (prog && prog.etag) || "", replace, differs: prog?.program_consistent === false };
 }
 
 /** What a room's configuration keeps, live. */
@@ -493,18 +496,67 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
   return ok;
 }
 
-/** reloadProgram loads the room's programme as it is now, with its tag, in place of the one edited. */
-export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
+/**
+ * reloadProgram loads the room's programme as it is now, with its tag, in
+ * place of the one edited; without replace, one edited meanwhile stays.
+ */
+export async function reloadProgram(room: PageRoom, cs: ConfigState, replace = true): Promise<void> {
   const n = session();
   try {
     const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
-    cs.program = programmeOf(prog, true);
+    cs.program = programmeOf(prog, replace);
     cs.programError = "";
     say(cs, t("prog.reloaded"), true);
   } catch (e) {
     if (!stillSession(n)) return;
     say(cs, (e as Error).message, false);
+  }
+}
+
+/**
+ * matchProgram makes the room's thermostats run the programme shown
+ * (Make them match): it reads each one's own, writes to the room the days
+ * on which one of them differs, naming the tag of the programme shown
+ * (If-Match), and loads the programme again. A programme changed since it
+ * was loaded sends nothing (412), as a Send does; the temperatures are no
+ * part of it. It resolves to whether the days were taken.
+ */
+export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Programme): Promise<boolean> {
+  const W = MassimoWeekProgram;
+  const n = session();
+  say(cs, t("result.waiting", { label: t("prog.match") }), true);
+  let label = t("prog.match");
+  try {
+    const own = await Promise.all(room.devices.filter(isThermostat).map((d) => api<ProgramWithTag>("GET", devicePath(d) + "/program")));
+    if (!stillSession(n)) return false; // an answer after a sign-out: nothing is written
+    const theirs = own.map((prog) => W.model(prog).orig);
+    const body: Record<string, { temp: number; until: string }[]> = {};
+    for (const day of W.DAYS) {
+      if (theirs.some((days) => !W.samePoints(days[day], shown.model.orig[day]))) body[day] = W.copyPoints(shown.model.orig[day]);
+    }
+    if (Object.keys(body).length === 0) {
+      await reloadProgram(room, cs, false);
+      if (stillSession(n)) say(cs, t("prog.nothing"), true);
+      return true;
+    }
+    label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
+    say(cs, t("result.waiting", { label }), true);
+    const tag = shown.etag;
+    const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
+    if (!stillSession(n)) return false; // an answer after a sign-out says nothing
+    const ok = !(res && res.discarded);
+    forgetDetails();
+    if (ok) await reloadProgram(room, cs, false);
+    if (!stillSession(n)) return false;
+    say(cs, resultText(label, res), ok);
+    loadCubes().catch(() => {});
+    return ok;
+  } catch (e) {
+    if (!stillSession(n)) return false;
+    if ((e as { status?: number }).status === 412) say(cs, t("prog.outdated"), false, true);
+    else say(cs, errorText(label, e as Error), false);
+    return false;
   }
 }
 

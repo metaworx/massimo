@@ -82,8 +82,10 @@ type repairAction struct {
 	untested bool           // not yet run on hardware
 	details  map[string]any // what the preview says of the repair's own
 	// structure says the run holds the Cube's structure lock, as the
-	// moves and removals do.
+	// moves and removals do; config, the lock of the configuration
+	// writes (lockConfig).
 	structure bool
+	config    bool
 	// hold is the room a placement brings a thermostat into, whose state
 	// the run reads before its steps and holds for the room checks once
 	// its last step, the link half, reached a member (Server.roomBefore,
@@ -350,6 +352,18 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		defer unlock()
 		// Built again under the lock: another change may have run while
 		// this one waited for it.
+		if a, err = build(r, rt); err != nil {
+			return repairRefusal(w, err)
+		}
+	}
+	if a.config {
+		unlock, err := rt.lockConfig(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		// Built again under the lock: a write that ran meanwhile is on
+		// its way now.
 		if a, err = build(r, rt); err != nil {
 			return repairRefusal(w, err)
 		}
@@ -660,11 +674,18 @@ func (s *Server) repairDevice(r *http.Request, rt *runtime) (*cube.DeviceConfig,
 
 // buildResend re-sends a thermostat's configuration, its temperatures
 // and the days of its week programme that differ, from its room's by
-// their C lines (item 2; cubeio.RoomAgreement, the one rule of AP
-// RoomMajority's D9 over the room's thermostats, the device's included,
-// as the report of members that differ decides it: what most of them
-// share, else the first of the room's order's, those the Cube holds no
-// valid state for passed over).
+// their C lines (item 2; cubeio.RoomAgreement). With two or more other
+// thermostats it is the one rule of AP RoomMajority's D9 over the room's,
+// the device's included, as the report of members that differ decides
+// it: what most of them share, else the first of the room's order's,
+// those the Cube holds no valid state for passed over. With one other it
+// is that one's (AP SetpointModes, D6-B), and the preview names it
+// (details, source); such a repair is refused while a configuration
+// write to the room is still on its way (followedRooms: a C line
+// followed, a programme pending), since the C lines lag one to four
+// minutes and both directions, run one after the other, would swap the
+// two configurations. For that its run holds the lock of the
+// configuration writes, and is built again under it.
 func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error) {
 	c, listed, _, err := s.repairDevice(r, rt)
 	if err != nil {
@@ -680,9 +701,12 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	if listed != nil && listed.RoomID != room {
 		return nil, refuse(http.StatusConflict, codeRepairRoomsDiffer, c.RFAddress.String(), room, listed.RoomID)
 	}
-	cmds, sent, agree, others, err := cubeio.ResendCommands(rt.client.Snapshot(), c.RFAddress, room, rt.hidden())
+	snap := rt.client.Snapshot()
+	cmds, sent, agree, others, err := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden())
 	var none *cubeio.NoMajorityError
 	switch {
+	case err == nil && sent.Source != 0 && rt.followedRooms(snap)[room]:
+		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	case errors.As(err, &none) && none.Dead == 0:
 		return nil, refuseSaying(http.StatusConflict, err.Error(), codeRepairNoOther, none.Room)
 	case errors.As(err, &none):
@@ -699,6 +723,10 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	a := &repairAction{name: "config", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
 		details: map[string]any{"room": room, "others": others, "thermostats": agree.Others, "temperatures_by": agree.TempsBy, "program_by": agree.ProgramBy(),
 			"temperatures": sent.Temperatures, "days": days, "agreed_temperatures": agree.Temps}}
+	if sent.Source != 0 {
+		a.config = true
+		a.details["source"] = sent.Source.String()
+	}
 	for _, cmd := range cmds {
 		what := "temperatures of " + c.RFAddress.String()
 		if len(days) > 0 {

@@ -7,8 +7,8 @@
  * The globals of the plain script ui/week-program.js that the parts call:
  * the week programme editor, <massimo-week-program>, which stays the
  * element it is (a Home Assistant card loads it by itself), its model
- * and what tells a model's changed days, checks a day and copies its
- * switch points.
+ * and what tells a model's changed days, compares two days, checks a day
+ * and copies its switch points.
  */
 
 declare global {
@@ -42,6 +42,8 @@ declare global {
     static DAYS: string[];
     /** The model of an API's week programme; null gives every day 17 °C. */
     static model(prog: unknown): WeekModel;
+    /** Whether two days hold the same switch points. */
+    static samePoints(a: WeekPoint[], b: WeekPoint[]): boolean;
     /** A day's switch points copied. */
     static copyPoints(pts: WeekPoint[]): WeekPoint[];
     /** Every day's switch points copied. */
