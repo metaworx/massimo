@@ -164,6 +164,175 @@ func TestEventsDropped(t *testing.T) {
 	}
 }
 
+// stopped waits for a writer's end, which the test's context caused.
+func stopped(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(testkit.Scale(10 * time.Second)):
+		t.Fatal("the writer did not stop")
+	}
+}
+
+// StartEvents registers the writer before it returns: a flush that comes
+// at once waits for it, and the events queued before the start are
+// readable after it, with no wait and no sleep. The registration was the
+// writer goroutine's own once, and a flush that came before that goroutine
+// had run returned at once, with the events still queued.
+func TestEventsStartRegistersTheWriter(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", i))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := s.StartEvents(ctx)
+	flush(t, s)
+	page, err := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100})
+	if err != nil || len(page) != 5 {
+		t.Fatalf("%d events after the flush that followed the start, want the 5 queued before it: %v", len(page), err)
+	}
+	select {
+	case <-done:
+		t.Fatal("the writer stopped before its context ended")
+	default:
+	}
+	// What is queued after the start waits for the writer as it did.
+	s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", 5))
+	flush(t, s)
+	if page, _ := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100}); len(page) != 6 {
+		t.Fatalf("%d events after a second flush, want 6", len(page))
+	}
+	s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", 6))
+	cancel()
+	stopped(t, done)
+	if page, _ := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100}); len(page) != 7 {
+		t.Fatalf("%d events after the stop, want the pending one written too: 7", len(page))
+	}
+	// The registration went with the writer: a flush returns at once, and
+	// the next writer starts.
+	flush(t, s)
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := s.StartEvents(ctx2)
+	s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", 7))
+	flush(t, s)
+	if page, _ := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100}); len(page) != 8 {
+		t.Fatalf("%d events after the next writer's flush, want 8", len(page))
+	}
+	cancel2()
+	stopped(t, done2)
+}
+
+// RunEvents is StartEvents that returns once the writer has stopped: it
+// writes what is pending at the stop, and a writer can start after it.
+func TestEventsRunBlocksUntilTheStop(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	returned := make(chan struct{})
+	go func() { s.RunEvents(ctx); close(returned) }()
+	testkit.Eventually(t, "the writer's start", func() bool {
+		s.ev.mu.Lock()
+		defer s.ev.mu.Unlock()
+		return s.ev.done != nil
+	})
+	s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", 1))
+	select {
+	case <-returned:
+		t.Fatal("RunEvents returned before its context ended")
+	default:
+	}
+	cancel()
+	stopped(t, returned)
+	if page, _ := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100}); len(page) != 1 {
+		t.Fatalf("%d events after RunEvents returned, want the pending one", len(page))
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	done := s.StartEvents(ctx2)
+	select {
+	case <-done:
+		t.Fatal("no writer started after RunEvents returned")
+	default:
+	}
+	cancel2()
+	stopped(t, done)
+}
+
+// A store opened read-only has no writer, and a second writer is refused
+// and logged: the channel StartEvents returns is closed at once, as
+// RunEvents returned at once, and the first writer goes on.
+func TestEventsStartRefused(t *testing.T) {
+	t.Parallel()
+	dir := copied(t)
+	log, logged := testkit.LogWatch(nil)
+	s, err := Open(dir, Options{Version: "test", Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a, err := s.AddCube(context.Background(), Cube{Serial: "KEQ0000001", Configured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := s.StartEvents(ctx)
+	second := s.StartEvents(context.Background())
+	select {
+	case <-second:
+	default:
+		t.Fatal("a second writer's channel is open: it runs")
+	}
+	if logged.Count(0, testkit.Msg("store: an events writer runs already")) != 1 {
+		t.Fatalf("the refusal is not logged once: %v", logged.Since(0, nil))
+	}
+	s.RunEvents(context.Background()) // refused as well, and returns at once
+	s.AddEvent(ev(a.ID, time.Now(), "state", "0abc01", 1))
+	flush(t, s)
+	if page, _ := s.Events(context.Background(), EventQuery{CubeID: a.ID, Limit: 100}); len(page) != 1 {
+		t.Fatalf("%d events, want the first writer's flush to have written 1", len(page))
+	}
+	select {
+	case <-first:
+		t.Fatal("the first writer stopped with the second's refusal")
+	default:
+	}
+	cancel()
+	stopped(t, first)
+
+	ro, err := OpenReadOnly(dir, Options{Logger: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	select {
+	case <-ro.StartEvents(context.Background()):
+	default:
+		t.Fatal("a read-only store's writer channel is open: it runs")
+	}
+	ro.RunEvents(context.Background()) // returns at once
+	if err := ro.FlushEvents(context.Background()); err != nil {
+		t.Fatalf("flush on a read-only store: %v", err)
+	}
+	ro.ev.mu.Lock()
+	registered := ro.ev.done != nil
+	ro.ev.mu.Unlock()
+	if registered {
+		t.Fatal("a read-only store has a writer registered")
+	}
+}
+
 // Paging by id returns every event of a Cube once, newest first, also
 // where several share a time; by time, the events before it; the kind
 // and the device filter, together too.
