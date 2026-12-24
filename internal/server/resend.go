@@ -25,9 +25,11 @@ package server
 // a state once more within the day, by this or by the room checks
 // (drift.go): one lost room command, one extra write (D199-A). The first
 // two are asked again once the queue's turn has come
-// (engine.Command.Wanted). A LAN proxy client's write is only reported,
-// as its room-list writes are left to it (D193-B), and so is a device's.
-// Each outcome is a line of the unconfirmed kind.
+// (engine.Command.Wanted), and a temperature in auto that a switch point
+// has passed while it waited is dropped then (switched). A LAN proxy
+// client's write is only reported, as its room-list writes are left to it
+// (D193-B), and so is a device's. Each outcome is a line of the
+// unconfirmed kind.
 
 import (
 	"context"
@@ -59,6 +61,7 @@ const (
 	whyChanged    = "changed"
 	whyBusy       = "busy"
 	whyBoost      = "boost"
+	whySwitched   = "switched"
 	whyToday      = "today" // as the room checks say it
 )
 
@@ -120,14 +123,15 @@ func changedSince(snap *cubelan.Snapshot, w confirmWrite, left []cube.RFAddress)
 
 // switchedBack reports whether rf, whose entry is st, shows what its week
 // programme has in place of w's temperature in auto: in auto at the
-// programme's temperature now, a switch point having passed since w.
+// programme's temperature now, a switch point having passed since w, more
+// than the minute the Cube's clock may be behind after it.
 func switchedBack(snap *cubelan.Snapshot, w confirmWrite, rf cube.RFAddress, st cube.DeviceState, at cubeSpan) bool {
 	if !w.holdsTemp() || !at.known || st.Mode != cube.ModeAuto || st.Setpoint == nil {
 		return false
 	}
 	temp, ok := programTemp(snap, rf, at.now)
 	return ok && *st.Setpoint == temp &&
-		switchedSince([]roomMember{{program: roomorder.Program(snap.Config(rf))}}, at.then, at.now)
+		switchedSince([]roomMember{{program: roomorder.Program(snap.Config(rf))}}, at.then.Add(time.Minute), at.now)
 }
 
 // roomBusy reports whether a command of Massimo's own to the room waits
@@ -231,8 +235,8 @@ func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmRe
 // resendState is what a re-send of w sets: st as it went, but auto with
 // a temperature, which lasts until the next switch point, as auto on the
 // week programme where a switch point of a member's programme has passed
-// since w, at the Cube's time (D188's rule for the room checks); program
-// says so.
+// since w, at the Cube's time (D188's rule for the room checks), or may
+// have, as that clock runs up to 59 s behind; program says so.
 func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite, st cube.SetTemperature) (cube.SetTemperature, bool) {
 	if st.Mode != cube.ModeAuto || st.Setpoint == 0 {
 		return st, false
@@ -243,7 +247,7 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 		return st, false
 	}
 	sc := scanRoom(snap, w.room, rt.hidden(), cubeNow, true)
-	if !switchedSince(sc.members, cubeNow.Add(w.at.Sub(now)), cubeNow) {
+	if !switchedSince(sc.members, cubeNow.Add(w.at.Sub(now)), cubeNow.Add(time.Minute)) {
 		return st, false
 	}
 	st.Setpoint = 0
@@ -252,9 +256,9 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 
 // sendOnceMore sends m, r's write once more, through the queue at low
 // priority and behind its holds, and logs what became of it: dropped at
-// its turn (superseded or changed by then), giveBack frees the room's
-// day; sent, its own confirmation follows, st what the members are to
-// show, on the programme where program says so.
+// its turn (superseded, changed or past a switch point by then),
+// giveBack frees the room's day; sent, its own confirmation follows, st
+// what the members are to show, on the programme where program says so.
 func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport, m cube.Message, st cube.SetTemperature, program bool, giveBack func()) {
 	room := r.w.room
 	why := ""
@@ -265,6 +269,13 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 		case changedSince(rt.client.Snapshot(), r.w, r.devices):
 			why = whyChanged
 		default:
+			// st was built before the wait: sent after a switch point,
+			// its temperature would undo the programme's. One on the
+			// programme has none, which resendState leaves as it is.
+			if _, passed := s.resendState(rt, rt.client.Snapshot(), r.w, st); passed {
+				why = whySwitched
+				return false
+			}
 			return true
 		}
 		return false

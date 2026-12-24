@@ -1432,6 +1432,36 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
         assert awaiting(page, rid) is None, "the boost ends the wait and starts none"
         assert step() == {"mode": "manual", "temp": 19.5}, f"after the boost the state's mode: {sent}"
+
+        # AUTO answered, then a third mode shown by every thermostat: the
+        # wait no longer names the mode.
+        states("manual", setpoint=18)
+        press(".mode-auto", PENDING)
+        states("vacation", setpoint=17)
+        assert (awaiting(page, rid) or {}).get("mode") == "auto", "AUTO still waits"
+        assert step() == {"mode": "manual", "temp": 17.5}, f"set otherwise since: the state's mode: {sent}"
+
+        # AUTO, then MANU at the temperature shown, before any report: MANU
+        # waits, through AUTO's report coming after it; Eco and Comfort take
+        # its mode as the stepper does.
+        states("manual")
+        press(".mode-auto", PENDING)
+        press(".mode-manual", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "manual", "MANU at the value shown does not end at once"
+        press(".mode-manual", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "manual", "nor MANU pressed again"
+        told.set({rfs[0]: {"setpoint": 20.5, "mode": "auto"}})
+        assert step() == {"mode": "manual", "temp": 21}, f"AUTO's report after MANU: {sent}"
+        states("auto")
+        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "manual", "temp": 18}, "Eco and Comfort keep the MANU waited for"
+
+        # A holiday the Cube took: Eco and Comfort keep its end before the
+        # thermostats show it.
+        page.evaluate("() => { sendRoomSetpoint(%s, { mode: 'vacation', temp: 15, until: '2027-01-02 10:00' }, 'h', 'vacation'); }" % room)
+        assert wait_held(page, held), "the holiday is sent"
+        answer_all(held, PENDING)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "vacation", "temp": 18, "until": "2027-01-02 10:00"}, "the holiday kept"
     finally:
         answer_all(held, DISCARDED)
         unhold(page, PUT, held)
@@ -2064,7 +2094,7 @@ def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):
         answer_all(held, PENDING)
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting !== null" % rid, 5), "MANU waits"
         want = awaiting(page, rid)
-        assert want == {"mode": "manual", "setpoint": 21}, want
+        assert want == {"mode": "manual", "setpoint": 21, "was": ["auto"]}, want
         for body, status, what in ((DISCARDED, 200, "a discarded write"), ('{"error": "the Cube refused"}', 502, "a failed write")):
             tile.locator(".mode-auto").click()
             assert wait_held(page, held), f"{what} is sent"

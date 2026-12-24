@@ -1477,6 +1477,7 @@
   "log.unconfirmed.why.busy": "ein Befehl an den Raum wartet oder wird gesendet",
   "log.unconfirmed.why.boost": "ein Boost endet von selbst",
   "log.unconfirmed.why.today": "höchstens einmal am Tag, und heute schon geschehen",
+  "log.unconfirmed.why.switched": "vor dem Senden kam ein Schaltpunkt des Wochenprogramms",
   "log.sum.watchBackNext": "Kommunikationsstörung bei der nächsten Meldung des Geräts zurück, {minutes} Min. nach dem automatischen Zurücksetzen",
   "log.sum.watchBack": "Kommunikationsstörung {minutes} Min. nach dem automatischen Zurücksetzen zurück",
   "log.sum.watchHeld": "kein automatisches Zurücksetzen, bis sie einen Tag lang ausbleibt",
