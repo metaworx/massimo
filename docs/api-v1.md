@@ -1584,7 +1584,12 @@ and say "Update the app" below it.
 The answer is not signed, so the field only shows a message:
 nothing is allowed, loosened or hidden by it, and no step of a client asks it.
 `tls`, over TLS, describes the certificate the connection showed,
-and is absent over plain HTTP:
+and is absent over plain HTTP
+and to a request that came through a reverse proxy
+(as `GET /ca.crt` says it, "The CA certificate"):
+there the browser sees the proxy's certificate,
+so that the web page says nothing of the box's own,
+neither under its header nor on its sign-in card:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
 `self-signed` (the server's own certificate)

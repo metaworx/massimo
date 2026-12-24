@@ -1561,6 +1561,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and a man in the middle would pass the server's along, or rewrite it.
   In the apps neither line asks for the comparison:
   the app pinned the fingerprint when the server was added (`docs/app.md`).
+  Through a reverse proxy neither line shows:
+  `/healthz` says nothing of the box's certificate there
+  (`docs/api-v1.md`, "GET /healthz"; a proxy that adds no forwarding header
+  and is not named as trusted is not told from a browser).
 - A certificate that ends within two weeks, or one the server could not
   get from Let's Encrypt yet, is a warning in the same line.
   The duty cycle and the free memory slots limit how many radio commands the
