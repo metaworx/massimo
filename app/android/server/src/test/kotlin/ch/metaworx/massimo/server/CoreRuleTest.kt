@@ -74,22 +74,25 @@ class CoreRuleTest {
     // row (the promise of startForegroundService), and sets the mode off for the notification's "Switch off" alone.
     @Test
     fun theServiceFollowsItsStartCommand() {
-        // "Switch off" command, kept mode, the build has the core -> startForeground, stays, sets the mode off
+        // "Switch off" command, kept mode, the build has the core, the server has an owner -> startForeground, stays, sets
+        // the mode off
         val table = listOf(
-            listOf(false, CoreMode.OFF, true, true, false, false),
-            listOf(false, CoreMode.FOREGROUND, true, true, false, false),
-            listOf(false, CoreMode.PERMANENT, true, true, true, false),
-            listOf(true, CoreMode.OFF, true, true, false, true),
-            listOf(true, CoreMode.FOREGROUND, true, true, false, true),
-            listOf(true, CoreMode.PERMANENT, true, true, false, true),
-            listOf(false, CoreMode.OFF, false, true, false, false),
-            listOf(false, CoreMode.FOREGROUND, false, true, false, false),
-            listOf(false, CoreMode.PERMANENT, false, true, false, false),
-            listOf(true, CoreMode.PERMANENT, false, true, false, false),
+            listOf(false, CoreMode.OFF, true, true, true, false, false),
+            listOf(false, CoreMode.FOREGROUND, true, true, true, false, false),
+            listOf(false, CoreMode.PERMANENT, true, true, true, true, false),
+            listOf(false, CoreMode.PERMANENT, true, false, true, false, false),
+            listOf(true, CoreMode.OFF, true, true, true, false, true),
+            listOf(true, CoreMode.FOREGROUND, true, true, true, false, true),
+            listOf(true, CoreMode.PERMANENT, true, true, true, false, true),
+            listOf(true, CoreMode.PERMANENT, true, false, true, false, true),
+            listOf(false, CoreMode.OFF, false, true, true, false, false),
+            listOf(false, CoreMode.FOREGROUND, false, true, true, false, false),
+            listOf(false, CoreMode.PERMANENT, false, true, true, false, false),
+            listOf(true, CoreMode.PERMANENT, false, true, true, false, false),
         )
         for (row in table) {
-            val plan = CoreRule.startPlan(row[0] as Boolean, row[1] as CoreMode, row[2] as Boolean)
-            assertEquals("$row", StartPlan(foreground = row[3] as Boolean, keep = row[4] as Boolean, switchOff = row[5] as Boolean), plan)
+            val plan = CoreRule.startPlan(row[0] as Boolean, row[1] as CoreMode, row[2] as Boolean, row[3] as Boolean)
+            assertEquals("$row", StartPlan(foreground = row[4] as Boolean, keep = row[5] as Boolean, switchOff = row[6] as Boolean), plan)
         }
     }
 

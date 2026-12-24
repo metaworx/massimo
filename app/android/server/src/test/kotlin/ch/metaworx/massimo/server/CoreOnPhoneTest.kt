@@ -54,8 +54,8 @@ class CoreOnPhoneTest {
                     assertEquals("$label: at the phone's start", if (runs && mode == CoreMode.PERMANENT && boot) 1 else 0, atBoot)
                     assertEquals("$label: after an update", if (runs && mode == CoreMode.PERMANENT) 1 else 0, afterUpdate)
                     // the service's start command: it stays for Always where the add-on has the core, and never otherwise
-                    assertEquals("$label: the service stays", runs && mode == CoreMode.PERMANENT, CoreRule.startPlan(off = false, mode, built).keep)
-                    assertEquals("$label: Switch off sets the mode", runs, CoreRule.startPlan(off = true, mode, built).switchOff)
+                    assertEquals("$label: the service stays", runs && mode == CoreMode.PERMANENT, CoreRule.startPlan(off = false, mode, built, owned = true).keep)
+                    assertEquals("$label: Switch off sets the mode", runs, CoreRule.startPlan(off = true, mode, built, owned = true).switchOff)
                 }
             }
         }

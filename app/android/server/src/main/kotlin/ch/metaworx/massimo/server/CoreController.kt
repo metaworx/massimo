@@ -144,7 +144,12 @@ class CoreController(
     // before it, which may be of the run that was, is told from one of the run now
     private var epoch = 0
     private var pending = 0
+    // serviceOn: the service was asked for and not stopped since; serviceRuns: it has said so ([serviceStarted]). Android ends
+    // the process where a service asked for with startForegroundService is stopped before it has called startForeground, so
+    // only one that runs is stopped from here. One that does not yet stops itself at its start command, where it is not
+    // wanted by then ([CoreRule.startPlan]).
     private var serviceOn = false
+    private var serviceRuns = false
     private var address = ""
     private var version = ""
     private var error = ""
@@ -219,6 +224,7 @@ class CoreController(
     fun serviceStarted() {
         synchronized(lock) {
             serviceOn = true
+            serviceRuns = true
             pending++
         }
         worker.execute(::reconcile)
@@ -374,8 +380,11 @@ class CoreController(
                 tell()
             }
         } else {
-            service.stop()
-            synchronized(lock) { serviceOn = false }
+            val runs = synchronized(lock) {
+                serviceOn = false
+                serviceRuns.also { serviceRuns = false }
+            }
+            if (runs) service.stop()
         }
     }
 
@@ -397,7 +406,8 @@ class CoreController(
             log.warn("core: start failed: ${e.message}")
             val why = e.message.orEmpty()
             // the store has no user (the data was cleared): the note goes, with it the service that waits for the server, its
-            // notification and Wi-Fi lock, and the page asks for an owner
+            // notification and Wi-Fi lock (stopped here where it runs, else by its own start command), and the page asks for
+            // an owner
             val ownerless = why.contains("no owner")
             if (ownerless) {
                 OwnerMark.set(dataDir, false)

@@ -27,7 +27,9 @@ import androidx.core.app.ServiceCompat
  * stops this service with the mode. Sticky, so that Android starts it again with
  * the process after it was ended; the controller then brings the core up.
  * What it does at a start command is [CoreRule.startPlan]'s: it stays for the
- * mode Always alone. Not exported: only the add-on starts it.
+ * mode Always alone, and only while the server has an owner. It is the one that
+ * stops itself where it is not wanted before it runs: the controller stops it
+ * only once it has said that it runs. Not exported: only the add-on starts it.
  */
 class CoreService : Service() {
     private var lock: WifiManager.WifiLock? = null
@@ -44,9 +46,14 @@ class CoreService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val core = (application as ServerApp).core
-        // What to do is [CoreRule.startPlan]'s, from the command, the kept mode and whether this build has the core; nothing
-        // is held, and nothing posted by listener, before it is known that the service stays.
-        val plan = CoreRule.startPlan(intent?.action == ACTION_OFF, core?.settings()?.mode ?: CoreMode.OFF, core != null)
+        // What to do is [CoreRule.startPlan]'s, from the command, the kept mode, whether this build has the core and whether
+        // the server has an owner; nothing is held, and nothing posted by listener, before it is known that the service stays.
+        val plan = CoreRule.startPlan(
+            off = intent?.action == ACTION_OFF,
+            mode = core?.settings()?.mode ?: CoreMode.OFF,
+            built = core != null,
+            owned = core?.status()?.owner == true,
+        )
         // The notification first and always, also where the service is to stop at once: a service started with
         // startForegroundService promises to call startForeground within seconds, and one that stops without keeping the
         // promise ends the app (Android's "Troubleshoot foreground services" names the exception). So the service keeps it

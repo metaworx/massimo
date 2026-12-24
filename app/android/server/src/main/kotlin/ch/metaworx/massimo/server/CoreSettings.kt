@@ -141,14 +141,15 @@ object CoreRule {
 
     /**
      * startPlan is what the service does at a start command, given whether the command is the notification's
-     * "Switch off" ([off]), the kept [mode] and whether this build has the core ([built]): it stays for [CoreMode.PERMANENT]
-     * alone, and does not hold the Wi-Fi lock or the notification until it knows that. Where it does not stay it still calls
-     * `startForeground`, as Android's rule for a service started as a foreground one asks, and takes the state back.
+     * "Switch off" ([off]), the kept [mode], whether this build has the core ([built]) and whether the server has an owner
+     * ([owned], without which it never runs): it stays for [CoreMode.PERMANENT] with one alone, and does not hold the Wi-Fi
+     * lock or the notification until it knows that. Where it does not stay it still calls `startForeground`, as Android's
+     * rule for a service started as a foreground one asks, and takes the state back.
      */
-    fun startPlan(off: Boolean, mode: CoreMode, built: Boolean): StartPlan = when {
+    fun startPlan(off: Boolean, mode: CoreMode, built: Boolean, owned: Boolean): StartPlan = when {
         !built -> StartPlan(foreground = true, keep = false, switchOff = false)
         off -> StartPlan(foreground = true, keep = false, switchOff = true)
-        mode == CoreMode.PERMANENT -> StartPlan(foreground = true, keep = true, switchOff = false)
+        mode == CoreMode.PERMANENT && owned -> StartPlan(foreground = true, keep = true, switchOff = false)
         else -> StartPlan(foreground = true, keep = false, switchOff = false)
     }
 

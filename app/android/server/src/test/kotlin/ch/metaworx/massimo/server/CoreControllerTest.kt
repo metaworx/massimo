@@ -116,6 +116,7 @@ class CoreControllerTest {
         // While the app is open -> Always: the service starts, the core keeps running
         c.setMode(CoreMode.PERMANENT)
         assertEquals(listOf("service start"), r.log)
+        c.serviceStarted() // Android ran its start command
         r.log.clear()
 
         // Always -> While the app is open, the app away: the service and the core stop
@@ -129,6 +130,7 @@ class CoreControllerTest {
         c.appForeground(true)
         r.log.clear()
         c.setMode(CoreMode.PERMANENT)
+        c.serviceStarted()
         r.log.clear()
         c.setMode(CoreMode.OFF)
         assertEquals(listOf("service stop", "stop"), r.log)
@@ -299,16 +301,45 @@ class CoreControllerTest {
         assertEquals(true, c.status().running)
     }
 
-    // In Always the service that was started for the server goes with the note: no notification and Wi-Fi lock stay.
+    // In Always the service that runs for the server goes with the note: no notification and Wi-Fi lock stay.
     @Test
-    fun aCoreThatFindsNoOwnerStopsTheServiceOfAlways() {
+    fun aCoreThatFindsNoOwnerStopsTheRunningServiceOfAlways() {
+        val r = rig(CoreSettings(CoreMode.PERMANENT))
+        val c = r.controller
+        c.appForeground(true)
+        c.serviceStarted()
+        r.log.clear()
+        r.failStart = IOException("core: the server has no owner; the app makes one first")
+        c.setLan(true)
+        assertEquals(listOf("service stop"), r.log.filter { it.startsWith("service") })
+        assertEquals(r.said(R.string.core_err_no_owner), c.status().error)
+        assertEquals(false, c.status().needsSetup)
+    }
+
+    // A service asked for but not yet running is not stopped from outside: Android ends the process of one stopped before
+    // it has called startForeground. Where the core finds no owner in the same pass, or the mode changes before the start
+    // command ran, that command stops the service itself.
+    @Test
+    fun aServiceThatDoesNotRunYetIsLeftToStopItself() {
         val r = rig(CoreSettings(CoreMode.PERMANENT))
         r.failStart = IOException("core: the server has no owner; the app makes one first")
         val c = r.controller
         c.appForeground(true)
-        assertEquals(listOf("service start", "service stop"), r.log.filter { it.startsWith("service") })
+        assertEquals(listOf("service start"), r.log.filter { it.startsWith("service") })
         assertEquals(r.said(R.string.core_err_no_owner), c.status().error)
         assertEquals(false, c.status().needsSetup)
+        assertFalse("its start command does not keep it", CoreRule.startPlan(off = false, CoreMode.PERMANENT, built = true, owned = c.status().owner).keep)
+
+        // the same where the mode goes before the command ran
+        val s = rig()
+        s.controller.setMode(CoreMode.PERMANENT)
+        s.log.clear()
+        s.controller.setMode(CoreMode.OFF)
+        assertEquals(listOf("stop"), s.log)
+        // a command judged before the change says that it runs after it: then it is stopped from outside
+        s.log.clear()
+        s.controller.serviceStarted()
+        assertEquals(listOf("service stop"), s.log)
     }
 
     // A change made while a listener is told of the one before (here from a listener, as another thread may): every listener
