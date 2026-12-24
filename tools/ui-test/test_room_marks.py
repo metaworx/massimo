@@ -89,6 +89,7 @@ SET = """([rid, by]) => {
     if (v.valve !== undefined) d.state.valve_pct = v.valve;
     if (v.eco !== undefined) d.eco_temp = v.eco;
     if (v.comfort !== undefined) d.comfort_temp = v.comfort;
+    if (v.before !== undefined) d.mode_before_boost = v.before || undefined;
     if (v.confirmation === null) delete d.confirmation;
     else if (v.confirmation) d.confirmation = Object.assign({ since: new Date().toISOString() }, v.confirmation);
     updateDevice(d);
@@ -197,6 +198,8 @@ class Told:
                 fields["eco_temp"] = v["eco"]
             if "comfort" in v:
                 fields["comfort_temp"] = v["comfort"]
+            if "before" in v:
+                fields["mode_before_boost"] = v["before"]
             if "confirmation" in v:
                 if v["confirmation"]:
                     v["confirmation"] = dict({"since": now}, **v["confirmation"])
@@ -1436,6 +1439,47 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         answer_all(held, DISCARDED)
         unhold(page, PUT, held)
         page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); u.hold = false; u.awaiting = null; }", rid)
+        told.close()
+
+
+def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, reads):
+    """In a boost the stepper and SET's list send the mode the room
+    thermostat had before it (mode_before_boost, rooms.js stepperBody):
+    auto from auto; manual from manual, from a holiday and where the
+    server does not say. The other thermostat's field is not taken. The
+    states are told to the rooms' read as well (Told)."""
+    told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
+    rid = told.rid
+    rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
+    room = "state.rooms.find((r) => r.id === %d)" % rid
+    held, sent = [], []
+    hold(page, PUT, "PUT", held, sent)
+
+    def answered_with(temp, mode, how):
+        assert wait_held(page, held), f"{how}: sent"
+        assert sent[-1] == {"mode": mode, "temp": temp}, f"{how}: {sent}"
+        answer_all(held, DISCARDED)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), f"{how}: answered"
+
+    try:
+        for before, other, mode in (("auto", "manual", "auto"), ("manual", "auto", "manual"),
+                                    ("vacation", "auto", "manual"), (None, "auto", "manual")):
+            told.set({rf: {"setpoint": 20.5, "mode": "boost", "before": before if rf == rfs[0] else other} for rf in rfs})
+            assert wait_until(page, "((r) => roomState(r).mode === 'boost' && (roomThermostat(r).mode_before_boost || null) === %s)(%s)"
+                              % (json.dumps(before), room), 5), f"a boost from {before}"
+            assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
+            tile.hover()
+            tile.locator(".step-plus").click()
+            tile.locator(".pending-save").click()
+            answered_with(21, mode, f"the stepper, a boost from {before}")
+            assert wait_until(page, armed(sel), 5), "the chevron is on"
+            tile.locator(".set-open").click()
+            tile.locator(".set-item[data-value='22']").click()
+            answered_with(22, mode, f"SET's list, a boost from {before}")
+    finally:
+        answer_all(held, DISCARDED)
+        unhold(page, PUT, held)
+        page.keyboard.press("Escape")
         told.close()
 
 

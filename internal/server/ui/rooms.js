@@ -216,14 +216,17 @@ function stepSetpoint(room, delta) {
 
 // stepperBody is the setpoint body of temp, the stepper's value or one
 // chosen in SET's list: in Auto, until the next switch point, where the
-// room is in Auto, else in Manual, which also ends a holiday or a boost.
-// The mode is that of the tile's latest write the Cube took, while its
-// thermostats do not all show it yet (awaitMembers), as a device's mode
-// lags its setpoint; else the room thermostat's. The Hold switch is not
-// asked: it is More's.
+// room is in Auto, else in Manual, which also ends a holiday. The write
+// ends a boost too, and goes in the mode the room thermostat had before
+// it (mode_before_boost): Auto where that was Auto, else Manual, also
+// where it is not known. The mode is that of the tile's latest write the
+// Cube took, while its thermostats do not all show it yet
+// (awaitMembers), as a device's mode lags its setpoint; else the room
+// thermostat's. The Hold switch is not asked: it is More's.
 function stepperBody(room, temp) {
   const ui = roomUI(room);
-  const mode = ui.awaiting ? ui.awaiting.mode : (roomState(room) || {}).mode;
+  let mode = ui.awaiting ? ui.awaiting.mode : (roomState(room) || {}).mode;
+  if (mode === "boost") mode = roomThermostat(room).mode_before_boost;
   return { mode: mode === "auto" ? "auto" : "manual", temp };
 }
 

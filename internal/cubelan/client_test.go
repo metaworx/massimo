@@ -244,6 +244,55 @@ func TestReconnectRefreshesTheSnapshot(t *testing.T) {
 	evs.Never(t, 0, "a disconnected event", kind(EventDisconnected), evs.Seen(0, reconnected))
 }
 
+// The client's greeting flag is still set while a greeting's L line is
+// applied: a boost first seen in a reconnect's greeting has no mode
+// before it, one a poll brings has (AP SetpointModes v1.0, Block 2).
+func TestBoostFirstSeenInAGreeting(t *testing.T) {
+	t.Parallel()
+	const polled, greeted cube.RFAddress = 0x0a010d, 0x0a010a
+	srv, addr := cubewatch.Start(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	set := func(rf cube.RFAddress, mode string) {
+		t.Helper()
+		reported := true
+		if err := srv.SetState(rf, fakecube.State{Reported: &reported, Mode: &mode}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconnect := func() {
+		t.Helper()
+		rctx, rcancel := context.WithTimeout(ctx, testkit.Scale(5*time.Second))
+		defer rcancel()
+		if err := c.Reconnect(rctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := func(rf cube.RFAddress, want string) {
+		t.Helper()
+		st, _ := c.Snapshot().State(rf)
+		tm, _ := c.Snapshot().Times(rf)
+		if st.Mode != cube.ModeBoost || tm.ModeBeforeBoost != want {
+			t.Errorf("%s: %s with %q before, want a boost with %q", rf, st.Mode, tm.ModeBeforeBoost, want)
+		}
+	}
+	set(polled, "auto")
+	set(greeted, "auto")
+	reconnect()
+	set(polled, "boost")
+	if _, err := c.Send(ctx, cube.CmdList); err != nil {
+		t.Fatal(err)
+	}
+	before(polled, "auto")
+	set(greeted, "boost")
+	reconnect()
+	before(greeted, "")
+	before(polled, "auto")
+}
+
 func TestConnectedFollowsTheConnection(t *testing.T) {
 	t.Parallel()
 	srv, addr := cubewatch.Start(t)

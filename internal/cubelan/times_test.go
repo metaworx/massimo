@@ -16,8 +16,22 @@ import (
 // valid, manual, setpoint and valve as given, measured temperature in
 // tenths (0 = not reported).
 func entry(setpoint float64, valve int, actualTenths int) cube.Message {
-	b := []byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x12, 0x01, byte(valve), byte(setpoint * 2), byte(actualTenths >> 8), byte(actualTenths), 0}
+	return entryIn(cube.ModeManual, setpoint, valve, actualTenths)
+}
+
+// entryIn is entry in the mode given.
+func entryIn(mode cube.Mode, setpoint float64, valve int, actualTenths int) cube.Message {
+	b := []byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x12, byte(mode), byte(valve), byte(setpoint * 2), byte(actualTenths >> 8), byte(actualTenths), 0}
 	return cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(b)}
+}
+
+// listedFirst is the fixture's L line with the entry of e, one of
+// entry's, in place of its first, which is 0a010d's.
+func listedFirst(list, e cube.Message) cube.Message {
+	raw, _ := base64.StdEncoding.DecodeString(list.Data)
+	mine, _ := base64.StdEncoding.DecodeString(e.Data)
+	list.Data = base64.StdEncoding.EncodeToString(append(mine, raw[12:]...))
+	return list
 }
 
 func TestStateTimes(t *testing.T) {
@@ -70,12 +84,7 @@ func TestStateTimes(t *testing.T) {
 			s.Apply(m, t3.Add(time.Hour))
 		}
 	}
-	l := lines[len(lines)-1]
-	raw, _ := base64.StdEncoding.DecodeString(l.Data)
-	mine, _ := base64.StdEncoding.DecodeString(entry(21, 50, 0).Data)
-	// Replace 0a010d's entry, the first in the fixture's L line.
-	raw = append(mine, raw[12:]...)
-	s.Apply(cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(raw)}, t3.Add(time.Hour))
+	s.Apply(listedFirst(lines[len(lines)-1], entry(21, 50, 0)), t3.Add(time.Hour))
 	if tm, _ = s.Times(0x0a010d); tm.Changed != t3 || tm.Fields["valve_pct"] != t3 {
 		t.Fatalf("after the reconnect %+v", tm)
 	}
@@ -97,9 +106,7 @@ func TestFirstDeviceListCarriesObservedSince(t *testing.T) {
 	for _, m := range lines {
 		if m.Type == 'L' {
 			// 0a010d, the first entry, as reported, so that it has values.
-			raw, _ := base64.StdEncoding.DecodeString(m.Data)
-			mine, _ := base64.StdEncoding.DecodeString(entry(21, 30, 205).Data)
-			m.Data = base64.StdEncoding.EncodeToString(append(mine, raw[12:]...))
+			m = listedFirst(m, entry(21, 30, 205))
 		}
 		if _, err := s.apply(m, at); err != nil {
 			t.Fatal(err)
@@ -266,4 +273,72 @@ func TestStateTimesChanges(t *testing.T) {
 	cubePast := cube.Until{Year: 2026, Month: 11, Day: 3, Minutes: 22 * 60}
 	note(state(cube.ModeVacation, 15, &cubePast), at(17))
 	want("a holiday's end on the Cube's clock", note(state(cube.ModeAuto, 21, nil), at(18)), at(18), map[string]bool{"mode": false, "setpoint": false})
+}
+
+// The mode a device had before its boost (StateTimes.ModeBeforeBoost)
+// is the entry's right before it, kept while the boost goes on; it is
+// not known where no valid state was right before, or where the boost is
+// first seen in a greeting, during whose L line the snapshot's greeting
+// flag is still set (AP SetpointModes v1.0, Block 2).
+func TestModeBeforeBoost(t *testing.T) {
+	t.Parallel()
+	const rf cube.RFAddress = 0x0a010d
+	lines := cubewatch.Greeting(t)
+	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
+	auto, manual := entryIn(cube.ModeAuto, 21, 0, 0), entryIn(cube.ModeManual, 21, 0, 0)
+	holiday, boost := entryIn(cube.ModeVacation, 21, 0, 0), entryIn(cube.ModeBoost, 21, 80, 0)
+	// An entry neither valid nor initialized, as after a Cube restart.
+	invalid := cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString([]byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x00, 0, 0, 0, 0, 0, 0})}
+	// A greeting with e as 0a010d's entry, or a device list by itself.
+	greet := func(e cube.Message) []cube.Message {
+		out := append([]cube.Message(nil), lines...)
+		out[len(out)-1] = listedFirst(out[len(out)-1], e)
+		return out
+	}
+	for name, c := range map[string]struct {
+		greeted []cube.Message // 0a010d's entry in each greeting
+		lists   []cube.Message // then each device list by itself
+		want    string
+	}{
+		"from auto":                        {lists: []cube.Message{auto, boost}, want: "auto"},
+		"from manual":                      {lists: []cube.Message{manual, boost}, want: "manual"},
+		"from a holiday":                   {lists: []cube.Message{holiday, boost}, want: "vacation"},
+		"a boost seen first":               {lists: []cube.Message{boost}},
+		"a second boost keeps the first":   {lists: []cube.Message{auto, boost, entryIn(cube.ModeBoost, 21, 60, 0)}, want: "auto"},
+		"a later boost takes its own":      {lists: []cube.Message{auto, boost, manual, boost}, want: "manual"},
+		"an invalid entry between":         {lists: []cube.Message{auto, boost, invalid, boost}},
+		"an invalid entry before":          {lists: []cube.Message{auto, invalid, boost}},
+		"first seen in a greeting":         {greeted: []cube.Message{auto, boost}},
+		"the boost goes on into one":       {greeted: []cube.Message{auto}, lists: []cube.Message{boost}, want: "auto"},
+		"a boost from a greeting's manual": {greeted: []cube.Message{manual}, lists: []cube.Message{boost}, want: "manual"},
+	} {
+		s := newSnapshot()
+		apply := func(m cube.Message) {
+			if err := s.Apply(m, t0); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		for _, e := range c.greeted {
+			s.beginGreeting()
+			for _, m := range greet(e) {
+				apply(m)
+			}
+		}
+		for _, m := range c.lists {
+			apply(m)
+		}
+		if tm, ok := s.Times(rf); !ok || tm.ModeBeforeBoost != c.want {
+			t.Errorf("%s: %q before the boost, want %q (%v)", name, tm.ModeBeforeBoost, c.want, ok)
+		}
+		// A greeting while the boost goes on keeps what its beginning gave.
+		if st, _ := s.State(rf); st.Mode == cube.ModeBoost {
+			s.beginGreeting()
+			for _, m := range greet(entryIn(cube.ModeBoost, 21, 40, 0)) {
+				apply(m)
+			}
+			if tm, _ := s.Times(rf); tm.ModeBeforeBoost != c.want {
+				t.Errorf("%s: %q after a greeting in the boost, want %q", name, tm.ModeBeforeBoost, c.want)
+			}
+		}
+	}
 }

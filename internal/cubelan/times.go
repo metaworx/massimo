@@ -41,6 +41,13 @@ type StateTimes struct {
 	// wish, and these are no one's). Fields' times are the same either
 	// way.
 	Changes map[string]bool
+	// ModeBeforeBoost is the mode the device had when its boost began,
+	// named as Fields' mode is: auto, manual or vacation. It is "" where
+	// the snapshot saw no valid state right before the boost, or saw the
+	// boost first in a connection's greeting, which does not say when it
+	// began (AP SetpointModes v1.0, Block 2). Outside a boost it says
+	// nothing.
+	ModeBeforeBoost string
 
 	// boostFrom is the setpoint from before the device's boost, as
 	// stateValues renders it, and boostKnown whether it is known.
@@ -146,6 +153,14 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 	if st.Mode == cube.ModeBoost && (!had || old.Mode != cube.ModeBoost) {
 		t.boostFrom, t.boostKnown = before["setpoint"], had && before["setpoint"] != ""
 	}
+	// From before, not old.Mode: an invalid entry reads as auto there.
+	// A boost that goes on keeps what its beginning gave.
+	if st.Mode == cube.ModeBoost && before["mode"] != cube.ModeBoost.String() {
+		t.ModeBeforeBoost = before["mode"]
+		if s.greeting { // still set while the greeting's L line is applied (apply)
+			t.ModeBeforeBoost = ""
+		}
+	}
 	for k := range t.Fields {
 		if _, ok := after[k]; !ok {
 			delete(t.Fields, k)
@@ -163,7 +178,8 @@ func (s *Snapshot) Times(rf cube.RFAddress) (StateTimes, bool) {
 	if !ok {
 		return StateTimes{}, false
 	}
-	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes))}
+	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes)),
+		ModeBeforeBoost: t.ModeBeforeBoost}
 	for k, v := range t.Fields {
 		cp.Fields[k] = v
 	}
