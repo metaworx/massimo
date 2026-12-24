@@ -97,10 +97,10 @@ func (o options) version() string {
 // config is the server's configuration for the options, over dataDir and
 // listen: no proxy and no announcement unless the options ask, and the
 // store's settings and the server's defaults for what they leave out. The
-// certificate is renewed at a start for a new address of the LAN
-// (serve.TLS's RenewForAddress), which no option turns off: no command
-// makes one on a phone. parseOptions has checked the options, so none of
-// its parses fails.
+// certificate is renewed for a new address of the LAN, at a start and while
+// the server runs (serve.TLS's RenewForAddress), which no option turns
+// off: no command makes one on a phone. parseOptions has checked the
+// options, so none of its parses fails.
 func (o options) config(dataDir, listen string) serve.Config {
 	cfg := serve.Config{
 		Listen:  listen,

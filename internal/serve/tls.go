@@ -29,6 +29,11 @@ import (
 // days before the end needs no finer clock.
 const certWatch = time.Hour
 
+// addressWatchEvery is how often the box's certificate is held against the
+// addresses of the LAN, where it is renewed for a new one
+// (TLS.RenewForAddress). A look that finds it lacking none reads no file.
+const addressWatchEvery = 30 * time.Second
+
 // TLS names the public certificate of the server's port (internal/certs),
 // as serve's -tls flags give it; the box's own certificate is served
 // beside it in every mode.
@@ -56,28 +61,28 @@ type TLS struct {
 	// DNSHook, with acme, gets the certificate by the DNS-01 challenge
 	// through this executable.
 	DNSHook string
-	// RenewForAddress renews the box's own certificate at a start where it
-	// lacks an IPv4 address of the LAN (certs.LANAddresses) that its CA
-	// may sign, unless the server listens on a loopback address alone.
-	// serve has no flag and no variable for it: the server an app carries
-	// sets it (app/core), on a phone, where no command makes a
-	// certificate.
+	// RenewForAddress renews the box's own certificate, at a start and
+	// while the server runs, where it lacks an IPv4 address of the LAN
+	// (certs.LANAddresses) that its CA may sign, unless the server listens
+	// on a loopback address alone. serve has no flag and no variable for
+	// it: the server an app carries sets it (app/core), on a phone, where
+	// no command makes a certificate.
 	RenewForAddress bool
 }
 
-// lanAddresses lists the addresses of the LAN for RenewForAddress; a test
-// swaps it.
-var lanAddresses = certs.LANAddresses
+// lanAddresses lists the addresses of the LAN for RenewForAddress, and
+// hostNames the host's own names, its addresses among them; a test swaps
+// them to move its LAN.
+var lanAddresses, hostNames = certs.LANAddresses, certs.Names
 
-// renewFor are the addresses whose absence from the box's certificate
-// renews it at the start: none without RenewForAddress, and none where
-// listen is reached from this computer alone, since nobody on the LAN
-// connects there.
-func (o TLS) renewFor(listen string) []string {
+// renewFor lists the addresses whose absence from the box's certificate
+// renews it: nil, for none, without RenewForAddress, and where listen is
+// reached from this computer alone, since nobody on the LAN connects there.
+func (o TLS) renewFor(listen string) func() []string {
 	if !o.RenewForAddress || LoopbackListen(listen) {
 		return nil
 	}
-	return lanAddresses()
+	return lanAddresses
 }
 
 // TLSMode is the mode as it applies: "files" when only the files are
@@ -254,7 +259,7 @@ func BoxNames(listen string, extra []string, node string) []string {
 	if node != "" {
 		extra = append(slices.Clone(extra), announce.HostName(node))
 	}
-	return certs.Names(ListenHost(listen), extra)
+	return hostNames(ListenHost(listen), extra)
 }
 
 // boxSource is the source of the box's own certificate, which the

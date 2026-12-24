@@ -511,7 +511,7 @@ func TestBoxRenewsForANewAddress(t *testing.T) {
 	// A new IPv6 address is listed by the certificate made for the IPv4
 	// one.
 	o.Names = append(o.Names, sixth)
-	o.RenewFor = []string{"192.168.1.20", sixth, moved}
+	o.RenewFor = fixed("192.168.1.20", sixth, moved)
 	second, sent := served(t, openBox(t, o))
 	if bytes.Equal(second.Raw, first.Raw) || !bytes.Equal(sent.Raw, ca.Raw) {
 		t.Fatalf("a new address: new certificate %v, same CA %v", !bytes.Equal(second.Raw, first.Raw), bytes.Equal(sent.Raw, ca.Raw))
@@ -527,20 +527,24 @@ func TestBoxRenewsForANewAddress(t *testing.T) {
 		t.Error("a start with nothing changed made a new certificate")
 	}
 
-	// A running server keeps the certificate for an address it gets: the
-	// next start renews.
-	o.RenewFor = append(o.RenewFor, addedLater)
-	o.Current = func() []string { return append(slices.Clone(o.Names), addedLater) }
+	// The check of a running server renews for an address it gets, with
+	// the names of then.
+	atStart := slices.Clone(o.Names)
+	o.Current = func() []string { return append(slices.Clone(atStart), addedLater) }
+	o.RenewFor = fixed(moved, addedLater)
 	b := openBox(t, o)
-	b.Check(time.Now())
-	if checked, _ := served(t, b); !bytes.Equal(checked.Raw, second.Raw) {
-		t.Error("the running server's check renewed for a new address")
+	if started, _ := served(t, b); !bytes.Equal(started.Raw, second.Raw) {
+		t.Error("a start renewed for an address that is none of its names")
 	}
-	o.Names = append(o.Names, addedLater)
-	if third, _ := served(t, openBox(t, o)); !slices.Contains(entries(third), addedLater) {
-		t.Errorf("the next start: %v", entries(third))
+	b.Check(time.Now())
+	if checked, sent := served(t, b); !slices.Contains(entries(checked), addedLater) || !bytes.Equal(sent.Raw, ca.Raw) {
+		t.Errorf("the running server's check: %v", entries(checked))
 	}
 }
+
+// fixed is a list of addresses that does not change, as BoxOptions.RenewFor
+// takes it.
+func fixed(addrs ...string) func() []string { return func() []string { return addrs } }
 
 // What does not renew: an address the CA may not sign or one that is none
 // of the box's names, which no new certificate would list, so that it
@@ -561,7 +565,7 @@ func TestBoxKeepsTheCertificate(t *testing.T) {
 			first, _ := served(t, openBox(t, boxOptions(dir, key)))
 			o := boxOptions(dir, key)
 			o.Names = append(o.Names, c.names...)
-			o.RenewFor = c.renewFor
+			o.RenewFor = fixed(c.renewFor...)
 			if what == "no network" {
 				o.Names = []string{"sample-box", "sample-box.local", "localhost", "127.0.0.1", "::1"}
 			}
@@ -590,7 +594,7 @@ func TestBoxKeepsThePairWhereARenewalIsNotWritten(t *testing.T) {
 			path := []string{certPath, keyPath}[fails]
 			o := boxOptions(dir, key)
 			o.Names = append(o.Names, moved)
-			o.RenewFor = []string{moved}
+			o.RenewFor = fixed(moved)
 			o.write = func(p string, b []byte) error {
 				if p == path {
 					return full

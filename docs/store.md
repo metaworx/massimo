@@ -2737,7 +2737,7 @@ never those of the certificate before.
 A start issues it again where the settings gave it a name
 that they give no more; a changed host name or address alone does not.
 On a phone, where no command makes a certificate,
-a start of the server there also issues it again
+the server there also issues it again, at a start and while it runs,
 for an IPv4 address on the LAN that it lacks,
 where it listens for other devices ([docs/app.md](app.md), "The core").
 Where that certificate is not written, the old one is served.

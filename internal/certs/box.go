@@ -13,9 +13,9 @@ package certs
 // the box, the settings of now and those added by hand (tls/box.byhand),
 // never from the certificate before: a name the settings gave up
 // (tls/box.settings says which came from them) leaves at the next start.
-// A new address alone issues none, but a new IPv4 one at a start of a
-// server that asks for it (BoxOptions.RenewFor), as the one on a phone
-// does.
+// A new address alone issues none, but a new IPv4 one of a server that
+// asks for it (BoxOptions.RenewFor), as the one on a phone does, at a
+// start and while it runs.
 // It takes the place of the self-signed pair (selfsigned.go), whose key
 // signs the hand-over statement first (handover.go). A server without a
 // key file (serve -addr on a data directory that has none) serves the
@@ -118,15 +118,17 @@ type BoxOptions struct {
 	// Warn takes the warning of a public name the CA newly may sign; nil
 	// logs it.
 	Warn func(string)
-	// RenewFor are addresses whose absence from the server certificate
-	// renews it at a start: each IPv4 one that the CA may sign and that
-	// Names holds. An IPv6 one renews nothing, since a LAN may give a
+	// RenewFor, where set, lists the addresses whose absence from the
+	// server certificate renews it, at a start and at each check of a
+	// running server (Check, CheckAddresses), read anew each time: each
+	// IPv4 one that the CA may sign and that Names holds, at a check the
+	// Names of Current. An IPv6 one renews nothing, since a LAN may give a
 	// phone temporary ones that change, which the listing does not mark.
 	// Where the new certificate is not made, the one there stays. The
 	// server on a phone gives those of its LAN (LANAddresses), where no
-	// command makes a certificate; none renews for no address, as serve on
+	// command makes a certificate; nil renews for no address, as serve on
 	// a box does.
-	RenewFor []string
+	RenewFor func() []string
 	// Hostname is the box's host name; "" takes os.Hostname.
 	Hostname string
 	// Log takes the notices; nil is slog.Default().
@@ -169,6 +171,10 @@ type Box struct {
 	o          BoxOptions
 	statements []Statement
 	mu         sync.Mutex // one Check at a time
+	// failed are the addresses lacking when a check's failure was last
+	// logged (logFailed), "" since a check or a look met none; mu guards
+	// it.
+	failed string
 	// caKey is the CA's public key, SubjectPublicKeyInfo in base64, which
 	// a signed answer carries.
 	caKey string
@@ -186,7 +192,7 @@ type Box struct {
 // certificate where needed, and the server certificate where it is
 // missing, unreadable, near its end, not signed by this CA, lists a name
 // the CA may not sign, or lists one the public certificate covers or
-// lacks one it gave up, or lacks an address of RenewFor; where that
+// lacks one it gave up, or lacks an address of RenewFor; where such an
 // address is the only reason and the new one is not made, it serves the
 // one there. A name of the box that an existing certificate lacks is
 // logged, as with the self-signed pair.
@@ -214,7 +220,8 @@ func OpenBox(o BoxOptions) (*Box, error) {
 		return nil, err
 	}
 	issued, err := ensureLeaf(o, ca, true)
-	if err != nil {
+	var kept *keptError
+	if err != nil && !errors.As(err, &kept) {
 		return nil, err
 	}
 	certPath, keyPath := BoxPaths(o.DataDir)
@@ -224,6 +231,9 @@ func OpenBox(o BoxOptions) (*Box, error) {
 	}
 	b := &Box{Files: f, o: o, caKey: base64.StdEncoding.EncodeToString(spki)}
 	b.ca.Store(ca)
+	if kept != nil {
+		b.logFailed(b.lacking(), keptMessage, kept)
+	}
 	if err := b.renewSigner(o.Now()); err != nil {
 		return nil, err
 	}
@@ -270,16 +280,28 @@ func (b *Box) CACertificate() *x509.Certificate {
 }
 
 // Check makes the CA certificate and the server certificate again where
-// they need it, what the public certificate covers by now among the
-// reasons, and serves them from the next handshake. The signing
-// certificate of the signed answer is renewed first (renewSigner), which
-// neither the files nor their lock can keep from it.
+// they need it, what the public certificate covers by now and an address of
+// RenewFor the certificate lacks among the reasons, and serves them from
+// the next handshake. The signing certificate of the signed answer is
+// renewed first (renewSigner), which neither the files nor their lock can
+// keep from it.
 func (b *Box) Check(now time.Time) {
 	if err := b.renewSigner(now); err != nil {
 		b.o.Log.Error("tls: the signing certificate of the signed answer not renewed", "error", err)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	addresses := b.lacking()
+	if what, err := b.renew(now); err != nil {
+		b.logFailed(addresses, what, err)
+		return
+	}
+	b.failed = ""
+}
+
+// renew is Check's work over the files; what words what failed of it. b.mu
+// is held.
+func (b *Box) renew(now time.Time) (what string, err error) {
 	o := b.o
 	o.Now = func() time.Time { return now }
 	if o.Current != nil {
@@ -287,21 +309,85 @@ func (b *Box) Check(now time.Time) {
 	}
 	unlock, err := lockBox(o.DataDir)
 	if err != nil {
-		o.Log.Error("tls: the server certificate not checked", "error", err)
-		return
+		return "tls: the server certificate not checked", err
 	}
 	defer unlock()
 	ca, err := o.ca().ensure(o.Log, now)
 	if err != nil {
-		o.Log.Error("tls: the box's CA certificate not renewed", "error", err)
-		return
+		return "tls: the box's CA certificate not renewed", err
 	}
 	b.ca.Store(ca)
-	if _, err := ensureLeaf(o, ca, false); err != nil {
-		o.Log.Error("tls: the server certificate not renewed", "error", err)
-		return
+	_, err = ensureLeaf(o, ca, false)
+	var kept *keptError
+	if err != nil && !errors.As(err, &kept) {
+		return "tls: the server certificate not renewed", err
 	}
 	b.Reload()
+	if kept != nil {
+		return keptMessage, kept
+	}
+	return "", nil
+}
+
+// logFailed logs what a check failed with. Where the certificate lacks
+// addresses, it says so once for as long as they are the same ones, so
+// that a failure that persists does not fill the log at every look for
+// them. b.mu is held, or b not shared yet.
+func (b *Box) logFailed(addresses []string, what string, err error) {
+	key := strings.Join(slices.Sorted(slices.Values(addresses)), " ")
+	if key != "" && key == b.failed {
+		return
+	}
+	b.failed = key
+	b.o.Log.Error(what, "error", err)
+}
+
+// lacking are the addresses of RenewFor that the certificate served does
+// not list and a new one would. It reads no file and takes no lock of the
+// files.
+func (b *Box) lacking() []string {
+	if b.o.RenewFor == nil {
+		return nil
+	}
+	names := b.o.Names
+	if b.o.Current != nil {
+		names = b.o.Current()
+	}
+	return newAddresses(b.o.RenewFor(), names, LimitOf(b.ca.Load()), b.loadedNames())
+}
+
+// newAddresses are those of renewFor for which a certificate that lists
+// listed is made again for the names, under the limit. Only what the new
+// one would list: an address it leaves out would renew it at every look.
+// And IPv4 alone: temporary IPv6 addresses would renew it over and over.
+func newAddresses(renewFor, names []string, limit NameLimit, listed []string) []string {
+	listable := inside(limit, normalNames(names))
+	var out []string
+	for _, a := range normalNames(renewFor) {
+		if net.ParseIP(a).To4() != nil && slices.Contains(listable, a) && !slices.Contains(listed, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// RenewsForAddresses says whether the certificate is renewed for new
+// addresses (BoxOptions.RenewFor).
+func (b *Box) RenewsForAddresses() bool { return b.o.RenewFor != nil }
+
+// CheckAddresses runs Check where the certificate served lacks an address
+// of RenewFor that a new one would list. Where it lacks none it reads no
+// file and takes no lock of the files, so that it may run often.
+func (b *Box) CheckAddresses(now time.Time) {
+	if len(b.lacking()) > 0 {
+		b.Check(now)
+		return
+	}
+	// What failed for an address that has gone is said again if it
+	// comes back.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.failed = ""
 }
 
 // IssueBox makes a new server certificate under the box's CA, as
@@ -535,14 +621,13 @@ func (b *Box) Held() []string {
 }
 
 // ensureLeaf makes the server certificate where it is missing or needs
-// it, and writes the current CA certificate behind one that stays. At a
-// start, atStart, a name the settings gave it and give it no more is such
-// a need, and so is an address of RenewFor that it lacks; while the server
-// runs they are not, since its settings are those of its start and a
-// command may have issued with later ones, and a new address waits for
-// the next start. An issue that fails is an error, but where the address
-// is the only reason: then it is logged and the certificate there stays.
-// It reports whether it issued one.
+// it, an address of RenewFor that it lacks among the needs, and writes the
+// current CA certificate behind one that stays. At a start, atStart, a
+// name the settings gave it and give it no more is such a need too; while
+// the server runs it is not, since its settings are those of its start and
+// a command may have issued with later ones. It reports whether it issued
+// one. Where such an address is the only reason and the issue fails, the
+// certificate there stays and the error is a *keptError.
 func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) {
 	certPath, keyPath := BoxPaths(o.DataDir)
 	cert, st, err := Load("self-signed", certPath, keyPath)
@@ -554,7 +639,7 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 	// back are the names left to the public certificate before, which it
 	// covers no more and the server certificate lacks; gone those the
 	// settings gave the server certificate and give it no more; lacking
-	// the IPv4 addresses of RenewFor it does not list.
+	// the addresses of RenewFor it is made again for.
 	_, free := o.split(names)
 	var back, gone, lacking []string
 	if leaf != nil && err == nil {
@@ -570,15 +655,9 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 					gone = append(gone, n)
 				}
 			}
-			// Only what a new certificate would list: an address it
-			// leaves out would renew it at every start. And IPv4 alone:
-			// temporary IPv6 addresses would renew it at nearly every one.
-			listable := inside(limit, normalNames(names))
-			for _, a := range normalNames(o.RenewFor) {
-				if net.ParseIP(a).To4() != nil && slices.Contains(listable, a) && !slices.Contains(st.Names, a) {
-					lacking = append(lacking, a)
-				}
-			}
+		}
+		if o.RenewFor != nil {
+			lacking = newAddresses(o.RenewFor(), names, limit, st.Names)
 		}
 	}
 	// spared says that a certificate that serves stays where the new one
@@ -604,6 +683,7 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 			reason, spared = "it lacks the address "+lacking[0], true
 		}
 	}
+	var kept error
 	if reason != "" {
 		made, err := issueLeaf(o, ca, names)
 		if err == nil {
@@ -613,17 +693,30 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 		if !spared {
 			return false, err
 		}
-		o.Log.Error("tls: no new server certificate, the old one stays", "reason", reason, "cert", certPath, "error", err)
+		kept = &keptError{reason, err}
 	}
 	o.keepRecords(st.Names, names)
-	if len(cert.Certificate) == 2 && bytes.Equal(cert.Certificate[1], ca.Raw) {
-		return false, nil
+	if len(cert.Certificate) != 2 || !bytes.Equal(cert.Certificate[1], ca.Raw) {
+		if err := writeAtomic(certPath, chainPEM(leaf.Raw, ca.Raw)); err != nil {
+			return false, fmt.Errorf("tls: %w", err)
+		}
 	}
-	if err := writeAtomic(certPath, chainPEM(leaf.Raw, ca.Raw)); err != nil {
-		return false, fmt.Errorf("tls: %w", err)
-	}
-	return false, nil
+	return false, kept
 }
+
+// keptMessage is what the log says of a keptError.
+const keptMessage = "tls: no new server certificate, the old one stays"
+
+// keptError is an issue for a new address alone that failed: the
+// certificate there stays and serves.
+type keptError struct {
+	reason string
+	err    error
+}
+
+func (e *keptError) Error() string { return e.reason + ": " + e.err.Error() }
+
+func (e *keptError) Unwrap() error { return e.err }
 
 // chainPEM is the certificates as PEM, the server's first.
 func chainPEM(ders ...[]byte) []byte {

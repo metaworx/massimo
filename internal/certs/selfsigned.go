@@ -312,8 +312,8 @@ func namesWith(hostname string, addrs []net.IP, listenHost string, extra []strin
 // interfaces that are up and broadcast-capable (Wi-Fi, a hotspot,
 // Ethernet). A phone's mobile network and a VPN are no broadcast
 // interfaces, so their addresses, new at each connection, are not among
-// them. BoxOptions.RenewFor takes the list, and renews for its IPv4
-// addresses alone.
+// them. BoxOptions.RenewFor takes the function, and renews for the IPv4
+// addresses it lists alone.
 func LANAddresses() []string {
 	ifaces, err := netif.Interfaces()
 	if err != nil {

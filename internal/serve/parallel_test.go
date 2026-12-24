@@ -48,7 +48,8 @@ var serialTests = map[string]string{
 	"TestRunAnnouncesBySetting": "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
 	"TestRunUnannouncedWarns":   "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
 
-	"TestTLSSourceRenewsForANewAddress": "swaps lanAddresses",
+	"TestTLSSourceRenewsForANewAddress":         "swaps lanAddresses",
+	"TestRunRenewsTheCertificateForANewAddress": "swaps lanAddresses and hostNames",
 }
 
 // Every test of the package calls t.Parallel() as its first statement,

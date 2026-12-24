@@ -117,6 +117,8 @@ type Config struct {
 	// (server.Options.DiscoveryWait), for the tests, whose fake Cubes
 	// answer at once; 0 is server.DefaultDiscoveryWait.
 	discoveryWait time.Duration
+	// addressWatch stands in for addressWatchEvery in the tests; 0 is that.
+	addressWatch time.Duration
 	// lookupHost looks up the hosts of the plain MASSIMO_CUBE_ADDRESS
 	// and of the store's Cubes where they are not the same as written
 	// (PlainRow), for the tests, which answer without the network; nil
@@ -486,6 +488,9 @@ func (i *Instance) Run(ctx context.Context) error {
 	runDone := make(chan struct{})
 	go func() { i.srv.Run(ctx); close(runDone) }()
 	go certs.Watch(ctx, i.src, certWatch)
+	// Ends at once where the certificate is renewed for no address, as that
+	// of serve on a box is.
+	go certs.WatchAddresses(ctx, i.src, cmp.Or(i.cfg.addressWatch, addressWatchEvery))
 	err := serveHTTP(ctx, hs, port)
 	// The store is closed when this returns; the server's run writes the
 	// log's pending events first. A check of the box's certificate, which

@@ -59,9 +59,10 @@
 // certificate pass asks once more. The addresses on the LAN are those of
 // certs.LANAddresses, not a mobile network's or a VPN's. An IPv6 address
 // renews nothing, since a phone may get temporary ones that change. A
-// server that runs while the phone gets an address keeps its certificate
-// until the next Start, and a Start whose new certificate is not written
-// logs that and serves the old one.
+// server that runs looks for such an address every 30 seconds too, and
+// serves the new certificate from the next handshake. Where a new
+// certificate is not written, the server logs that, once for as long as the
+// same addresses are lacking, and serves the old one.
 //
 // Events, which SetEvents registers (nil takes it away), is what the app
 // implements to be told:

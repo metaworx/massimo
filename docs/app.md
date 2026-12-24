@@ -2660,12 +2660,15 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
 - The server's certificate is signed by its own certificate authority,
   as a box's is,
   and a phone has no command that makes a new one.
-  So `Start` makes a new certificate under the same authority
+  So the server makes a new certificate under the same authority
   where the phone has an IPv4 address on the LAN that the certificate lacks
-  and the authority may sign (AP MobileApp, D207-A),
+  and the authority may sign,
   and `listen` lets others on the LAN connect:
   a server on a loopback address alone,
   as the add-on's with `lan` off, renews nothing.
+  It does so at `Start` (AP MobileApp, D207-A) and while it runs (D208-A):
+  every 30 seconds it compares the phone's addresses with the certificate it serves,
+  and serves a new one from the next connection on, without a restart.
   An app that pinned the authority, and a browser that installed it,
   ask nothing,
   and a browser that only let the certificate pass asks once more.
@@ -2677,10 +2680,11 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   An IPv6 address renews nothing either,
   since a network may give the phone temporary ones that change;
   a new certificate lists the IPv6 addresses there are, as before.
-  A changed host name alone and a start without a network keep the certificate,
-  and a running server does too, until its next start.
+  A changed host name alone and no network keep the certificate.
   Where the new certificate is not written,
-  the start logs that and serves the old one.
+  the server logs that and serves the old one;
+  one that runs tries again every 30 seconds
+  and says it once for as long as the same addresses are lacking.
   `massimo serve` on a box renews for no address:
   it logs what the certificate lacks.
 - `Users`, `CreateOwner` and `SetPassword` work on the store of `dataDir`,
@@ -3226,12 +3230,12 @@ of `lan`, of the app's being in front or of the service.
   where the link names the CA and asks for nothing of the kind.
 - **A network that comes or changes while the server runs.**
   The link names the addresses of the moment it is asked for.
-  The certificate names those of the time it was made,
-  and a running server makes none for a new one:
-  a browser then warns at an address it lacks,
+  With `lan` on, the server makes the certificate anew for a new IPv4 address on the LAN,
+  within 30 seconds ("The core").
+  Until then, and for an IPv6 address,
+  which the certificate lists only from the next time it is made,
+  a browser warns at an address it lacks,
   while the app, which trusts the server's CA, connects.
-  The server's next start with `lan` on makes the certificate anew
-  for a new IPv4 address on the LAN ("The core").
   A server that started with no network that takes multicast
   is announced once there is one,
   and an interface that comes up after another,

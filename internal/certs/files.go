@@ -210,6 +210,14 @@ func (f *Files) Covers(name string) bool {
 	return leaf != nil && leaf.VerifyHostname(name) == nil
 }
 
+// loadedNames are the names of the certificate loaded, without looking at
+// the files.
+func (f *Files) loadedNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status.Names
+}
+
 // Status describes the pair served.
 func (f *Files) Status() Status {
 	f.mu.Lock()

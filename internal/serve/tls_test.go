@@ -4,13 +4,17 @@
 package serve
 
 import (
+	"bytes"
 	"crypto/tls"
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -206,8 +210,8 @@ func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 	testkit.Swapping(t)
 	on := TLS{RenewForAddress: true}
 	// Unswapped, the addresses are the LAN's of this machine.
-	if got, want := on.renewFor(":8443"), certs.LANAddresses(); !slices.Equal(got, want) {
-		t.Errorf("renews for %v, want the LAN's addresses %v", got, want)
+	if got, want := on.renewFor(":8443"), certs.LANAddresses(); got == nil || !slices.Equal(got(), want) {
+		t.Errorf("renews for none or not for the LAN's addresses %v", want)
 	}
 	old := lanAddresses
 	lanAddresses = func() []string { return []string{"192.168.77.2", "192.168.77.3"} }
@@ -219,6 +223,9 @@ func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 	}
 	// The listen host is one of the box's names, so it stands for the
 	// address the box has at a start.
+	// watches says whether the certificate of the start before is renewed
+	// while the server runs too.
+	var watches bool
 	start := func(o TLS, listen string) (names []string, leaf, ca string) {
 		t.Helper()
 		src, err := sourceFor(o, listen, data, boxIdentity{key: keys.CA})
@@ -229,26 +236,101 @@ func TestTLSSourceRenewsForANewAddress(t *testing.T) {
 		if !ok {
 			t.Fatalf("source %T", src.Box())
 		}
+		watches = box.RenewsForAddresses()
 		return box.Status().Names, box.Status().Fingerprint, certs.Fingerprint(box.CACertificate().Raw)
 	}
 	_, first, ca := start(TLS{}, "192.168.77.1:8443")
-	if _, leaf, _ := start(TLS{}, "192.168.77.2:8443"); leaf != first {
-		t.Error("serve on a box made a new certificate for a new address")
+	if _, leaf, _ := start(TLS{}, "192.168.77.2:8443"); leaf != first || watches {
+		t.Errorf("serve on a box: a new certificate %v for a new address, watched %v", leaf != first, watches)
 	}
 	names, second, ca2 := start(on, "192.168.77.2:8443")
-	if second == first || ca2 != ca || !slices.Contains(names, "192.168.77.2") {
-		t.Errorf("a new address: new certificate %v, same CA %v, names %v", second != first, ca2 == ca, names)
+	if second == first || ca2 != ca || !slices.Contains(names, "192.168.77.2") || !watches {
+		t.Errorf("a new address: new certificate %v, same CA %v, names %v, watched %v", second != first, ca2 == ca, names, watches)
 	}
 	// A second address, among the names by a setting: the server on
 	// loopback alone keeps the certificate, one the LAN reaches does not.
 	more := TLS{RenewForAddress: true, LocalNames: "192.168.77.3"}
 	for _, listen := range []string{"127.0.0.1:8443", "localhost:8443", "[::1]:8443"} {
-		if _, leaf, _ := start(more, listen); leaf != second {
-			t.Errorf("listening on %s: a new certificate", listen)
+		if _, leaf, _ := start(more, listen); leaf != second || watches {
+			t.Errorf("listening on %s: a new certificate %v, watched %v", listen, leaf != second, watches)
 		}
 	}
 	if names, leaf, _ := start(more, ":8443"); leaf == second || !slices.Contains(names, "192.168.77.3") {
 		t.Errorf("listening on every address: new certificate %v, names %v", leaf != second, names)
+	}
+}
+
+// Run watches the addresses where the box's certificate is renewed for
+// them: one that the LAN gets while the server runs is in the certificate of
+// the next handshake, under the same CA.
+func TestRunRenewsTheCertificateForANewAddress(t *testing.T) {
+	testkit.Swapping(t)
+	var mu sync.Mutex
+	var lan []string
+	var looks atomic.Int32
+	onLAN := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(lan)
+	}
+	oldAddresses, oldNames := lanAddresses, hostNames
+	lanAddresses = func() []string {
+		looks.Add(1)
+		return onLAN()
+	}
+	hostNames = func(listenHost string, extra []string) []string {
+		return append(oldNames(listenHost, extra), onLAN()...)
+	}
+	t.Cleanup(func() { lanAddresses, hostNames = oldAddresses, oldNames })
+	// A server on loopback renews nothing, and a test listens nowhere
+	// else: this is Open with the certificate of a server on every
+	// address.
+	const moved = "192.168.77.5"
+	cfg := Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Version: "massimo test", Proxies: []string{"off"},
+		TLS:             TLS{RenewForAddress: true},
+		RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog(), addressWatch: 5 * time.Millisecond}
+	st, err := openStore(cfg, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := identityOf(st, cfg.DataDir, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := tlsSource(nil, cfg.TLS, ":8443", cfg.DataDir, box, quietLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := open(t.Context(), cfg, quietLog(), src, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks.Store(0)
+	stop := runInstance(t, inst)
+	shown := func() (listed bool, ca []byte) {
+		t.Helper()
+		resp := getChecked(t, inst, "")
+		leaf := resp.TLS.PeerCertificates[0]
+		return slices.ContainsFunc(leaf.IPAddresses, func(ip net.IP) bool { return ip.String() == moved }), resp.TLS.PeerCertificates[1].Raw
+	}
+	listed, ca := shown()
+	if listed {
+		t.Fatal("the address is listed before the LAN has it")
+	}
+	// More looks than the check at Run's start takes.
+	testkit.Eventually(t, "the watch of the addresses", func() bool { return looks.Load() > 10 })
+	mu.Lock()
+	lan = []string{moved}
+	mu.Unlock()
+	testkit.Eventually(t, "the new address in the certificate shown", func() bool {
+		listed, _ := shown()
+		return listed
+	})
+	if _, now := shown(); !bytes.Equal(now, ca) {
+		t.Error("another CA")
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
 	}
 }
 
