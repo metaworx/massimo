@@ -870,7 +870,10 @@ CI runs it once, on trixie, in the Debian package job.
    alone: it takes the same artifact, which is kept one day, and within that
    day signs the same index again; after it the download fails, and the job
    ends green with the warning and signs nothing.
-   To get an index then, run the whole release workflow again, both jobs.
+   To get an index then, re-run "Index the F-Droid repository" on its own,
+   then "Sign the F-Droid repository";
+   the repository goes online with the next deploy of another commit,
+   since Pages keeps the first deploy of a commit (see "The site").
 
 The site (`site.yml`) waits for both and is built whatever they answer:
 from the index made last (below).
