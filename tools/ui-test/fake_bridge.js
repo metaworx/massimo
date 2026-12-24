@@ -650,7 +650,11 @@
       call("signInDrop");
       if (!handle || handle.id !== id) return later(null, 20);
       handle = null;
-      return forfeit(id).then(() => null);
+      // dropped counts the drops the server has taken: a test ends only then, else the server holds the address
+      return forfeit(id).then(() => {
+        rec.dropped = (rec.dropped || 0) + 1;
+        return null;
+      });
     },
     signInSecond(id, url, pending, code) {
       call("signInSecond", id, url, pending);

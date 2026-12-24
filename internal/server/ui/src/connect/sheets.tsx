@@ -339,9 +339,11 @@ function MoveSheet() {
 function SignInSheet() {
   const s = signin.data.value;
   const none = useRef<HTMLInputElement>(null);
+  // the comparison has no title: its question names it
+  const compared = !!s && s.compare.value !== null;
   return (
-    <Box sheet={signin} id="signin-dialog" label="signin-title" focus={s?.userRef || none} held={s?.held.value}>
-      <h3 id="signin-title">{t("connect.signin.title")}</h3>
+    <Box sheet={signin} id="signin-dialog" label={compared ? "signin-ask" : "signin-title"} focus={s?.userRef || none} held={s?.held.value}>
+      <h3 id="signin-title" class={compared ? "hidden" : undefined}>{t("connect.signin.title")}</h3>
       {s && <SignInBody key={s.n} s={s} />}
     </Box>
   );

@@ -1352,9 +1352,10 @@ hence `failed_checks_forgotten`.
   and one to another host is said as a redirect;
   a private one as the LAN address;
   what is not an address says so and plain HTTP outside the home network is warned of;
-  a self-signed certificate opens the fingerprint sheet,
-  Cancel adds nothing and Trust pins it,
-  a new one that a box CA signed opens the sign-in sheet instead,
+  a new self-signed one with no box CA opens the comparison,
+  which only the server's link or fingerprint answers, a part or another's
+  refused and nothing the server showed in the page,
+  a new one that a box CA signed opens the sign-in sheet,
   where the fake bridge carries the two messages of OPAQUE to the test's
   own server, so that the password opens a real answer
   (each refusal's words, no other way once the answer opened,

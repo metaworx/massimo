@@ -14,15 +14,24 @@
  * before the next start. While signInFinish runs the sheet is held, since its answer decides. The password stays in the
  * field, which is emptied after each try and at every close. Once the password has opened the server's answer, the sheet
  * offers no other way.
+ *
+ * Where no check can be made (no box CA, no users, a password that opened nothing and the user's own choice, or a stretching
+ * above the ceiling), a new server typed or found is compared instead (D56-A): the sheet asks for its link or its
+ * fingerprint, and only that text answers it. What the server showed stays in the page's memory: it is drawn, written to the
+ * document and logged nowhere, before a mismatch or after it.
  */
 
 import { type Signal, signal } from "@preact/signals";
 import type { RefObject } from "preact";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { Outcome } from "../shared/action";
+import { ResultLine } from "../shared/badge";
 import { Switch } from "../shared/field";
 import type { AskHost } from "../shared/host";
+import { tParts } from "../shared/lang";
 import { type CodeWait, codeWait, type Passed, type Step, StepForm } from "../shared/second";
 import { SignInForm } from "../shared/signinform";
+import { TlsCommand } from "../shared/tlscommand";
 import { hostOf } from "./addresses";
 import { savedAt, shownName } from "./list";
 import { openServer } from "./open";
@@ -46,10 +55,15 @@ export interface SignInView {
   /** A link's addresses, saved beside url. */
   addresses: string[];
   link: boolean;
+  /** For a server typed or found, what it showed: the fingerprint of its certificate and of the box CA's key, "" for none. */
+  shows?: { fp: string; ca: string };
 }
 
-/** What askSignIn resolves: whether a server was added, or that the user goes another way, with why where the app says. */
-export type SignInResult = boolean | { another: string };
+/**
+ * What askSignIn resolves: whether a server was added; "matched", the text given is the one the server shows; or, for a
+ * link, that the user goes another way, with why where the app says.
+ */
+export type SignInResult = boolean | "matched" | { another: string };
 
 /** One ask of the sheet. */
 export interface SignInState extends SignInView {
@@ -64,6 +78,8 @@ export interface SignInState extends SignInView {
   noOther: Signal<boolean>;
   keep: Signal<boolean>;
   step: Signal<CodeWait | null>;
+  /** Null while the form asks; else the comparison, with why it is asked, "" for none. */
+  compare: Signal<string | null>;
   userRef: RefObject<HTMLInputElement | null>;
   passRef: RefObject<HTMLInputElement | null>;
   closed: boolean;
@@ -113,6 +129,7 @@ export async function askSignIn(view: SignInView): Promise<SignInResult> {
     noOther: signal(view.link && (barred.has(view.node) || barred.has(view.ca))),
     keep: signal(false),
     step: signal(null),
+    compare: signal(view.shows && !view.shows.ca ? "" : null),
     userRef: { current: null },
     passRef: { current: null },
     closed: false,
@@ -137,14 +154,67 @@ function tell(s: SignInState, key: string, error = "") {
   s.said.value = { text: t(key, { address: hostOf(s.url), error }), ok: false };
 }
 
-// another closes the sheet for another way, why saying why it is taken; not offered, the why is all that is said.
+// another takes another way, why saying why: a link's sheet closes, for the link to be saved as it says, and else the sheet
+// asks for the text to compare. Where no other way is offered, the why is all that is said.
 function another(s: SignInState, why: string) {
   if (s.noOther.peek()) {
     s.said.value = { text: why, ok: false };
-    return;
+  } else if (s.link) {
+    s.result = { another: why };
+    closeSignIn();
+  } else {
+    empty(s);
+    s.said.value = null;
+    s.compare.value = why;
   }
-  s.result = { another: why };
+}
+
+// hex is a certificate's fingerprint as its bytes, however written: "SHA256:" or not, its separators or none, any case; ""
+// for what is none.
+function hex(text: string): string {
+  const h = text.replace(/^\s*sha256[:\s-]*/i, "").replace(/[:\s-]/g, "");
+  return /^[0-9a-f]{64}$/i.test(h) ? h.toUpperCase() : "";
+}
+
+// keyText is a CA key's fingerprint without the spaces and the "SHA256:" a user may leave out; its base64 keeps its case.
+const keyText = (text: string) => text.replace(/\s/g, "").replace(/^sha256:/i, "");
+
+// compare answers the comparison: a link that names the server's CA key, or a fingerprint it showed, whole.
+async function compare(s: SignInState, text: string) {
+  const shows = s.shows!;
+  const link = conn.bridge!.readLink ? await conn.bridge!.readLink(text).catch(() => null) : null;
+  if (s.closed) return;
+  const matches = link ? !link.error && !!shows.ca && link.ca === shows.ca
+    : (!!hex(text) && hex(text) === hex(shows.fp)) || (!!shows.ca && keyText(text) === keyText(shows.ca));
+  if (!matches) return tell(s, "connect.signin.noMatch");
+  s.result = "matched";
   closeSignIn();
+}
+
+/** Compare is the comparison: one field for the server's link or its fingerprint, and nothing of what the server showed. */
+function Compare({ s, why }: { s: SignInState; why: string }) {
+  const [text, setText] = useState("");
+  useLayoutEffect(() => {
+    s.userRef.current?.focus();
+  }, [s]);
+  const submit = (ev: Event) => {
+    ev.preventDefault();
+    if (text.trim()) void compare(s, text.trim());
+  };
+  return (
+    <form id="signin-compare" noValidate onSubmit={submit}>
+      {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: s.from, address: s.url })}</p>}
+      {why && <p id="signin-why">{why}</p>}
+      <p id="signin-ask">{tParts("connect.signin.compare", {}, { command: <TlsCommand /> })}</p>
+      <input ref={s.userRef} type="text" id="signin-shown" class="mono" aria-labelledby="signin-ask" autocomplete="off" autocapitalize="none" spellcheck={false} value={text}
+        onInput={(ev) => { setText(ev.currentTarget.value); s.said.value = null; }} />
+      <ResultLine id="signin-mismatch" cls="small" role="alert" res={s.said.value} />
+      <div class="actions">
+        <button type="button" id="signin-cancel" onClick={closeSignIn}>{t("action.cancel")}</button>
+        <button type="submit" class="primary" disabled={!text.trim()}>{t("connect.link.add")}</button>
+      </div>
+    </form>
+  );
 }
 
 async function submit(s: SignInState, user: string, password: string) {
@@ -289,7 +359,7 @@ async function follow(s: SignInState, { server, note, open, session }: NonNullab
   await loadServers();
   // removed from the list while the app checked: nothing to show or open
   if (!serverById(server.id)) return;
-  conn.found = conn.found.filter((f) => !(server.node && f.node === server.node) && f.url !== s.url);
+  conn.found = conn.found.filter((f) => !(server.node && f.node === server.node) && f.url !== s.url && f.url !== s.from);
   showPage(null);
   say(note);
   document.querySelector<HTMLElement>(`.server-row[data-id="${CSS.escape(server.id)}"] .server-open`)?.focus();
@@ -305,12 +375,14 @@ async function follow(s: SignInState, { server, note, open, session }: NonNullab
   if (open) await openServer(server.id);
 }
 
-/** SignInBody is the sheet's content: the form, then the second step where the server asks one. */
+/** SignInBody is the sheet's content: the form, then the second step where the server asks one; or the comparison. */
 export function SignInBody({ s }: { s: SignInState }) {
   const wait = s.step.value;
   if (wait) {
     return <StepForm wait={wait} id="signin-code" submit={t("login.submit")} cancel={t("action.cancel")} onCancel={closeSignIn} />;
   }
+  const why = s.compare.value;
+  if (why !== null) return <Compare s={s} why={why} />;
   const busy = s.busy.value;
   const address = hostOf(s.url);
   return (

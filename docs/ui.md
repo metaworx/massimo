@@ -5301,7 +5301,8 @@ The page's four sheets are parts since AP AppPages v2.1, Block 25
 (`sheets.tsx`): the fingerprint sheet (`#fp-dialog`), the move sheet
 (`#move-dialog`), the question of a link (`#link-dialog`) and, since AP AppPages
 v2.2, Block 31, the sign-in that confirms a new server (`#signin-dialog`,
-its content `signin.tsx`, with the shared `SignInForm` and `StepForm`), each a modal
+its content `signin.tsx`: the shared `SignInForm` and `StepForm`,
+or the comparison), each a modal
 `<dialog>` drawn from its signals into `#sheets` of `connect.html` (`mountSheets`,
 at the page's start, by `mounter` of `shared/region.ts`), with the ids, classes
 and texts they had as markup.

@@ -169,10 +169,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   `host:port` or a URL); the probe,
   then, for a certificate of the box's CA that the phone cannot check,
   the sign-in that confirms the server ("The sign-in at a new server"),
-  and else the fingerprint sheet for a certificate of the server's own
-  ("The server's CA"), each
-  fingerprint on it with a copy icon, its "Copied" shown in the sheet
-  (`showBubble` places the bubble in an open modal dialog);
+  and for a certificate of the server's own the comparison in the same sheet;
   the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
   the field also takes the link that adds a server,
@@ -1196,6 +1193,19 @@ An unknown `type` is ignored by the page.
   A user with a second factor gives its code in the same sheet;
   a factor to set up, or a sign-in that failed after the check, is said,
   the server staying added and its page opened.
+  **The comparison** (D56-A) stands in the same sheet where no check can be made
+  of a server typed or found: no box CA, no users, a stretching above the
+  ceiling, or "I sign in another way".
+  One field takes the server's link or a fingerprint `massimo tls show`
+  prints, of the box CA key or of the certificate, the certificate's with its
+  separators or without, in any case, a box CA key's in its own case, each
+  whole.
+  Only that text answers it: a scanned code or an opened link is a link add of
+  its own.
+  The page shows, logs and writes to the document nothing of what the server
+  showed, before a mismatch or after it, and offers no Trust.
+  On a match the server is pinned and saved, and its own page signs in.
+  The Trust sheet stays for a saved server.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;
@@ -1228,8 +1238,9 @@ An unknown `type` is ignored by the page.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
   and unless it moved so, the page asks first, naming both:
-  on the sheet of the target's certificate, or, where the phone trusts that
-  one, about the redirect, whose certificate is then trusted for that target.
+  above the sign-in or the comparison, or, where the phone trusts that
+  target's certificate, about the redirect, whose certificate is then trusted
+  for that target.
 - **Plain HTTP** is allowed for a server without a CA;
   the page warns for an `http://` address outside the private ranges,
   where anyone on the way can read the token and change the page,
