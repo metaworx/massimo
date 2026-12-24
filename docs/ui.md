@@ -1045,7 +1045,18 @@ Every room has a tile:
   the value stepped marked as it goes;
   the value is sent 2 seconds after the last click, or at once with **Save**;
   **Cancel** drops it.
-  A temperature set this way puts the room into manual mode.
+  A temperature set this way keeps the room's mode:
+  a room in Auto stays in Auto,
+  holding it until the next switch point of its week programme,
+  and the result line says "until the next switch point";
+  any other room gets it in Manual,
+  which ends a holiday or a boost.
+  The mode is that of the tile's latest write the Cube took
+  while the room's thermostats do not all show it yet, for five minutes at most,
+  else the room thermostat's,
+  as a thermostat may show a new temperature before its new mode;
+  another tab does not see the write that waits.
+  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1066,10 +1077,11 @@ Every room has a tile:
   and not sent.
   A choice or a typed value is sent at once,
   as **Save** sends the chevrons' value, with **Save** turning until the answer;
-  the value every thermostat of the room shows already in manual mode is not sent again,
+  the value every thermostat of the room shows already,
+  in the mode it would be sent in, is not sent again,
   sparing the radio's duty cycle,
   and a stepped value waiting is dropped then;
-  but it is in auto, on holiday or in a boost, while the thermostats differ,
+  but it is on holiday or in a boost, while the thermostats differ,
   and while a write of a mode or a setpoint to them is open,
   pending or not confirmed after its deadline.
   The chevron and the entries do nothing while a write of the tile runs,

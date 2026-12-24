@@ -339,7 +339,8 @@ export function Tile({ room }: { room: PageRoom }) {
           <button type="button" {...write("mode-manual" + manual.cls, "manual")} aria-pressed={manual.aria} onClick={() => {
             // Manual keeps the room's current setpoint; a pending stepper value
             // is dropped. Without a known setpoint nothing is guessed: the user
-            // picks a temperature with the stepper, which sends manual itself.
+            // picks a temperature with the stepper first, which keeps the
+            // room's mode (rooms.js stepperBody).
             leaveEditing(room);
             if (current === null) showTileResult(room.id, t("room.noSetpoint"), false);
             else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");

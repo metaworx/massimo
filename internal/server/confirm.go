@@ -14,10 +14,13 @@ package server
 // confirmed: an unconfirmed event names the devices that do not show it,
 // what they show, and their flags, and the devices and their room say so
 // in the API until the devices show it, a line then saying so, or a newer
-// write of the same kind to them replaces it. An entry the Cube marks out
-// of date confirms nothing until the device is heard again (T131). It is
-// all kept in memory, for the writes of the API and of the LAN proxy's
-// clients whose payload decodes (proxyWrote). A configuration write is
+// write of the same kind to them replaces it. A temperature in auto
+// lasts until the next switch point, so from there on a device may show
+// its programme's new one instead (missingOf; AP SetpointModes v1.0,
+// Block 1). An entry the Cube marks out of date confirms nothing until
+// the device is heard again (T131). It is all kept in memory, for the
+// writes of the API and of the LAN proxy's clients whose payload decodes
+// (proxyWrote). A configuration write is
 // confirmed by the device's C line instead, at the follow-up's re-reads
 // (Block 2, confirm_config.go). A room setpoint of the API's that is not
 // confirmed is sent once more (AP RadioHealth v1.3, Block 8, resend.go).
@@ -33,6 +36,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/roomorder"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -99,6 +103,11 @@ type confirmWrite struct {
 	sent *roomSetpoint
 	// resend marks that re-send's own write: never sent again.
 	resend bool
+	// onProgram marks a re-send that asks for the week programme in place
+	// of the temperature sent in auto, a switch point having passed since:
+	// each device is to show its own programme's temperature too, as the
+	// mode alone it may have shown before.
+	onProgram bool
 }
 
 // confirmations are a Cube's writes not confirmed yet, in the order of
@@ -114,14 +123,19 @@ type confirmations struct {
 }
 
 // setpointWant is what a 0x40 write sets in the devices' L entries: the
-// mode, the setpoint in manual and vacation, and a vacation's end. In
-// auto the setpoint is the programme's, in boost the device keeps its
-// own, so neither is the write's.
+// mode, the setpoint in manual and vacation and, where the write names
+// one, in auto, and a vacation's end. In auto without one the setpoint is
+// the programme's, in boost the device keeps its own, so neither is the
+// write's.
 func setpointWant(st cube.SetTemperature) map[string]any {
 	want := map[string]any{fieldMode: st.Mode}
 	switch st.Mode {
 	case cube.ModeManual:
 		want[fieldSetpoint] = st.Setpoint
+	case cube.ModeAuto:
+		if st.Setpoint != 0 {
+			want[fieldSetpoint] = st.Setpoint
+		}
 	case cube.ModeVacation:
 		want[fieldSetpoint], want[fieldUntil] = st.Setpoint, st.Until
 	}
@@ -199,20 +213,72 @@ func wantView(want map[string]any) map[string]any {
 	return out
 }
 
+// cubeSpan is the Cube's clock at a write and now, where it is known.
+type cubeSpan struct {
+	then, now time.Time
+	known     bool
+}
+
+// spanSince is the Cube's clock at at, a moment of this host's, and now.
+func spanSince(snap *cubelan.Snapshot, at time.Time) cubeSpan {
+	now := time.Now()
+	cubeNow, ok := snap.CubeClock(now)
+	return cubeSpan{then: cubeNow.Add(at.Sub(now)), now: cubeNow, known: ok}
+}
+
+// programTemp is the temperature of rf's week programme at t, a time of
+// the Cube's clock; false where the Cube holds no programme of rf's.
+func programTemp(snap *cubelan.Snapshot, rf cube.RFAddress, t time.Time) (float64, bool) {
+	p := roomorder.Program(snap.Config(rf))
+	if p == nil {
+		return 0, false
+	}
+	return roomorder.ProgramTemp(p, t)
+}
+
+// holdsTemp reports whether w set a temperature in auto, which lasts
+// until the next switch point of the programme.
+func (w *confirmWrite) holdsTemp() bool {
+	return w.want[fieldMode] == cube.ModeAuto && w.want[fieldSetpoint] != nil
+}
+
 // missingOf are the fields of w's, or of fields where given, that rf does
-// not show: in its state, or for a configuration write in its C line.
-func (w *confirmWrite) missingOf(snap *cubelan.Snapshot, rf cube.RFAddress, fields []string) []string {
-	want := w.want
-	if fields != nil {
-		want = map[string]any{}
-		for _, f := range fields {
-			want[f] = w.want[f]
+// not show: in its state, or for a configuration write in its C line. at
+// is the Cube's clock at the write and now.
+//
+// Of a temperature in auto (holdsTemp), rf shows the setpoint too where a
+// switch point has changed its programme's temperature since the write
+// and it shows the new one: it cannot be told from a device that took the
+// write and then switched. That counts until the write's deadline alone;
+// after it, both its mode and its setpoint are to be shown as sent. A
+// re-send on the programme (onProgram) is shown where rf is in auto at
+// its own programme's temperature now.
+func (w *confirmWrite) missingOf(snap *cubelan.Snapshot, rf cube.RFAddress, fields []string, at cubeSpan) []string {
+	want := maps.Clone(w.want)
+	st, ok := snap.State(rf)
+	switch {
+	case w.byConfig:
+	case w.onProgram:
+		// nil, which no entry shows, where the programme or the time is unknown
+		want[fieldSetpoint] = nil
+		if temp, has := programTemp(snap, rf, at.now); has && at.known {
+			want[fieldSetpoint] = temp
 		}
+	case w.holdsTemp() && w.late:
+		fields = nil // confirmed late by a real match of both alone
+	case w.holdsTemp() && at.known && ok && st.Setpoint != nil:
+		then, had := programTemp(snap, rf, at.then)
+		now, has := programTemp(snap, rf, at.now)
+		if had && has && then != now && *st.Setpoint == now {
+			want[fieldSetpoint] = now
+		}
+	}
+	if fields != nil {
+		maps.DeleteFunc(want, func(f string, _ any) bool { return !slices.Contains(fields, f) })
 	}
 	if w.byConfig {
 		return missingConfig(snap.Config(rf), want)
 	}
-	st, ok := snap.State(rf)
 	return missing(st, ok, want)
 }
 
@@ -248,7 +314,7 @@ func (rt *runtime) beginConfirm(w *confirmWrite, devices []cube.RFAddress) strin
 		}
 		w.devices = append(w.devices, rf)
 		c.replaceLocked(w, rf)
-		if m := w.missingOf(snap, rf, nil); len(m) > 0 {
+		if m := w.missingOf(snap, rf, nil, spanSince(snap, w.at)); len(m) > 0 {
 			w.open[rf] = m
 		} else {
 			w.shown++
@@ -364,7 +430,7 @@ func (s *Server) confirmState(rt *runtime, rf cube.RFAddress) []event {
 		if !open || w.byConfig {
 			return false
 		}
-		if m := w.missingOf(snap, rf, fields); len(m) > 0 {
+		if m := w.missingOf(snap, rf, fields, spanSince(snap, w.at)); len(m) > 0 {
 			w.open[rf] = m
 			return false
 		}
@@ -406,7 +472,7 @@ func (s *Server) confirmStep(ctx context.Context, rt *runtime) {
 		}
 		var left []cube.RFAddress
 		for _, rf := range slices.Sorted(maps.Keys(w.open)) {
-			if m := w.missingOf(snap, rf, w.open[rf]); len(m) > 0 {
+			if m := w.missingOf(snap, rf, w.open[rf], spanSince(snap, w.at)); len(m) > 0 {
 				w.open[rf] = m
 				left = append(left, rf)
 				continue

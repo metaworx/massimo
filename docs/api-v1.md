@@ -4504,9 +4504,21 @@ minutes after the Cube's answer:
 |-------|------------------------|---------|
 | setpoint `manual` | `mode`, `setpoint` | a room's visible thermostats, or the device |
 | setpoint `vacation` | `mode`, `setpoint`, `until` | the same |
-| setpoint `auto`, `boost` | `mode` | the same |
+| setpoint `auto` with a `temp` | `mode`, `setpoint` | the same |
+| setpoint `auto` without one, `boost` | `mode` | the same |
 | key lock | `locked` (`panel_locked`) | the device |
 | display | `display_actual` | the wall thermostat |
+
+A temperature in `auto` lasts until the next switch point,
+so a device may take it and then, at a switch point,
+show its week programme's new one.
+Until the deadline a device therefore shows the `setpoint` too
+where its programme's temperature, at the Cube's time, differs between the write and now
+and it shows the new one;
+a device that took the new temperature at a switch point
+cannot be told from one that took the write and then switched.
+Where the Cube's time is unknown, the temperature sent alone counts.
+After the deadline it takes the `mode` and the `setpoint` as sent.
 
 A configuration write is confirmed by each device's configuration instead,
 which the Cube changes once the device took the write, and which the server
@@ -4566,7 +4578,9 @@ the room's thermostats with a communication error reset first,
 as before every room command.
 Auto with a temperature is sent as auto on the week programme
 where a switch point of a thermostat's programme has passed since,
-at the Cube's time.
+at the Cube's time;
+that re-send is shown by a thermostat in auto
+at its own programme's temperature, not by the mode alone.
 While the re-send is open, the room's `confirmation` is `pending` again,
 and the re-send is confirmed as the write was:
 shown by every thermostat by its deadline,
@@ -4577,7 +4591,9 @@ Nothing more is sent for it.
 It is not sent where a newer setpoint to the room or to one of its devices
 has been asked for since (`superseded`);
 where a thermostat that showed it shows something else now,
-a person's change passed on in the room or its window open (`changed`);
+a person's change passed on in the room or its window open (`changed`;
+auto at its programme's temperature after a switch point,
+which ended a temperature sent in auto, is no change);
 while a command of Massimo's to the room waits or runs in the queue (`busy`);
 for a boost, which ends by itself (`boost`);
 and where the room was sent a state once more within the day,

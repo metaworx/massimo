@@ -18,7 +18,8 @@ package server
 // It is not sent where a newer setpoint to the room or to one of its
 // devices has been asked for since (superseded); where a member that
 // showed it shows something else now, a person's change passed on in
-// the room or its window open, which D203-A leaves alone (changed);
+// the room or its window open, which D203-A leaves alone (changed; a
+// temperature in auto that a switch point has ended is no one's change);
 // while a command of Massimo's to the room waits or runs in the queue
 // (busy); for a boost, which ends by itself; and where the room was sent
 // a state once more within the day, by this or by the room checks
@@ -39,6 +40,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/roomorder"
 )
 
 // The outcomes of a re-send, beside the unconfirmed kind's
@@ -101,17 +103,31 @@ func (c *confirmations) askedSince(room uint8, at time.Time) bool {
 }
 
 // changedSince reports whether a device of w's that showed it at its
-// deadline, any but left, shows something else now, its entry valid.
+// deadline, any but left, shows something else now, its entry valid, that
+// a switch point of its programme does not explain (switchedBack).
 func changedSince(snap *cubelan.Snapshot, w confirmWrite, left []cube.RFAddress) bool {
+	at := spanSince(snap, w.at)
 	for _, rf := range w.devices {
 		if slices.Contains(left, rf) {
 			continue
 		}
-		if st, ok := snap.State(rf); ok && st.Valid && len(missing(st, ok, w.want)) > 0 {
+		if st, ok := snap.State(rf); ok && st.Valid && len(missing(st, ok, w.want)) > 0 && !switchedBack(snap, w, rf, st, at) {
 			return true
 		}
 	}
 	return false
+}
+
+// switchedBack reports whether rf, whose entry is st, shows what its week
+// programme has in place of w's temperature in auto: in auto at the
+// programme's temperature now, a switch point having passed since w.
+func switchedBack(snap *cubelan.Snapshot, w confirmWrite, rf cube.RFAddress, st cube.DeviceState, at cubeSpan) bool {
+	if !w.holdsTemp() || !at.known || st.Mode != cube.ModeAuto || st.Setpoint == nil {
+		return false
+	}
+	temp, ok := programTemp(snap, rf, at.now)
+	return ok && *st.Setpoint == temp &&
+		switchedSince([]roomMember{{program: roomorder.Program(snap.Config(rf))}}, at.then, at.now)
 }
 
 // roomBusy reports whether a command of Massimo's own to the room waits
@@ -238,7 +254,7 @@ func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite
 // priority and behind its holds, and logs what became of it: dropped at
 // its turn (superseded or changed by then), giveBack frees the room's
 // day; sent, its own confirmation follows, st what the members are to
-// show.
+// show, on the programme where program says so.
 func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport, m cube.Message, st cube.SetTemperature, program bool, giveBack func()) {
 	room := r.w.room
 	why := ""
@@ -277,7 +293,8 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 		ev.Summary["program"] = true
 	}
 	rt.emit(ev)
-	w := &confirmWrite{what: writeSetpoint, target: r.w.target, room: room, source: r.w.source, command: r.w.command, want: setpointWant(st), resend: true}
+	w := &confirmWrite{what: writeSetpoint, target: r.w.target, room: room, source: r.w.source, command: r.w.command, want: setpointWant(st), resend: true,
+		onProgram: program}
 	radiators, walls := roomThermostats(rt, room)
 	if rt.beginConfirm(w, append(radiators, walls...)) == confirmConfirmed {
 		rt.emit(s.resendConfirmed(report(w)))

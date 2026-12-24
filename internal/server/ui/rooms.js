@@ -214,22 +214,42 @@ function stepSetpoint(room, delta) {
   ui.timer = setTimeout(() => flushSetpoint(room), SEND_DELAY_MS);
 }
 
+// stepperBody is the setpoint body of temp, the stepper's value or one
+// chosen in SET's list: in Auto, until the next switch point, where the
+// room is in Auto, else in Manual, which also ends a holiday or a boost.
+// The mode is that of the tile's latest write the Cube took, while its
+// thermostats do not all show it yet (awaitMembers), as a device's mode
+// lags its setpoint; else the room thermostat's. The Hold switch is not
+// asked: it is More's.
+function stepperBody(room, temp) {
+  const ui = roomUI(room);
+  const mode = ui.awaiting ? ui.awaiting.mode : (roomState(room) || {}).mode;
+  return { mode: mode === "auto" ? "auto" : "manual", temp };
+}
+
+// stepperLabel names the write of a stepperBody.
+function stepperLabel(body) {
+  const temp = fmtSetpoint(body.temp);
+  return body.mode === "auto" ? t("label.presetAuto", { label: temp }) : t("label.manual", { temp });
+}
+
 // chooseSetpoint sends temp, a temperature chosen from SET's list or
 // typed into its field (ui/src/rooms/SetValue.tsx), at once, as Save
 // sends the stepper's value: shown with Save turning until the answer.
 // Where the room holds temp already it sends nothing, sparing the radio's
 // duty cycle, and says so (false): no write of the tile runs or waits
 // for the thermostats, every thermostat of the room with a state shows
-// manual mode (not a boost) at temp, and no write of a mode or a setpoint
-// is open on them or the room, pending or unconfirmed after its deadline
-// (confirmation); a stepped value waiting is dropped then. A room in
-// auto, on holiday or boosting, whose thermostats differ, or with such a
-// write open, is sent temp.
+// the mode it would be sent in (stepperBody) at temp, and no write of a
+// mode or a setpoint is open on them or the room, pending or unconfirmed
+// after its deadline (confirmation); a stepped value waiting is dropped
+// then. A room on holiday or boosting, whose thermostats differ, or with
+// such a write open, is sent temp.
 function chooseSetpoint(room, temp) {
   const ui = roomUI(room);
   const open = (c) => !!c && c.fields.some((f) => f === "mode" || f === "setpoint");
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
-  const held = (d) => d.state.mode === "manual" && d.state.setpoint === temp && !open(d.confirmation);
+  const { mode } = stepperBody(room, temp);
+  const held = (d) => d.state.mode === mode && d.state.setpoint === temp && !open(d.confirmation);
   if (!ui.sending && !ui.awaiting && !open(room.confirmation) && ths.length && ths.every(held)) {
     cancelSetpoint(room);
     return false;
@@ -255,7 +275,7 @@ function dropPendingSetpoints() {
   for (const room of state.rooms) {
     const ui = state.ui[room.id];
     if (!ui || !ui.timer || ui.pending === null) continue;
-    const label = t("label.manual", { temp: fmtSetpoint(ui.pending) });
+    const label = stepperLabel(stepperBody(room, ui.pending));
     cancelSetpoint(room);
     showTileResult(room.id, t("result.error", { label, error: notSentText() }), false); // app.js
   }
@@ -275,8 +295,9 @@ async function flushSetpoint(room) {
   }
   const temp = ui.pending;
   await tileWrite(room, "setpoint", async () => {
+    const body = stepperBody(room, temp);
     try {
-      return await setpointRequest(room, { mode: "manual", temp }, t("label.manual", { temp: fmtSetpoint(temp) }));
+      return await setpointRequest(room, body, stepperLabel(body));
     } finally {
       ui.pending = null;
     }
@@ -290,18 +311,24 @@ async function flushSetpoint(room) {
 // ui/src/rooms/Tile.tsx), as a room command reaches the devices one by
 // one. Only a write the Cube took replaces a wait: one that failed, the
 // Cube discarded or that was never sent leaves an earlier wait as it
-// is, and a boost, which changes no setpoint the line shows, starts
-// none. The wait ends once every thermostat of the room shows it
-// (settleAwaiting), after AWAIT_MS, or with the room's next write. A
-// write with a temperature that every thermostat shows already ends at
-// once. One without, such as AUTO, records each thermostat's setpoint
+// is. A boost, which changes no setpoint the line shows, starts none,
+// and one the Cube took ends the earlier wait, so that its mode is not
+// the stepper's any more (stepperBody). The wait ends once every
+// thermostat of the room shows it (settleAwaiting), after AWAIT_MS, or
+// with the room's next write. A write with a temperature that every
+// thermostat shows already ends at once. One without, such as AUTO, records each thermostat's setpoint
 // and when the server received it (before): the thermostats show the
 // mode before they take its setpoints, so it ends at a later state event
 // alone, and only once they show setpoints taken since.
 function awaitMembers(room, body, res) {
-  if (!res || res.discarded || !body || !body.mode || body.mode === "boost") return;
+  if (!res || res.discarded || !body || !body.mode) return;
   const ui = roomUI(room);
   if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
+  if (body.mode === "boost") {
+    ui.awaiting = null;
+    ui.awaitTimer = null;
+    return;
+  }
   const want = typeof body.temp === "number" ? { mode: body.mode, setpoint: body.temp } : { mode: body.mode, before: {} };
   if (want.before) {
     for (const d of room.devices) {
