@@ -1206,9 +1206,13 @@ An unknown `type` is ignored by the page.
   link, another of the server judged meanwhile.
   The page keeps the ids, each with the time of its block, in `localStorage`
   as `massimo.barred`, on the phone, over the app's closing.
-  A time later than the phone's clock shows counts as now,
-  so that a clock set back neither ends a block early nor makes it last more
-  than a day from then.
+  The web view writes that storage a few seconds late,
+  as measured in Chromium, not on Android:
+  a block set just before the app is killed can be lost,
+  while one set before Back is kept.
+  A clock set forward past the day ends the block;
+  one set back neither ends it early nor makes it last more than a day from
+  then, since a time later than the clock shows counts as now.
   An answer that comes after its sheet was closed changes no other sheet and is
   not told; only where a held sheet was closed all the same (Escape twice) are
   `check_failed`, `other_server` and `save_failed` said as a message.

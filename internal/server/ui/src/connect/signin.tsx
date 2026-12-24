@@ -119,7 +119,7 @@ const CEILING = [65536, 4, 4];
 const BARRED = "massimo.barred";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const barred = new Map<string, number>(barredBefore());
-nowAtMost();
+tidyBarred();
 
 // barredBefore is what the storage kept; a value of another shape reads as none.
 function barredBefore(): [string, number][] {
@@ -145,18 +145,18 @@ function keepBarred() {
   }
 }
 
-// nowAtMost takes a time later than now, the phone's clock set back since, as now, and keeps it so: such a bar lasts a day
-// from here, no more and no less.
-function nowAtMost() {
+// tidyBarred takes a time later than now, the phone's clock set back since, as now, so that such a bar lasts a day from
+// here, no more and no less; and drops the entries a day old or older. It writes only where it changed something.
+function tidyBarred() {
   const now = Date.now();
-  let later = false;
+  let changed = false;
   for (const [id, at] of barred) {
-    if (at > now) {
-      barred.set(id, now);
-      later = true;
-    }
+    if (at > now) barred.set(id, now);
+    else if (now - at < DAY_MS) continue;
+    else barred.delete(id);
+    changed = true;
   }
-  if (later) keepBarred();
+  if (changed) keepBarred();
 }
 
 // bar bars the ids, a link's node and CA key, from now, or lifts their bar.
@@ -218,7 +218,7 @@ function tell(s: SignInState, key: string, error = "") {
 // isBarred says whether a link's server was judged and not added within the last day: its node or CA key is barred. The
 // time is judged here, at each ask, so that a page left open past the day is right too.
 export function isBarred({ node, ca }: { node: string; ca: string }): boolean {
-  nowAtMost();
+  tidyBarred();
   const now = Date.now();
   return [node, ca].some((id) => now - (barred.get(id) ?? -Infinity) < DAY_MS);
 }
