@@ -62,5 +62,9 @@
     <string name="new_key_text">%1$s heeft een nieuwe sleutel, bevestigd door de oude. Mogelijk moet u zich opnieuw aanmelden. Een browser waarin het oude CA-certificaat is geïnstalleerd, heeft het nieuwe nodig.</string>
     <string name="err_no_addon">Massimo Server is niet beschikbaar op deze telefoon.</string>
     <string name="err_no_owner">De server op deze telefoon heeft nog geen eigenaar.</string>
+    <string name="err_core_not_running">De server op deze telefoon draait niet.</string>
+    <string name="err_core_cannot_run">Deze telefoon kan de server niet draaien.</string>
+    <string name="err_core_not_kept">Massimo Server kon de keuze niet opslaan.</string>
+    <string name="err_core_users_failed">Massimo Server kon de gebruikers niet lezen of wijzigen.</string>
     <string name="err_no_browser">Geen app op deze telefoon kan de downloadpagina openen.</string>
 </resources>

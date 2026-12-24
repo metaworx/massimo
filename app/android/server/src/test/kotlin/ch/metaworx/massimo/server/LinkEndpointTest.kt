@@ -121,7 +121,7 @@ class LinkEndpointTest {
         ownerless.failUsers = java.io.IOException("core: the words of the core")
         for (call in listOf<() -> String>({ bare.users() }, { bare.createOwner("b", "p") }, { bare.setPassword("b", "p", true) })) {
             val thrown = assertThrows(IllegalStateException::class.java) { call() }
-            assertTrue(thrown.message, "words of the core" !in thrown.message.orEmpty())
+            assertEquals("the word the app says in its own", Link.USERS_FAILED, thrown.message)
         }
         assertEquals("what the log holds of a failed call: its class and no word of the core's",
             List(3) { "link: a call on the users failed: IOException" }, warned)
@@ -142,10 +142,10 @@ class LinkEndpointTest {
         assertEquals("cannot run", status.getString(Link.ERROR))
         assertEquals(false, status.getBoolean(Link.RUNNING))
         assertEquals(false, status.getBoolean(Link.NEEDS_SETUP))
-        assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_PERMANENT) }
+        assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_PERMANENT) }.message)
         assertThrows(IllegalStateException::class.java) { endpoint.setLan(true) }
         assertThrows(IllegalStateException::class.java) { endpoint.setBoot(true) }
-        assertThrows(IllegalStateException::class.java) { endpoint.users() }
+        assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.users() }.message)
         assertThrows(IllegalStateException::class.java) { endpoint.createOwner("anna", "walnut-river-lantern") }
         assertThrows(IllegalStateException::class.java) { endpoint.setPassword("anna", "walnut-river-lantern", false) }
     }
@@ -157,7 +157,7 @@ class LinkEndpointTest {
         rig.settingsFile.delete()
         rig.settingsFile.mkdirs()
         rig.settingsFile.resolve("kept").writeText("a directory where the file goes")
-        assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_FOREGROUND) }
+        assertEquals(Link.NOT_KEPT, assertThrows(IllegalStateException::class.java) { endpoint.setMode(Link.MODE_FOREGROUND) }.message)
         assertEquals(CoreMode.OFF, rig.controller.settings().mode)
     }
 }

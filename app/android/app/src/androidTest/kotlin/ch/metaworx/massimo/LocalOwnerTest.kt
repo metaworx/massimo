@@ -10,6 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
 
 /**
  * The owner of the phone's server and a forgotten password set again (AP MobileApp v2.0, Block 7; D205-C, D206-C), with
@@ -49,6 +51,10 @@ class LocalOwnerTest : LocalTest() {
         // and while it is off, as the card sets it in the mode off: the server takes it at its next start
         core("setMode", "off")
         closed()
+        // another app may listen at the port now: the saved entry is not opened
+        ServerSocket(Local.PORT, 1, InetAddress.getByName("127.0.0.1")).use {
+            assertEquals("the phone's server opened while it is off", Rig.app.getString(R.string.err_core_not_running), openSaved())
+        }
         setPassword(THIRD_PASSWORD)
         core("setMode", "foreground")
         served()
@@ -68,6 +74,13 @@ class LocalOwnerTest : LocalTest() {
         val said = page.run("return await massimo.core.setPassword('$OWNER', '$password', false);", "core.setPassword") as JSONObject
         assertEquals("the password was not set, or a code was answered: $said", 0, said.length())
     }
+
+    // openSaved is `massimo.open` of the saved entry of the phone's server: "opened", or why it was refused.
+    private fun openSaved(): String = page.run(
+        "const url = 'http://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); " +
+            "try { await massimo.open(s.id, url); return 'opened'; } catch (e) { return e.message; }",
+        "the saved entry of the phone's server opened",
+    ) as String
 
     private companion object {
         const val NEW_PASSWORD = "harbour-violet-2956"

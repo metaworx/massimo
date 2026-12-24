@@ -688,8 +688,7 @@ func (u *userCmd) totp(args []string) error {
 
 // totpCode is user totp <name> code.
 func (u *userCmd) totpCode(us store.User) error {
-	code, c, err := u.st.MakeSetupCode(u.ctx, us.ID, store.SetupCodeUse{})
-	u.audit("second_factor.code", "user:"+us.Name, nil, err)
+	code, c, err := u.admin().NewCode(u.ctx, us)
 	if errors.Is(err, store.ErrHasFactor) {
 		return fmt.Errorf("user totp: %s has a second factor; massimo user totp %s off resets it and gives a code", us.Name, us.Name)
 	}

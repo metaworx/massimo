@@ -4,12 +4,18 @@
 package ch.metaworx.massimo
 
 import android.app.ActivityManager
+import android.os.Bundle
+import android.os.Parcel
 import android.os.Process
+import android.webkit.WebView
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,6 +108,76 @@ class ConnectPageTest {
         }
     }
 
+    // A password of the dialogs of the server on the phone, shown by its eye, is a text field's value, which the WebView's own
+    // state holds as it does any field's: the activity saves none of the connect page's state (AP MobileApp v2.0, Block 7).
+    @Test
+    fun aPasswordShownInADialogOfThePhonesServerIsNotSaved() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            val page = Page(sc)
+            page.waitConnectPage("the connect page and its parts", "typeof window.MassimoParts === 'object' && ${EmulatorTest.LIST_READY}")
+            val type = page.run(
+                """
+                window.MassimoParts.phoneOwner(document.getElementById('phone-ask'),
+                  { users: async () => [], createOwner: () => new Promise(() => {}), setPassword: () => new Promise(() => {}) });
+                const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+                while (!document.getElementById('phone-owner-password')) await frame();
+                const field = () => document.getElementById('phone-owner-password');
+                field().closest('.pw-box').querySelector('button.pw-eye').click();
+                const put = (id, v) => {
+                  const e = document.getElementById(id);
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v);
+                  e.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                put('phone-owner-name', '$NAME');
+                put('phone-owner-password', '$SHOWN');
+                await frame();
+                return field().type;
+                """.trimIndent(),
+                "the owner's dialog, the password typed and shown",
+            )
+            assertEquals("the password is shown", "text", type)
+            // the control of what follows: the WebView's own state holds what is typed and shown
+            Wait.until("the WebView's state holds the password shown") {
+                var held = false
+                sc.onActivity { a -> held = holds(Bundle().also { a.findViewById<WebView>(R.id.web).saveState(it) }, SHOWN) }
+                held
+            }
+            sc.moveToState(Lifecycle.State.CREATED)
+            var saved = false
+            sc.onActivity { a ->
+                val state = Bundle()
+                InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(a, state)
+                saved = holds(state, SHOWN) || holds(state, NAME)
+            }
+            assertFalse("the activity's saved state holds what was typed in the dialog", saved)
+        }
+    }
+
+    // The activity made anew, as a new appearance chosen in App settings has it, keeps App settings open: of the connect
+    // page its address alone is kept, which says them.
+    @Test
+    fun appSettingsStayOpenWhenTheActivityIsMadeAnew() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            val page = Page(sc)
+            page.waitConnectPage("the connect page, its list", EmulatorTest.LIST_READY)
+            assertEquals("#app-settings", page.run("showPage('app'); return location.hash;", "App settings"))
+            sc.recreate()
+            Page(sc).waitConnectPage("App settings again", "!document.getElementById('app-card').classList.contains('hidden')")
+        }
+    }
+
+    // holds says whether the bytes of [state] have [text], as UTF-8 or as the UTF-16 the WebView keeps a page's fields in.
+    private fun holds(state: Bundle, text: String): Boolean {
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(state)
+            val bytes = String(parcel.marshall(), Charsets.ISO_8859_1)
+            return listOf(Charsets.UTF_8, Charsets.UTF_16LE).any { String(text.toByteArray(it), Charsets.ISO_8859_1) in bytes }
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     // multicastHeld reports whether Wi-Fi's dump lists the search's lock
     // among the multicast locks held (Discovery's NsdLan names it).
     private fun multicastHeld(): Boolean {
@@ -115,5 +191,9 @@ class ConnectPageTest {
         // CLOSED_MS is how long the case waits for the lock after the close:
         // well within the minute its search would run without the close's stop.
         const val CLOSED_MS = 15_000L
+
+        // what the case types in the dialog, found again in no saved state
+        const val NAME = "saved-state-name"
+        const val SHOWN = "walnut-river-lantern"
     }
 }

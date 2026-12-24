@@ -290,6 +290,73 @@ class AddonClientTest {
         assertEquals(listOf("protocol", "attach", "status", "setMode permanent", "setLan true", "setBoot true"), r.addon.log.toList())
     }
 
+    // The binding let go detaches the listener first: with another app bound to the add-on its clients are not forgotten at the
+    // unbind, and one left in front would keep "While the app is open" running after the app left.
+    @Test
+    fun theListenerIsDetachedBeforeTheBindingGoes() {
+        val r = rig()
+        r.client.foreground(true)
+        r.settle()
+        r.addon.log.clear()
+        r.client.packageChanged()
+        r.settle()
+        assertEquals("detached while still bound", listOf("detach"), r.host.atUnbind)
+
+        // a link that broke after the listener was attached
+        val half = rig()
+        half.addon.says = "{"
+        half.client.foreground(true)
+        half.settle()
+        assertEquals(listOf("protocol", "attach", "foreground true", "status", "detach"), half.addon.log.toList())
+        assertEquals(half.addon.log.toList(), half.host.atUnbind)
+    }
+
+    // The add-on's words for what it refuses are the app's to say, in its language, with their code; the binding stands.
+    @Test
+    fun theAddonsRefusalsAreSaidInTheAppsWords() {
+        val r = rig()
+        r.client.status()
+        for ((word, text) in listOf(
+            ServerLink.CANNOT_RUN to R.string.err_core_cannot_run,
+            ServerLink.NOT_KEPT to R.string.err_core_not_kept,
+            ServerLink.USERS_FAILED to R.string.err_core_users_failed,
+        )) {
+            r.addon.fails = IllegalStateException(word)
+            val e = assertThrows(word, BridgeException::class.java) { r.client.users() }
+            assertEquals(word, text, e.text)
+            assertEquals(word, e.code)
+        }
+        assertEquals(0, r.host.unbinds)
+    }
+
+    // The server on this phone is served where the add-on says it runs at its port: what the app opens it by.
+    @Test
+    fun theAppKnowsWhetherTheAddonServesTheServer() {
+        val r = rig()
+        val runs = JSONObject().put(ServerLink.RUNNING, true).put(ServerLink.URL, "http://127.0.0.1:8099/")
+        assertFalse(r.client.serves())
+        assertFalse(r.client.served)
+        r.addon.says = runs.toString()
+        assertTrue(r.client.serves())
+        assertTrue("said by the add-on", r.client.served)
+        // stopped, as the add-on's listener tells
+        r.addon.listener!!.onStatus(JSONObject().put(ServerLink.RUNNING, false).toString())
+        r.settle()
+        assertFalse(r.client.served)
+        // another port is not the one the app opens
+        r.addon.says = runs.put(ServerLink.URL, "http://127.0.0.1:8100/").toString()
+        assertFalse(r.client.serves())
+        // the binding gone: nothing is served until the add-on has said so again
+        r.addon.says = runs.put(ServerLink.URL, "http://127.0.0.1:8099/").toString()
+        assertTrue(r.client.serves())
+        r.host.connections[0].disconnected()
+        r.settle()
+        assertFalse(r.client.served)
+        // no add-on there
+        r.host.installed = false
+        assertFalse(r.client.serves())
+    }
+
     @Test
     fun aCallThatFailsEndsTheBinding() {
         val r = rig()

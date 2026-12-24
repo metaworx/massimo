@@ -153,6 +153,12 @@ class CoreController(
     // the status the listeners were told last: the one the controller starts with, so that the first change is news
     private var told: String = snapshot(phone.notifications(), phone.battery()).toJson().toString()
 
+    // the statuses taken and not told yet, the oldest first, and whether a thread is telling them ([tell]); reading is held
+    // from the phone's answers to the status taken from them, so that the order of the statuses is that of the answers too
+    private val untold = ArrayDeque<CoreStatus>()
+    private var telling = false
+    private val reading = Any()
+
     /** status is the status now. */
     fun status(): CoreStatus {
         val notifications = phone.notifications()
@@ -283,19 +289,32 @@ class CoreController(
         tell()
     }
 
-    // tell passes the status to the listeners, where it is not the one they were told last.
+    // tell passes the status to the listeners, where it is not the one they were told last, and each hears the statuses in
+    // the order they were taken: one thread tells at a time, and a change that comes while it does, from another thread or
+    // from a listener, is left for it. No lock is held while a listener runs, which may wait for one that the caller of tell
+    // holds (the link's clients).
     private fun tell() {
-        val status = status()
-        val json = status.toJson().toString()
-        synchronized(lock) {
-            if (json == told) return
-            told = json
+        synchronized(reading) {
+            val notifications = phone.notifications()
+            val battery = phone.battery()
+            synchronized(lock) {
+                val status = snapshot(notifications, battery)
+                val json = status.toJson().toString()
+                if (json == told) return
+                told = json
+                untold.add(status)
+                if (telling) return
+                telling = true
+            }
         }
-        for (l in listeners) {
-            try {
-                l(status)
-            } catch (e: Exception) {
-                log.warn("core: a listener failed: ${e.javaClass.simpleName}")
+        while (true) {
+            val status = synchronized(lock) { untold.removeFirstOrNull().also { if (it == null) telling = false } } ?: return
+            for (l in listeners) {
+                try {
+                    l(status)
+                } catch (e: Exception) {
+                    log.warn("core: a listener failed: ${e.javaClass.simpleName}")
+                }
             }
         }
     }
@@ -377,9 +396,13 @@ class CoreController(
         } catch (e: Exception) {
             log.warn("core: start failed: ${e.message}")
             val why = e.message.orEmpty()
-            // the store has no user (the data was cleared): the note goes, and the page asks for an owner
+            // the store has no user (the data was cleared): the note goes, with it the service that waits for the server, its
+            // notification and Wi-Fi lock, and the page asks for an owner
             val ownerless = why.contains("no owner")
-            if (ownerless) OwnerMark.set(dataDir, false)
+            if (ownerless) {
+                OwnerMark.set(dataDir, false)
+                syncService(false)
+            }
             synchronized(lock) {
                 if (ownerless) hasOwner = false
                 error = when {

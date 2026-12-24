@@ -299,6 +299,31 @@ class CoreControllerTest {
         assertEquals(true, c.status().running)
     }
 
+    // In Always the service that was started for the server goes with the note: no notification and Wi-Fi lock stay.
+    @Test
+    fun aCoreThatFindsNoOwnerStopsTheServiceOfAlways() {
+        val r = rig(CoreSettings(CoreMode.PERMANENT))
+        r.failStart = IOException("core: the server has no owner; the app makes one first")
+        val c = r.controller
+        c.appForeground(true)
+        assertEquals(listOf("service start", "service stop"), r.log.filter { it.startsWith("service") })
+        assertEquals(r.said(R.string.core_err_no_owner), c.status().error)
+        assertEquals(false, c.status().needsSetup)
+    }
+
+    // A change made while a listener is told of the one before (here from a listener, as another thread may): every listener
+    // hears the two in the order they were made.
+    @Test
+    fun theStatusesAreToldInTheOrderOfTheChanges() {
+        val r = rig(CoreSettings(CoreMode.OFF))
+        val c = r.controller
+        val heard = mutableListOf<Pair<Boolean, Boolean>>()
+        c.listen { if (!it.boot) c.setBoot(true) }
+        c.listen { heard += it.lan to it.boot }
+        c.setLan(true)
+        assertEquals(listOf(true to false, true to true), heard)
+    }
+
     // The port is taken: the status says so in the app's words, nothing is tried again by itself, the next change tries.
     @Test
     fun aTakenPortIsSaidAndNotRetriedInALoop() {

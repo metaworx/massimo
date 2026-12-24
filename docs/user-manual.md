@@ -304,6 +304,8 @@ on this phone, and ends that user's sessions.
 Switch **Also turn off the second factor** where the user has lost it too:
 the next sign-in then asks, with the new password,
 for the one-time code the card shows once.
+If that code is lost, set the password once more with the switch on:
+the card shows a new code, which replaces the lost one.
 
 **Other devices may connect** (in both modes that run) opens the server to the LAN.
 It speaks TLS with this phone's own certificate authority:

@@ -126,6 +126,10 @@ class FakeHost(var addon: FakeAddon = FakeAddon()) : AddonHost {
     @Volatile
     var unbinds = 0
 
+    /** atUnbind is what the add-on had been told when the first binding went. */
+    @Volatile
+    var atUnbind: List<String>? = null
+
     override fun installed(): Boolean = installed
 
     override fun signatures(): Int = signatures
@@ -138,7 +142,7 @@ class FakeHost(var addon: FakeAddon = FakeAddon()) : AddonHost {
     }
 
     override fun unbind() {
-        unbinds++
+        if (unbinds++ == 0) atUnbind = addon.log.toList()
     }
 
     override fun listener(onStatus: (String) -> Unit): IMassimoServerListener = object : IMassimoServerListener {
