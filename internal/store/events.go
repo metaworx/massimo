@@ -241,23 +241,40 @@ func (s *Store) EventStats() (written, dropped, flushes int64) {
 	return s.ev.written.Load(), s.ev.dropped.Load(), s.ev.flushes.Load()
 }
 
-// RunEvents is the writer: it writes the events AddEvent hands over and
-// prunes them, until ctx ends, then writes what is pending and returns.
-// One runs at a time; a store opened read-only has none.
-func (s *Store) RunEvents(ctx context.Context) {
+// StartEvents starts the writer, which writes the events AddEvent hands
+// over and prunes them, until ctx ends, then writes what is pending. It
+// returns the channel that is closed once the writer has stopped, and the
+// writer is registered before it returns: from then on FlushEvents waits
+// for it, where it returned at once while the writer's goroutine had not
+// run yet. One runs at a time, and a store opened read-only has none; in
+// either case (the second is logged) the channel it returns is closed.
+func (s *Store) StartEvents(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
 	if s.readOnly {
-		return
+		close(done)
+		return done
 	}
 	w := &s.ev
-	done := make(chan struct{})
 	w.mu.Lock()
 	if w.done != nil {
 		w.mu.Unlock()
 		s.log.Error("store: an events writer runs already")
-		return
+		close(done)
+		return done
 	}
 	w.done = done
 	w.mu.Unlock()
+	go s.runEvents(ctx, done)
+	return done
+}
+
+// RunEvents is StartEvents that returns once the writer has stopped.
+func (s *Store) RunEvents(ctx context.Context) { <-s.StartEvents(ctx) }
+
+// runEvents is the writer, registered as w.done by StartEvents; it closes
+// done as it stops.
+func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
+	w := &s.ev
 	defer func() {
 		w.mu.Lock()
 		w.done = nil

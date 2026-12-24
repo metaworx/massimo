@@ -265,6 +265,9 @@ type entry struct {
 	cmd    Command
 	ticket *Ticket
 	seq    uint64
+	// begun says that the queue has begun to send it, past the holds, or
+	// has its result: Withdraw leaves it alone from then on.
+	begun bool
 }
 
 // Queue serialises commands to one Cube and enforces the radio budget.
@@ -319,10 +322,11 @@ func (q *Queue) Enqueue(cmd Command) *Ticket {
 	return t
 }
 
-// Withdraw takes a command that is still waiting out of the queue and
+// Withdraw takes a command of which nothing was sent yet out of the
+// queue, one waiting for its turn or one held for the radio budget, and
 // resolves its ticket with err, as Finished tells the observer; it
-// reports whether the command was waiting. A command that runs or ran is
-// left alone, and its ticket gets its result.
+// reports whether it did. A command the queue has begun to send, or ran,
+// is left alone, and its ticket gets its result.
 func (q *Queue) Withdraw(t *Ticket, err error) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -334,7 +338,26 @@ func (q *Queue) Withdraw(t *Ticket, err error) bool {
 			return true
 		}
 	}
+	if e := q.inFlght; e != nil && e.ticket == t && !e.begun {
+		q.inFlght = nil // begin tells Run that it is gone
+		e.ticket.done <- Result{Err: err}
+		q.observe(e.cmd, func(o Observer) { o.Finished(e.cmd, Result{Err: err}) })
+		return true
+	}
 	return false
+}
+
+// begin marks e, the command in flight, so that it cannot be withdrawn
+// any more; false where it was withdrawn meanwhile, its ticket and the
+// observer told by then.
+func (q *Queue) begin(e *entry) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.inFlght != e {
+		return false
+	}
+	e.begun = true
+	return true
 }
 
 // Len returns the number of waiting commands.
@@ -380,7 +403,10 @@ func (q *Queue) Run(ctx context.Context) error {
 			}
 		}
 		q.observe(e.cmd, func(o Observer) { o.Started(e.cmd) })
-		res := q.execute(ctx, e.cmd)
+		res := q.execute(ctx, e)
+		if !q.begin(e) {
+			continue
+		}
 		q.observe(e.cmd, func(o Observer) { o.Finished(e.cmd, res) })
 		// Out of flight before its result goes out, so that whoever
 		// holds the result never finds the command waiting or running
@@ -437,10 +463,15 @@ func (q *Queue) wakeUp(ctx context.Context, scope cube.WakeupScope, target, what
 }
 
 // execute runs one command with the budget policy and the preludes the
-// original software uses.
-func (q *Queue) execute(ctx context.Context, cmd Command) Result {
+// original software uses. Of one withdrawn while it was held it sends
+// nothing, and its result counts for nothing (begin).
+func (q *Queue) execute(ctx context.Context, e *entry) Result {
+	cmd := e.cmd
 	var res Result
 	if cmd.Reconnect {
+		if !q.begin(e) {
+			return res
+		}
 		rc, ok := q.gw.(Reconnector)
 		if !ok {
 			return Result{Err: errors.New("engine: the gateway cannot reconnect"), Budget: q.gw.Budget()}
@@ -471,6 +502,14 @@ func (q *Queue) execute(ctx context.Context, cmd Command) Result {
 	}
 	if cmd.Wanted != nil && !cmd.Wanted() {
 		return Result{Err: ErrUnwanted, Budget: q.gw.Budget()}
+	}
+	if !q.begin(e) {
+		// Its reply would have told the free slots after the hold: they are
+		// read again, so that the next command is not held for old numbers.
+		if q.Holding() {
+			q.rereadBudget(ctx)
+		}
+		return res
 	}
 	if cmd.Wakeup && !cmd.Passthrough {
 		if err := q.wakeUp(ctx, cube.WakeupRoom, fmt.Sprintf("%02x", cmd.RoomID), "room woken up", "room", cmd.RoomID); err != nil {
