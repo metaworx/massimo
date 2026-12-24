@@ -33,7 +33,7 @@ import { tParts } from "../shared/lang";
 import { type CodeWait, codeWait, type Passed, type Step, StepForm } from "../shared/second";
 import { SignInForm } from "../shared/signinform";
 import { TlsCommand } from "../shared/tlscommand";
-import { hostOf, originOf } from "./addresses";
+import { hostOf, movedLine } from "./addresses";
 import { savedAt, shownName } from "./list";
 import { openServer } from "./open";
 import { showPage } from "./pages";
@@ -168,7 +168,7 @@ export async function askSignIn(view: SignInView): Promise<SignInResult> {
   };
   // the bar is read at the sheet's turn: a sheet that waited may have been asked before the one that set it
   await inSheets("signin-dialog", () => {
-    s.noOther.value = s.link && (barred.has(s.node) || barred.has(s.ca));
+    s.noOther.value = s.link && isBarred(s);
     return showSignIn(s);
   });
   s.closed = true;
@@ -186,6 +186,9 @@ function empty(s: SignInState) {
 function tell(s: SignInState, key: string, error = "") {
   s.said.value = { text: t(key, { address: hostOf(s.url), error }), ok: false };
 }
+
+// isBarred says whether a link's server was judged and not added: its node or CA key is barred.
+export const isBarred = ({ node, ca }: { node: string; ca: string }) => barred.has(node) || barred.has(ca);
 
 // close closes the sheet of s where it still is open: by the time an answer comes, the dialog may hold the next ask.
 function close(s: SignInState) {
@@ -229,6 +232,12 @@ async function compare(s: SignInState, text: string) {
   close(s);
 }
 
+/** Moved names the redirect that led here, where it led to another address. */
+function Moved({ s }: { s: SignInState }) {
+  const line = movedLine(s.from, s.url);
+  return line ? <p id="signin-moved">{line}</p> : null;
+}
+
 /** Compare is the comparison: one field for the server's link or its fingerprint, and nothing of what the server showed. */
 function Compare({ s, why }: { s: SignInState; why: string }) {
   const [text, setText] = useState("");
@@ -241,7 +250,7 @@ function Compare({ s, why }: { s: SignInState; why: string }) {
   };
   return (
     <form id="signin-compare" noValidate onSubmit={submit}>
-      {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: originOf(s.from), address: originOf(s.url) })}</p>}
+      <Moved s={s} />
       {why && <p id="signin-why">{why}</p>}
       <p id="signin-ask">{tParts("connect.signin.compare", {}, { command: <TlsCommand /> })}</p>
       <input ref={s.userRef} type="text" id="signin-shown" class="mono" aria-labelledby="signin-ask" autocomplete="off" autocapitalize="none" spellcheck={false} value={text}
@@ -290,12 +299,12 @@ async function attempt(s: SignInState, user: string, password: string) {
     if (!asked) return tell(s, "connect.signin.unreached");
     if (CEILING.some((most, i) => Number(asked[i + 1]) > most)) return another(s, t("connect.signin.ksf"));
     // from here the server's answer is judged: one outcome for a link, and no other way when it comes again
-    if (s.link) bar(s, true);
-    const end = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: got.ke2, password, keyStretching: keyStretching(got.ksf) });
-    if (!end) {
-      if (s.link) s.noOther.value = true;
-      return tell(s, "connect.signin.notOpened");
+    if (s.link) {
+      bar(s, true);
+      s.noOther.value = true;
     }
+    const end = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: got.ke2, password, keyStretching: keyStretching(got.ksf) });
+    if (!end) return tell(s, "connect.signin.notOpened");
     s.opened.value = true;
     s.noOther.value = true;
     handle = ""; // signInFinish takes it
@@ -451,7 +460,7 @@ export function SignInBody({ s }: { s: SignInState }) {
       onSubmit={(user, password) => void submit(s, user, password)}
       lead={
         <>
-          {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: originOf(s.from), address: originOf(s.url) })}</p>}
+          <Moved s={s} />
           <p id="signin-text">{t("connect.signin.above", { address })}</p>
         </>
       }

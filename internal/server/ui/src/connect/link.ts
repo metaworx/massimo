@@ -17,7 +17,7 @@ import { showPage } from "./pages";
 import { inSheets } from "./queue";
 import { showLink } from "./sheets";
 import { conn, say } from "./state";
-import { askSignIn } from "./signin";
+import { askSignIn, isBarred } from "./signin";
 import type { LinkData, ProbeResult } from "./types";
 
 // askLink shows the server a link names, its name and addresses as the
@@ -109,6 +109,8 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
   if (typeof got !== "object") return got === true;
   const only = { text: (got.another ? got.another + " " : "") + t("connect.signin.linkOnly"), yes: t("connect.link.add"), no: t("action.cancel") };
   if ((await inSheets("move-dialog", () => askSheet(only))) !== "yes") return false;
+  // another link of the server may have been judged while this question waited
+  if (isBarred({ node: link.node!, ca: link.ca })) return refused("connect.link.unshown");
   // a box CA is pinned with the certificate it signed; else the key linkKey proved goes with the save
   return saveNew({ name: link.name, url: proven.at[0]!, node: link.node, fp: proven.fp, linkCa: proven.fp ? "" : link.ca, keep: true, urls });
 }

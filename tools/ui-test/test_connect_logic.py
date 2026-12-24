@@ -445,6 +445,14 @@ def test_connect_logic_addresses(new_context, case, watch, guard):
             row("not an address is kept as it is", ["not a url"], "not a url"),
             row("empty", [""], ""),
             row("null", [None], ""),
+            row("an address it cannot read, its authority alone", ["https://[fe80::1%wlan0]:8099/words/"], "[fe80::1%wlan0]:8099"),
+            row("an address it cannot read, cut at the query", ["https://[bad?words"], "[bad"),
+        ]),
+        "originOf": ("originOf(...a)", [
+            row("the path goes", ["https://example.invalid/words/"], "https://example.invalid"),
+            row("an address it cannot read", ["https://[fe80::1%wlan0]/words/"], "https://[fe80::1%wlan0]"),
+            row("an address it cannot read, cut at the fragment", ["https://[bad#words"], "https://[bad"),
+            row("not an address is kept as it is", ["not a url"], "not a url"),
         ]),
         "isPrivateHost": ("isPrivateHost(...a)", [
             row("localhost", ["localhost"], True),
