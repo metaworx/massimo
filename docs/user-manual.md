@@ -321,8 +321,9 @@ What to know:
 - **Every app on the phone can reach the server** at `127.0.0.1`,
   the phone's own address, not the app's.
   Only its sign-in protects it.
-- **Whoever holds your phone unlocked can reset the owner's password**
-  with **Forgot the password**, and turn the second factor off.
+- **Whoever holds your phone unlocked can reset any user's password**,
+  yours among them, with **Forgot the password**,
+  and turn that user's second factor off.
   The app asks for no screen lock first.
 - **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
   so the app keeps no login for it:

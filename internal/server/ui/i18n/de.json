@@ -3280,7 +3280,7 @@
   "connect.coreSetup": "Einrichtung abschließen",
   "connect.coreNoOwner": "Der Server auf diesem Telefon hat noch keinen Eigentümer.",
   "connect.coreMakeOwner": "Eigentümer anlegen",
-  "connect.coreUnlocked": "Wer dieses Telefon entsperrt in der Hand hält, kann das Passwort des Eigentümers neu setzen.",
+  "connect.coreUnlocked": "Wer dieses Telefon entsperrt in der Hand hält, kann das Passwort jedes Benutzers neu setzen und dessen zweiten Faktor ausschalten.",
   "connect.coreForgot": "Passwort vergessen",
   "connect.phoneOwnerTitle": "Der Eigentümer des Servers",
   "connect.phoneOwnerText": "Bevor der Server läuft, lege seinen Eigentümer an: den Namen und das Passwort, mit denen du dich anmeldest. Der Eigentümer verwaltet den Server.",

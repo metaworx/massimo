@@ -481,7 +481,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     A mode kept without an owner
     has **Create the owner** beside a line that says so;
   - **Forgot the password** (D206-C), where `owner` is `true`, in every mode,
-    beside "Whoever holds this phone unlocked can reset the owner's password.":
+    beside "Whoever holds this phone unlocked can reset any user's password
+    and turn that user's second factor off.":
     the dialog lists the server's users (`core.users`)
     and takes a new password (`core.setPassword`),
     with the switch **Also turn off the second factor**, off unless switched,
@@ -3110,8 +3111,10 @@ of `lan`, of the app's being in front or of the service.
   which it has from its first start, never running open.
   The plan accepts this; the owner decides on a mitigation.
 - **The unlocked phone is the key.**
-  Whoever holds this phone unlocked can reset the owner's password,
-  and turn the second factor off, with **Forgot the password** (D206-C);
+  Whoever holds this phone unlocked can reset the password
+  of any user of the server, the owner's among them,
+  and turn that user's second factor off,
+  with **Forgot the password** (D206-C);
   the app asks for no screen lock first.
   The card says so.
 - **No kept login at the phone's own address.**

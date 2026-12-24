@@ -3281,7 +3281,7 @@
   "connect.coreSetup": "Instellen voltooien",
   "connect.coreNoOwner": "De server op deze telefoon heeft nog geen eigenaar.",
   "connect.coreMakeOwner": "Eigenaar maken",
-  "connect.coreUnlocked": "Wie deze telefoon ontgrendeld in handen heeft, kan het wachtwoord van de eigenaar opnieuw instellen.",
+  "connect.coreUnlocked": "Wie deze telefoon ontgrendeld in handen heeft, kan het wachtwoord van elke gebruiker opnieuw instellen en diens tweede factor uitschakelen.",
   "connect.coreForgot": "Wachtwoord vergeten",
   "connect.phoneOwnerTitle": "De eigenaar van de server",
   "connect.phoneOwnerText": "Maak voordat de server draait zijn eigenaar: de naam en het wachtwoord waarmee je je aanmeldt. De eigenaar beheert de server.",
