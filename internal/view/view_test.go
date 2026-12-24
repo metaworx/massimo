@@ -206,6 +206,49 @@ func TestChanges(t *testing.T) {
 	}
 }
 
+// A thermostat in a boost says the mode it had before it, where the
+// server saw the boost begin; no device says one outside a boost, and no
+// virtual wall thermostat at all (AP SetpointModes v1.0, Block 2).
+func TestModeBeforeBoost(t *testing.T) {
+	// reportedLine, silentDevice's manual report, with the boost's mode.
+	raw, err := base64.StdEncoding.DecodeString(reportedLine.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[6] = byte(cube.ModeBoost)
+	boost := cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(raw)}
+	fields := func(d Device) map[string]any {
+		t.Helper()
+		out, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	for name, c := range map[string]struct {
+		lines []cube.Message
+		want  any
+	}{
+		"a boost from manual": {[]cube.Message{reportedLine, boost}, "manual"},
+		"a boost seen first":  {[]cube.Message{boost}, nil},
+		"after the boost":     {[]cube.Message{reportedLine, boost, reportedLine}, nil},
+	} {
+		snap := snapshot(t, c.lines...)
+		d := DeviceOf(snap, silentDevice, Staleness{})
+		if got := fields(d)["mode_before_boost"]; got != c.want {
+			t.Errorf("%s: mode_before_boost %v, want %v", name, got, c.want)
+		}
+		v := RoomThermostat(cube.RoomMeta{ID: d.RoomID}, []Device{d}, RoomInfo{}, 1)
+		if got, ok := fields(v)["mode_before_boost"]; ok || v.State == nil {
+			t.Errorf("%s: the virtual wall thermostat %v, mode_before_boost %v", name, v.State, got)
+		}
+	}
+}
+
 // Each type has its threshold, the defaults where none is given.
 func TestStalenessByType(t *testing.T) {
 	var s Staleness

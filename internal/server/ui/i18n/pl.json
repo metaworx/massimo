@@ -1763,6 +1763,7 @@
   "log.unconfirmed.why.busy": "polecenie dla pomieszczenia czeka lub jest wysyłane",
   "log.unconfirmed.why.boost": "boost kończy się sam",
   "log.unconfirmed.why.today": "najwyżej raz dziennie, a dziś już to zrobiono",
+  "log.unconfirmed.why.switched": "przed wysłaniem minął punkt przełączania programu tygodniowego",
   "log.sum.watchBackNext": "błąd komunikacji wrócił przy następnym zgłoszeniu urządzenia, {minutes} min po automatycznym resecie",
   "log.sum.watchBack": "błąd komunikacji wrócił {minutes} min po automatycznym resecie",
   "log.sum.watchHeld": "brak automatycznego resetu, dopóki błąd nie zniknie na jeden dzień",

@@ -89,6 +89,7 @@ SET = """([rid, by]) => {
     if (v.valve !== undefined) d.state.valve_pct = v.valve;
     if (v.eco !== undefined) d.eco_temp = v.eco;
     if (v.comfort !== undefined) d.comfort_temp = v.comfort;
+    if (v.before !== undefined) d.mode_before_boost = v.before || undefined;
     if (v.confirmation === null) delete d.confirmation;
     else if (v.confirmation) d.confirmation = Object.assign({ since: new Date().toISOString() }, v.confirmation);
     updateDevice(d);
@@ -197,6 +198,8 @@ class Told:
                 fields["eco_temp"] = v["eco"]
             if "comfort" in v:
                 fields["comfort_temp"] = v["comfort"]
+            if "before" in v:
+                fields["mode_before_boost"] = v["before"]
             if "confirmation" in v:
                 if v["confirmation"]:
                     v["confirmation"] = dict({"since": now}, **v["confirmation"])
@@ -1222,7 +1225,7 @@ def test_sets_list_runs_from_off_to_the_highest(page, case, reads):
 def test_a_choice_or_a_typed_value_sends_the_setpoint(page, case, reads):
     """A choice in SET's list, and a value typed into its field with a
     comma or a point and Enter, close the list and send the room's
-    setpoint as the stepper sends it, manual at that temperature: Save
+    setpoint as the stepper sends it, the room in manual mode here: Save
     turns until the answer, the value shown meanwhile, the chevron off but
     keeping the focus; a typed value is rounded to the half degree, 4.6 to
     4.5, OFF. The room's setpoint is told to the rooms' read as well
@@ -1264,9 +1267,10 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
     in manual mode, a tap on the marked entry, Enter in the field as it
     opened, or the value typed again, closes the list and sends nothing,
     sparing the radio's duty cycle, the focus on the chevron; a stepped
-    value waiting is dropped then, and not sent either. The same value is
-    sent where the room is in auto or boost, where its thermostats
-    differ, and where a write of the room's setpoint is not confirmed by
+    value waiting is dropped then, and not sent either. Nothing is sent
+    either where the room is in auto at the value. The same value is sent
+    in manual where the room is on holiday or boosts, where its
+    thermostats differ, and where a write of the room's setpoint is not confirmed by
     its thermostats (unconfirmed after its deadline). Each case's states
     are told to the rooms' read as well (Told): the value set already is
     what the room shows, so a server's own state event of a thermostat
@@ -1290,7 +1294,15 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
             assert sent == [], f"{how}: nothing sent: {sent}"
             m = set_list(page, sel)
             assert not m["shown"] and m["btnFocus"], f"{how}: the list closed, the focus on the chevron: {m}"
-        for how, states in (("in auto", {rf: {"setpoint": 20.5, "mode": "auto"} for rf in rfs}),
+        told.set({rf: {"setpoint": 20.5, "mode": "auto"} for rf in rfs})
+        assert wait_until(page, armed(sel), 5), "the chevron is on"
+        tile.locator(".set-open").click()
+        tile.locator(".set-item[data-value='20.5']").click()
+        # a write sets roomUI's sending at once, so no pause is needed
+        assert page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); return !u.sending && u.pending === null; }", rid), \
+            "in auto at the value: no write runs"
+        assert sent == [], f"in auto at the value: nothing sent: {sent}"
+        for how, states in (("on holiday", {rf: {"setpoint": 20.5, "mode": "vacation"} for rf in rfs}),
                             ("in boost", {rf: {"setpoint": 20.5, "mode": "boost"} for rf in rfs}),
                             ("the thermostats differing", {rfs[0]: {"setpoint": 20.5}, rfs[1]: {"setpoint": 21}}),
                             ("a write not confirmed", {rf: {"setpoint": 20.5, "confirmation": {"state": "unconfirmed", "fields": ["setpoint"]}} for rf in rfs})):
@@ -1321,6 +1333,181 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
         assert len(sent) == 4, f"one PUT for each case that sends, none for the stepped value dropped: {sent}"
     finally:
         answer_all(held, '{"ok": true, "devices": []}')
+        unhold(page, PUT, held)
+        page.keyboard.press("Escape")
+        told.close()
+
+
+def test_the_stepper_and_set_keep_the_mode(page, case, reads):
+    """The stepper and SET's list send the room's mode (rooms.js
+    stepperBody): a room in auto the temperature in auto, until the next
+    switch point, which the result line says, More's Hold switched on or
+    not; a room in manual, or on holiday, in manual. Where the
+    thermostats differ, the room thermostat's mode. A MANU or AUTO the
+    Cube took names the mode while the thermostats do not all show it,
+    whatever they show meanwhile, and a boost it took ends that. The
+    states are told to the rooms' read as well (Told)."""
+    told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
+    rid = told.rid
+    rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
+    room = "state.rooms.find((r) => r.id === %d)" % rid
+    held, sent = [], []
+    hold(page, PUT, "PUT", held, sent)
+
+    def states(mode, other=None, setpoint=20.5):
+        told.set({rf: {"setpoint": setpoint, "mode": mode if other is None or rf == rfs[0] else other, "confirmation": None} for rf in rfs})
+        assert wait_until(page, "document.querySelector(%r).textContent === %r" % (sel + " .setpoint-big", shown(setpoint, case.lang, "°")), 5), \
+            f"the room shows {setpoint}"
+
+    def step(body=DISCARDED):
+        """+ and Save: the body sent, answered with body."""
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
+        tile.hover()
+        tile.locator(".step-plus").click()
+        tile.locator(".pending-save").click()
+        assert wait_held(page, held), "Save sends"
+        out = sent[-1]
+        answer_all(held, body)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+        return out
+
+    def press(button, body):
+        tile.locator(button).click()
+        assert wait_held(page, held), f"{button} sends"
+        answer_all(held, body)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+
+    def result_says(key, temp):
+        label = page.evaluate("([k, v]) => k === 'label.manual' ? t(k, { temp: fmtSetpoint(v) }) : t(k, { label: fmtSetpoint(v) })", [key, temp])
+        assert wait_until(page, "document.querySelector(%r).textContent.includes(%s)" % (sel + " .tile-result", json.dumps(label)), 5), \
+            f"the result line names {label!r}: {tile.locator('.tile-result').inner_text()!r}"
+
+    try:
+        states("auto")
+        assert step() == {"mode": "auto", "temp": 21}, f"auto stays auto: {sent}"
+        result_says("label.presetAuto", 21)
+        page.evaluate("roomUI(%s).hold = true" % room)
+        assert step() == {"mode": "auto", "temp": 21}, f"with Hold on too: {sent}"
+        page.evaluate("roomUI(%s).hold = false" % room)
+        tile.locator(".set-open").click()
+        tile.locator(".set-item[data-value='22']").click()
+        assert wait_held(page, held), "the choice sends"
+        assert sent[-1] == {"mode": "auto", "temp": 22}, f"SET's list keeps auto: {sent}"
+        answer_all(held, DISCARDED)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+
+        states("manual")
+        assert step() == {"mode": "manual", "temp": 21}, f"manual stays manual: {sent}"
+        result_says("label.manual", 21)
+        states("vacation")
+        assert step() == {"mode": "manual", "temp": 21}, f"a holiday ends: {sent}"
+        states("auto", other="manual")
+        assert step() == {"mode": "auto", "temp": 21}, f"mixed, the room thermostat in auto: {sent}"
+        states("manual", other="auto")
+        assert step() == {"mode": "manual", "temp": 21}, f"mixed, the room thermostat in manual: {sent}"
+
+        # MANU answered, the thermostats still in auto.
+        states("auto")
+        press(".mode-manual", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "manual", "MANU waits"
+        assert step() == {"mode": "manual", "temp": 21}, f"MANU wanted, the state still auto: {sent}"
+
+        # AUTO answered, the thermostats still in manual; then a boost.
+        states("manual", setpoint=19)
+        press(".mode-auto", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "auto", "AUTO waits"
+        assert step() == {"mode": "auto", "temp": 19.5}, f"AUTO wanted, the state still manual: {sent}"
+        page.evaluate("() => { sendRoomSetpoint(%s, { mode: 'boost' }, 'boost', 'boost'); }" % room)
+        assert wait_held(page, held), "the boost is sent"
+        answer_all(held, PENDING)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+        assert awaiting(page, rid) is None, "the boost ends the wait and starts none"
+        assert step() == {"mode": "manual", "temp": 19.5}, f"after the boost the state's mode: {sent}"
+
+        # AUTO answered, then a third mode shown by every thermostat: the
+        # wait no longer names the mode.
+        states("manual", setpoint=18)
+        press(".mode-auto", PENDING)
+        states("vacation", setpoint=17)
+        assert (awaiting(page, rid) or {}).get("mode") == "auto", "AUTO still waits"
+        assert step() == {"mode": "manual", "temp": 17.5}, f"set otherwise since: the state's mode: {sent}"
+
+        # AUTO, then MANU at the temperature shown, before any report: MANU
+        # waits, through AUTO's report coming after it; Eco and Comfort take
+        # its mode as the stepper does.
+        states("manual")
+        press(".mode-auto", PENDING)
+        press(".mode-manual", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "manual", "MANU at the value shown does not end at once"
+        press(".mode-manual", PENDING)
+        assert (awaiting(page, rid) or {}).get("mode") == "manual", "nor MANU pressed again"
+        told.set({rfs[0]: {"setpoint": 20.5, "mode": "auto"}})
+        assert step() == {"mode": "manual", "temp": 21}, f"AUTO's report after MANU: {sent}"
+        states("auto")
+        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "manual", "temp": 18}, "Eco and Comfort keep the MANU waited for"
+
+        # A holiday the Cube took: Eco and Comfort keep its end before the
+        # thermostats show it.
+        page.evaluate("() => { sendRoomSetpoint(%s, { mode: 'vacation', temp: 15, until: '2027-01-02 10:00' }, 'h', 'vacation'); }" % room)
+        assert wait_held(page, held), "the holiday is sent"
+        answer_all(held, PENDING)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
+        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "vacation", "temp": 18, "until": "2027-01-02 10:00"}, "the holiday kept"
+    finally:
+        answer_all(held, DISCARDED)
+        unhold(page, PUT, held)
+        page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); u.hold = false; u.awaiting = null; }", rid)
+        told.close()
+
+
+def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, reads):
+    """In a boost the stepper and SET's list send auto where any boosting
+    thermostat of the room was in auto before it (mode_before_boost,
+    rooms.js stepperBody), else manual: all in manual or on holiday, or
+    none's known. All in the boost are asked, not the room thermostat
+    alone, and one not in the boost is not. Eco and Comfort take the same
+    mode (tiles.js presetBody). The states are told to the rooms' read as
+    well (Told)."""
+    told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
+    rid = told.rid
+    rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
+    assert len(rfs) > 1, "a second thermostat to differ"
+    room = "state.rooms.find((r) => r.id === %d)" % rid
+    held, sent = [], []
+    hold(page, PUT, "PUT", held, sent)
+
+    def answered_with(temp, mode, how):
+        assert wait_held(page, held), f"{how}: sent"
+        assert sent[-1] == {"mode": mode, "temp": temp}, f"{how}: {sent}"
+        answer_all(held, DISCARDED)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), f"{how}: answered"
+
+    try:
+        # the room thermostat's mode before, the other's and its mode now,
+        # and the mode sent
+        for before, other, now, mode in (("auto", "auto", "boost", "auto"), ("auto", "manual", "boost", "auto"),
+                                         ("manual", "auto", "boost", "auto"), (None, "auto", "boost", "auto"),
+                                         ("manual", "manual", "boost", "manual"), ("vacation", "manual", "boost", "manual"),
+                                         (None, None, "boost", "manual"), ("manual", "auto", "manual", "manual")):
+            how = f"a boost from {before}, the other from {other} ({now})"
+            told.set({rf: {"setpoint": 20.5, "mode": "boost", "before": before} if rf == rfs[0]
+                      else {"setpoint": 20.5, "mode": now, "before": other} for rf in rfs})
+            assert wait_until(page, "((r) => roomState(r).mode === 'boost' && JSON.stringify(%s.map((rf) => "
+                              "((d) => [d.state.mode, d.mode_before_boost || null])(r.devices.find((d) => d.rf_address === rf)))) === %s)(%s)"
+                              % (json.dumps(rfs), json.dumps(json.dumps([["boost", before]] + [[now, other]] * (len(rfs) - 1), separators=(",", ":"))), room),
+                              5), how
+            assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": mode, "temp": 18}, f"Eco and Comfort, {how}"
+            assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
+            tile.hover()
+            tile.locator(".step-plus").click()
+            tile.locator(".pending-save").click()
+            answered_with(21, mode, f"the stepper, {how}")
+            assert wait_until(page, armed(sel), 5), "the chevron is on"
+            tile.locator(".set-open").click()
+            tile.locator(".set-item[data-value='22']").click()
+            answered_with(22, mode, f"SET's list, {how}")
+    finally:
+        answer_all(held, DISCARDED)
         unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
@@ -1956,7 +2143,7 @@ def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):
         answer_all(held, PENDING)
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting !== null" % rid, 5), "MANU waits"
         want = awaiting(page, rid)
-        assert want == {"mode": "manual", "setpoint": 21}, want
+        assert want == {"mode": "manual", "setpoint": 21, "was": ["auto"]}, want
         for body, status, what in ((DISCARDED, 200, "a discarded write"), ('{"error": "the Cube refused"}', 502, "a failed write")):
             tile.locator(".mode-auto").click()
             assert wait_held(page, held), f"{what} is sent"

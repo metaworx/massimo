@@ -1704,6 +1704,7 @@
   "log.unconfirmed.why.busy": "un comando per la stanza è in attesa o in invio",
   "log.unconfirmed.why.boost": "un boost finisce da solo",
   "log.unconfirmed.why.today": "al massimo una volta al giorno, ed è già successo oggi",
+  "log.unconfirmed.why.switched": "prima dell’invio è passato un punto di commutazione del programma settimanale",
   "log.sum.watchBackNext": "errore di comunicazione tornato alla segnalazione successiva del dispositivo, {minutes} min dopo la reimpostazione automatica",
   "log.sum.watchBack": "errore di comunicazione tornato {minutes} min dopo la reimpostazione automatica",
   "log.sum.watchHeld": "nessuna reimpostazione automatica finché non resta assente per un giorno",

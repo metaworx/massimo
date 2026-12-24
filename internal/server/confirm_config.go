@@ -349,7 +349,7 @@ func (s *Server) judgeConfig(rt *runtime, rf cube.RFAddress, end bool) configChe
 			return false
 		}
 		out.expected = out.expected || !w.late
-		if m := w.missingOf(snap, rf, fields); len(m) > 0 {
+		if m := w.missingOf(snap, rf, fields, cubeSpan{}); len(m) > 0 { // a configuration has no time
 			w.open[rf] = m
 			switch {
 			case w.late:

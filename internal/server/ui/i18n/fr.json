@@ -1704,6 +1704,7 @@
   "log.unconfirmed.why.busy": "une commande pour la pièce attend ou est en cours d’envoi",
   "log.unconfirmed.why.boost": "un boost se termine de lui-même",
   "log.unconfirmed.why.today": "une fois par jour au plus, et c’était aujourd’hui",
+  "log.unconfirmed.why.switched": "un point de commutation du programme hebdomadaire est passé avant son envoi",
   "log.sum.watchBackNext": "erreur de communication revenue au rapport suivant de l’appareil, {minutes} min après la réinitialisation automatique",
   "log.sum.watchBack": "erreur de communication revenue {minutes} min après la réinitialisation automatique",
   "log.sum.watchHeld": "plus de réinitialisation automatique tant qu’elle ne reste pas absente un jour",
