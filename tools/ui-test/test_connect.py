@@ -2230,8 +2230,8 @@ def phone_dialog(page):
     return box
 
 
-def user_writes(page):
-    """The writes of the server's users the page asked of the app, with their arguments."""
+def core_writes(page):
+    """The calls that write the server on the phone's users, createOwner and setPassword, that the page asked of the app, with their arguments."""
     return [c for c in bridge_calls(page) if c[0] in ("core.createOwner", "core.setPassword")]
 
 
@@ -2263,7 +2263,7 @@ def test_connect_core_card_makes_the_owner_first(new_context, case, watch, guard
     box = phone_dialog(page)
     box.locator(".form-cancel").click()
     box.wait_for(state="detached")
-    assert user_writes(page) == [] and not bridge_calls(page, "core.setMode"), "and nothing was made or sent"
+    assert core_writes(page) == [] and not bridge_calls(page, "core.setMode"), "and nothing was made or sent"
     assert core_view(page)["mode"] == ["off"]
 
     page.locator("#core-mode-permanent").click()
@@ -2283,7 +2283,7 @@ def test_connect_core_card_makes_the_owner_first(new_context, case, watch, guard
     page.locator("#phone-owner-password").fill(PHONE_PASSWORD)
     page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD + "x")
     submit.click()
-    assert user_writes(page) == [], "nothing was sent while the form refuses"
+    assert core_writes(page) == [], "nothing was sent while the form refuses"
     page.locator("#phone-owner-password-again").fill(PHONE_PASSWORD)
     page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { createOwner: { refused: 'common' } }; }")
     submit.click()
@@ -2304,7 +2304,7 @@ def test_connect_core_card_makes_the_owner_first(new_context, case, watch, guard
     assert not bridge_calls(page, "core.setMode"), "nothing sent before the answer"
     question.locator(".confirm-yes").click()
     core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
-    assert user_writes(page) == [["core.createOwner", "anna", PHONE_PASSWORD]] * 3
+    assert core_writes(page) == [["core.createOwner", "anna", PHONE_PASSWORD]] * 3
     assert bridge_calls(page, "core.setMode") == [["core.setMode", "permanent"]]
     view = core_view(page)
     assert view["forgot"] and not view["noowner"] and view["mode"] == ["permanent"], f"an owner now: {view}"
@@ -2369,12 +2369,12 @@ def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
     page.keyboard.press("Escape")
     box.wait_for(state="detached")
     assert wait_until(page, "document.activeElement.id === 'core-forgot'", 3), "the focus back at its button"
-    assert user_writes(page) == []
+    assert core_writes(page) == []
 
     typed(opened())
     page.locator("dialog.phone-dialog").wait_for(state="detached")
     wait_toast(page, page_text(page, "connect.phonePasswordDone", name="bert"))
-    assert user_writes(page) == [["core.setPassword", "bert", PHONE_PASSWORD, False]]
+    assert core_writes(page) == [["core.setPassword", "bert", PHONE_PASSWORD, False]]
 
     page.evaluate("() => { window.__fakeBridgeConfig.coreAnswers = { setPassword: { refused: 'no_user' } }; }")
     box = opened()
@@ -2392,7 +2392,7 @@ def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
     assert box.is_visible() and page.locator(".new-code-value").is_visible(), "the code shown once is not lost to Escape"
     assert new_code_shown(page) == "abcde-fghij"
     box.wait_for(state="detached")
-    assert user_writes(page)[-1] == ["core.setPassword", "bert", PHONE_PASSWORD, True]
+    assert core_writes(page)[-1] == ["core.setPassword", "bert", PHONE_PASSWORD, True]
     assert PHONE_PASSWORD not in page.content(), "no password stays on the page"
 
     page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { users: 'Massimo Server is busy.' }; }")
