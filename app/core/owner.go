@@ -195,8 +195,20 @@ func (h *host) requireOwner(dataDir string) error {
 	return nil
 }
 
+// usersFailed logs what a call on the users failed with, where it did: the
+// add-on's log of the call names only the class of what the library throws,
+// one for every error, so that a full disk and a damaged store would look
+// alike there. A refusal is an answer and no failure. No error of these calls
+// holds a password.
+func (h *host) usersFailed(call string, err *error) {
+	if *err != nil {
+		h.log().Warn("core: a call on the users failed", "call", call, "error", *err)
+	}
+}
+
 // users is Users.
-func (h *host) users(dataDir string) (string, error) {
+func (h *host) users(dataDir string) (_ string, err error) {
+	defer h.usersFailed("Users", &err)
 	there, err := hasStore(dataDir)
 	if err != nil {
 		return "", fmt.Errorf("core: %w", err)
@@ -224,8 +236,9 @@ func (h *host) users(dataDir string) (string, error) {
 }
 
 // createOwner is CreateOwner.
-func (h *host) createOwner(dataDir, name, pw string) (string, error) {
-	err := h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) error {
+func (h *host) createOwner(dataDir, name, pw string) (_ string, err error) {
+	defer h.usersFailed("CreateOwner", &err)
+	err = h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) error {
 		_, err := a.AddFirstOwner(ctx, name, pw)
 		return err
 	})
@@ -256,9 +269,10 @@ func factorOff(ctx context.Context, a server.UserAdmin, us store.User) (string, 
 }
 
 // setPassword is SetPassword.
-func (h *host) setPassword(dataDir, name, pw string, secondFactorOff bool) (string, error) {
+func (h *host) setPassword(dataDir, name, pw string, secondFactorOff bool) (_ string, err error) {
+	defer h.usersFailed("SetPassword", &err)
 	var answer userAnswer
-	err := h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) error {
+	err = h.withStore(dataDir, func(ctx context.Context, a server.UserAdmin) error {
 		us, ok, err := a.Store.User(ctx, name)
 		if err != nil {
 			return err

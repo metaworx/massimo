@@ -399,13 +399,25 @@ func TestAPasswordIsKeptNowhere(t *testing.T) {
 	note(h.setPassword(dir, "anna", refused, false))
 	note(h.setPassword(dir, "nobody", ownerPassword, false))
 	said = append(said, h.statusJSON())
-	// a store that cannot be opened: the error says why, not what was sent
+	// a store that cannot be opened: the error says why, not what was sent,
+	// and the log has it, which the app's own log cannot; the refusals
+	// before are answers and no failures
+	const failed = "core: a call on the users failed"
+	records.HasNot(t, 0, "a refusal logged as a failure", testkit.Msg(failed))
 	bad := dataDir(t, h)
 	if err := os.WriteFile(store.Path(bad), []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	mark := records.Mark()
 	note(h.createOwner(bad, "anna", ownerPassword))
 	note(h.setPassword(bad, "anna", newPassword, false))
+	note(h.users(bad))
+	for _, call := range []string{"CreateOwner", "SetPassword", "Users"} {
+		rec, _ := records.Has(t, mark, "the failed "+call+" in the log", testkit.MsgAt(slog.LevelWarn, failed, "call", call))
+		if !strings.Contains(rec.Attrs["error"], "not a database") {
+			t.Errorf("%s: the log does not say why: %s", call, rec)
+		}
+	}
 	if err := h.stop(); err != nil {
 		t.Fatal(err)
 	}
