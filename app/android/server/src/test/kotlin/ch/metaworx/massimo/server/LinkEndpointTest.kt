@@ -104,7 +104,8 @@ class LinkEndpointTest {
     }
 
     // The calls on the users are the controller's; a mode that needs an owner the server has not is refused with the word
-    // the app reads, and what the core throws reaches the app as an IllegalStateException with none of its words.
+    // the app reads, and what the core throws reaches the app as an IllegalStateException with none of its words, the log
+    // by its class alone.
     @Test
     fun theUsersCallsAreTheCoresAndKeepItsWordsFromTheApp() {
         val ownerless = CoreRig(tmp.newFolder(), owned = false)
@@ -122,7 +123,8 @@ class LinkEndpointTest {
             val thrown = assertThrows(IllegalStateException::class.java) { call() }
             assertTrue(thrown.message, "words of the core" !in thrown.message.orEmpty())
         }
-        assertTrue(warned.toString(), warned.any { "IOException" in it })
+        assertEquals("what the log holds of a failed call: its class and no word of the core's",
+            List(3) { "link: a call on the users failed: IOException" }, warned)
         assertTrue(warned.toString(), warned.none { "walnut" in it || "copper" in it })
 
         for (call in listOf<() -> String>({ bare.createOwner(null, "p") }, { bare.createOwner("n", null) },

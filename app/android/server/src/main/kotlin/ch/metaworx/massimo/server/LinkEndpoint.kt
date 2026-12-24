@@ -100,7 +100,7 @@ class LinkEndpoint(
         return try {
             call(c)
         } catch (e: Exception) {
-            log.warn("link: a call on the users failed: ${e.javaClass.simpleName}: ${e.message}")
+            log.warn("link: a call on the users failed: ${e.javaClass.simpleName}")
             throw IllegalStateException("the call on the users failed")
         }
     }
