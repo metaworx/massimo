@@ -1600,7 +1600,10 @@ class Bridge(
         fun fail(e: Throwable) = post(
             JSONObject().put("id", id).put("error", message(e)).apply {
                 if (e is BridgeException && e.code.isNotEmpty()) put("code", e.code).put("params", e.params ?: JSONObject())
-                if (e is Told && e.code.isNotEmpty()) put("code", e.code)
+                if (e is Told && e.code.isNotEmpty()) {
+                    put("code", e.code)
+                    e.params?.let { put("params", it) }
+                }
             },
         )
 

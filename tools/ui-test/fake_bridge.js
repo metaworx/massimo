@@ -591,7 +591,9 @@
   const signInFinished = (at, name, addresses, o) => {
     const a = (cfg.answers || {})[at.url] || {};
     const node = a.node || at.node;
-    if (node && rec.servers.some((x) => x.node === node)) return coded("listed");
+    // listed names the saved server in its params, the app's own data; signIn.listed, where set, is what the params are
+    const kept = node && rec.servers.find((x) => x.node === node);
+    if (kept) return refused("listed", "listed", signIn.listed === undefined ? { id: kept.id } : signIn.listed, 20);
     const s = { id: "new" + ++seq, name, node, lan: "", remote: "", fp: a.fingerprint || "", ca_fingerprint: a.ca || at.ca, login: "", login_key: 0,
       ask: "start", push: false, start: rec.servers.length === 0, session: null, trusted_at: "2026-11-20T12:00:00Z", unrevoked: [], unended: [] };
     for (const u of [at.url, ...addresses]) {
@@ -625,7 +627,8 @@
         return relay("api/v1/login/start", { user, ke1 }, (o) => o).then((o) => {
           const ksf = signIn.ksf || o.ksf;
           const ke2 = signIn.ke2 || o.ke2;
-          if (!/^m=\d+,t=\d+,p=\d+$/.test(ksf) || !/^[A-Za-z0-9_-]{427}$/.test(ke2)) return forfeit(o.login).then(() => coded("unreached"));
+          // signIn.unfiltered hands the page what the app would refuse, for the page's own check
+          if (!signIn.unfiltered && (!/^m=\d+,t=\d+,p=\d+$/.test(ksf) || !/^[A-Za-z0-9_-]{427}$/.test(ke2))) return forfeit(o.login).then(() => coded("unreached"));
           handle = { id: o.login, url, user, node, ca };
           return { handle: o.login, ke2, ksf };
         }, () => coded("unreached"));

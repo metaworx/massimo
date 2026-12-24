@@ -10,7 +10,7 @@
  * list (fillsKnown), the server kept (saveNew) and the address typed (addAddress, warnPlain).
  */
 
-import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } from "./addresses";
+import { addressURLs, hasCA, hostOf, isPrivateHost, originOf, plainHTTP, plainOutside } from "./addresses";
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
 import { askSheet } from "./move";
@@ -62,7 +62,7 @@ export async function addServer(urls: string[], { name, node, follow, typed }: {
   // why a plain answer adds nothing: it redirects to another host, or it is all the server gives
   const plainOnly = (x: ProbeResult) => {
     const away = !!x.moved_to && new URL(x.moved_to).hostname !== new URL(x.url!).hostname;
-    say(away && plainHTTP(x.url) ? t("connect.fpMoved", { from: x.url!, address: x.moved_to! }) : t("connect.plainFound", { address: hostOf(x.url) }), { kind: "error" });
+    say(away && plainHTTP(x.url) ? t("connect.fpMoved", { from: originOf(x.url!), address: originOf(x.moved_to!) }) : t("connect.plainFound", { address: hostOf(x.url) }), { kind: "error" });
     return false;
   };
   const answers = results.filter((x) => x && !caOverPlain(x) && (x.ok || (x.trusted === false && x.fingerprint)));
