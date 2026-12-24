@@ -86,6 +86,8 @@ type repairAction struct {
 	// writes (lockConfig).
 	structure bool
 	config    bool
+	// days are the days of the week programme the run writes to device.
+	days map[cube.Weekday]cube.DayProgram
 	// hold is the room a placement brings a thermostat into, whose state
 	// the run reads before its steps and holds for the room checks once
 	// its last step, the link half, reached a member (Server.roomBefore,
@@ -392,8 +394,14 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	var results []repairStepResult
 	var failed error
 	writer := rt.writerOf(ctx)
+	before := map[cube.RFAddress]*cube.DeviceConfig{} // what each held before the run
+	for _, st := range a.steps {
+		before[st.cmd.Target] = rt.client.Snapshot().Config(st.cmd.Target)
+	}
+	var answered []engine.Result // of the steps run, in their order
 	for i, st := range a.steps {
 		res := writer.Do(ctx, st.cmd)
+		answered = append(answered, res)
 		if a.hold != 0 && i == len(a.steps)-1 {
 			was.hold(rt, cubeio.Reached(st.cmd, res)) // the link half reached the room
 		}
@@ -429,6 +437,9 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 			rt.writer().Reread(ctx, rf)
 		}
 		rt.afterWrite(a.reread...)
+		for i, res := range answered {
+			rt.recordRepair(ctx, a, a.steps[i].cmd, res, before[a.steps[i].cmd.Target])
+		}
 		if rt.watchStructure(watch) {
 			answer["confirmation"] = "pending"
 		}
@@ -455,6 +466,48 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	s.log.Info("repair sent", append(a.logAttrs(rt), "steps", len(results))...)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+// recordRepair records what a repair's step sent to its device, as a
+// write of its own does (setDeviceProgram): the presets and days sent are
+// confirmed by the C line (configConfirm), so that the follow-up goes on
+// until it shows them all, not only until it first changes, and a later
+// configuration write builds on them (writtenConfig); the days count as
+// written (programs.note) where the whole step was taken. before is what
+// the device's C line held before the run.
+func (rt *runtime) recordRepair(ctx context.Context, a *repairAction, cmd engine.Command, res engine.Result, before *cube.DeviceConfig) {
+	if cmd.Target == 0 || !cubeio.Reached(cmd, res) {
+		return
+	}
+	if res.Err == nil && !res.Discarded && len(a.days) > 0 {
+		if prog, _, ok := rt.programOf(cmd.Target); ok {
+			for d, p := range a.days {
+				prog[d] = p
+			}
+			rt.programs.note(cmd.Target, prog)
+		}
+	}
+	rt.configConfirm(ctx, cmd.Target, cmd.Lines, "device:"+cmd.Target.String(), 0, before)
+}
+
+// unconfirmedConfig reports whether a configuration write to rf was not
+// seen taken by its follow-up's last re-read: its write is open and late,
+// or its C line never changed (unseen). followedRooms counts neither.
+func (rt *runtime) unconfirmedConfig(rf cube.RFAddress) bool {
+	c := &rt.confirms
+	c.mu.Lock()
+	late := slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+		_, open := w.open[rf]
+		return open && w.byConfig && w.late
+	})
+	c.mu.Unlock()
+	f := rt.follow
+	if f == nil {
+		return late
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return late || f.unseen[rf]
 }
 
 // logAttrs are the key-value pairs that name a repair in the log: the
@@ -705,8 +758,6 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	cmds, sent, agree, others, err := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden())
 	var none *cubeio.NoMajorityError
 	switch {
-	case err == nil && sent.Source != 0 && rt.followedRooms(snap)[room]:
-		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	case errors.As(err, &none) && none.Dead == 0:
 		return nil, refuseSaying(http.StatusConflict, err.Error(), codeRepairNoOther, none.Room)
 	case errors.As(err, &none):
@@ -715,6 +766,8 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 		return nil, passed(http.StatusBadRequest, err, codeRepairNotResendable, c.RFAddress.String())
 	case len(cmds) == 0:
 		return nil, refuse(http.StatusConflict, codeRepairConfigSame, c.RFAddress.String(), room, agree.Others)
+	case sent.Source != 0 && rt.followedRooms(snap)[room]:
+		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	}
 	days := []string{}
 	for _, d := range sent.Days {
@@ -726,6 +779,21 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 	if sent.Source != 0 {
 		a.config = true
 		a.details["source"] = sent.Source.String()
+	}
+	if len(sent.Days) > 0 {
+		a.days = map[cube.Weekday]cube.DayProgram{}
+		for _, d := range sent.Days {
+			a.days[d] = agree.Program[d]
+		}
+	}
+	var unconfirmed []string
+	for _, d := range cubeio.ConfigMembers(snap, room, rt.hidden()) {
+		if d.Type.IsThermostat() && rt.unconfirmedConfig(d.RFAddress) {
+			unconfirmed = append(unconfirmed, d.RFAddress.String())
+		}
+	}
+	if len(unconfirmed) > 0 {
+		a.details["unconfirmed"] = unconfirmed
 	}
 	for _, cmd := range cmds {
 		what := "temperatures of " + c.RFAddress.String()

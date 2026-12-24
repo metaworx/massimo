@@ -46,19 +46,20 @@ export type ConfigResult = Outcome & { reload?: boolean };
  * A week programme as the configuration keeps it: the editor's model
  * (MassimoWeekProgram.model) and the tag it was loaded with, which its
  * write sends back; replace where it was loaded again on the user's word
- * (Load the current programme), in place of the one edited; differs where
- * the room's thermostats have different programmes (program_consistent).
+ * (Load the current programme), in place of the one edited; differing are
+ * the days on which the room's reporting thermostats have different
+ * programmes (differing_days).
  */
 export interface Programme {
   model: WeekModel;
   etag: string;
   replace?: boolean;
-  differs: boolean;
+  differing: string[];
 }
 
 /** programmeOf is a programme as GET /rooms/{id}/program gives it, as the configuration keeps it; null gives every day 17 °C, as config.js had it. */
 function programmeOf(prog: ProgramWithTag | null, replace?: boolean): Programme {
-  return { model: MassimoWeekProgram.model(prog), etag: (prog && prog.etag) || "", replace, differs: prog?.program_consistent === false };
+  return { model: MassimoWeekProgram.model(prog), etag: (prog && prog.etag) || "", replace, differing: prog?.differing_days || [] };
 }
 
 /** What a room's configuration keeps, live. */
@@ -162,13 +163,17 @@ export function closeConfig(room: PageRoom): void {
 /**
  * openForm shows a form of a room's configuration and puts the focus into
  * it, from any page (openRoom): the configuration opened on tab, or shown
- * on it where it is open, and the focus put into the form of key
- * (focusForm) once it is drawn.
+ * on it where it is open, its week programme then loaded again for the
+ * programme's tab, and the focus put into the form of key (focusForm)
+ * once it is drawn.
  */
 export function openForm(serial: string, id: number, tab: string, key: string): void {
   openRoom(serial, id, (room) => {
-    if (roomUI(room).config) configOf(room.id).tab = tab;
-    else void openConfig(room, null, tab);
+    if (roomUI(room).config) {
+      const cs = configOf(room.id);
+      cs.tab = tab;
+      if (tab === "program") void loadProgram(room, cs);
+    } else void openConfig(room, null, tab);
     focusForm(key);
   });
 }
@@ -482,6 +487,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
     }
     say(cs, resultText(label, res), ok);
     forgetDetails();
+    if (ok) await loadProgram(room, cs); // the days that differ now
   } catch (e) {
     if (!stillSession(n)) return false;
     if ((e as { status?: number }).status === 412) {
@@ -515,41 +521,49 @@ export async function reloadProgram(room: PageRoom, cs: ConfigState, replace = t
 }
 
 /**
+ * loadProgram loads the room's programme again, in place of the one
+ * loaded, the day edited kept; an edit of the old one stays in the editor
+ * (Config.tsx kept). It says nothing, and where the read fails what is
+ * loaded stays.
+ */
+async function loadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
+  const n = session();
+  const seq = cs.seq;
+  try {
+    const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
+    if (!stillSession(n) || seq !== cs.seq) return; // after a sign-out, or a later opening's
+    const next = programmeOf(prog);
+    if (cs.program) MassimoWeekProgram.selectDay(next.model, cs.program.model.day);
+    cs.program = next;
+    cs.programError = "";
+  } catch {
+    // what is shown stays, and its tag refuses a write it is too old for
+  }
+}
+
+/**
  * matchProgram makes the room's thermostats run the programme shown
- * (Make them match): it reads each one's own, writes to the room the days
- * on which one of them differs, naming the tag of the programme shown
- * (If-Match), and loads the programme again. A programme changed since it
- * was loaded sends nothing (412), as a Send does; the temperatures are no
- * part of it. It resolves to whether the days were taken.
+ * (Make them match): it writes to the room the days on which they differ
+ * (differing), naming the tag of the programme shown (If-Match), and loads
+ * the programme again. A programme changed since it was loaded sends
+ * nothing (412), as a Send does; the temperatures are no part of it. It
+ * resolves to whether the days were taken.
  */
 export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Programme): Promise<boolean> {
   const W = MassimoWeekProgram;
+  const body: Record<string, { temp: number; until: string }[]> = {};
+  for (const day of shown.differing) body[day] = W.copyPoints(shown.model.orig[day]);
+  const label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
+  say(cs, t("result.waiting", { label }), true);
   const n = session();
-  say(cs, t("result.waiting", { label: t("prog.match") }), true);
-  let label = t("prog.match");
   try {
-    const own = await Promise.all(room.devices.filter(isThermostat).map((d) => api<ProgramWithTag>("GET", devicePath(d) + "/program")));
-    if (!stillSession(n)) return false; // an answer after a sign-out: nothing is written
-    const theirs = own.map((prog) => W.model(prog).orig);
-    const body: Record<string, { temp: number; until: string }[]> = {};
-    for (const day of W.DAYS) {
-      if (theirs.some((days) => !W.samePoints(days[day], shown.model.orig[day]))) body[day] = W.copyPoints(shown.model.orig[day]);
-    }
-    if (Object.keys(body).length === 0) {
-      await reloadProgram(room, cs, false);
-      if (stillSession(n)) say(cs, t("prog.nothing"), true);
-      return true;
-    }
-    label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
-    say(cs, t("result.waiting", { label }), true);
     const tag = shown.etag;
     const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     const ok = !(res && res.discarded);
-    forgetDetails();
-    if (ok) await reloadProgram(room, cs, false);
-    if (!stillSession(n)) return false;
     say(cs, resultText(label, res), ok);
+    forgetDetails();
+    if (ok) await loadProgram(room, cs);
     loadCubes().catch(() => {});
     return ok;
   } catch (e) {

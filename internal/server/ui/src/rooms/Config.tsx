@@ -134,20 +134,17 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
 
 /**
  * kept is the programme the tab edits, kept in its form's place: the one
- * loaded the first time, and a programme loaded later where nothing of
- * the kept one differs from what it was loaded as, or where the user
- * loaded it again (replace); otherwise the edits stay, with the tag they
- * were loaded with, which a write then names.
+ * loaded, once nothing of the kept one differs from what it was loaded as,
+ * or where the user loaded it again (replace); otherwise the edits stay,
+ * with the tag they were loaded with, which a write then names.
  */
 function kept(slot: { base: Programme | null; value: Programme | null; stored: Programme | null }, loaded: Programme | null): Programme | null {
-  if (slot.stored !== loaded) {
-    const edited = slot.value;
-    if (loaded && (loaded.replace || !edited || MassimoWeekProgram.dirtyDays(edited.model).length === 0)) {
-      slot.value = loaded;
-      slot.base = loaded;
-    }
-    slot.stored = loaded;
+  const edited = slot.value;
+  if (loaded && edited !== loaded && (!edited || (slot.stored !== loaded && loaded.replace) || MassimoWeekProgram.dirtyDays(edited.model).length === 0)) {
+    slot.value = loaded;
+    slot.base = loaded;
   }
+  slot.stored = loaded;
   return slot.value;
 }
 
@@ -158,9 +155,9 @@ function kept(slot: { base: Programme | null; value: Programme | null; stored: P
  * resets beside Cancel and Send; Send is on while a day differs from the
  * programme loaded, and from a key typed in the editor until its change
  * says whether it does. Its form's Cancel puts every day back as loaded.
- * Where the room's thermostats have different programmes, a notice above
- * the editor offers Make them match (matchProgram), off while the editor
- * holds edits and while a write runs.
+ * Where the programme loaded names days on which the room's thermostats
+ * differ, a notice above the editor offers Make them match (matchProgram),
+ * off while the editor holds edits and while a write runs.
  */
 function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -203,7 +200,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       at.changed();
     }}>
       {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
-      {prog?.differs && (
+      {prog && !!cs.program?.differing.length && (
         <div class="prog-differs">
           <p class="small">{t("prog.differs")}</p>
           <button type="button" {...busyProps("prog-match", sending(cs, "match").busy)} disabled={changed || !!cs.sending} onClick={() => {

@@ -4,9 +4,9 @@
 package cubeio
 
 // The configuration a repair re-sends (AP SetpointModes v1.0, Block 3,
-// D6-B), over the rooms fixture (roomsSnapshot): with one other
-// thermostat, that one's, from either side; with more, the room's, the
-// repaired device counted.
+// D6-B), over the rooms fixture (roomsSnapshot): in a room of two
+// thermostats, the other one's, from either side; in a larger one, the
+// room's, the repaired device counted.
 
 import (
 	"slices"
@@ -16,11 +16,12 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
 
-// With exactly one other thermostat that has a valid state, a repair
-// copies that one's configuration, whichever of the two is repaired and
+// In a room of exactly two thermostats by their C lines, a repair copies
+// the other's configuration, whichever of the two is repaired and
 // whichever the room's order puts first, so that two that differ can be
-// made to match; with two or more others the room's order and majority
-// decide as before, the device counted, and no one device is copied from.
+// made to match; in a room of three, one silent among them too, the
+// room's order and majority decide, the device counted, and no one device
+// is copied from.
 func TestResendCommandsSource(t *testing.T) {
 	t.Parallel()
 	monday := cube.DayProgram{{Temp: 19, Until: 1440}}
@@ -31,6 +32,13 @@ func TestResendCommandsSource(t *testing.T) {
 			} else {
 				c.Thermostat.ComfortTemp = temp
 			}
+		}
+	}
+	// elsewhere gives rf's C line no room, which leaves its room two.
+	elsewhere := func(rf cube.RFAddress, then func(*cubelan.Snapshot)) func(*cubelan.Snapshot) {
+		return func(s *cubelan.Snapshot) {
+			s.Config(rf).RoomID = 0
+			then(s)
 		}
 	}
 	for _, c := range []struct {
@@ -44,16 +52,19 @@ func TestResendCommandsSource(t *testing.T) {
 		temps  float64 // the comfort temperature the repair gives, 0 for nothing to send
 		days   []cube.Weekday
 	}{
-		// Room 2's 0a0206 dead: its master 0a0204 and 0a0205 are two.
-		{"two, the master repaired", 2, []cube.RFAddress{0x0a0206}, comfort(0x0a0205, 23), 0x0a0204, 0x0a0205, 1, 23, nil},
-		{"two, the other repaired", 2, []cube.RFAddress{0x0a0206}, comfort(0x0a0205, 23), 0x0a0205, 0x0a0204, 1, base2(t), nil},
-		{"two, a day differs", 2, []cube.RFAddress{0x0a0206}, func(s *cubelan.Snapshot) { s.Config(0x0a0205).Thermostat.WeekProgram[cube.Monday] = monday },
+		// Room 2 without 0a0206: its master 0a0204 and 0a0205 are two.
+		{"two, the master repaired", 2, nil, elsewhere(0x0a0206, comfort(0x0a0205, 23)), 0x0a0204, 0x0a0205, 1, 23, nil},
+		{"two, the other repaired", 2, nil, elsewhere(0x0a0206, comfort(0x0a0205, 23)), 0x0a0205, 0x0a0204, 1, base2(t), nil},
+		{"two, a day differs", 2, nil, elsewhere(0x0a0206, func(s *cubelan.Snapshot) { s.Config(0x0a0205).Thermostat.WeekProgram[cube.Monday] = monday }),
 			0x0a0204, 0x0a0205, 1, base2(t), []cube.Weekday{cube.Monday}},
-		{"two that agree", 2, []cube.RFAddress{0x0a0206}, func(*cubelan.Snapshot) {}, 0x0a0204, 0x0a0205, 1, 0, nil},
-		// Room 1's 0a0203 dead: the wall thermostat 0a0201, its master,
+		{"two that agree", 2, nil, elsewhere(0x0a0206, func(*cubelan.Snapshot) {}), 0x0a0204, 0x0a0205, 1, 0, nil},
+		// Room 1 without 0a0203: the wall thermostat 0a0201, its master,
 		// and 0a0202, whose week programme the fixture has differ.
-		{"two, the wall thermostat repaired", 1, []cube.RFAddress{0x0a0203}, comfort(0x0a0202, 23), 0x0a0201, 0x0a0202, 1, 23,
+		{"two, the wall thermostat repaired", 1, nil, elsewhere(0x0a0203, comfort(0x0a0202, 23)), 0x0a0201, 0x0a0202, 1, 23,
 			[]cube.Weekday{cube.Monday, cube.Tuesday, cube.Wednesday, cube.Thursday, cube.Friday, cube.Saturday, cube.Sunday}},
+		// Three, one of them silent: as with three, the master's side of
+		// the tie, which the master has already.
+		{"three, one silent", 2, []cube.RFAddress{0x0a0206}, comfort(0x0a0205, 23), 0x0a0204, 0, 1, 0, nil},
 		// Three: the tie of two against one goes to the two, and the one
 		// who differs from the other two alone is the one repaired.
 		{"three, the master repaired where it is right", 2, nil, comfort(0x0a0205, 23), 0x0a0204, 0, 2, 0, nil},

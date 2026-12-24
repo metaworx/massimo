@@ -753,23 +753,24 @@ def week(monday, **fields):
 
 
 SHOWN_MONDAY = [{"temp": 19, "until": "06:00"}, {"temp": 17, "until": "24:00"}]
-OTHER_MONDAY = [{"temp": 21, "until": "24:00"}]
 
 
 def test_make_them_match(page, case, reads):
     """A room's own week programme in the problem list opens the week
-    programme tab, the temperatures' finding stays plain; thermostats
-    with different programmes show a notice there with Make them match
-    (AP SetpointModes v1.0, Block 3), off while the editor holds a change;
-    it writes to the room the days on which a thermostat differs from the
-    programme shown, with its tag, and loads it again. The programmes are
-    the test's and the write is stubbed; nothing reaches the Cube."""
+    programme tab, the temperatures' finding stays plain; where the
+    programme names days on which the thermostats differ (differing_days,
+    AP SetpointModes v1.0, Block 3) a notice there offers Make them match,
+    off while the editor holds a change; it writes those days of the
+    programme shown to the room, with its tag. The programme is loaded
+    again by the list's button where the tab is open already, after Make
+    them match and after a Send. The programmes are the test's and the
+    writes are stubbed; nothing reaches the Cube."""
     names = page.evaluate("""() => {
       const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual));
       const d = r.devices.find((d) => isThermostat(d) && !d.virtual);
       const since = new Date(Date.now() - 600e3).toISOString();
       const found = (finding) => ({ finding, device: d.rf_address, name: d.name, room: r.id, room_name: r.name, since });
-      return { id: r.id, rf: d.rf_address, path: devicePath(d), device: deviceName(d), findings: [found("programme"), found("temperatures")] };
+      return { id: r.id, rf: d.rf_address, findings: [found("programme"), found("temperatures")] };
     }""")
 
     def found(room):
@@ -778,43 +779,47 @@ def test_make_them_match(page, case, reads):
             if d.get("rf_address") == names["rf"]:
                 d["mismatches"] = names["findings"]
 
-    writes, matched = [], []
+    writes, differing, after_writes = [], [], [[], ["monday"]]
 
     def room_program(route):
         if route.request.method != "GET":
             writes.append((route.request.post_data_json, route.request.headers.get("if-match")))
-            matched.append(True)
+            differing[:] = after_writes.pop(0)
             route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
             return
-        answer = week(SHOWN_MONDAY, program_consistent=bool(matched))
+        answer = week(SHOWN_MONDAY, program_consistent=not differing, differing_days=list(differing))
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
-
-    def device_program(route):
-        monday = OTHER_MONDAY if route.request.url.endswith(names["path"] + "/program") else SHOWN_MONDAY
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(week(monday)))
 
     reads.change(ROOMS, change_room(names["id"], found))
     reads.keep(names["rf"])
     room_route = safe_route(page, "**/rooms/*/program", room_program)
-    device_route = safe_route(page, "**/devices/*/program", device_program)
     try:
         page.evaluate("loadRooms()")
         tile = page.locator(".room[data-id='%d']" % names["id"])
         tile.locator(".room-problems .problems-sum use[href='#icon-sliders']").wait_for(state="attached")
         words = page.evaluate("[t('mismatchBadge.programme'), t('mismatchBadge.temperatures'), t('prog.match'), t('prog.matchEdited')]")
-        open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
         actions = tile.locator(".room-problems .problems-list .problem-action")
+
+        def choose():
+            open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
+            actions.first.click()
+
+        open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
         assert actions.count() == 1 and words[0] in actions.first.inner_text(), "one button, the programme's: the temperatures' stays plain"
         assert words[1] in tile.locator(".room-problems .problems-list").inner_text(), "the temperatures' finding is listed"
         named_buttons(page, "a problem list with a finding's button")
         actions.first.click()
+        time_input = tile.locator(".prog-point input[type=time]").first
+        time_input.wait_for(state="visible")
         notice = tile.locator(".config-body .prog-differs")
-        notice.wait_for(state="visible")
         assert tile.locator(".config-tabs [role=tab][data-tab=program]").get_attribute("aria-selected") == "true", "on the week programme"
+        assert notice.count() == 0, "no notice where no day differs"
+        differing[:] = ["monday"]
+        choose()  # the configuration is open already
+        notice.wait_for(state="visible")
         match = notice.locator(".prog-match")
         assert match.inner_text() == words[2] and match.is_enabled(), "Make them match offered"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
-        time_input = tile.locator(".prog-point input[type=time]").first
         time_input.focus()
         page.keyboard.type("0115A")
         assert match.is_disabled() and words[3] in notice.inner_text(), "off while the editor holds a change"
@@ -826,10 +831,14 @@ def test_make_them_match(page, case, reads):
         label = page.evaluate("t('prog.label', {days: t('dayShort.monday')})")
         result = tile.locator(".config-body .tile-result")
         assert result.inner_text().startswith(label), f"the write said: {result.inner_text()!r}"
+        time_input.focus()
+        page.keyboard.type("0115A")
+        tile.locator(".config-body .cfg-form button[type=submit]").click()
+        notice.wait_for(state="visible")  # loaded again after the Send
+        assert len(writes) == 2, f"the Send wrote: {writes}"
         tile.locator(".config-tabs .close").click()
     finally:
         page.unroute("**/rooms/*/program", room_route)
-        page.unroute("**/devices/*/program", device_route)
         reads.clear(ROOMS)
         page.evaluate("loadRooms()")
 

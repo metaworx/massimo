@@ -225,20 +225,25 @@ type Temperatures struct {
 // (D163-A, as AP RoomMajority's D9 and AP SetpointModes' D6-B change
 // it): RoomConfig over the thermostats whose C line names the room, the
 // devices in skip left out, the room's master the metadata's. Where the
-// room has exactly one other thermostat the Cube holds a valid state
-// for, rf is left out, so that the configuration is that one's, whichever
-// of the two is repaired: two that differ can be made to match from
-// either side, where the order of a tie would give one of them nothing to
-// send; source is that other one. With two or more others rf counts among
-// them, the reference the server's report of members that differ judges
-// it by, so that the repair sends what the report named; source is then
-// 0. others counts the room's other thermostats the Cube holds a valid
+// room has exactly two thermostats by their C lines, rf and one other the
+// Cube holds a valid state for, rf is left out, so that the configuration
+// is that one's, whichever of the two is repaired: two that differ can be
+// made to match from either side, where the order of a tie would give one
+// of them nothing to send; source is that other one. In a room of three
+// or more, one silent among them too, rf counts among them, the reference
+// the server's report of members that differ judges it by, so that the
+// repair sends what the report named; source is then 0. others counts the room's other thermostats the Cube holds a valid
 // state for; false, and nothing to re-send, where it has none.
 func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden) (s RoomSettings, source cube.RFAddress, others int, ok bool) {
 	members := ConfigMembers(snap, room, skip)
 	var other cube.RFAddress
+	thermostats := 0
 	for _, d := range members {
-		if d.RFAddress != rf && d.Type.IsThermostat() && snap.Config(d.RFAddress) != nil && !roomorder.Dead(snap, d.RFAddress) {
+		if !d.Type.IsThermostat() {
+			continue
+		}
+		thermostats++
+		if d.RFAddress != rf && snap.Config(d.RFAddress) != nil && !roomorder.Dead(snap, d.RFAddress) {
 			others++
 			other = d.RFAddress
 		}
@@ -247,7 +252,7 @@ func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip v
 		return RoomSettings{}, 0, 0, false
 	}
 	var leave cube.RFAddress
-	if others == 1 {
+	if thermostats == 2 && others == 1 {
 		leave, source = rf, other
 	}
 	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, leave, nil)

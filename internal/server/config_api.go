@@ -492,6 +492,12 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 // and why the copy stopped; what was copied until then is returned with
 // it.
 func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState) (cubeio.Copied, error) {
+	unlock, err := rt.lockConfig(ctx) // until what it wrote is followed up: no repair meanwhile
+	if err != nil {
+		msg := fmt.Sprintf("device %s is in room %d, but the room's settings were not copied: %v", rf, room, err)
+		return cubeio.Copied{}, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(err))
+	}
+	defer unlock()
 	copied, res, err := rt.writerOf(ctx).CopySettings(ctx, rf, typ, room, rt.hidden(), state)
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings cannot be copied: %v", rf, room, err)
@@ -1200,6 +1206,18 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := writeContext(r, 5*time.Minute)
+	defer cancel()
+	// Held from the tag's check until what was sent is recorded, so that a
+	// repair neither overwrites it nor misses it (lockConfig).
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if now := rt.client.Snapshot().Config(rf); now != nil {
+		c = now // as it is once the write before is through
+	}
 	if before, ok := rt.programOfDevice(rf, c); ok {
 		if err := checkIfMatch(r, before.etag); err != nil {
 			return err
@@ -1209,8 +1227,6 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	ctx, cancel := writeContext(r, 5*time.Minute)
-	defer cancel()
 	res := rt.sendWrite(ctx, engine.Command{Key: "program:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
@@ -1246,6 +1262,13 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := writeContext(r, 5*time.Minute)
+	defer cancel()
+	unlock, err := rt.lockConfig(ctx) // as setDeviceProgram holds it
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	before, _ := rt.programOfRoom(room.ID)
 	if err := checkIfMatch(r, before.etag); err != nil {
 		return err
@@ -1258,8 +1281,6 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	for _, rf := range append(radiators, walls...) {
 		held[rf] = rt.client.Snapshot().Config(rf)
 	}
-	ctx, cancel := writeContext(r, 5*time.Minute)
-	defer cancel()
 	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
 	if err := s.commandError(rt, res, room.ID); err != nil {
 		return err

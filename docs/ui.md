@@ -1266,11 +1266,13 @@ Every room has a tile:
       or a write to it is still on its way, nothing is sent:
       the edits stay, and **Load the current programme** replaces them
       with the programme as it is now.
-    - Where the room's thermostats have different programmes
-      (`program_consistent`), a notice above the editor offers
-      **Make them match**: it reads each thermostat's programme
-      and writes to the room the days on which one differs from the programme
-      shown, with its tag, then loads the programme again.
+    - Where the programme names days on which the room's thermostats differ
+      (`differing_days`, one that has not reported not counted),
+      a notice above the editor offers **Make them match**:
+      it writes those days of the programme shown to the room, with its tag,
+      then loads the programme again, as a **Send** does,
+      and the problem list's "own week programme" where the configuration
+      is open already.
       The temperatures are no part of it.
       The button is off while the editor has unsaved changes
       (**Send** or reset them first) and while a write runs.
@@ -1443,11 +1445,13 @@ every box is closed and forgotten with what it held.
   and only that question's **Unlink all and re-link now** sends it.
 - At a device: **Re-send the configuration**, for a thermostat,
   the room's temperatures and each day of its week programme,
-  where its own differ. With one other thermostat in the room, that one's,
+  where its own differ. In a room of two thermostats, the other one's,
   so that the two can be made to match from either side;
   the preview says which it copies from, and the repair waits while a change
   to a thermostat of the room is still on its way.
-  With more, what most of the room's thermostats share,
+  The preview also names a thermostat that has not confirmed the last change,
+  whose settings may be old.
+  In a larger room, what most of the room's thermostats share,
   its own included, as the room's differences name them, else its master's,
   its wall thermostat's or its first radiator thermostat's,
   one the Cube has no state for passed over (RoomMajority.D9);
@@ -4513,8 +4517,8 @@ open while `roomUI`'s `config` says so:
 `configuration.ts` keeps per room of its Cube, live,
 the tab shown and the Copy tab's choice, kept across a close,
 the configuration and the week programme as loaded with the programme's tag,
-which a Send of the programme makes the one it sent
-and **Make them match** loads again,
+which a Send of the programme and **Make them match** load again,
+as the problem list does that opens its tab,
 the result line and the write under way, and sends what each tab sends,
 as `config.js` sent it; its tabs are `Tabs`, its fields `TextField`s,
 `NumberField`s, `Select`s and `Switch`es with their drafts and their help,

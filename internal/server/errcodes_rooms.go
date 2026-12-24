@@ -88,7 +88,7 @@ var (
 	codeRepairLinkTooFew    = errorCode("repair_link_too_few", "room %d has fewer than two devices to link", "room")
 	codeRepairDeviceNoRoom  = errorCode("repair_device_no_room", "the Cube has device %s in no room", "device")
 	codeRepairRoomsDiffer   = errorCode("repair_rooms_differ", "the Cube has device %s in room %d and its list in room %d: place or list it first", "device", "room", "list_room")
-	codeRepairConfigSame    = errorCode("repair_config_same", "device %s has room %d's temperatures and week programme already (thermostats they are taken from: %d; with one other thermostat in the room, that one); nothing to re-send", "device", "room", "thermostats")
+	codeRepairConfigSame    = errorCode("repair_config_same", "device %s has room %d's temperatures and week programme already (thermostats they are taken from: %d; in a room of two thermostats, the other one); nothing to re-send", "device", "room", "thermostats")
 	codeRepairConfigPending = errorCode("repair_config_pending", "a configuration write to a thermostat of room %d is still on its way, and with two thermostats a repair now could copy settings about to change; try again in a few minutes", "room")
 	codeRepairUnlisted      = errorCode("repair_device_unlisted", "the Cube's list does not list device %s: list it instead", "device")
 	codeRepairListNoRoom    = errorCode("repair_list_no_room", "the Cube's list places device %s in no room", "device")

@@ -1099,47 +1099,303 @@ func TestRepairResendRefusedWhilePending(t *testing.T) {
 		checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
 		checkNothing(t, r.ts, a, "repair_config_pending", `{"room": 1}`)
 	})
+	t.Run("two that agree", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+			withConfigRoom(t, fc.Greeting, copyWall, 0)
+			for i, g := range fc.Greeting {
+				if g.Type == 'C' && strings.HasPrefix(g.Data, copyNew2.String()+",") {
+					fc.Greeting[i] = configLine(rawConfig(t, fc.Greeting, 0x0a010a), copyNew2, 1, "TEQ0000004")
+				}
+			}
+			listIn(t, fc.Greeting, copyNew2, cube.DeviceRadiatorThermostat, "TEQ0000004", 1)
+		}))
+		release := r.fc.HoldApply()
+		t.Cleanup(release)
+		status, answer := sendWith(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil)
+		if status != http.StatusOK {
+			t.Fatalf("the programme's write: %d %s", status, answer)
+		}
+		checkNothing(t, r.ts, b, "repair_config_same", `{"device": "0a010a", "room": 1, "thermostats": 1}`)
+	})
 }
 
-// The run of a repair that copies one thermostat's configuration holds
-// the lock of the configuration writes while it sends, and is built again
-// under it, so that the other direction, asked for meanwhile, finds it on
-// its way.
-func TestRepairResendRunHoldsTheConfigurationLock(t *testing.T) {
+// What writes to the room's thermostats holds the lock of the
+// configuration writes while it sends: the run of a repair that copies one
+// thermostat's configuration, and the copy of a room's settings to a
+// device put into it.
+func TestConfigWritersHoldTheLock(t *testing.T) {
 	t.Parallel()
-	const path = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
-	var gate testkit.Gate
-	r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
-		fc.DiscardIf = func(m cube.Message) bool {
-			if m.Type == 's' {
-				gate.Pass()
+	const repair = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
+	for name, c := range map[string]struct{ method, path, body string }{
+		"a repair's run": {"POST", repair, ""},
+		"a copy":         {"PUT", "/api/v1/cubes/KEQ0000100/devices/0a0b0c", `{"room_id": 1}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gate testkit.Gate
+			r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) { holdTemperatures(fc, &gate) }))
+			path := c.path
+			if c.method == "POST" {
+				code, p, body := previewOf(t, r.ts, path)
+				if code != 200 || p.Plan == "" {
+					t.Fatalf("preview: %d %s", code, body)
+				}
+				path += "?plan=" + p.Plan
 			}
-			return false
-		}
-	}))
-	code, p, body := previewOf(t, r.ts, path)
-	if code != 200 || p.Plan == "" {
-		t.Fatalf("preview: %d %s", code, body)
+			release := gate.Hold()
+			t.Cleanup(release)
+			done := inBackground(r, c.method, path, c.body)
+			gate.Held(t, "the 0x11 at the fake Cube")
+			select {
+			case r.rt.configs <- struct{}{}:
+				<-r.rt.configs
+				t.Fatal("the lock of the configuration writes is not held")
+			default:
+			}
+			release()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
-	release := gate.Hold()
-	t.Cleanup(release)
+}
+
+// A repair run while another writer sends, the other direction's repair or
+// a week programme's write, waits for it and is built again under the
+// lock, so that it finds the writer's values on their way and is refused,
+// although its plan was previewed before them.
+func TestRepairResendBuiltAgainUnderTheLock(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		a    = base + "/devices/0c0d0e/repair/config"
+		b    = base + "/devices/0a010a/repair/config"
+		day  = `{"monday": [{"until": "24:00", "temp": 20}]}`
+	)
+	for name, c := range map[string]struct{ method, path, body string }{
+		"the other direction": {"POST", a, ""},
+		"a room programme":    {"PUT", base + "/rooms/1/program", day},
+		"a device programme":  {"PUT", base + "/devices/0c0d0e/program", day},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gate testkit.Gate
+			r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) { holdRadiograms(fc, &gate) }))
+			release := r.fc.HoldApply() // the C lines lag, as on hardware
+			t.Cleanup(release)
+			path := c.path
+			if c.method == "POST" {
+				_, p, _ := previewOf(t, r.ts, path)
+				path += "?plan=" + p.Plan
+			}
+			code, earlier, body := previewOf(t, r.ts, b)
+			if code != 200 || earlier.Plan == "" {
+				t.Fatalf("preview before: %d %s", code, body)
+			}
+			let := gate.Hold()
+			t.Cleanup(let)
+			first := inBackground(r, c.method, path, c.body)
+			gate.Held(t, "the first writer's radiogram at the fake Cube")
+
+			req := httptest.NewRequest("POST", b+"?plan="+earlier.Plan, nil)
+			req.SetPathValue("sn", "KEQ0000100")
+			req.SetPathValue("rf", "0a010a")
+			built, second := make(chan struct{}, 2), make(chan error, 1)
+			go func() {
+				second <- r.s.runRepair(httptest.NewRecorder(), req, r.rt, func(q *http.Request, rt *runtime) (*repairAction, error) {
+					a, err := r.s.buildResend(q, rt)
+					built <- struct{}{}
+					return a, err
+				})
+			}()
+			<-built // built once, before anything of the first writer is recorded
+			let()
+			if err := <-first; err != nil {
+				t.Fatal(err)
+			}
+			err := <-second
+			if code, _ := codeOf(err); code != "repair_config_pending" {
+				t.Fatalf("the run previewed before: %v, want repair_config_pending", err)
+			}
+		})
+	}
+}
+
+// inBackground sends a request and reports on the channel it returns how
+// it went: nil for a 200.
+func inBackground(r *rig, method, path, body string) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		resp, _, err := testkit.TryRequest(r.ts.URL, "POST", path+"?plan="+p.Plan, "", "")
+		resp, text, err := testkit.TryRequest(r.ts.URL, method, path, "", body)
 		if err == nil && resp.StatusCode != http.StatusOK {
-			err = fmt.Errorf("the run answered %d", resp.StatusCode)
+			err = fmt.Errorf("%s %s answered %d %s", method, path, resp.StatusCode, text)
 		}
 		done <- err
 	}()
-	gate.Held(t, "the run's radiogram at the fake Cube")
-	select {
-	case r.rt.configs <- struct{}{}:
-		<-r.rt.configs
-		t.Fatal("the run does not hold the lock of the configuration writes")
-	default:
+	return done
+}
+
+// holdRadiograms has the fake Cube answer each s: line once gate is open.
+func holdRadiograms(fc *fakecube.Server, gate *testkit.Gate) {
+	fc.DiscardIf = func(m cube.Message) bool {
+		if m.Type == 's' {
+			gate.Pass()
+		}
+		return false
 	}
-	release()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+}
+
+// holdTemperatures is holdRadiograms for the 0x11 alone, which neither a
+// move nor its links send.
+func holdTemperatures(fc *fakecube.Server, gate *testkit.Gate) {
+	fc.DiscardIf = func(m cube.Message) bool {
+		if c, err := cube.ParseRadioCommand(m.Data); m.Type == 's' && err == nil && c.Command == cube.RFSetTemperatures {
+			gate.Pass()
+		}
+		return false
+	}
+}
+
+// mondayDiffers gives the wall thermostat another Monday than 0a010a's,
+// and returns its C line as copyGreeting has it, with 0a010a's.
+func mondayDiffers(t *testing.T, greeting []cube.Message) cube.Message {
+	t.Helper()
+	raw := rawConfig(t, greeting, copyWall)
+	was := configLine(raw, copyWall, raw[5], string(raw[8:18]))
+	other := append([]byte(nil), raw...)
+	const day = 2 * cube.DaySlots                                                 // one day's bytes, Saturday first
+	copy(other[22+2*day:22+3*day], rawConfig(t, greeting, 0x0a010d)[0x1d+2*day:]) // Monday
+	for i, g := range greeting {
+		if g.Type == 'C' && strings.HasPrefix(g.Data, copyWall.String()+",") {
+			greeting[i] = configLine(other, copyWall, raw[5], string(raw[8:18]))
+		}
+	}
+	return was
+}
+
+// A repair records what it sent: with the days taken and the temperatures
+// not yet, its follow-up goes on, so that the other direction stays
+// refused, and a configuration write builds on the temperatures sent.
+func TestRepairResendHalfTaken(t *testing.T) {
+	t.Parallel()
+	const (
+		base = "/api/v1/cubes/KEQ0000100"
+		a    = base + "/devices/0c0d0e/repair/config"
+		b    = base + "/devices/0a010a/repair/config"
+	)
+	var taken cube.Message
+	r := startServer(t, repairing(), quiet(),
+		editOptions(func(o *Options) { o.FollowUpDelays = slices.Repeat([]time.Duration{50 * time.Millisecond}, 1200) }),
+		withFake(func(fc *fakecube.Server) { taken = mondayDiffers(t, fc.Greeting) }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	snap := r.rt.client.Snapshot()
+	if slices.Equal(snap.Config(copyWall).Wall.WeekProgram[cube.Monday], snap.Config(0x0a010a).Thermostat.WeekProgram[cube.Monday]) {
+		t.Fatal("the fixture's Mondays are the same")
+	}
+	p, code, out := runRepairOf(t, r.ts, a, "")
+	if code != 200 || out["ok"] != true || !reflect.DeepEqual(p.Details["days"], []any{"monday"}) {
+		t.Fatalf("the run: %d %v of %v", code, out, p.Details)
+	}
+	r.fc.SetConfig(taken)
+	testkit.Eventually(t, "the Monday taken in the C line", func() bool {
+		s := r.rt.client.Snapshot()
+		return slices.Equal(s.Config(copyWall).Wall.WeekProgram[cube.Monday], s.Config(0x0a010a).Thermostat.WeekProgram[cube.Monday])
+	})
+	step := func() (int, bool) {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		if d := r.rt.follow.devices[copyWall]; d != nil {
+			return d.step, true
+		}
+		return 0, false
+	}
+	at, _ := step()
+	testkit.Eventually(t, "a re-read that saw it", func() bool {
+		s, followed := step()
+		return !followed || s > at+1
+	})
+	var prog map[string]any
+	getJSON(t, r.ts, "", base+"/rooms/1/program", &prog) // the day taken is no longer pending
+	if prog["pending"] != false {
+		t.Fatalf("the programme: %v", prog)
+	}
+	checkNothing(t, r.ts, b, "repair_config_pending", `{"room": 1}`)
+
+	received := cubewatch.Lines(r.fc)
+	mark := received.Mark()
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/devices/0c0d0e/config", `{"comfort_temp": 23}`, nil); status != http.StatusOK {
+		t.Fatalf("the configuration's write: %d %s", status, answer)
+	}
+	var eco []float64
+	for _, m := range received.Since(mark, cubewatch.Type('s')) {
+		if c, err := cube.ParseRadioCommand(m.Data); err == nil && c.Command == cube.RFSetTemperatures {
+			temps, err := c.Temperatures()
+			if err != nil {
+				t.Fatal(err)
+			}
+			eco = append(eco, temps.Eco)
+		}
+	}
+	if want := []float64{snap.Config(0x0a010a).Thermostat.EcoTemp}; !slices.Equal(eco, want) || snap.Config(copyWall).Wall.EcoTemp == want[0] {
+		t.Fatalf("the write after it sends eco %v, want the repair's %v", eco, want)
+	}
+}
+
+// A repair's preview names the thermostats of the room that did not show
+// the last write by the follow-up's last re-read, when the refusal of a
+// write on its way no longer holds.
+func TestRepairResendNamesTheUnconfirmed(t *testing.T) {
+	t.Parallel()
+	const (
+		a = "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config"
+		b = "/api/v1/cubes/KEQ0000100/devices/0a010a/repair/config"
+	)
+	r := startServer(t, repairing(), quiet(),
+		editOptions(func(o *Options) { o.FollowUpDelays = []time.Duration{20 * time.Millisecond, 20 * time.Millisecond} }))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	p, code, out := runRepairOf(t, r.ts, a, "")
+	if code != 200 || out["ok"] != true || p.Details["unconfirmed"] != nil {
+		t.Fatalf("the run: %d %v of %v", code, out, p.Details)
+	}
+	testkit.Eventually(t, "the other direction's preview naming the unconfirmed", func() bool {
+		_, p, _ := previewOf(t, r.ts, b)
+		return p.Plan != "" && reflect.DeepEqual(p.Details["unconfirmed"], []any{"0c0d0e"})
+	})
+}
+
+// A room's programme names the days on which the thermostats the Cube
+// holds a valid state for differ, a written one counted as written; one
+// that has not reported does not count, and a device's programme names
+// none.
+func TestRoomProgramDifferingDays(t *testing.T) {
+	t.Parallel()
+	const base = "/api/v1/cubes/KEQ0000100"
+	r := startServer(t, repairing(), quiet(), withFake(func(fc *fakecube.Server) {
+		mondayDiffers(t, fc.Greeting)
+		withRoom1Thermostats(t, fc.Greeting, false) // the new device, another programme
+		copy(fc.Greeting, outOfDate(t, fc.Greeting, copyNew))
+	}))
+	get := func(path string) map[string]any {
+		var out map[string]any
+		getJSON(t, r.ts, "", base+path, &out)
+		return out
+	}
+	room := get("/rooms/1/program")
+	if !reflect.DeepEqual(room["differing_days"], []any{"monday"}) || room["program_consistent"] != false {
+		t.Fatalf("the room's programme: differing %v, consistent %v", room["differing_days"], room["program_consistent"])
+	}
+	if d := get("/devices/0c0d0e/program"); d["differing_days"] != nil {
+		t.Fatalf("a device's programme names %v", d["differing_days"])
+	}
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if status, answer := sendWith(t, r.ts, "PUT", base+"/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil); status != http.StatusOK {
+		t.Fatalf("the write: %d %s", status, answer)
+	}
+	if got := get("/rooms/1/program")["differing_days"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatalf("after the write: differing %v", got)
 	}
 }

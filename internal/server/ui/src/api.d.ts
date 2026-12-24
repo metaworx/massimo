@@ -2628,6 +2628,12 @@ export interface ProgramWithTag extends WeekProgram {
   pending?: boolean;
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
+  /**
+   * Read only. A room's alone: the days on which the thermostats the Cube holds
+   * a valid state for, by their C lines, have different programmes, a written
+   * one counted as written; empty where none differ
+   */
+  differing_days?: string[];
 }
 
 export interface DeviceDetail extends Device {
