@@ -119,6 +119,9 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	rt.battery = &battery.Tracker{DecalcOf: rt.decalcOf}
 	rt.confirms.within = cmp.Or(opts.confirmWithin, defaultConfirmWithin)
 	rt.clock = s.checkNow
+	// Not the context of the request that brought it: its end must not cut
+	// the check's reads of the store.
+	rt.judge = func() { s.checkMismatches(context.Background(), rt) }
 	rt.ring = &s.ring
 	rt.resets.hold = rt.errWatch.hold // a flag that keeps coming back (errorwatch.go)
 	copts := cubelan.Options{Addr: addr, PollInterval: max(opts.PollInterval, 0), Hold: opts.CubeHold, Logger: s.partLog("cube", rt), EventLines: true}

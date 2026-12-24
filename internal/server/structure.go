@@ -104,6 +104,7 @@ func (w *structureWatch) back(b cubelan.Budget) bool {
 func (rt *runtime) watchStructure(w *structureWatch) bool {
 	if w != nil {
 		rt.settledMismatches(w.device, rt.clock()) // its lines answered (congruence.go)
+		rt.judge()                                 // a warning goes once the devices agree
 	}
 	f := rt.follow
 	if f == nil || w == nil || w.before < 0 {

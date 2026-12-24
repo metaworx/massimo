@@ -4058,7 +4058,9 @@ A device's room for the Cube is the room byte of its C line, not the room list's
 a previous owner's unlisted devices, their C lines in two rooms,
 made the Cube discard those rooms' commands.
 So at every complete greeting, every C line and every change of the room list,
-and when the Cube gains or loses a device's state,
+when the Cube gains or loses a device's state,
+when a structure change's lines are answered
+and after each re-read of a written device's C line,
 the server compares the two, which costs no radio time,
 and gives a device, and each room a finding concerns, `mismatches`,
 a list of what it found, absent where nothing:
@@ -4081,12 +4083,26 @@ A device's `mismatches` are those of its `device`, a room's those of its `room`
 or of either side.
 Left out are the hidden devices and those parked in room 255,
 and the rooms they alone make up; the device of a removal,
-placement or move through the API, and the rooms it concerns,
+placement or move through the API, or of a repair, and the rooms it concerns,
 from the change's start until the device's C line follows,
 5 minutes at most after its end (the Cube changes a C line only once the device
-acknowledged); for `programme` and `temperatures`,
-a room with a member whose configuration write the server still follows (see the
-re-reads after writes, above); and the whole Cube while a restore runs.
+acknowledged); and the whole Cube while a restore runs.
+
+A room's thermostats are on their way while the server still follows a
+configuration write to one of them (see the re-reads after writes, above),
+a programme written to one is pending,
+or a structure change that concerns the room is left out as above.
+They are compared all the same,
+but their `programme` and `temperatures` findings change only one way:
+none is new,
+and one is cleared as soon as the room's thermostats agree in that kind,
+that is, where the room has two or more, every one of them was judged
+and none differs.
+A device that agrees by itself does not clear its finding
+while another differs or is not judged,
+since a write reaches the members one by one.
+While a structure change's lines are still being sent,
+nothing of its devices and rooms is found or cleared.
 
 ```json
 "mismatches": [{"finding": "room", "device": "0a010a", "name": "Living room radiator", "room": 1, "room_name": "Living room",

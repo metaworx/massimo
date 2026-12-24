@@ -655,6 +655,9 @@ type runtime struct {
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
+	// judge runs the checks of congruence.go, for the code that has the
+	// runtime alone (watchStructure).
+	judge func()
 	// clock is the server's clock of the radio health checks
 	// (Server.checkNow).
 	clock func() time.Time

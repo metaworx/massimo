@@ -311,6 +311,10 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 		for _, ev := range check.events {
 			rt.emit(ev)
 		}
+		// Once the device is followed no more: a room that agrees lets its
+		// warning go, and one that still differs may be warned of
+		// (congruence.go).
+		s.checkMismatches(ctx, rt)
 	}
 
 	f.mu.Lock()

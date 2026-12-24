@@ -40,14 +40,26 @@ package server
 // rooms they alone make up; the device of Massimo's own structure change
 // (structure.go) and the rooms it concerns, from the change's start until
 // the device's C line follows, at most mismatchSettle after its end
-// (mismatchBusy after its start, for one that never ends); for the third
-// tier, a room with a member whose configuration write the follow-up
-// still follows (followup.go) or whose programme is on its way (etag.go);
-// and the whole Cube while a restore runs.
+// (mismatchBusy after its start, for one that never ends); and the whole
+// Cube while a restore runs.
+//
+// A room's members are on their way while the follow-up still follows one
+// of their configuration writes (followup.go) or a programme of one is on
+// its way (etag.go), and while a structure change that concerns the room
+// is left out. They are compared all the same, but the third tier's
+// findings of such a room change only one way: none is new, and one is
+// cleared only where the whole room was judged and no member differs in
+// its kind (AP SetpointModes v1.0, Block 4). That a finding's own device
+// agrees is not enough, since a write reaches the members one by one, and
+// the one that agreed may differ again once the others have taken it.
+// While a structure change's lines are still being sent, nothing of its
+// devices and rooms is raised or cleared.
 //
 // The checks run at every complete greeting, at every C line, at every
-// change of the metadata, and when the Cube gains or loses a device's
-// state.
+// change of the metadata, when the Cube gains or loses a device's state,
+// when a structure change's lines are answered (structure.go) and after
+// each re-read of a written device's C line (followup.go). One check runs
+// at a time.
 //
 // Each finding is the Cube's log event mismatch at warn, once, and a mark
 // in the device's and its rooms' mismatches in the API, until a check
@@ -96,6 +108,10 @@ const (
 // congruence is a Cube's findings, and the devices of Massimo's own
 // structure changes left out.
 type congruence struct {
+	// run is held over one whole check, its events' emits included: the
+	// checks come from the event pump, the follow-up and the API, and the
+	// lines of one must not fall between those of another.
+	run      sync.Mutex
 	mu       sync.Mutex
 	seeded   bool // the log's unsettled findings taken
 	active   map[string]*activeMismatch
@@ -159,16 +175,29 @@ func lineFinding(finding string) bool {
 	return false
 }
 
+// memberFindings are the third tier's findings, of a room's members
+// against the room's configuration.
+var memberFindings = []string{view.MismatchProgramme, view.MismatchTemperatures}
+
+// memberFinding reports whether a finding is one of memberFindings.
+func memberFinding(finding string) bool { return slices.Contains(memberFindings, finding) }
+
+// roomFinding is a room and a kind of its members' findings.
+type roomFinding struct {
+	room    uint8
+	finding string
+}
+
 // leftOut reports whether a finding falls under a structure change still
-// settling: its device's, or, for a room's master or members, its room's.
-// c.mu is held.
-func (c *congruence) leftOut(m view.Mismatch) bool {
+// settling: its device's, or, for a room's master or members, its room's;
+// sending, whether one of those is still sending its lines. c.mu is held.
+func (c *congruence) leftOut(m view.Mismatch) (out, sending bool) {
 	for rf, st := range c.settling {
 		if m.Device == rf.String() || !lineFinding(m.Finding) && slices.ContainsFunc(st.rooms, m.Concerns) {
-			return true
+			out, sending = true, sending || !st.ended
 		}
 	}
-	return false
+	return out, sending
 }
 
 // followedRooms are the rooms with a member whose configuration write is
@@ -201,14 +230,18 @@ func (rt *runtime) followedRooms(snap *cubelan.Snapshot) map[uint8]bool {
 
 // findMismatches compares a snapshot's C lines with its metadata and the
 // thermostats of each room with each other, the devices in hidden and
-// room 255 left out, and the members of the rooms in busy. It reads each
-// device's configuration once, so that a line applied meanwhile cannot
-// take one away halfway. A room without a thermostat by its C lines has
-// its master looked at only where it is empty (cubeio.RoomEmpty): where
-// the metadata still holds an RT or WT in it, that device's own finding
-// concerns it. kept holds the keys of the members' findings that were
-// not judged (memberMismatches), which stay as they are.
-func findMismatches(snap *cubelan.Snapshot, md *cube.Metadata, hidden view.Hidden, busy map[uint8]bool) (out []view.Mismatch, kept map[string]bool) {
+// room 255 left out. It reads each device's configuration once, so that a
+// line applied meanwhile cannot take one away halfway. A room without a
+// thermostat by its C lines has its master looked at only where it is
+// empty (cubeio.RoomEmpty): where the metadata still holds an RT or WT in
+// it, that device's own finding concerns it. kept holds the keys of the
+// members' findings that were not judged (memberMismatches), which stay as
+// they are. agreed, where not nil, gets each room and kind of the
+// members' findings that was judged and agrees: the room has two members
+// or more, every one of them was judged, and none differs. A finding
+// absent from out and from kept says no such thing, as a room with fewer
+// than two members has neither.
+func findMismatches(snap *cubelan.Snapshot, md *cube.Metadata, hidden view.Hidden, agreed map[roomFinding]bool) (out []view.Mismatch, kept map[string]bool) {
 	names := map[uint8]string{}
 	for _, r := range md.Rooms {
 		names[r.ID] = r.Name
@@ -276,13 +309,19 @@ func findMismatches(snap *cubelan.Snapshot, md *cube.Metadata, hidden view.Hidde
 		if m, ok := masterMismatch(cfgs, r, names, listed); ok {
 			out = append(out, m)
 		}
-		if !busy[r.ID] {
-			found, unjudged := memberMismatches(snap, cfgs, r, members[r.ID], names, listed)
-			out = append(out, found...)
-			for _, rf := range unjudged {
-				for _, finding := range []string{view.MismatchProgramme, view.MismatchTemperatures} {
-					kept[view.Mismatch{Finding: finding, Device: rf.String(), Room: r.ID}.Key()] = true
-				}
+		found, unjudged := memberMismatches(snap, cfgs, r, members[r.ID], names, listed)
+		out = append(out, found...)
+		for _, rf := range unjudged {
+			for _, finding := range memberFindings {
+				kept[view.Mismatch{Finding: finding, Device: rf.String(), Room: r.ID}.Key()] = true
+			}
+		}
+		if agreed == nil || len(members[r.ID]) < 2 || len(unjudged) > 0 {
+			continue
+		}
+		for _, finding := range memberFindings {
+			if !slices.ContainsFunc(found, func(m view.Mismatch) bool { return m.Finding == finding }) {
+				agreed[roomFinding{r.ID, finding}] = true
 			}
 		}
 	}
@@ -375,6 +414,13 @@ func unreported(snap *cubelan.Snapshot, rf cube.RFAddress) bool {
 // checkMismatches runs the checks on the Cube's snapshot and logs what
 // changed: a new finding at warn, one that agrees again at info.
 func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
+	c := &rt.cong
+	c.run.Lock()
+	defer c.run.Unlock()
+	// The followed rooms before the snapshot that is judged: a device the
+	// follow-up lets go has had its C line read before, so that a room not
+	// followed here is judged by that line or a later one.
+	followed := rt.followedRooms(rt.client.Snapshot())
 	snap := rt.client.Snapshot()
 	md := snap.Metadata()
 	if md == nil || snap.Hello() == nil || rt.restoring() != nil {
@@ -382,12 +428,12 @@ func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
 	}
 	s.seedMismatches(ctx, rt)
 	now := s.checkNow()
-	found, kept := findMismatches(snap, md, view.NewHidden(rt.config().Hidden, md, false), rt.followedRooms(snap))
+	agreed := map[roomFinding]bool{}
+	found, kept := findMismatches(snap, md, view.NewHidden(rt.config().Hidden, md, false), agreed)
 	byKey := map[string]view.Mismatch{}
 	for _, m := range found {
 		byKey[m.Key()] = m
 	}
-	c := &rt.cong
 	c.mu.Lock()
 	if c.active == nil {
 		c.active = map[string]*activeMismatch{}
@@ -417,7 +463,7 @@ func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
 			}
 			continue
 		}
-		if c.leftOut(m) {
+		if out, _ := c.leftOut(m); out || memberFinding(m.Finding) && followed[m.Room] {
 			continue
 		}
 		m.Since = now
@@ -426,7 +472,16 @@ func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
 	}
 	for _, k := range slices.Sorted(maps.Keys(c.active)) {
 		a := c.active[k]
-		if _, still := byKey[k]; still || kept[k] || c.leftOut(a.m) { // kept: a member not judged now
+		if _, still := byKey[k]; still || kept[k] { // kept: a member not judged now
+			continue
+		}
+		out, sending := c.leftOut(a.m)
+		if memberFinding(a.m.Finding) {
+			// On its way, the room's members must all agree.
+			if sending || (out || followed[a.m.Room]) && !agreed[roomFinding{a.m.Room, a.m.Finding}] {
+				continue
+			}
+		} else if out {
 			continue
 		}
 		delete(c.active, k)

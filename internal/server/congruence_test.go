@@ -6,8 +6,8 @@ package server
 // The Cube's C lines against its metadata (AP RadioHealth v1.2, Block 7):
 // each finding warned of once, marked on its device and its rooms and
 // cleared when the two agree again; a room master's warned again once
-// read; the members of a room whose programme or temperatures differ;
-// the hidden, the parked and the device of Massimo's own structure change
+// read; the members of a room whose programme or temperatures differ, and
+// their warnings while a write to the room is on its way; the hidden, the parked and the device of Massimo's own structure change
 // left out; the log's findings taken at the start.
 
 import (
@@ -170,7 +170,7 @@ type mismatchCube struct {
 
 const mismatchToken = "secret"
 
-func startMismatchCube(t *testing.T, greeting []cube.Message, cfg func(*CubeConfig), seed func(st *store.Store, cubeID int64)) *mismatchCube {
+func startMismatchCube(t *testing.T, greeting []cube.Message, cfg func(*CubeConfig), seed func(st *store.Store, cubeID int64), more ...startOpt) *mismatchCube {
 	t.Helper()
 	clock := testkit.NewClock(time.Date(2026, 11, 15, 8, 0, 0, 0, time.UTC))
 	opts := []startOpt{withGreeting(greeting), stored(), withOptions(Options{Token: mismatchToken, checkClock: clock.Now})}
@@ -180,7 +180,7 @@ func startMismatchCube(t *testing.T, greeting []cube.Message, cfg func(*CubeConf
 	if seed != nil {
 		opts = append(opts, seedStore(seed))
 	}
-	c := &mismatchCube{rig: startServer(t, opts...), clock: clock}
+	c := &mismatchCube{rig: startServer(t, append(opts, more...)...), clock: clock}
 	c.waitChecks(t, 1) // the first greeting's
 	return c
 }
@@ -516,6 +516,153 @@ func TestMismatchMembers(t *testing.T) {
 	if r := c.room(t, 1); !has(r.Mismatches, view.MismatchProgramme, "0a0a01") || !has(r.Mismatches, view.MismatchTemperatures, "0a0a02") {
 		t.Fatalf("room 1's mismatches %+v", r.Mismatches)
 	}
+}
+
+// threeInRoom1 is the fixture with two more radiator thermostats in room
+// 1, 0a0a01 and 0a0a02, beside its 0a010a, all with a valid state and the
+// same configuration, and the comfort temperature each is given by
+// comfort: the fixture's own is kept, or x, another.
+type threeInRoom1 struct{ *fixtureLines }
+
+var room1Three = []cube.RFAddress{0x0a0a01, 0x0a010a, 0x0a0a02}
+
+func loadThreeInRoom1(t *testing.T) threeInRoom1 {
+	t.Helper()
+	f := loadFixtureLines(t)
+	f.addConfig(0x0a0a01, 0x0a010a, 1, "MEQ0000201")
+	f.addConfig(0x0a0a02, 0x0a010a, 1, "MEQ0000202")
+	f.list(0x0a0a01, cube.DeviceRadiatorThermostat, 1, "MEQ0000201", "Second")
+	f.list(0x0a0a02, cube.DeviceRadiatorThermostat, 1, "MEQ0000202", "Third")
+	f.live(room1Three...)
+	return threeInRoom1{f}
+}
+
+// comfort gives 0a0a01, 0a010a and 0a0a02, in this order, the fixture's
+// comfort temperature (false) or another (true), and is the greeting.
+func (f threeInRoom1) comfort(x ...bool) []cube.Message {
+	f.t.Helper()
+	own := rawConfig(f.t, f.lines, 0x0a010a)[0x12]
+	for i, rf := range room1Three {
+		f.raws[rf][0x12] = own
+		if x[i] {
+			f.raws[rf][0x12] = own - 2 // a degree less
+		}
+	}
+	return f.greeting()
+}
+
+// counted fails unless the Cube's mismatch events are found that many
+// times and cleared that many times.
+func (c *mismatchCube) counted(t *testing.T, step string, found, cleared int) {
+	t.Helper()
+	if f, cl := c.mismatchCounts(t); f != found || cl != cleared {
+		t.Fatalf("%s: %d found, %d cleared, want %d and %d: %+v", step, f, cl, found, cleared, c.events(t))
+	}
+}
+
+// A room whose members a write is still followed to keeps its warning
+// while one of them differs, or is not judged, and gets no new one; the
+// warning goes once all of them agree (AP SetpointModes v1.0, Block 4).
+// The write of another temperature reaches the members one by one: of
+// three, 0a0a01 has it and is warned of, the others not. Once 0a010a has
+// taken it too, 0a0a01 agrees with most of them and 0a0a02 differs: the
+// room is half written, and the warning stays.
+func TestMismatchMembersFollowed(t *testing.T) {
+	t.Parallel()
+	f := loadThreeInRoom1(t)
+	c := startMismatchCube(t, f.comfort(true, false, false), nil, nil)
+	c.counted(t, "one differs", 1, 0)
+	c.rt.afterWrite(room1Three...) // the re-reads an hour out: followed to the test's end
+
+	c.greet(t, f.greeting())
+	c.counted(t, "followed, unchanged", 1, 0)
+	c.greet(t, f.comfort(true, true, false))
+	c.counted(t, "half written", 1, 0)
+	if d := c.device(t, "0a0a01"); !has(d.Mismatches, view.MismatchTemperatures, "0a0a01") {
+		t.Fatalf("half written: 0a0a01's finding gone: %+v", d.Mismatches)
+	}
+	// 0a0a02 falls silent: the two others agree, the room is not judged
+	// as a whole.
+	f.comfort(true, true, false)
+	c.greet(t, outOfDate(t, f.greeting(), 0x0a0a02))
+	c.counted(t, "one member silent", 1, 0)
+	c.greet(t, f.comfort(true, true, true))
+	c.counted(t, "all have it", 1, 1)
+	if r := c.room(t, 1); len(r.Mismatches) != 0 {
+		t.Fatalf("room 1's mismatches %+v once all agree", r.Mismatches)
+	}
+	c.greet(t, f.comfort(true, true, false))
+	c.counted(t, "nothing new while followed", 1, 1)
+}
+
+// A structure change's rooms, their members' warnings: nothing is raised
+// or cleared while its lines are being sent; once they are answered, the
+// warning of a room that agrees goes at once, within the hold, and that
+// of a room that still differs, or is half written, stays (AP
+// SetpointModes v1.0, Block 4).
+func TestMismatchLeftOutMembers(t *testing.T) {
+	t.Parallel()
+	f := loadThreeInRoom1(t)
+	c := startMismatchCube(t, f.comfort(true, false, false), nil, nil)
+	c.counted(t, "one differs", 1, 0)
+
+	w := c.rt.beginStructure("config", 0x0a0a01, 1)
+	c.greet(t, f.comfort(false, false, false))
+	c.counted(t, "agreeing while the lines are sent", 1, 0)
+	c.rt.watchStructure(w) // answered: checked at once
+	c.counted(t, "the lines answered", 1, 1)
+
+	c.clock.Add(mismatchSettle + time.Second)
+	c.greet(t, f.comfort(true, false, false))
+	c.counted(t, "differing again", 2, 1)
+	w = c.rt.beginStructure("config", 0x0a0a01, 1)
+	c.rt.watchStructure(w)
+	c.counted(t, "answered, still differing", 2, 1)
+	c.greet(t, f.comfort(true, true, false))
+	c.counted(t, "half written within the hold", 2, 1)
+	c.greet(t, f.comfort(true, true, true))
+	c.counted(t, "all have it within the hold", 2, 2)
+	c.greet(t, f.comfort(true, true, false))
+	c.counted(t, "nothing new within the hold", 2, 2)
+}
+
+// Each re-read of a written device is followed by a check of its own,
+// once the device is followed no more: the event pump's check of the line
+// read may run before that, while the room is still followed, and warns of
+// nothing new then (AP SetpointModes v1.0, Block 4). 0a0a01 takes another
+// comfort temperature, and its C line is read while the room is followed;
+// the three re-reads of the follow-up then run six checks, the pump's and
+// their own, and 0a0a01 is warned of.
+func TestMismatchCheckedAfterTheFollowUp(t *testing.T) {
+	t.Parallel()
+	f := loadThreeInRoom1(t)
+	c := startMismatchCube(t, f.greeting(), nil, nil, withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	c.counted(t, "agreeing", 0, 0)
+	own := c.rt.client.Snapshot().Config(0x0a0a01).Thermostat
+	set, err := cube.CmdSetTemperatures(cube.Target{RFAddress: 0x0a0a01}, cube.TemperatureSettings{Comfort: own.ComfortTemp - 1,
+		Eco: own.EcoTemp, Max: own.MaxSetpoint, Min: own.MinSetpoint, Offset: own.TempOffset,
+		WindowOpen: own.WindowOpenTemp, WindowOpenMinutes: own.WindowOpenMins})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := c.rt.writer().Do(t.Context(), engine.Command{Lines: []cube.Message{set}}); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	c.rt.afterWrite(room1Three...)
+	c.rt.writer().Reread(t.Context(), 0x0a0a01)
+	c.rt.pumpSync(t)
+	c.counted(t, "followed", 0, 0)
+	n := c.checks()
+	// the re-reads now, not an hour on
+	fu := c.rt.follow
+	fu.mu.Lock()
+	for _, d := range fu.devices {
+		d.next = time.Now()
+	}
+	fu.mu.Unlock()
+	fu.wake <- struct{}{}
+	c.waitChecks(t, n+2*len(room1Three))
+	c.counted(t, "the follow-up over", 1, 0)
 }
 
 // restarted is the greeting of a Cube just restarted: every entry of its
