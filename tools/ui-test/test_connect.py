@@ -3234,8 +3234,8 @@ def test_connect_late_refusal_leaves_the_next_sheet_open(new_context, case, watc
     cancel_sheet(page)
     add_typed(page, other)
     page.locator("#signin-dialog").wait_for(state="visible")
-    page.evaluate("() => { window.__fakeBridge.answerStart(); }")
-    page.wait_for_timeout(500)  # nothing is to happen
+    page.evaluate("() => window.__fakeBridge.answerStart()")  # resolves once the page has its refusal
+    frames(page)
     assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
     assert page.locator("#move-dialog").is_hidden()
     assert page.locator("#toasts .toast-card").count() == 0
@@ -3273,7 +3273,9 @@ def test_connect_password_opens_no_page_over_a_link_that_came(new_context, case,
     page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
     wait_toast(page, "192.168.1.60" if first == "typed" else "Cabin")
     page.locator("#link-dialog").wait_for(state="visible")
-    page.wait_for_timeout(800)  # the open would follow the server's probe
+    # the open would come before the add ends: a typed Add's button is free then, and a link's next one is asked only after it
+    if first == "typed":
+        assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 5), "the add ended"
     assert bridge_calls(page, "open") == []
 
 
