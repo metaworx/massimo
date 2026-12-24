@@ -660,7 +660,9 @@ queue per Cube) and serves a JSON API: `/api/v1/cubes`,
 see [docs/api-v1.md](docs/api-v1.md) and the OpenAPI description in
 [docs/api-v1-openapi.yaml](docs/api-v1-openapi.yaml).
 Who may do what: users with roles in the store, each request carrying a
-session from `POST /api/v1/login` or an API key as `Authorization: Bearer`,
+session from a sign-in or an API key as `Authorization: Bearer`
+(a script takes a key: `POST /api/v1/login` takes a password
+of `auth_version` 1 only),
 the role granting the capabilities a route needs (setpoints, configuration,
 pairing, users, …) and `GET /api/v1/me` saying which;
 the audit (`GET /api/v1/audit`) records every request that changes something
