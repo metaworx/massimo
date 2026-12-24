@@ -30,6 +30,38 @@ func Listen(t testing.TB) net.Listener {
 	return ln
 }
 
+// Closed reports whether the listener ln is closed: where a product was
+// to stop listening, the check is on the listener it was handed or
+// opened, not a dial of its port. A port a product has given up is
+// nobody's, so another program can take it (as the next test's listener
+// does), and a dial then connects, and says nothing of the product.
+// Closed asks the listener's own socket, touches no deadline and
+// accepts nothing, so that it can be asked while the listener is open
+// and in use, and returns at once. It fails the test for a listener that
+// does not give its socket (a TLS listener: ask the one it wraps). The
+// listener of a kept port (Ports.Keep) is closed where the product
+// closed it, though the port's socket stays the test's: it says so
+// itself.
+func Closed(t testing.TB, ln net.Listener) bool {
+	t.Helper()
+	if k, ok := ln.(interface{ isClosed() bool }); ok {
+		return k.isClosed()
+	}
+	sc, ok := ln.(syscall.Conn)
+	if !ok {
+		t.Fatalf("testkit: %T gives no socket to ask whether it is closed", ln)
+	}
+	rc, err := sc.SyscallConn()
+	if err != nil {
+		t.Fatalf("testkit: socket of %T: %v", ln, err)
+	}
+	err = rc.Control(func(uintptr) {})
+	if err != nil && !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("testkit: asking %T whether it is closed: %v", ln, err)
+	}
+	return err != nil
+}
+
 // ListenPacket returns a UDP socket on the loopback's IPv4 address, at a
 // port the system chose, open until the test ends: an address that
 // takes datagrams and answers none, held for the test, or a socket to
