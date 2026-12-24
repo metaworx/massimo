@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -121,12 +122,14 @@ class LocalAddonTest : LocalTest() {
         Wait.until("the stranger's calls all made") { Local.logged(TAG).contains("$run done") || Local.logged(TAG).contains("$run unbound") }
         val said = Local.logged(TAG).lines().mapNotNull { it.substringAfter("$TAG", "").substringAfter("$run ", "").takeIf(String::isNotEmpty) }
         assertTrue("the stranger did not bind the add-on: $said", said.contains("bound"))
-        for (call in listOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground")) {
+        for (call in listOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users")) {
             assertTrue("$call was not refused: $said", said.contains("$call SecurityException"))
         }
         // and nothing was changed by what it asked
         assertEquals("off", Local.keptMode())
         assertEquals("off", Local.status().getString("mode"))
+        assertFalse("a user was made", Local.status().getBoolean("owner"))
+        assertEquals("a user was made", 0, (page.run("return await massimo.core.users();", "the users") as JSONArray).length())
         assertFalse(Local.listening())
         assertFalse(Local.serviceUp())
     }

@@ -15,12 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
@@ -159,12 +165,64 @@ object Local {
         false
     }
 
+    /** lanAddress is the phone's own address on its network, which another device would call it at. */
+    fun lanAddress(): String = NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }
+        .first { it is Inet4Address && !it.isLoopbackAddress && !it.isLinkLocalAddress }.hostAddress!!
+
+    /**
+     * tls is `GET /<path>` at [host] in TLS, trusting no authority but [ca], a certificate in PEM: the status of the answer.
+     * The certificate's chain is checked, and not the names in it, which lack the phone's address: an app may not list it.
+     */
+    fun tls(host: String, path: String, ca: String): Int {
+        val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(ca.byteInputStream()))
+        }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trusted) }
+        val context = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        // a socket of the factory checks the chain alone, where HttpsURLConnection would check the name too
+        context.socketFactory.createSocket().use { s ->
+            s.connect(InetSocketAddress(host, PORT), CONNECT_MS)
+            s.soTimeout = HTTP_MS
+            return statusLine(s, host, path).first
+        }
+    }
+
+    /**
+     * fromAnotherAddress is `GET /<path>` at [host] in plain HTTP, sent from an address that is neither the loopback nor the
+     * phone's own, as a request of another device is to the server: the status of the answer and its `Location`. The address,
+     * of the range for documentation, is added to the loopback interface as root for the one request.
+     */
+    fun fromAnotherAddress(host: String, path: String): Pair<Int, String> {
+        root("ip addr add $OTHER/32 dev lo")
+        try {
+            Socket().use { s ->
+                s.bind(InetSocketAddress(OTHER, 0))
+                s.connect(InetSocketAddress(host, PORT), CONNECT_MS)
+                s.soTimeout = HTTP_MS
+                return statusLine(s, host, path)
+            }
+        } finally {
+            root("ip addr del $OTHER/32 dev lo")
+        }
+    }
+
+    // statusLine sends `GET /<path>` on the socket and reads the status of the answer and its Location, "" for none.
+    private fun statusLine(s: Socket, host: String, path: String): Pair<Int, String> {
+        s.getOutputStream().write("GET /$path HTTP/1.1\r\nHost: $host:$PORT\r\nConnection: close\r\n\r\n".toByteArray())
+        val lines = s.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+        val status = lines.firstOrNull()?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: throw IOException("no status line: $lines")
+        return status to lines.firstOrNull { it.startsWith("Location:", ignoreCase = true) }?.substringAfter(':')?.trim().orEmpty()
+    }
+
     /** get is `GET <path>` at the loopback, plain HTTP, as the page of the app asks the phone's server; it returns the status and the body. */
-    fun get(path: String): Pair<Int, String> {
+    fun get(path: String, token: String = ""): Pair<Int, String> {
         val c = URL("http://127.0.0.1:$PORT/$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             c.connectTimeout = HTTP_MS
             c.readTimeout = HTTP_MS
+            if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
             val code = c.responseCode
             return code to ((if (code < HTTP_ERRORS) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: "")
         } finally {
@@ -336,6 +394,7 @@ object Local {
     }.getOrElse { "no status: $it" }
 
     private const val HTTP_ERRORS = 400
+    private const val OTHER = "192.0.2.7"
     private const val LEAVES = 5
     private const val MAPS_PATH = 6
     private const val MAPS_PERMS = 4

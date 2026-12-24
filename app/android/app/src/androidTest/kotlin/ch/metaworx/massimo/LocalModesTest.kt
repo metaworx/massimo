@@ -16,9 +16,10 @@ import org.junit.runner.RunWith
  * The modes that need no service (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone"), with the real
  * add-on and core on the emulator: `off`, where the app is a client alone and nothing runs, loads or listens;
  * `foreground`, "While the app is open", where the phone's own server is up with the app in front and its port is closed
- * when the app leaves the front, so that the Cube is freed. The JVM tests hold the controller's rule with a fake core and
- * the link with fakes; this is what only the phone shows: the two apps bound to each other, the library loaded or not, the
- * port, the lifecycle of the app's process reaching the add-on.
+ * when the app leaves the front, so that the Cube is freed; and the switch for other devices, which opens the server to the
+ * LAN in TLS. The JVM tests hold the controller's rule with a fake core and the link with fakes; this is what only the phone
+ * shows: the two apps bound to each other, the library loaded or not, the port, the lifecycle of the app's process reaching
+ * the add-on.
  */
 @RunWith(AndroidJUnit4::class)
 class LocalModesTest : LocalTest() {
@@ -69,6 +70,32 @@ class LocalModesTest : LocalTest() {
 
         // the app returns: the server is up again
         Local.back()
+        served()
+    }
+
+    // The switch for other devices: off, the server listens at the loopback alone; on, at the phone's own address too, in TLS by
+    // the phone's own certificate authority, and a caller from another address is answered in TLS alone.
+    @Test
+    fun otherDevicesConnectInTlsOnlyWhereSwitchedOn() {
+        launchOwned()
+        val lan = Local.lanAddress()
+        core("setMode", "foreground")
+        served()
+        assertFalse("the server listens beyond the loopback with the switch off", Local.connects(lan))
+
+        assertTrue("lan", core("setLan", true).getBoolean("lan"))
+        Wait.until("the server listens at the phone's own address") { Local.connects(lan) }
+        served()
+        val s = status()
+        assertEquals("error", "", s.getString("error"))
+        assertEquals("the page's address of the server stays", "http://127.0.0.1:8099/", s.getString("url"))
+        val (code, ca) = Local.get("ca.crt")
+        assertEquals("the phone's certificate authority", 200, code)
+        assertEquals("TLS at the phone's own address, by that authority", 200, Local.tls(lan, "healthz", ca))
+        assertEquals("plain HTTP to another device", 302 to "https://$lan:8099/healthz", Local.fromAnotherAddress(lan, "healthz"))
+
+        assertFalse("lan", core("setLan", false).getBoolean("lan"))
+        Wait.until("the server no longer listens at the phone's own address") { !Local.connects(lan) }
         served()
     }
 

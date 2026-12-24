@@ -29,7 +29,9 @@ public final class StrangerActivity extends Activity {
     private static final String DESCRIPTOR = "ch.metaworx.massimo.link.IMassimoServer";
 
     // the methods of IMassimoServer in the order of the AIDL, which is their transaction codes from FIRST_CALL_TRANSACTION
-    private static final String[] CALLS = {"protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground"};
+    private static final String[] CALLS = {
+        "protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users",
+    };
 
     private String run = "";
     private boolean bound;
@@ -95,6 +97,15 @@ public final class StrangerActivity extends Activity {
                     break;
                 case "foreground":
                     data.writeStrongBinder(null);
+                    data.writeInt(1);
+                    break;
+                case "createOwner":
+                    data.writeString("eve");
+                    data.writeString("stranger-made-7314");
+                    break;
+                case "setPassword":
+                    data.writeString("eve");
+                    data.writeString("stranger-set-9052");
                     data.writeInt(1);
                     break;
                 default:

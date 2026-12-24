@@ -5,7 +5,9 @@ package ch.metaworx.massimo
 
 import androidx.test.core.app.ActivityScenario
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,10 +86,13 @@ abstract class LocalTest {
     }
 
     /**
-     * makeOwner makes the first owner of the phone's server in the app, before a test chooses a mode: the one setup step of
-     * the tests that serve. Empty: the server on the phone asks for no owner yet, and the step goes here where it does.
+     * makeOwner makes the first owner of the phone's server in the app, [OWNER] with [PASSWORD], as the card's dialog does,
+     * before a test chooses a mode: the one setup step of the tests that serve, since the server never runs open.
      */
     protected fun makeOwner() {
+        val said = page.run("return await massimo.core.createOwner('$OWNER', '$PASSWORD');", "the owner made") as JSONObject
+        assertEquals("the owner was not made: $said", "", said.optString("refused"))
+        assertTrue("the status says the server has no owner", status().getBoolean("owner"))
     }
 
     /** core calls `massimo.core.<call>(<arg>)` in the page, as the card does, and returns the status it answers. */
@@ -126,5 +131,12 @@ abstract class LocalTest {
     /** setupDone waits until the add-on's screen, which the mode Always opens, is gone and the app is in front again. */
     protected fun setupDone() {
         Wait.until("the add-on's screen gone and the app in front") { !Local.addonShown() && Local.inFront() }
+    }
+
+    protected companion object {
+        const val OWNER = "anna"
+
+        /** PASSWORD is a password the rules take: long enough, not common, holding neither the owner's name nor the phone's. */
+        const val PASSWORD = "lantern-orbit-4821"
     }
 }

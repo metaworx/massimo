@@ -32,8 +32,9 @@
 # between: LocalServiceTest (87 s, five tests), LocalAddonTest (64 s, five)
 # and LocalModesTest (37 s, three), of the server on the phone in the add-on
 # (AP MobileApp v2.0, Block 7), are therefore all in the third, which stays the
-# shortest with them (657 s).
+# shortest with them (657 s). LocalOwnerTest and the fourth test of
+# LocalModesTest, added since, take some 40 s together on a developer's host.
 package ch.metaworx.massimo
 1: BoundTest HeldTest ServerBackTest RouteTest
 2: TapTest CodesTest AddLinkTest
-3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest LocalServiceTest LocalAddonTest LocalModesTest
+3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest LocalServiceTest LocalAddonTest LocalModesTest LocalOwnerTest

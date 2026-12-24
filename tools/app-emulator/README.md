@@ -454,7 +454,7 @@ The run stops where `getenforce` does not say Enforcing then.
 What the emulator cannot show of the core is Android's seccomp filter on a phone.
 
 The tests of the server on the phone (`LocalModesTest`, `LocalServiceTest`,
-`LocalAddonTest`) are skipped by an assumption
+`LocalAddonTest`, `LocalOwnerTest`) are skipped by an assumption
 where the add-on was built without the core
 (`app/android/core/core.aar`, `make app-core-android`; `docs/app.md`, "The build"),
 or where the suite was given no add-on,
@@ -539,6 +539,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `LocalModesTest.offIsTheDefaultAndNothingRuns` | the app and the add-on installed anew: mode `off`, nothing listens at 8099, no service, the core's library not loaded into the add-on's process, which the app has bound, and the page's calls for servers still answer | v2.0, 7 |
 | `LocalModesTest.whileTheAppIsOpenServesInFrontAndFreesThePortInTheBackground` | mode `foreground`: with the app in front `GET /healthz` answers at the loopback, no service; after Home the port is closed (the Cube is freed), and open again when the app returns | v2.0, 7 |
 | `LocalModesTest.whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff` | the same with the screen going off: the port closes, and opens again with the app | v2.0, 7 |
+| `LocalModesTest.otherDevicesConnectInTlsOnlyWhereSwitchedOn` | the switch for other devices: off, nothing listens at the phone's own address; on, the server listens there too, answers TLS by the box's own certificate authority, and redirects a plain request from another address (added to the loopback as root) to `https://`; off again, the address is closed | v2.0, 7 |
 | `LocalServiceTest.alwaysRunsInTheBackgroundAndTheNotificationSwitchesItOff` | mode `permanent`: the add-on's `CoreService` a foreground service of the type `connectedDevice`, its notification and Wi-Fi lock, the server answering with the app in the background; the notification's Switch off ends the port, the service, the notification and the lock, the mode kept off | v2.0, 7 |
 | `LocalServiceTest.aSecondSwitchOffToAStoppedServiceLeavesNothingRunning` | a double tap on Switch off: after the first the service, the notification and the Wi-Fi lock are gone; the second command, sent to the service as the button sends it (as root, since the service is the add-on's alone), starts a new one that stops itself and holds nothing (3 s without a service, a notification or a lock), the mode stays off and Always can be chosen again | v2.0, 7 |
 | `LocalServiceTest.alwaysGivesWayToWhileTheAppIsOpenAndToOffThroughTheBridge` | `permanent` to `foreground` ends the service, the notification and the lock and leaves the server up while the app is in front, which then follows the app; `off` ends everything | v2.0, 7 |
@@ -549,6 +550,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `LocalAddonTest.anAddOnSignedWithAnotherKeyIsNeverBound` | an add-on signed with another key: status `untrusted`, the card saying so with neither modes nor offer, its process never started and its services not bound | v2.0, 7 |
 | `LocalAddonTest.anAppThatIsNotTheAddOnsOwnIsRefused` | another app, the test APK, signed with the very key, binds the add-on's service (`StrangerActivity`) and makes each call of the link: every one is refused with `SecurityException`, and nothing changes | v2.0, 7 |
 | `LocalAddonTest.stoppedWhileBoundTheAppStaysAndBindsItAnew` | the add-on force-stopped while bound: the app goes on, the card says that it does not answer, the next status binds it anew and the server runs again; so too after its process is killed | v2.0, 7 |
+| `LocalOwnerTest.theOwnerMadeInTheAppSignsInAndANewPasswordReplacesTheOld` | a mode is refused before there is an owner; the owner made through `massimo.core.createOwner` signs in at the server's own page; a password set again through `core.setPassword`, with the server running and with it off, replaces the one before, ends the sessions of before and leaves `core.users()` naming the owner | v2.0, 7 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -615,10 +617,12 @@ whose prompt takes no PIN.
 What the tests of the server on the phone do not cover:
 the start with the phone (a `BOOT_COMPLETED` is the system's to send),
 what a phone maker does to a foreground service and to the Wi-Fi lock with the screen off,
-the switch for other devices and the LAN listener behind it,
-whose tests wait for the first owner to be made in the app
-(each test that has the server serve takes that step
-through `LocalTest.makeOwner`, empty until then),
+another device's connection over a real network,
+what the server says of itself to the LAN (its mDNS announcement, and the address
+in its certificate and its link), and the card's two dialogs
+for the owner and a forgotten password on the phone (the UI tests hold them,
+with a fake bridge),
+a forgotten password with the second factor turned off (the Go tests of `app/core` hold it),
 the card offering the add-on at the start of a page on a phone without it
 (the emulator lists no `arm64-v8a`, which the app asks for before it offers one;
 the card is checked as it stands once the add-on goes, `LocalAddonTest`),
