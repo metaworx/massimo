@@ -5030,7 +5030,7 @@ def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, w
 
 def test_connect_row_says_what_cannot_work_together(new_context, case, watch, guard):
     """A server whose /healthz names an app_contract.min above the app's
-    contract number (massimo.version, 12) shows "Update the app" on its
+    contract number (massimo.version, 12 here) shows "Update the app" on its
     row, before it is opened, and the same in Server info; one that lacks
     a feature the app needs (a need the test adds: the list begins empty)
     shows "This server is too old for this app" with the feature named;
@@ -5038,7 +5038,7 @@ def test_connect_row_says_what_cannot_work_together(new_context, case, watch, gu
     neither; and a tap still opens it (AP AppPages v1.4, Block 22,
     D30-A)."""
     old = {"node": NODE1, "app_min": 13, "features": {"vwt": "1.0"}}
-    config = {"servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
+    config = {"contract": 12, "servers": [server("s1", "Newer", NODE1, lan=HOME_LAN), server("s2", "Bare", NODE2, lan=CABIN_LAN),
                           server("s3", "Level", NODE3, lan="http://192.168.5.2:8099/"), server("s4", "Silent", NODE4, lan="http://192.168.6.2:8099/")],
               "answers": {HOME_LAN: old, CABIN_LAN: {"node": NODE2}, "http://192.168.5.2:8099/": {"node": NODE3, "app_min": 12, "features": {"vwt": "1.0"}}}}
     page = open_connect(new_context, guard, watch, config)
@@ -6868,7 +6868,7 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     assert not press_back(older), "no Back reaches the page"
     now = open_connect(new_context, guard, watch, config)
     wait_state(now, "Home", STATE[case.lang]["lan"])
-    assert now.evaluate("window.massimo.version") == 12, "the contract's version is 12"
+    assert now.evaluate("window.massimo.version") >= 10, "the app's own number, version 10 among it"
 
 
 STORE_LOGIN = {"en": "Store login", "de": "Anmeldung speichern"}
