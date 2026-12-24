@@ -33,13 +33,13 @@ import { tParts } from "../shared/lang";
 import { type CodeWait, codeWait, type Passed, type Step, StepForm } from "../shared/second";
 import { SignInForm } from "../shared/signinform";
 import { TlsCommand } from "../shared/tlscommand";
-import { hostOf } from "./addresses";
+import { hostOf, originOf } from "./addresses";
 import { savedAt, shownName } from "./list";
 import { openServer } from "./open";
 import { showPage } from "./pages";
 import { stepFailed } from "./password";
 import { loadServers, probeServer } from "./probe";
-import { inSheets } from "./queue";
+import { inSheets, sheets } from "./queue";
 import { closeSignIn, showSignIn } from "./sheets";
 import { can, conn, say, serverById } from "./state";
 import type { Server, SignInCode, SignInDone } from "./types";
@@ -187,6 +187,11 @@ function tell(s: SignInState, key: string, error = "") {
   s.said.value = { text: t(key, { address: hostOf(s.url), error }), ok: false };
 }
 
+// close closes the sheet of s where it still is open: by the time an answer comes, the dialog may hold the next ask.
+function close(s: SignInState) {
+  if (!s.closed) closeSignIn();
+}
+
 // another takes another way, why saying why: a link's sheet closes, for the link to be saved as it says, and else the sheet
 // asks for the text to compare. Where no other way is offered, the why is all that is said.
 function another(s: SignInState, why: string) {
@@ -194,7 +199,7 @@ function another(s: SignInState, why: string) {
     s.said.value = { text: why, ok: false };
   } else if (s.link) {
     s.result = { another: why };
-    closeSignIn();
+    close(s);
   } else {
     empty(s);
     s.said.value = null;
@@ -221,7 +226,7 @@ async function compare(s: SignInState, text: string) {
     : (!!hex(text) && hex(text) === hex(shows.fp)) || (!!shows.ca && keyText(text) === keyText(shows.ca));
   if (!matches) return tell(s, "connect.signin.noMatch");
   s.result = "matched";
-  closeSignIn();
+  close(s);
 }
 
 /** Compare is the comparison: one field for the server's link or its fingerprint, and nothing of what the server showed. */
@@ -236,7 +241,7 @@ function Compare({ s, why }: { s: SignInState; why: string }) {
   };
   return (
     <form id="signin-compare" noValidate onSubmit={submit}>
-      {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: s.from, address: s.url })}</p>}
+      {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: originOf(s.from), address: originOf(s.url) })}</p>}
       {why && <p id="signin-why">{why}</p>}
       <p id="signin-ask">{tParts("connect.signin.compare", {}, { command: <TlsCommand /> })}</p>
       <input ref={s.userRef} type="text" id="signin-shown" class="mono" aria-labelledby="signin-ask" autocomplete="off" autocapitalize="none" spellcheck={false} value={text}
@@ -303,27 +308,38 @@ async function attempt(s: SignInState, user: string, password: string) {
   }
 }
 
-// failed tells the refusal of a start by its code alone; an unknown code reads as a server that did not answer.
+// TOLD are the refusals said as a message where the browser closed a held sheet all the same (Escape twice).
+const TOLD: SignInCode[] = ["check_failed", "other_server", "save_failed"];
+
+// failed tells a refusal of a call by its code alone; an unknown code reads as a server that did not answer. A sheet closed
+// by then is told nothing and nothing of it acts on the one open.
 async function failed(s: SignInState, e: unknown) {
   const err = e as Error & { code?: SignInCode };
   const code: SignInCode = err.code && err.code in FAILURES ? err.code : "unreached";
   const is = FAILURES[code];
+  if (s.closed) {
+    if (TOLD.includes(code)) say(t(is.key!, { address: hostOf(s.url), error: err.message }), { kind: "error" });
+    return;
+  }
   if (code === "check_failed") s.distrust.value = true;
   if (code === "listed") {
+    // the app names the saved server in the refusal's params; a link names its node as well
+    const id = (err as { params?: { id?: string } }).params?.id;
     await loadServers();
-    const known = s.node ? conn.servers.find((x) => x.node === s.node) : undefined;
+    if (s.closed) return;
+    const known = (id ? serverById(id) : undefined) || (s.node ? conn.servers.find((x) => x.node === s.node) : undefined);
     if (known) {
       say(t("connect.knownNotChanged", { name: shownName(known), address: savedAt(known) }), { kind: "error" });
-      closeSignIn();
+      close(s);
       return;
     }
   }
   if (code === "no_box_ca" && s.link) {
     say(t("connect.link.unshown"), { kind: "error" });
-    closeSignIn();
+    close(s);
   } else if (code === "ca_other" && s.link) {
     say(t("connect.link.caOther", { address: hostOf(s.url) }), { kind: "error" });
-    closeSignIn();
+    close(s);
   } else if (is.other && !s.opened.peek()) another(s, is.key ? t(is.key) : "");
   else if (is.key === null) s.said.value = { text: err.message, ok: false };
   else tell(s, is.key || "connect.signin.unreached", code === "save_failed" ? err.message : "");
@@ -348,7 +364,7 @@ async function finish(s: SignInState, handle: string, ke3: string) {
   if (done.failed) s.added.note = t("connect.signin.failed");
   else if (done.step && done.step.second !== "totp") s.added.note = t("connect.signin.factor");
   else if (done.step && !s.closed) return second(s, done.step);
-  closeSignIn();
+  close(s);
 }
 
 // second asks the code of the step in the same sheet; left, the server stays added and its page is not opened.
@@ -378,7 +394,7 @@ function second(s: SignInState, first: Step) {
     added.open = true;
     if (note) added.note = note;
     else added.session = true;
-    closeSignIn();
+    close(s);
   };
   answer.then((passed) => {
     if (passed) end();
@@ -404,7 +420,8 @@ async function follow(s: SignInState, { server, note, open, session }: NonNullab
       say((stepFailed(e) as Error).message, { kind: "error" });
     }
   }
-  if (open) await openServer(server.id);
+  // a sheet asked or waiting, or a link that came meanwhile, is answered where it is: no page opens over it
+  if (open && !sheets.active && !sheets.waiting.length && !conn.linkWaits) await openServer(server.id);
 }
 
 /** Cancel is the form's Cancel: none while the sheet is held, and the focus after a check that failed. */
@@ -433,7 +450,7 @@ export function SignInBody({ s }: { s: SignInState }) {
       onSubmit={(user, password) => void submit(s, user, password)}
       lead={
         <>
-          {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: s.from, address: s.url })}</p>}
+          {s.from && <p id="signin-moved">{t("connect.fpMoved", { from: originOf(s.from), address: originOf(s.url) })}</p>}
           <p id="signin-text">{t("connect.signin.above", { address })}</p>
         </>
       }

@@ -56,6 +56,16 @@ export function hostOf(url: string | undefined): string {
   }
 }
 
+// originOf is an address without its path: what a redirect's target names of
+// itself before it is confirmed is the server's words.
+export function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch (e) {
+    return url;
+  }
+}
+
 // isPrivateHost reports whether a host is on the home network: the
 // private IPv4 ranges (RFC 1918), loopback, link-local, IPv6 unique
 // local and link-local addresses, a .local name or a name without a dot.

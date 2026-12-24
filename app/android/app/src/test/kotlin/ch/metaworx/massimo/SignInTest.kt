@@ -186,7 +186,9 @@ class SignInTest {
         val kept = store.save(JSONObject().put("name", "Old").put("node", node).put("remote", "https://old.example.invalid/"))
         val listed = server()
         val again = start(listed).handle
-        assertEquals(SignIn.LISTED, code { finish(again) })
+        val refusal = assertThrows(Told::class.java) { finish(again) }
+        assertEquals(SignIn.LISTED, refusal.code)
+        assertEquals("the saved server is named", kept.id, refusal.params?.getString("id"))
         refused(listed, kept = 1)
         assertEquals("left as it is", kept, store.list().single())
     }

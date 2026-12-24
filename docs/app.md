@@ -1177,7 +1177,8 @@ An unknown `type` is ignored by the page.
 - **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
   "The password confirms the server", `ui/src/connect/signin.tsx`).
   A server not in the list that shows a box CA the phone does not trust,
-  typed, found or reached by a redirect (both addresses named),
+  typed, found or reached by a redirect (both addresses named, without their
+  paths, which are the server's words),
   gets a sheet with the sign-in's form, the switch "Keep the login by
   fingerprint" where the phone has a strong biometric, "I sign in another way"
   and Cancel.
@@ -1194,7 +1195,14 @@ An unknown `type` is ignored by the page.
   unless `signInFinish` added the server.
   A run is as long as the app's web view lives: the page keeps the two in
   `sessionStorage`, over its loads, and an app closed starts clean.
+  An answer that comes after its sheet was closed changes no other sheet and is
+  not told; only where a held sheet was closed all the same (Escape twice) are
+  `check_failed`, `other_server` and `save_failed` said as a message.
   After `check_failed` the focus is on Cancel.
+  A `listed` names the saved server, by the `id` in the refusal's `params`,
+  and closes the sheet.
+  While a link came meanwhile or another sheet waits, the server added is shown
+  and said, and its page is not opened.
   A user with a second factor gives its code in the same sheet;
   a factor to set up, or a sign-in that failed after the check, is said,
   the server staying added and its page opened.
@@ -1210,7 +1218,9 @@ An unknown `type` is ignored by the page.
   The page shows, logs and writes to the document nothing of what the server
   showed, before a mismatch or after it, and offers no Trust.
   On a match the server is pinned and saved, and its own page signs in.
-  The Trust sheet stays for a saved server.
+  The Trust sheet stays for a saved server, and asks about a redirect that did
+  not move the address for good, a new server's too, where the phone trusts the
+  target's certificate or the server has just been compared.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;
@@ -1225,12 +1235,13 @@ An unknown `type` is ignored by the page.
 - **A certificate the phone does not trust**, self-signed or signed by the
   server's own CA, comes back `trusted: false` with its fingerprint,
   and with `ca` where the box's CA signed it:
-  the sheet shows the CA key's fingerprint where there is one, else the
-  certificate's,
+  a new server is confirmed by the password, or compared
+  ("The sign-in at a new server").
+  For a saved server with none pinned, the sheet shows the CA key's fingerprint
+  where there is one, else the certificate's,
   the user compares it with the server's log or `massimo tls show`
   ("box CA key"),
-  and Trust probes again with the certificate's fingerprint,
-  saves the server and `trust`s it.
+  and Trust `trust`s the certificate.
   A saved server without a CA that shows another certificate shows the old
   and the new fingerprint and opens only once the new one is trusted the same
   way.
@@ -1239,7 +1250,8 @@ An unknown `type` is ignored by the page.
   the row says the certificate changed and its info shows the old and the new
   fingerprint as information, and a tap says the error
   (`connect.caOther`) and opens nothing ("**No question for a server with a CA**").
-  Where a redirect led there (`moved_to`), the sheet names both addresses.
+  Where a redirect led there (`moved_to`), the sheet names both addresses,
+  as every text of a redirect does, without their paths.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
   and unless it moved so, the page asks first, naming both:
@@ -1798,7 +1810,7 @@ for the page's "Not saved: {error}".
 | `expired` | start, finish | the handle is not good any more, or the page was loaded anew meanwhile |
 | `check_failed` | finish | `check` or `node_id` is missing, or `check` differs |
 | `other_server` | finish | `node_id` is not the one announced or linked, or not `/healthz`'s |
-| `listed` | finish | the server is in the list already |
+| `listed` | finish | the server is in the list already; `params` is `{id}`, the saved server's |
 | `save_failed` | finish | the store could not be written: nothing is kept |
 
 A `url` that is no address rejects with `err_bad_address`'s text,

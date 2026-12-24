@@ -28,6 +28,7 @@ nothing to the server."""
 import json
 import re
 import struct
+import urllib.parse
 import uuid
 import zlib
 
@@ -563,7 +564,7 @@ def test_connect_redirected(new_context, case, watch, guard):
     page.locator("#add-address").fill("old.example.net")
     page.locator("#add-form button[type=submit]").click()
     compared(page)
-    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": old, "address": new})
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)})
     assert_axe(page, "the comparison of a redirect's target")
     give(page, FP1)
     wait_toast(page, "old.example.net")
@@ -634,7 +635,7 @@ def test_connect_add_redirected(new_context, case, watch, guard, redirect):
     page.locator("#add-form button[type=submit]").click()
     if asks:
         dlg.wait_for(state="visible")
-        moved = page_text(page, "connect.fpMoved", **{"from": old, "address": new})
+        moved = page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)})
         host = new.split("//")[1].rstrip("/")
         assert page.locator("#fp-text").inner_text() == moved + " " + page_text(page, "connect.movedText", address=host)
         assert page.locator("#fp-title").inner_text() == page_text(page, "connect.movedTitle")
@@ -1133,7 +1134,7 @@ def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch,
     page = open_connect(new_context, guard, watch, config)
     add_typed(page, "old.example.net")
     if not same_host:
-        wait_toast(page, page_text(page, "connect.fpMoved", **{"from": old, "address": new}), bad=True)
+        wait_toast(page, page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)}), bad=True)
         assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
         assert page.locator("#fp-dialog").is_hidden() and page.locator("#move-dialog").is_hidden(), "and nothing asked"
         return
@@ -1141,7 +1142,7 @@ def test_connect_add_plain_redirect_without_the_scheme(new_context, case, watch,
     dlg.wait_for(state="visible")
     host = "old.example.net:8443"
     assert page.locator("#fp-text").inner_text() == \
-        page_text(page, "connect.fpMoved", **{"from": old, "address": new}) + " " + page_text(page, "connect.movedText", address=host)
+        page_text(page, "connect.fpMoved", **{"from": origin(old), "address": origin(new)}) + " " + page_text(page, "connect.movedText", address=host)
     page.locator("#fp-trust").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
     saved = bridge_calls(page, "save")[0][1]
@@ -2775,6 +2776,12 @@ def sign_new(page, password=OPERATOR_PASSWORD, user="operator"):
     page.locator("#login-password").press("Enter")
 
 
+def origin(url):
+    """An address without its path, as a redirect is named."""
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme}://{u.netloc}"
+
+
 def nobody():
     """A name no user has, for a sign-in a test leaves unfinished: the drop
     counts as a failed sign-in of the name, and a shared name would reach
@@ -2835,7 +2842,7 @@ def test_connect_password_confirms_after_a_redirect(new_context, case, watch, gu
     page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": target}})
     add_typed(page, typed)
     page.locator("#signin-dialog").wait_for(state="visible")
-    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": typed, "address": target})
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(typed), "address": origin(target)})
     assert "box.example.org" in page.locator("#signin-text").inner_text()
     sign_new(page)
     wait_toast(page, "box.example.org")
@@ -3101,7 +3108,7 @@ def test_connect_compare_of_a_server_without_a_box_ca(new_context, case, watch, 
     page = open_new_server(new_context, guard, watch, answers={typed: {"node": NODE2, "fingerprint": FP1, "self_signed": True, "moved_to": target}})
     add_typed(page, typed)
     compared(page)
-    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": typed, "address": target})
+    assert page.locator("#signin-moved").inner_text() == page_text(page, "connect.fpMoved", **{"from": origin(typed), "address": origin(target)})
     assert FP1 not in page.content()
     assert signin_calls(page) == []
 
@@ -3196,6 +3203,120 @@ def test_connect_link_that_waited_behind_a_judged_one_offers_no_other_way(new_co
     assert wait_until(page, "window.sheets.waiting.length === 0 && window.sheets.id === 'signin-dialog'", 5), "the second's turn"
     page.locator("#signin-dialog").wait_for(state="visible")
     assert page.locator("#signin-other").count() == 0
+
+
+@pytest.mark.parametrize("code", ["no_users", "ca_other"])
+def test_connect_late_refusal_leaves_the_next_sheet_open(new_context, case, watch, guard, code):
+    """A refusal that comes after its sheet was closed does nothing to the
+    sheet open by then, and is not told."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)},
+                           signIn={"holdStart": True, "error": {"start": code}})
+    open_link(page)
+    sign_new(page, user=nobody())
+    assert wait_until(page, "!!window.__fakeBridge.answerStart", 10)
+    cancel_sheet(page)
+    add_typed(page, other)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.__fakeBridge.answerStart(); }")
+    page.wait_for_timeout(500)  # nothing is to happen
+    assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
+    assert page.locator("#move-dialog").is_hidden()
+    assert page.locator("#toasts .toast-card").count() == 0
+
+
+@pytest.mark.parametrize("code, key", [("check_failed", "connect.signin.checkFailed"), ("other_server", "connect.signin.otherServer"),
+                                       ("save_failed", "connect.saveFailed")])
+def test_connect_password_refusal_of_a_sheet_closed_anyway_is_told(new_context, case, watch, guard, code, key):
+    """A held sheet the browser closed all the same (Escape twice): what the
+    check found is said as a message."""
+    page = open_new_server(new_context, guard, watch, signIn={"holdFinish": True, "error": {"finish": code}})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("document.getElementById('signin-dialog').close()")  # what the second Escape does
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, page_text(page, key, address="192.168.1.60:62910", error="the app's text of save_failed"), bad=True)
+
+
+@pytest.mark.parametrize("first", ["typed", "link"])
+def test_connect_password_opens_no_page_over_a_link_that_came(new_context, case, watch, guard, first):
+    """A link that came while the app checked is asked about: the server added
+    is shown and said, and its page is not opened."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)}, signIn={"holdFinish": True})
+    if first == "typed":
+        add_typed(page, LINK_LAN)
+    else:
+        page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link())
+        page.locator("#link-add").click()
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(node=NODE3, ca=CA2, name="Second", addresses=(other,)))
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, "192.168.1.60" if first == "typed" else "Cabin")
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.wait_for_timeout(800)  # the open would follow the server's probe
+    assert bridge_calls(page, "open") == []
+
+
+@pytest.mark.parametrize("listed", [None, {"id": "nosuch"}], ids=["no-id", "an-id-the-list-has-not"])
+def test_connect_password_listed_without_the_server_says_no_answer(new_context, case, watch, guard, listed):
+    home = server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2)
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}}, signIn={"listed": listed})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+
+
+def test_connect_password_listed_at_a_typed_address_names_the_saved_server(new_context, case, watch, guard):
+    """A typed address of a server the list has, found listed by the app
+    after the check: the sheet closes and the saved server is named."""
+    home = server("s1", "Home", NODE2, remote=HOME_REMOTE, fp=FP2)
+    page = open_new_server(new_context, guard, watch, servers=[home], answers={LINK_LAN: a_box(), HOME_REMOTE: {"node": NODE2}})
+    open_add(page)
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    wait_toast(page, page_text(page, "connect.knownNotChanged", name="Home", address=HOME_REMOTE), bad=True)
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert page.evaluate("window.__fakeBridge.servers.length") == 1
+
+
+def test_connect_password_stretching_of_another_form_is_not_run(new_context, case, watch, guard):
+    """The page's own check of the stretching's form, past the app's."""
+    page = open_new_server(new_context, guard, watch, signIn={"unfiltered": True, "ksf": "m=1,t=1,p=1,SERVERWORDS"})
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.stretched = 0; const k = window.keyStretching; window.keyStretching = (x) => { window.stretched++; return k(x); }; }")
+    sign_new(page, user=nobody())
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5)
+    assert page.evaluate("window.stretched") == 0 and "SERVERWORDS" not in page.content()
+
+
+def test_connect_redirect_is_named_by_its_addresses_alone(new_context, case, watch, guard):
+    """A redirect's path is the server's words: the sign-in, the comparison,
+    the trust sheet and the message of a plain redirect name the addresses
+    without it."""
+    words = "Call-0900-123456-to-finish"
+    typed, target = "https://cabin.example.org/", f"https://box.example.org/{words}/"
+    trusted, plain = "https://known.example.org/", "http://plain.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": target}, plain: {"node": NODE3, "moved_to": target},
+                                                               trusted: {"node": NODE4, "fingerprint": FP2, "moved_to": target}})
+    moved = page_text(page, "connect.fpMoved", **{"from": "https://cabin.example.org", "address": "https://box.example.org"})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").inner_text() == moved
+    page.locator("#signin-other").click()
+    assert page.locator("#signin-moved").inner_text() == moved
+    cancel_sheet(page)
+    add_typed(page, "plain.example.org")
+    wait_toast(page, page_text(page, "connect.fpMoved", **{"from": "http://plain.example.org", "address": "https://box.example.org"}), bad=True)
+    add_typed(page, trusted)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert words not in page.locator("#fp-dialog").inner_text()
 
 
 def test_connect_link_another_way_pins_as_the_link_says(new_context, case, watch, guard):

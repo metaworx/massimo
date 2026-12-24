@@ -280,7 +280,7 @@ class SignIn(
         } catch (e: IOException) {
             // the phone's own reason, after the check has passed: the page says "Not saved: {error}"
             throw Told(e.message ?: SAVE_FAILED, SAVE_FAILED)
-        } ?: throw told(LISTED)
+        } ?: throw Told(LISTED, LISTED, JSONObject().put("id", servers.list().firstOrNull { it.node == p.nodeId }?.id))
         if (p.linkCa.isNotEmpty()) proven.unlink(p.node, p.linkCa)
         return saved
     }
