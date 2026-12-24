@@ -1218,6 +1218,8 @@ jobs:
         with:
           name: fdroid-rolling-index
           path: fdroid-rolling-out
+          # The job run again on its own replaces its artifact.
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
