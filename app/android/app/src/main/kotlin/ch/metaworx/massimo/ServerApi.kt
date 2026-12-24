@@ -38,6 +38,13 @@ import javax.net.ssl.SSLContext
  * AP MobileApp v1.7, Block 22); the `Date` of every answer teaches the
  * phone the server's clock, and a `401 clock_off` is corrected from it and
  * sent once more, a second one thrown as [ClockOff] (D161-C).
+ *
+ * The phone's own server ([Addresses.phoneServer], AP MobileApp v2.0, Block
+ * 7) is plain HTTP at a port any app of the phone may take while that server
+ * is off, and nothing proves who answers there: no request goes to its
+ * address unless the add-on says it runs there ([phoneServes]), else
+ * [PhoneOff] is thrown and nothing sent, and [proves] says no, so that no
+ * held session is handed to a page of it either.
  */
 class ServerApi(
     private val userAgent: String,
@@ -49,6 +56,8 @@ class ServerApi(
     learnt: Learnt = Learnt.NONE,
     private val now: () -> Date = { Date() },
     private val dialer: Dialer = Dialer(),
+    private val phoneServes: () -> Boolean = { false },
+    private val phoneAt: (url: String) -> Boolean = Addresses::phoneServer,
 ) {
     private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now, dialer = dialer)
 
@@ -71,6 +80,18 @@ class ServerApi(
      * what a caller noted stays noted for the next start.
      */
     class StoppedIO : IOException("stopped: the app has exited")
+
+    /**
+     * PhoneOff is the refusal to send to the phone's own server's address
+     * while the add-on does not say that it runs: a plain broken connection
+     * to its callers, as [StoppedIO] is, so that nothing is forgotten on it
+     * and what a caller noted stays noted for when the server runs.
+     */
+    class PhoneOff : IOException("the server on this phone is not running")
+
+    // offPhone says that [base] is the phone's own server's address while it does not run: asked at each use, since it may
+    // stop at any time.
+    private fun offPhone(base: String) = phoneAt(base) && !phoneServes()
 
     /**
      * Refused is an answer 401: the server takes the bearer no more, or,
@@ -461,7 +482,8 @@ class ServerApi(
     // in its header or [signed] in its body, is sent once more with the
     // clock corrected from that answer's Date, and a second is thrown as
     // [ClockOff] (D161-C).
-    // Once [stopped] it throws [StoppedIO] before anything connects (D134-A).
+    // Once [stopped] it throws [StoppedIO] before anything connects (D134-A), and [PhoneOff] at the address of the
+    // phone's own server while that does not run.
     private fun send(
         method: String,
         base: String,
@@ -476,6 +498,7 @@ class ServerApi(
         var again = true
         while (true) {
             if (stopped()) throw StoppedIO()
+            if (offPhone(base)) throw PhoneOff()
             val a = exchange(method, base, path, pin, bearer, body(), signed, headers)
             if (a.code == want) return a.text
             val o = try {
@@ -508,9 +531,14 @@ class ServerApi(
      * carries nothing where the run has not seen it yet, and with [again]
      * each time, so that a certificate that changed since is proven anew.
      * [failed] is told where it was the proof that failed, [unreached] where
-     * the address was not reached or did not answer `/healthz`.
+     * the address was not reached or did not answer `/healthz`, or is the
+     * phone's own server's while that does not run ([PhoneOff]).
      */
     fun proves(base: String, pin: Pin, again: Boolean = false, unreached: (IOException) -> Unit = {}, failed: (Unproven) -> Unit = {}): Boolean {
+        if (offPhone(base)) {
+            unreached(PhoneOff())
+            return false
+        }
         val known = learned(base, pin)
         if (known.signer.isEmpty()) return true
         if (Origins.plain(base)) return false

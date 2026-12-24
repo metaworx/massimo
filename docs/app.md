@@ -525,7 +525,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     login (the key is refused to every plain address, the loopback too): the
     sign-in there is the password's, and the notices of plain HTTP apply
     ("The server on the phone", Limits).
-    The app opens that address only where the add-on says the server runs there.
+    The app opens that address, and sends it anything, only where the add-on
+    says the server runs there.
 
   A change the card sends shows the value chosen until the answer; another
   change meanwhile is drawn back and sends nothing, and a call that fails says
@@ -3126,20 +3127,27 @@ of `lan`, of the app's being in front or of the service.
   the phone's own server has the protection of the server's login alone,
   which it has from its first start, never running open.
   The plan accepts this; the owner decides on a mitigation.
-- **The phone's server is opened only while it runs.**
-  While it is off, another app on the phone may listen at `127.0.0.1:8099`
-  and answer with a page of its own that asks for the password.
+- **The phone's server is opened, and sent anything, only while it runs.**
+  While it is off, another app on the phone may listen at `127.0.0.1:8099`,
+  answer as the server does and serve a page of its own that asks for the password.
   So the app opens the phone's own address, plain HTTP at the loopback's port 8099,
   only where the add-on, asked over the checked binding, says its server runs there,
   and brings its page back after the activity is made anew
   only where the add-on has said so.
+  Before every request of its own to that address it asks the add-on too,
+  and sends nothing where the server does not run:
+  no session, key, code or password proof,
+  and no page at that address is given the session held (`token`),
+  a bound login's signature (`proof`) or a login by fingerprint.
+  A code or a sign-out meant for it waits, as for a server the app does not reach.
   What this does not cover:
   a page of the server already open when the server stops
-  (its reload and its requests go to whoever answers at the port then),
-  the list's probe of the entry and the calls the app makes
-  with a session it holds there,
+  (its reload and its own requests, with the session it was given,
+  go to whoever answers at the port then),
+  the list's probe of the entry, which sends nothing the app holds,
   and another app that takes the port between the add-on's word and the request.
-  A server of one's own at that address, not the add-on's, the app does not open:
+  A server of one's own at that address, not the add-on's,
+  the app does not open and sends nothing to:
   it takes another port.
 - **The unlocked phone is the key.**
   Whoever holds this phone unlocked can reset the password

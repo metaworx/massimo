@@ -72,6 +72,7 @@ object Addresses {
     /** unreached is an address that did not answer, which is no failed proof, as the user is told it, with the code [UNREACHED]. */
     fun unreached(e: IOException): BridgeException = when (e) {
         is SocketTimeoutException -> BridgeException(R.string.probe_timeout, code = UNREACHED)
+        is ServerApi.PhoneOff -> BridgeException(R.string.err_core_not_running, code = UNREACHED)
         is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty(), code = UNREACHED)
         else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName, code = UNREACHED)
     }
@@ -79,7 +80,7 @@ object Addresses {
     /**
      * phoneServer says whether [url] is where the server on this phone is opened (AP MobileApp v2.0, Block 7): plain HTTP at
      * the phone itself, at the add-on's port, where nothing proves who answers and any app of the phone may while that server
-     * is off. The app opens it only where the add-on says it runs there ([AddonClient.serves]).
+     * is off. The app opens it, and sends it a request, only where the add-on says it runs there ([AddonClient.serves]; [ServerApi]).
      */
     fun phoneServer(url: String): Boolean {
         val u = try {

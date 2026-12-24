@@ -1208,6 +1208,8 @@ class Bridge(
                 } catch (e: BindGone) {
                     forgetLeavingKey(s, kept) // D153-C
                     answer.fail(BridgeException(R.string.err_key_invalidated))
+                } catch (e: ServerApi.PhoneOff) {
+                    answer.fail(e) // nothing was sent: said as it is, not as what a server answered
                 } catch (e: IOException) {
                     answer.fail(BridgeException(R.string.err_server, why(e)))
                 } catch (e: Exception) {
@@ -1253,6 +1255,8 @@ class Bridge(
         } catch (e: ServerApi.Failed) {
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: Unproven) {
+            throw e
+        } catch (e: ServerApi.PhoneOff) {
             throw e
         } catch (e: IOException) {
             throw BridgeException(R.string.err_server, reason(e))
@@ -1314,6 +1318,9 @@ class Bridge(
                 // where it asks for the password, never the server's raw text there
                 val text = if (e.code == ServerApi.PASSWORD_NEEDED) BridgeException(R.string.err_password_needed, code = e.code, params = e.params) else null
                 answer.fail(text ?: BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params))
+                return@execute
+            } catch (e: ServerApi.PhoneOff) {
+                answer.fail(e)
                 return@execute
             } catch (e: IOException) {
                 answer.fail(BridgeException(R.string.err_server, why(e)))
@@ -1611,6 +1618,7 @@ class Bridge(
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
         is Unproven -> texts.get(e.text)
+        is ServerApi.PhoneOff -> texts.get(R.string.err_core_not_running)
         is Told -> e.message.orEmpty()
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }

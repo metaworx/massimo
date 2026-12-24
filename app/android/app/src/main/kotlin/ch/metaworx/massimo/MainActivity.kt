@@ -191,7 +191,15 @@ class MainActivity : AppCompatActivity() {
                 main.post { tellNewKeys() }
             }
         }
-        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt, dialer = process.dialer)
+        val api = ServerApi(
+            agent,
+            stopped = exited::get,
+            proofs = proofs,
+            proven = process.proven,
+            learnt = learnt,
+            dialer = process.dialer,
+            phoneServes = { runCatching { process.addon.serves() }.getOrDefault(false) },
+        )
         prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt, dialer = process.dialer)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is

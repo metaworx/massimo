@@ -13,6 +13,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.Collections
 
 /**
  * The modes that need no service (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone"), with the real
@@ -118,6 +122,39 @@ class LocalModesTest : LocalTest() {
         served()
     }
 
+    // The phone's server is plain HTTP at a port any program of the phone may take while it is off (docs/app.md, "The
+    // server on the phone", Limits). The app holds a session of it, and is asked to check it, as the list does, and to sign
+    // it out: nothing it holds goes to the port. The JVM tests hold the API client; this is the app's own wiring of it to
+    // the add-on's word.
+    @Test
+    fun nothingTheAppHoldsGoesToThePortWhileTheServerIsOff() {
+        launchOwned()
+        core("setMode", "foreground")
+        served()
+        openOnPhone()
+        val token = session(PASSWORD)
+        assertNotEquals("the owner was not signed in", REFUSED, token)
+        page.run("await setToken('$token'); return true;", "the page's session handed to the app")
+        assertEquals("the app holds the session", token, page.run("return await massimo.token();", "the session the app holds"))
+        toConnect()
+        core("setMode", "off")
+        closed()
+        Impostor().use { other ->
+            onSaved("await massimo.session(s.id, url);", "the held session checked")
+            onSaved("try { await massimo.signOut(s.id, url); } catch (e) { }", "the held session signed out")
+            val heard = other.requests()
+            assertTrue("something the app holds went to the port: $heard", heard.none { it.contains("Authorization:", true) || it.contains("/api/") })
+        }
+    }
+
+    // onSaved runs [js] in the connect page with `s`, the saved entry of the phone's server, and `url`, its address.
+    private fun onSaved(js: String, what: String) {
+        page.run(
+            "const url = 'http://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); $js return true;",
+            what,
+        )
+    }
+
     // The owner's "just before going to sleep": the screen going off takes the app's process out of the front as leaving the app does.
     @Test
     fun whileTheAppIsOpenFreesThePortWhenTheScreenGoesOff() {
@@ -134,5 +171,38 @@ class LocalModesTest : LocalTest() {
         // the lock screen, where the phone has one, is the phone's: the app comes back to the front once it is gone
         Local.back()
         served()
+    }
+}
+
+// Impostor is another program of the phone at the server's port while the server is off: it answers every request as if
+// all were well and keeps each request's head.
+private class Impostor : AutoCloseable {
+    private val socket = ServerSocket(Local.PORT, BACKLOG, InetAddress.getByName("127.0.0.1"))
+    private val heard = Collections.synchronizedList(mutableListOf<String>())
+
+    init {
+        Thread {
+            while (!socket.isClosed) {
+                try {
+                    socket.accept().use { c ->
+                        c.soTimeout = READ_MS
+                        val r = c.getInputStream().bufferedReader()
+                        heard.add(generateSequence { r.readLine()?.takeIf(String::isNotEmpty) }.joinToString("\n"))
+                        c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray())
+                    }
+                } catch (e: IOException) {
+                    // a connection that sent nothing, or the socket closed at the test's end
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    fun requests(): List<String> = synchronized(heard) { heard.toList() }
+
+    override fun close() = socket.close()
+
+    private companion object {
+        const val BACKLOG = 8
+        const val READ_MS = 5000
     }
 }
