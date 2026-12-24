@@ -34,6 +34,9 @@ on a Mac LaunchDaemons (see "macOS").
   the Debian package `make packages` builds (see "Debian package").
 - `apt/`:
   the apt repository the release workflow publishes (see "The apt repository").
+- `newer-line.sh` and `numbered-releases.sh`:
+  whose scripts an older line's release makes its repositories with
+  (see "A release of an older line").
 - `fdroid/`:
   the F-Droid repository the release workflow publishes, its scripts, their
   requirements and their test (see "The F-Droid repository").
@@ -1022,6 +1025,34 @@ The files of `packaging/fdroid/`:
 | `requirements.in`, `requirements.txt` | fdroidserver, and with its hashes what it needs |
 | `test.sh` | the test: `make fdroid-test` |
 
+## A release of an older line
+
+A release of a line, where a newer version is published,
+reaches F-Droid, apt and the site, and takes nothing newer offline,
+since both repositories list every published release.
+What it does not take from its own tag is what a newer line may have added to:
+
+- The site is `main`'s `site.yml`, building `main`'s tree (see "The site").
+- The scripts of the repositories, their requirements and their certificates
+  are the newest release's (`packaging/newer-line.sh`, in the jobs that build
+  apt, index F-Droid and sign it): the newest newer release that carries the
+  job's index asset, at the commit its manifest names,
+  signed by the release key of the run's own tree, checked out into
+  `newer-line/`; the job summary names the tag and the commit.
+  Where no newer release carries one, F-Droid is skipped with a warning
+  and apt fails.
+  The two F-Droid jobs choose each for itself, and the signing one signs
+  nothing where they differ: run both again.
+- The apt job lists the releases again before it attaches its index,
+  and attaches nothing where they changed: run the job again.
+
+Approve one release run at a time, so that two runs do not overlap.
+
+What an older line relies on in `main`'s side is listed and tested in
+`packaging/older_line_test.go`: `site.yml`'s inputs and permissions,
+the scripts' options, variables and outputs.
+An input is added on `main` before a caller passes it.
+
 ## The site
 
 The project's site, <https://massimo.metaworx.ch>,
@@ -1050,7 +1081,7 @@ such as a commit of documents alone, whose push deploys nothing.
 It holds:
 
 - `apt/`, the apt repository: the one a release's run has just signed, or,
-  in every other run, the newest release's `massimo-apt-index.tar.gz`, its
+  in every other run, the `massimo-apt-index.tar.gz` made last, its
   pool downloaded by `pool.tsv` and every package checked by its sum.
   v0.13.0-alpha.2 is the first release that carries one.
   A build that finds none deploys nothing,
@@ -1318,10 +1349,10 @@ and `.github/workflows/release.yml` signs and publishes the release,
 then fast-forwards the release branch `release/<flavour>` to it.
 A security release of an older line, where a newer version is out,
 is published as the others are, but leaves the newer release what it has
-(`packaging/newer-release.sh`): the release branch of its flavour,
-that flavour's Homebrew formula, the site and the F-Droid repository,
-which holds the older line's app once a newer release makes it again.
-The apt repository it builds goes online with the site's next deploy.
+(`packaging/newer-release.sh`): the release branch of its flavour and
+that flavour's Homebrew formula.
+Its F-Droid and apt repositories are made, and the site is deployed
+(see "A release of an older line").
 Each release has a **flavour**, from the least stable to the most:
 `devel`, every commit of `main` whose tests passed;
 `nightly`, once a day the newest of those;

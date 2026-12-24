@@ -46,7 +46,7 @@ name: Release
 # apt or the app: only `site` takes what they make. `site`
 # (site.yml) builds the site around it, with the docs of every channel,
 # and puts it on GitHub Pages, also for a run that releases nothing, from
-# the newest release's signed index, with each rolling release's index
+# the signed index made last, with each rolling release's index
 # beside it, and the F-Droid repository's the same way. The tag's message
 # is the release's CHANGELOG.md section, which is also the GitHub
 # release's notes; the tag message's channel: line no longer counts.
@@ -1157,7 +1157,7 @@ jobs:
   # The site (site.yml): after the release and the rolling build, so
   # that the docs of release/devel and release/nightly are the ones just
   # published; the apt repository apt-build has just signed, or else the
-  # newest release's signed index, and the F-Droid repository Sign the
+  # signed index made last, and the F-Droid repository Sign the
   # F-Droid repository has just signed, or else the newest signed index of
   # that too. For every run, so that a push to main
   # brings its docs onto the site (one of the site's documents alone has no
