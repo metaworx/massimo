@@ -111,8 +111,8 @@ data class StartPlan(val foreground: Boolean, val keep: Boolean, val switchOff: 
 
 /** CoreRule is the rule of the three modes, pure, so that a table of cases holds every combination (docs/app.md, "The server on the phone"). */
 object CoreRule {
-    /** The port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
-    const val PORT = 8099
+    /** The port of the phone's own server, the one the app opens it at ([Link.PORT]). */
+    const val PORT = Link.PORT
 
     /** wantRunning says whether the core is to run: always in [CoreMode.PERMANENT], with the app in front in [CoreMode.FOREGROUND], never in [CoreMode.OFF]. */
     fun wantRunning(mode: CoreMode, appInForeground: Boolean): Boolean =

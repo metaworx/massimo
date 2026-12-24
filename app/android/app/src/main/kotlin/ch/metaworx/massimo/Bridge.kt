@@ -914,7 +914,20 @@ class Bridge(
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
         Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
-        if (host.routes(s)) {
+        if (Addresses.phoneServer(base)) {
+            // the server on this phone: opened only where the add-on says it runs, for another app may listen at its port
+            io.execute {
+                val runs = runCatching { addon?.serves() }.getOrNull() == true
+                main.post {
+                    try {
+                        if (!runs) throw BridgeException(R.string.err_core_not_running)
+                        openAt(s, url, base, opts, answer)
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                    }
+                }
+            }
+        } else if (host.routes(s)) {
             openByWay(s, url, base, opts, answer)
         } else {
             openAt(s, url, base, opts, answer)

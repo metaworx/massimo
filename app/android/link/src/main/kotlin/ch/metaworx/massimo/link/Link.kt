@@ -15,6 +15,9 @@ object Link {
      */
     const val PROTOCOL = 1
 
+    /** PORT is the port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
+    const val PORT = 8099
+
     /** The modes (docs/app.md, "The server on the phone"). */
     const val MODE_OFF = "off"
     const val MODE_FOREGROUND = "foreground"
@@ -41,6 +44,14 @@ object Link {
 
     /** NO_OWNER is the message of the add-on's refusal of a mode that needs an owner (an IllegalStateException). */
     const val NO_OWNER = "no_owner"
+
+    /**
+     * The messages of the add-on's other refusals, each an IllegalStateException's too, which the app says in its own words: the
+     * phone cannot run the server, the add-on could not keep a choice, or a call on the users failed.
+     */
+    const val CANNOT_RUN = "cannot_run"
+    const val NOT_KEPT = "not_kept"
+    const val USERS_FAILED = "users_failed"
 
     /** REFUSED is the key of a write's answer that says why it was not done; OWNER_EXISTS, that the server has an owner already. */
     const val REFUSED = "refused"

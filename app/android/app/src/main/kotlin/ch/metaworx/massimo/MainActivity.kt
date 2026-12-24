@@ -331,10 +331,11 @@ class MainActivity : AppCompatActivity() {
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         val saved = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
         // a page is brought back only where its server is still kept and, for one with a CA, this run has proven its
-        // address (Addresses.restores): else the list, whose probe asks anew
+        // address (Addresses.restores), and the server on this phone only where the add-on said it runs (another app may
+        // listen at its port): else the list, whose probe asks anew
         // a page loaded by a way was proven at the way's address, which the app's requests go to
         val brought = saved?.let { o ->
-            Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, Origins.of(process.route.base(o.id) ?: o.url) ?: o.origin) != null }
+            (!Addresses.phoneServer(o.url) || process.addon.served) && Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, Origins.of(process.route.base(o.id) ?: o.url) ?: o.origin) != null }
         } ?: true
         bridge.opened = saved.takeIf { brought }
         serverScriptFor(bridge.opened?.origin)
@@ -359,7 +360,8 @@ class MainActivity : AppCompatActivity() {
         if (!restored) {
             val first = if (savedInstanceState == null && !linked) servers.atStart() else null
             if (first == null) {
-                web.loadUrl(Origins.CONNECT_URL)
+                val page = savedInstanceState?.getString(KEY_PAGE)?.takeIf { Origins.of(it) == Origins.APP }
+                web.loadUrl(page ?: Origins.CONNECT_URL)
             } else {
                 openAtStart(first)
                 bridge.postGone() // the app's start, the list not shown
@@ -501,7 +503,10 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::web.isInitialized) return
-        web.saveState(outState)
+        // The WebView's state holds what a page's fields hold, a password shown with the eye too: the app's own page, whose
+        // dialogs take the passwords of the server on the phone, is kept by its address alone, which says whether App
+        // settings are open.
+        if (shown == Origins.APP) outState.putString(KEY_PAGE, web.url) else web.saveState(outState)
         // Below Android 9 the state is saved before onStop covers the page, so
         // the cover onStop is about to make is saved too.
         outState.putBoolean(KEY_COVERED, covered || hides())
@@ -1111,6 +1116,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_WITHHELD = "massimo.opened.withheld"
         const val KEY_COVERED = "massimo.opened.covered"
         const val KEY_ASKING = "massimo.opened.asking"
+        // the address of the app's own page, where it is shown: its fragment is the one thing kept of it
+        const val KEY_PAGE = "massimo.page"
         const val SETTLE_MS = 2000L
         const val RECHECK_MS = 10_000L
 

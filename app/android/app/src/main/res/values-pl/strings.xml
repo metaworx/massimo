@@ -62,5 +62,9 @@
     <string name="new_key_text">%1$s ma nowy klucz, potwierdzony przez stary. Może być konieczne ponowne zalogowanie. Przeglądarka z zainstalowanym starym certyfikatem CA potrzebuje nowego.</string>
     <string name="err_no_addon">Massimo Server nie jest dostępny na tym telefonie.</string>
     <string name="err_no_owner">Serwer na tym telefonie nie ma jeszcze właściciela.</string>
+    <string name="err_core_not_running">Serwer na tym telefonie nie działa.</string>
+    <string name="err_core_cannot_run">Ten telefon nie może uruchomić serwera.</string>
+    <string name="err_core_not_kept">Massimo Server nie mógł zapisać wyboru.</string>
+    <string name="err_core_users_failed">Massimo Server nie mógł odczytać ani zmienić użytkowników.</string>
     <string name="err_no_browser">Żadna aplikacja na tym telefonie nie może otworzyć strony pobierania.</string>
 </resources>

@@ -96,22 +96,22 @@ class LinkEndpoint(
     // users is a call on the users of the store, which throws whatever the core threw: the binder carries only a few
     // kinds, so it goes to the log by its class, and no other words of it cross to the app.
     private fun users(call: (CoreController) -> String): String {
-        val c = core ?: throw IllegalStateException("this phone cannot run the server")
+        val c = core ?: throw IllegalStateException(Link.CANNOT_RUN)
         return try {
             call(c)
         } catch (e: Exception) {
             log.warn("link: a call on the users failed: ${e.javaClass.simpleName}: ${e.message}")
-            throw IllegalStateException("the call on the users failed")
+            throw IllegalStateException(Link.USERS_FAILED)
         }
     }
 
     private fun change(edit: (CoreController) -> CoreStatus): String {
-        val c = core ?: throw IllegalStateException("this phone cannot run the server")
+        val c = core ?: throw IllegalStateException(Link.CANNOT_RUN)
         return try {
             edit(c).toJson().toString()
         } catch (e: IOException) {
             log.warn("link: the choice could not be kept: ${e.javaClass.simpleName}")
-            throw IllegalStateException("the choice could not be kept")
+            throw IllegalStateException(Link.NOT_KEPT)
         }
     }
 }

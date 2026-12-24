@@ -38,8 +38,8 @@ import ch.metaworx.massimo.link.Link as ServerLink
  * not (the add-on's files and its process's maps).
  */
 object Local {
-    /** PORT is the port of the phone's own server, the add-on's (`CoreRule.PORT`), which the app cannot see. */
-    const val PORT = 8099
+    /** PORT is the port of the phone's own server, the add-on's. */
+    const val PORT = ServerLink.PORT
 
     private const val SETTINGS = "com.android.settings"
     private const val LIBRARY = "libgojni.so"

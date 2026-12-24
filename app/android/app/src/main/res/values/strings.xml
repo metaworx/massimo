@@ -65,5 +65,9 @@
     <string name="new_key_text">%1$s has a new key, confirmed by the old one. You may need to sign in again. A browser that installed the old CA certificate needs the new one.</string>
     <string name="err_no_addon">Massimo Server is not available on this phone.</string>
     <string name="err_no_owner">The server on this phone has no owner yet.</string>
+    <string name="err_core_not_running">The server on this phone is not running.</string>
+    <string name="err_core_cannot_run">This phone cannot run the server.</string>
+    <string name="err_core_not_kept">Massimo Server could not save the choice.</string>
+    <string name="err_core_users_failed">Massimo Server could not read or change the users.</string>
     <string name="err_no_browser">No app on this phone can open the download page.</string>
 </resources>

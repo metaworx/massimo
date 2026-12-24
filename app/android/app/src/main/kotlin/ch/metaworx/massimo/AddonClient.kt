@@ -45,6 +45,7 @@ class AddonClient(
     private var bound = false
     private var server: IMassimoServer? = null
     private var listener: IMassimoServerListener? = null
+    private var attached: Pair<IMassimoServer, IMassimoServerListener>? = null // what drop detaches, a half-made link's too
     private var state = AddonState.UNREACHABLE
     private var last: JSONObject? = null
     private var front = false
@@ -52,6 +53,11 @@ class AddonClient(
     private var told = ""
 
     private val listeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
+
+    /** served is [serves] by what the add-on said last, for the main thread, which waits for nothing. */
+    @Volatile
+    var served = false
+        private set
 
     /** foreground says that the app is in front (`ProcessLifecycleOwner`), or no longer is; it binds the add-on at the first of it. */
     fun foreground(on: Boolean) = worker.execute {
@@ -80,6 +86,9 @@ class AddonClient(
         ensure()?.let(::fetch)
         current()
     }
+
+    /** serves says whether the add-on, asked now over the checked binding, runs the server on this phone ([Addresses.phoneServer]). */
+    fun serves(): Boolean = serving(status())
 
     fun setMode(mode: String): JSONObject = change { it.setMode(mode) }
 
@@ -114,8 +123,9 @@ class AddonClient(
         current()
     }
 
-    // ask is a call of the add-on's for the page: no add-on, or a link that broke, is `err_no_addon`; a mode that needs an
-    // owner the server has not is `err_no_owner`. Another failure of the call keeps the add-on's words.
+    // ask is a call of the add-on's for the page: no add-on, or a link that broke, is `err_no_addon`; the add-on's refusals
+    // (a mode that needs an owner the server has not, `err_no_owner`, and the other words of [ServerLink]) are said in the
+    // app's words, with their code. Another failure of the call keeps the add-on's.
     private fun <T> ask(call: (IMassimoServer) -> T): T = onWorker {
         val s = ensure() ?: throw BridgeException(R.string.err_no_addon)
         try {
@@ -127,8 +137,8 @@ class AddonClient(
             lose(e)
             throw BridgeException(R.string.err_no_addon)
         } catch (e: IllegalStateException) {
-            if (e.message == ServerLink.NO_OWNER) throw BridgeException(R.string.err_no_owner, code = ServerLink.NO_OWNER)
-            throw e
+            val code = e.message
+            throw REFUSALS[code]?.let { BridgeException(it, code = code!!) } ?: e
         }
     }
 
@@ -179,6 +189,7 @@ class AddonClient(
             val g = lock.withLock { generation }
             val l = host.listener { json -> heard(g, json) }
             raw.attach(l)
+            attached = raw to l
             if (front) raw.foreground(l, true)
             last = JSONObject(raw.status())
             listener = l
@@ -237,8 +248,13 @@ class AddonClient(
         announce()
     }
 
-    // drop unbinds, and what the binding said is forgotten; what Android still says of it is not heard.
+    // drop detaches the listener and unbinds, and what the binding said is forgotten; what Android still says of it is not
+    // heard. The detach first, while the binding stands: the add-on forgets a client, its being in front with it, only where
+    // its listener leaves or its process dies, or where no client at all is bound any more, which another app bound to the
+    // add-on keeps from happening.
     private fun drop() {
+        attached?.let { (raw, l) -> detach(raw, l) }
+        attached = null
         if (bound) {
             host.unbind()
             bound = false
@@ -252,6 +268,17 @@ class AddonClient(
             arrived = null
             refused = false
             changed.signalAll()
+        }
+    }
+
+    // detach is heard or not: a binder that died has no client of the add-on's left anyway.
+    private fun detach(raw: IMassimoServer, l: IMassimoServerListener) {
+        try {
+            raw.detach(l)
+        } catch (e: RemoteException) {
+            log.warn("add-on: the listener was not detached: ${e.javaClass.simpleName}")
+        } catch (e: RuntimeException) {
+            log.warn("add-on: the listener was not detached: ${e.javaClass.simpleName}")
         }
     }
 
@@ -322,8 +349,13 @@ class AddonClient(
         return o.put(ADDON, state.wire)
     }
 
+    private fun serving(status: JSONObject): Boolean =
+        status.optBoolean(ServerLink.RUNNING) && Addresses.phoneServer(status.optString(ServerLink.URL))
+
     private fun announce() {
-        val now = current().toString()
+        val status = current()
+        served = serving(status)
+        val now = status.toString()
         if (now == told) return
         told = now
         for (l in listeners) {
@@ -351,6 +383,14 @@ class AddonClient(
 
         /** ADDON is the status's key of the add-on's state, which the app adds. */
         const val ADDON = "addon"
+
+        // the app's words for each of the add-on's refusals
+        private val REFUSALS = mapOf(
+            ServerLink.NO_OWNER to R.string.err_no_owner,
+            ServerLink.CANNOT_RUN to R.string.err_core_cannot_run,
+            ServerLink.NOT_KEPT to R.string.err_core_not_kept,
+            ServerLink.USERS_FAILED to R.string.err_core_users_failed,
+        )
 
         // the status of an add-on that does not answer: off, and nothing granted
         private val NOTHING = listOf(
