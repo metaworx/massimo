@@ -520,9 +520,10 @@ app-emulator-test: ui
 # member inside the Mach-O differs by two bytes between builds; Block 9
 # has to give both a fixed time. The recipes use no feature of GNU Make 4
 # and no GNU-only tool, since the iOS one runs on macOS's make 3.81 and sh.
-# The Android app carries the .aar when it is there (AP MobileApp v2.0,
-# Block 7, docs/app.md, "The server on the phone"); the iOS app does not
-# use the XCFramework yet.
+# The add-on "Massimo Server" (app/android/server, :server) carries the
+# .aar when it is there, the app itself not (AP MobileApp v2.0, Block 7,
+# docs/app.md, "The server on the phone"); the iOS app does not use the
+# XCFramework yet.
 # Android 15 maps a native library in 16 KB pages, and lint's Aligned16KB
 # refuses an app that targets it with a library of 4 KB segments, which
 # the NDK's linker makes unless it is told: -extldflags passes
