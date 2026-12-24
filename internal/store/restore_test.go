@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // restoreBox is a store with two Cubes, each with rooms, a Cube backup
@@ -466,6 +469,64 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 	if id := maxID(t, s, "log"); id <= logSeen {
 		t.Errorf("a new line has the id %d, at or below %d", id, logSeen)
+	}
+}
+
+// A line that waited for the writer while a restore removed the command
+// or the user it names is dropped alone, counted and warned of: the lines
+// beside it in the batch are written. InsertEvent answers its error.
+func TestRestoreDropsTheLineItOrphans(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, scope string
+		names       func(t *testing.T, s *Store, e *Event) // has e name a row made since the backup
+	}{
+		{"a command, the history restored", ScopeHistory, func(t *testing.T, s *Store, e *Event) {
+			cmd, err := s.AddCommand(t.Context(), Command{Action: "settings.update", State: StateAcknowledged})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.CommandID = cmd.ID
+		}},
+		{"a user, the users restored", ScopeUsers, func(t *testing.T, s *Store, e *Event) {
+			u, err := s.AddUser(t.Context(), User{Name: "late", Role: RoleViewer}, "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.EffectiveUserID = u.ID
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := newRestoreBox(t).s
+			log, logged := testkit.LogWatch(nil)
+			s.log = log
+			from := backupDir(t, s)
+			orphan := ev(0, time.Now(), "change", "", 2)
+			c.names(t, s, &orphan)
+			// The writer starts after the restore, so that the three wait
+			// through it whatever the host's pace.
+			for _, e := range []Event{ev(0, time.Now(), "change", "", 1), orphan, ev(0, time.Now(), "change", "", 3)} {
+				s.AddEvent(e)
+			}
+			if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{c.scope}, Source: from}); err != nil {
+				t.Fatal(err)
+			}
+			startWriter(t, s)
+			flush(t, s)
+			page, err := s.Events(ctx, EventQuery{Server: true, Kind: "change", Limit: 10})
+			if err != nil || len(page) != 2 || numberOf(t, page[0]) != 3 || numberOf(t, page[1]) != 1 {
+				t.Errorf("the lines kept: %+v %v, want 3 and 1", page, err)
+			}
+			if written, dropped, _ := s.EventStats(); written != 2 || dropped != 1 {
+				t.Errorf("%d written, %d dropped, want 2 and 1", written, dropped)
+			}
+			logged.Has(t, 0, "the warning of the line dropped", testkit.MsgAt(slog.LevelWarn, "store: events dropped, the store refused their rows", "events", "1", "kind", "change"))
+			if err := s.InsertEvent(ctx, orphan); err == nil {
+				t.Error("InsertEvent of a line the store refuses answers no error")
+			}
+		})
 	}
 }
 
