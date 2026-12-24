@@ -52,9 +52,12 @@ export function hostOf(url: string | undefined): string {
   try {
     return new URL(url!).host;
   } catch (e) {
-    return url || "";
+    return AUTHORITY.exec(url || "")?.[2] ?? (url || "");
   }
 }
+
+// AUTHORITY cuts an address that cannot be parsed to its scheme and authority: what follows may be a server's words.
+const AUTHORITY = /^(.*?:\/\/)([^/?#]*)/;
 
 // originOf is an address without its path: what a redirect's target names of
 // itself before it is confirmed is the server's words.
@@ -62,8 +65,15 @@ export function originOf(url: string): string {
   try {
     return new URL(url).origin;
   } catch (e) {
-    return url;
+    return AUTHORITY.exec(url)?.[0] ?? url;
   }
+}
+
+// movedLine is the sentence that names a redirect's two addresses, "" where none led here and where both are one address,
+// only the path changed.
+export function movedLine(from: string | undefined, to: string): string {
+  if (!from || originOf(from) === originOf(to)) return "";
+  return t("connect.fpMoved", { from: originOf(from), address: originOf(to) });
 }
 
 // isPrivateHost reports whether a host is on the home network: the
@@ -117,4 +127,4 @@ export function serviceURL(svc: { host?: string; tls?: boolean; port?: number | 
 }
 
 // The names the tests read by name stay on window (AP AppPages v2.1, Block 23; D37-A): test_connect_logic.py.
-Object.assign(window, { parseURL, addressURLs, hostOf, isPrivateHost, plainOutside, plainHTTP, hasCA, serviceURL });
+Object.assign(window, { parseURL, addressURLs, hostOf, originOf, isPrivateHost, plainOutside, plainHTTP, hasCA, serviceURL });

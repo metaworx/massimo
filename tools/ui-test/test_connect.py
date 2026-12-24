@@ -3234,8 +3234,8 @@ def test_connect_late_refusal_leaves_the_next_sheet_open(new_context, case, watc
     cancel_sheet(page)
     add_typed(page, other)
     page.locator("#signin-dialog").wait_for(state="visible")
-    page.evaluate("() => { window.__fakeBridge.answerStart(); }")
-    page.wait_for_timeout(500)  # nothing is to happen
+    page.evaluate("() => window.__fakeBridge.answerStart()")  # resolves once the page has its refusal
+    frames(page)
     assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
     assert page.locator("#move-dialog").is_hidden()
     assert page.locator("#toasts .toast-card").count() == 0
@@ -3273,7 +3273,9 @@ def test_connect_password_opens_no_page_over_a_link_that_came(new_context, case,
     page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
     wait_toast(page, "192.168.1.60" if first == "typed" else "Cabin")
     page.locator("#link-dialog").wait_for(state="visible")
-    page.wait_for_timeout(800)  # the open would follow the server's probe
+    # the open would come before the add ends: a typed Add's button is free then, and a link's next one is asked only after it
+    if first == "typed":
+        assert wait_until(page, "!document.querySelector('#add-form button[type=submit]').disabled", 5), "the add ended"
     assert bridge_calls(page, "open") == []
 
 
@@ -3333,6 +3335,78 @@ def test_connect_redirect_is_named_by_its_addresses_alone(new_context, case, wat
     add_typed(page, trusted)
     page.locator("#fp-dialog").wait_for(state="visible")
     assert words not in page.locator("#fp-dialog").inner_text()
+
+
+def test_connect_link_whose_answer_cannot_be_read_offers_no_other_way(new_context, case, watch, guard):
+    """An answer of the right form that the password's part cannot read is
+    judged too: the same sheet offers no other way."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()}, signIn={"ke2": "A" * 427, "ksf": "m=0,t=0,p=0"})
+    open_link(page)
+    assert page.locator("#signin-other").count() == 1
+    sign_new(page, user=nobody())
+    signin_says(page, page_text(page, "connect.signin.unreached", address="192.168.1.60:62910"))
+    assert wait_until(page, "window.__fakeBridge.dropped === 1", 5)
+    assert page.locator("#signin-other").count() == 0
+
+
+def test_connect_link_another_way_of_a_link_judged_meanwhile_saves_nothing(new_context, case, watch, guard):
+    """A second link of the server whose answer was judged while the first's
+    "Only the link says" waited: the first saves nothing either."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link(name="First")}, holdProbe=True)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 1", 5)
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(name="Second"))
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.locator("#link-add").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'probe').length === 2", 5)
+    page.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second waits"
+    page.locator("#signin-other").click()
+    assert wait_until(page, "window.sheets.waiting.length === 1 && window.sheets.id === 'signin-dialog'", 5), "the second's sheet, the first's question behind it"
+    sign_new(page, "not-the-password", nobody())
+    signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
+    page.locator("#signin-cancel").click()
+    page.locator("#move-dialog").wait_for(state="visible")
+    page.locator("#move-yes").click()
+    wait_toast(page, page_text(page, "connect.link.unshown"), bad=True)
+    assert bridge_calls(page, "save") == []
+
+
+def test_connect_password_of_a_sheet_closed_anyway_that_succeeds_leaves_the_next(new_context, case, watch, guard):
+    """A held sheet the browser closed all the same, then another sheet: the
+    check that succeeds adds its server and leaves the other sheet open."""
+    other = "https://192.168.1.77:62910/"
+    page = open_new_server(new_context, guard, watch, answers={LINK_LAN: a_box(), other: a_box(NODE3, CA2)}, signIn={"holdFinish": True})
+    add_typed(page, LINK_LAN)
+    sign_new(page)
+    assert wait_until(page, "!!window.__fakeBridge.answerFinish", 20)
+    page.evaluate("document.getElementById('signin-dialog').close()")  # what the second Escape does
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    page.evaluate("(l) => { window.__fakeBridge.link(l); }", a_link(node=NODE3, ca=CA2, name="Second", addresses=(other,)))
+    page.locator("#link-add").click()
+    page.locator("#signin-dialog").wait_for(state="visible")
+    page.evaluate("() => { window.__fakeBridge.answerFinish(); }")
+    wait_toast(page, "192.168.1.60")
+    assert page.locator("#signin-dialog").is_visible() and "192.168.1.77" in page.locator("#signin-text").inner_text()
+
+
+def test_connect_redirect_of_the_path_alone_names_no_redirect(new_context, case, watch, guard):
+    """A redirect to another path of the same address has no two addresses to
+    name: the sign-in, the comparison and the trust sheet leave the line out."""
+    typed, trusted = "https://cabin.example.org/", "https://known.example.org/"
+    page = open_new_server(new_context, guard, watch, answers={typed: {**a_box(), "moved_to": typed + "start/"},
+                                                               trusted: {"node": NODE4, "fingerprint": FP2, "moved_to": trusted + "start/"}})
+    add_typed(page, typed)
+    page.locator("#signin-dialog").wait_for(state="visible")
+    assert page.locator("#signin-moved").count() == 0
+    page.locator("#signin-other").click()
+    page.locator("#signin-compare").wait_for(state="visible")
+    assert page.locator("#signin-moved").count() == 0
+    cancel_sheet(page)
+    add_typed(page, trusted)
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.movedText", address="known.example.org")
 
 
 def test_connect_link_another_way_pins_as_the_link_says(new_context, case, watch, guard):

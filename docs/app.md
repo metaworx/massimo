@@ -1178,7 +1178,7 @@ An unknown `type` is ignored by the page.
   "The password confirms the server", `ui/src/connect/signin.tsx`).
   A server not in the list that shows a box CA the phone does not trust,
   typed, found or reached by a redirect (both addresses named, without their
-  paths, which are the server's words),
+  paths, which are the server's words, and not where only the path changed),
   gets a sheet with the sign-in's form, the switch "Keep the login by
   fingerprint" where the phone has a strong biometric, "I sign in another way"
   and Cancel.
@@ -1193,6 +1193,8 @@ An unknown `type` is ignored by the page.
   On a link the server's answer is judged once: opened or not, the link's node
   and CA key get no other way again in this run of the app,
   unless `signInFinish` added the server.
+  "Only the link says…" reads the bar again at its Add and refuses a barred
+  link, another of the server judged meanwhile.
   A run is as long as the app's web view lives: the page keeps the two in
   `sessionStorage`, over its loads, and an app closed starts clean.
   An answer that comes after its sheet was closed changes no other sheet and is
@@ -1251,7 +1253,8 @@ An unknown `type` is ignored by the page.
   fingerprint as information, and a tap says the error
   (`connect.caOther`) and opens nothing ("**No question for a server with a CA**").
   Where a redirect led there (`moved_to`), the sheet names both addresses,
-  as every text of a redirect does, without their paths.
+  as every text of a redirect does, without their paths,
+  and names none where only the path changed.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
   and unless it moved so, the page asks first, naming both:

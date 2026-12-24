@@ -10,7 +10,7 @@
  * the sheets' queue (queue.ts, AP AppPages v2.2, Block 33).
  */
 
-import { hostOf, originOf } from "./addresses";
+import { hostOf, movedLine } from "./addresses";
 import { inSheets } from "./queue";
 import { showTrust } from "./sheets";
 import type { TrustSheet } from "./types";
@@ -40,7 +40,8 @@ export function askTrust(ask: TrustSheet): Promise<boolean> {
 function trustSheet({ url, old, fresh, ca, from, trusted }: TrustSheet): Promise<boolean> {
   const params = { address: hostOf(url) };
   const text = trusted ? "connect.movedText" : old ? (ca ? "connect.fpCaChangedText" : "connect.fpChangedText") : ca ? "connect.fpCaText" : "connect.fpText";
-  const moved = from ? t("connect.fpMoved", { from: originOf(from), address: originOf(url!) }) + " " : "";
+  const line = movedLine(from, url!);
+  const moved = line ? line + " " : "";
   // the sheet draws it and resolves true at Trust (sheets.tsx; Back closes it as Cancel does)
   return showTrust({
     title: old ? t("connect.fpChangedTitle") : trusted ? t("connect.movedTitle") : t("connect.fpTitle"),
