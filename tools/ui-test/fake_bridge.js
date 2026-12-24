@@ -183,6 +183,22 @@
 //            it, as the app's file does. remoteAnswer(id, address, yes, url)
 //            saves the address as the server's remote for Yes and notes it
 //            declined for No
+//   signIn   the four calls by which the password confirms a new server
+//            (docs/app.md, "The password confirms the server"): the messages
+//            of OPAQUE go to the page's own server (api/v1/login/start and
+//            /finish, without a purpose), so that the page opens a real
+//            answer, and a server saved gets a session. {error: {start,
+//            finish}: the code the call rejects with; ksf, ke2: what
+//            signInStart answers in the server's place, which in another form
+//            than the contract's arrives as `unreached`; user: the name
+//            signInFinish answers, "" for one not read; failed: true for a
+//            sign-in that failed after the check; removed: true for a server
+//            removed from the list while signInFinish ran, which answers
+//            {server, failed: true}; step: the pending step's
+//            `second` in the server's place; holdStart, holdFinish: answered
+//            when the test calls window.__fakeBridge.answerStart() or
+//            answerFinish()}. A handle lives from a start until it is
+//            finished or dropped, and a start meanwhile rejects with `busy`
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
@@ -252,7 +268,8 @@
 // says open, and where it does not, the app left, counted in
 // window.__fakeBridge.left. It returns whether the event was sent.
 // Every call is recorded in window.__fakeBridge.calls as [name, args…]
-// (keep's proof only where one is given, proofStart's without its ke1,
+// (signInStart's without its ke1, signInFinish's without its handle and ke3,
+// signInSecond's without its code, keep's proof only where one is given, proofStart's without its ke1,
 // proofFinish's without its login and ke3, proofSecond's without its code,
 // oneTimeCode's without its codes),
 // and the servers, the settings and the token as they stand in
@@ -564,8 +581,90 @@
   // saved answers a save at once or, with holdSave, when the test says; with saveError it rejects
   const saved = (s) =>
     answering(cfg.holdSave, "answerSave", () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s))), 0);
+  // the sign-in at a server not saved yet: the live handle and what its start was given
+  let handle = null;
+  const signIn = cfg.signIn || {};
+  // only cert_dates and save_failed have a message to show; every other code's message is the code itself
+  const coded = (code) => refused(code === "cert_dates" || code === "save_failed" ? "the app's text of " + code : code, code, null, 20);
+  // forfeit ends at the page's server a sign-in the page did not finish, as the app's drop does: 64 zero bytes as KE3
+  const forfeit = (login) => relay("api/v1/login/finish", { login, ke3: "A".repeat(86) }, (o) => o).catch(() => undefined);
+  const signInFinished = (at, name, addresses, o) => {
+    const a = (cfg.answers || {})[at.url] || {};
+    const node = a.node || at.node;
+    if (node && rec.servers.some((x) => x.node === node)) return coded("listed");
+    const s = { id: "new" + ++seq, name, node, lan: "", remote: "", fp: a.fingerprint || "", ca_fingerprint: a.ca || at.ca, login: "", login_key: 0,
+      ask: "start", push: false, start: rec.servers.length === 0, session: null, trusted_at: "2026-11-20T12:00:00Z", unrevoked: [], unended: [] };
+    for (const u of [at.url, ...addresses]) {
+      if (!u.startsWith("https:")) continue;
+      const where = /^https:\/\/(10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
+      s[where] = s[where] || u;
+    }
+    if (signIn.removed) return Promise.resolve({ server: copy(s), failed: true });
+    rec.servers.push(s);
+    if (signIn.failed || !o) return Promise.resolve({ server: copy(s), failed: true });
+    const second = signIn.step || o.second;
+    if (second) return Promise.resolve({ server: copy(s), step: { second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: 0 } });
+    s.session = signIn.user === undefined ? at.user : signIn.user;
+    return Promise.resolve({ server: copy(s), user: s.session });
+  };
+  // held answers when the test says, under rec[name], else at once
+  const heldFor = (on, name, answer) => {
+    if (!on) return later(null, 20).then(answer);
+    return new Promise((resolve, reject) => {
+      rec[name] = () => answer().then(resolve, reject);
+    });
+  };
   window.massimo = {
     version: cfg.contract || 12,
+    signInStart(url, user, ke1, node, ca) {
+      call("signInStart", url, user, node, ca);
+      const code = (signIn.error || {}).start;
+      return heldFor(signIn.holdStart, "answerStart", () => {
+        if (code) return coded(code);
+        if (handle) return coded("busy");
+        return relay("api/v1/login/start", { user, ke1 }, (o) => o).then((o) => {
+          const ksf = signIn.ksf || o.ksf;
+          const ke2 = signIn.ke2 || o.ke2;
+          if (!/^m=\d+,t=\d+,p=\d+$/.test(ksf) || !/^[A-Za-z0-9_-]{427}$/.test(ke2)) return forfeit(o.login).then(() => coded("unreached"));
+          handle = { id: o.login, url, user, node, ca };
+          return { handle: o.login, ke2, ksf };
+        }, () => coded("unreached"));
+      });
+    },
+    signInFinish(id, ke3, name, addresses) {
+      call("signInFinish", name, addresses);
+      const at = handle && handle.id === id ? handle : null;
+      handle = null;
+      const code = (signIn.error || {}).finish;
+      return heldFor(signIn.holdFinish, "answerFinish", () => {
+        if (!at) return coded("expired");
+        // the server's sign-in ends either way, so that it holds the address for no other start
+        if (code) return relay("api/v1/login/finish", { login: id, ke3 }, (o) => o).then(() => coded(code), () => coded(code));
+        return relay("api/v1/login/finish", { login: id, ke3 }, (o) => o).then(
+          (o) => signInFinished(at, name, addresses, o),
+          () => signInFinished(at, name, addresses, null),
+        );
+      });
+    },
+    signInDrop(id) {
+      call("signInDrop");
+      if (!handle || handle.id !== id) return later(null, 20);
+      handle = null;
+      // dropped counts the drops the server has taken: a test ends only then, else the server holds the address
+      return forfeit(id).then(() => {
+        rec.dropped = (rec.dropped || 0) + 1;
+        return null;
+      });
+    },
+    signInSecond(id, url, pending, code) {
+      call("signInSecond", id, url, pending);
+      return relay("api/v1/login/second", { pending, code }, (o) => {
+        if (o.second) return { step: { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: 0 } };
+        const s = server(id);
+        if (s) s.session = "operator";
+        return { user: (s || {}).session || "" };
+      });
+    },
     servers() {
       call("servers");
       if (!cfg.holdServers) return later(rec.servers.map(shown), cfg.serversMs);

@@ -2898,6 +2898,8 @@ massimo-week-program { display: contents; }
 .found-line > :empty { display: none; }
 .add-form .field { margin-bottom: 8px; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* the comparison of the sign-in sheet (ui/src/connect/signin.tsx): its one field is as wide as the sheet */
+#signin-shown { display: block; width: 100%; box-sizing: border-box; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }

@@ -6,7 +6,7 @@
  *
  * Adding a server on the apps' connect page (AP AppPages v2.1, Block 23; moved whole from connect.js's sections "adding a
  * server" and "the link that adds a server"): the server at the addresses probed, with the rules of AP ServerTrust (addServer,
- * takes), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
+ * takes), a new server with a box CA confirmed by the password (signin.tsx, D55-A), the rule of plain HTTP for a new server (savedURL, AP AppPages v2.2, Block 31, D57-A), the server already in the
  * list (fillsKnown), the server kept (saveNew) and the address typed (addAddress, warnPlain).
  */
 
@@ -14,6 +14,7 @@ import { addressURLs, hasCA, hostOf, isPrivateHost, plainHTTP, plainOutside } fr
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
 import { askSheet } from "./move";
+import { askSignIn } from "./signin";
 import { showPage } from "./pages";
 import { addEls } from "./addform";
 import { loadServers, probeServer } from "./probe";
@@ -23,20 +24,21 @@ import { conn, say, serverById } from "./state";
 import type { ProbeResult, Server, TrustSheet } from "./types";
 
 // addServer probes the addresses of a server to add and adds it at the
-// first that answers, after the fingerprint sheet where its certificate
-// is not one the phone trusts; what happened goes to the toast. A server
-// already in the list by its node is left as it is (saveNew), with keep,
-// a link's, not even an empty address of it filled. Where none answers,
-// follow, the https:// address typed, is asked whether it redirects to a
-// link (addLink). It resolves whether the server is in the list now.
+// first that answers; where its certificate is not one the phone trusts, a
+// new server is confirmed by the password where it shows a box CA, and else
+// by the user's own link or fingerprint of it (askSignIn); what happened goes
+// to the toast. A server already in the list by its node is left as it is
+// (saveNew). Where none answers, follow, the https:// address typed, is asked
+// whether it redirects to a link (addLink). It resolves whether the server is
+// in the list now.
 //
 // An address that redirects (D25-C) gives its target's address to the
 // server only where it moved for good on the same host, over TLS from an
 // address that passed, and the target passed its check. Else the address
 // typed is saved, and unless it moved so, the user is asked first, naming
-// both addresses: on the sheet of the target's certificate, or, where the
-// phone trusts that one, about the redirect itself, whose certificate the
-// server then trusts for that target (movedFp).
+// both addresses: above the sign-in or the comparison, or, where the phone
+// trusts the target's certificate, about the redirect itself, whose
+// certificate the server then trusts for that target (movedFp).
 //
 // A new server is added over plain HTTP only where typed says that the user
 // typed http:// in front of its address, and after a question (AP AppPages
@@ -44,7 +46,7 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 // so, a redirect to another host as that. One that redirects to https:// on
 // the same host goes on at that target, its address saved, typed http:// or
 // not (savedURL). A server already in the list is left as it is, as above.
-export async function addServer(urls: string[], { name, node, keep, follow, typed }: { name?: string; node?: string; keep?: boolean; follow?: string; typed?: boolean }): Promise<boolean> {
+export async function addServer(urls: string[], { name, node, follow, typed }: { name?: string; node?: string; follow?: string; typed?: boolean }): Promise<boolean> {
   let results: ProbeResult[];
   try {
     results = (await conn.bridge!.probe(urls, "")) || [];
@@ -87,9 +89,15 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
     return false;
   };
   if (!r.ok) {
-    if (!(await askTrust(sheet(r, false)))) return no("connect.notTrusted");
+    const url = r.moved_to || r.url!;
+    // a server the list has, by the node discovery heard or by what it shows, goes the way it goes today, nothing sent
+    const listed = conn.servers.find((s) => (node && s.node === node) || (r.ca && r.ca === s.ca_fingerprint) || (s.fp && r.fingerprint === s.fp));
+    if (listed) return saveNew({ name, url, node: listed.node, asked: r.url });
+    // a new server: the password confirms it where it shows a box CA (D55-A), else the user's own text (D56-A)
+    const got = await askSignIn({ url, from: r.moved_to ? r.url : "", node: node || "", ca: "", name: name || "", addresses: [], link: false, shows: { fp: r.fingerprint!, ca: r.ca || "" } });
+    if (got !== "matched") return got === true;
     fp = r.fingerprint!;
-    // the address typed is asked again with what was trusted, and has to lead where the sheet said
+    // the address typed is asked again with the certificate compared, and has to lead where the sheet said
     try {
       [answer] = (await conn.bridge!.probe([r.url!], fp)) || [];
     } catch (e: any) {
@@ -115,7 +123,7 @@ export async function addServer(urls: string[], { name, node, keep, follow, type
     if (!typed) return plainOnly({ ...answer, url });
     if (!(await askPlain(url))) return false;
   }
-  return saveNew({ name, url, node: id, fp, movedFp, keep, asked });
+  return saveNew({ name, url, node: id, fp, movedFp, asked });
 }
 
 // savedURL is the address a probe's answer gives a new server: its redirect's

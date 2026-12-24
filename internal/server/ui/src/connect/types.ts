@@ -284,11 +284,26 @@ export interface Bridge {
   appLink?(id: string, url: string): Promise<AppLinkAnswer | null>;
   /** Compares a link's CA key with the one the signed answer at url proves; null for an address the app does not ask (AP ServerTrust). */
   linkKey?(url: string, node: string, ca: string): Promise<{ match: boolean } | null>;
+  signInStart?(url: string, user: string, ke1: string, node: string, ca: string): Promise<{ handle: string; ke2: string; ksf: string }>;
+  signInFinish?(handle: string, ke3: string, name: string, addresses: string[]): Promise<SignInDone>;
+  signInDrop?(handle: string): Promise<null>;
+  signInSecond?(id: string, url: string, pending: string, code: string): Promise<SignInDone>;
   /** The public address a server's link lists, to offer it (AP ServerTrust v1.4, Block 13, D57-B). */
   remoteOffer?(id: string, url: string): Promise<RemoteOffer | null>;
   /** Saves the address offered as the server's remote with yes, or notes it declined. */
   remoteAnswer?(id: string, address: string, yes: boolean, url: string): Promise<Server | null>;
 }
+
+/** What signInFinish answers, and signInSecond without the server: the user signed in ("" where the name was not read), the step asked, or a sign-in that failed. */
+export interface SignInDone {
+  server: Server;
+  user?: string;
+  step?: Step;
+  failed?: boolean;
+}
+
+/** The codes of the four calls' refusals (docs/app.md, "The password confirms the server"). */
+export type SignInCode = "no_box_ca" | "ca_other" | "cert_dates" | "no_users" | "busy" | "unreached" | "expired" | "check_failed" | "other_server" | "listed" | "save_failed";
 
 /** A public address the app offers for a server (remoteOffer): the address, its host, and the host in its own letters where it has others. */
 export interface RemoteOffer {
@@ -298,7 +313,7 @@ export interface RemoteOffer {
 }
 
 /** What one of the three sheets is: the id of its dialog (queue.ts). */
-export type SheetId = "fp-dialog" | "move-dialog" | "link-dialog";
+export type SheetId = "fp-dialog" | "move-dialog" | "link-dialog" | "signin-dialog";
 
 /** A failure the settings wrote on a line, for failureGone to take back (failures.ts): the server, the action and what takes the text back. */
 export interface LineFailure {

@@ -4,12 +4,13 @@
 /**
  * @file internal/server/ui/src/connect/sheets.tsx
  *
- * The apps' connect page's three sheets as parts (AP AppPages v2.1, Block 25; their markup was connect.html's): the
- * fingerprint sheet (#fp-dialog), the question what a link names (#link-dialog) and the move sheet (#move-dialog), each
- * a modal <dialog> drawn from its signals into the page's #sheets (mountSheets, at the page's start). A module asks
- * with askTrust, askLink, askMove or askRemote, which are promises over these (trust.ts, link.ts, move.ts): the sheet's
- * signals are set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now),
- * and the promise resolves: the fingerprint sheet and the link's true at the button that goes on, false at any other
+ * The apps' connect page's sheets as parts (AP AppPages v2.1, Block 25; their markup was connect.html's): the
+ * fingerprint sheet (#fp-dialog), the question what a link names (#link-dialog), the move sheet (#move-dialog) and the
+ * sign-in that confirms a new server (#signin-dialog, whose content is signin.tsx's), each a modal <dialog> drawn from its
+ * signals into the page's #sheets (mountSheets, at the page's start). A module asks with askTrust, askLink, askMove,
+ * askRemote or askSignIn, which are promises over these (trust.ts, link.ts, move.ts, signin.tsx): the sheet's signals are
+ * set, the part opens the dialog in the drawing that shows it and gives the focus to its Cancel (Not now), the sign-in's to
+ * the name, and the promise resolves: the fingerprint sheet and the link's true at the button that goes on, false at any other
  * close (Cancel, Escape, or Back, closeSheet), the move sheet "yes" or "no" for the button pressed and "" for Escape or
  * Back. The dialog's own close event ends the ask, as it did, and tells the app what is open (syncBack). A sheet whose
  * part throws while it draws, or whose dialog does not open, rejects its ask and shows nothing (Sheet.fail, Guard; AP
@@ -32,6 +33,7 @@ import { mounter } from "../shared/region";
 import { SheetWait } from "../shared/sheetwait";
 import { TlsCommand } from "../shared/tlscommand";
 import { syncBack } from "./back";
+import { SignInBody, type SignInState } from "./signin";
 import type { SheetId } from "./types";
 
 /** One sheet: what it shows, whether it is asked, its dialog and the ask under way; A is what the ask is answered with. */
@@ -152,6 +154,7 @@ export type MoveAnswer = "yes" | "no" | "";
 const trust = new Sheet<TrustView>(false);
 const link = new Sheet<LinkView>(false);
 const move = new Sheet<MoveView, MoveAnswer>("");
+const signin = new Sheet<SignInState>(false);
 
 /** showTrust asks the fingerprint sheet; it resolves true at Trust. */
 export const showTrust = (v: TrustView) => trust.ask(v);
@@ -159,6 +162,9 @@ export const showTrust = (v: TrustView) => trust.ask(v);
 export const showLink = (v: LinkView) => link.ask(v);
 /** showMove asks the move sheet; it resolves "yes" or "no" for the button pressed, "" for Escape or Back. */
 export const showMove = (v: MoveView) => move.ask(v);
+/** showSignIn asks the sign-in sheet (signin.tsx), which closeSignIn closes. */
+export const showSignIn = (v: SignInState) => signin.ask(v);
+export const closeSignIn = () => signin.close(false);
 
 /** The sheet that has others waiting behind it, how many, and the asks that have joined the queue so far (queue.ts). */
 const waiting = signal({ id: "" as SheetId | "", n: 0, joined: 0 });
@@ -170,7 +176,7 @@ export function paintWaiting(id: SheetId | "", n: number, joined: number) {
 
 /** sheetOpen reports whether a sheet is open, which Back closes (anyOpen); false while the part is not drawn. */
 export function sheetOpen(): boolean {
-  return trust.open() || move.open() || link.open();
+  return trust.open() || move.open() || link.open() || signin.open();
 }
 
 /**
@@ -178,7 +184,9 @@ export function sheetOpen(): boolean {
  * Not now does, then the link sheet, and reports whether one was open.
  */
 export function closeSheet(): boolean {
-  for (const s of [trust, move, link]) {
+  // held while the app checks the server: the Back is taken and nothing closes
+  if (signin.open() && signin.data.peek()?.held.peek()) return true;
+  for (const s of [trust, move, link, signin]) {
     if (s.open()) {
       s.box?.close();
       return true;
@@ -212,13 +220,15 @@ class Guard<T, A> extends Component<{ sheet: Sheet<T, A>; children: ComponentChi
  * Box is a sheet's modal dialog: opened in the drawing that shows it, focus on focus's element, the app told what is
  * open, as shown goes true. Its close event, by a button, Escape or Back, ends the ask (Sheet.closed).
  */
-function Box<T, A>({ sheet, id, label, described, cls, focus, children }: {
+function Box<T, A>({ sheet, id, label, described, cls, focus, held, children }: {
   sheet: Sheet<T, A>;
   id: SheetId;
   label: string;
   described?: string;
   cls?: string;
   focus: RefObject<HTMLElement | null>;
+  /** True while the sheet is not to be closed. */
+  held?: boolean;
   children: ComponentChildren;
 }) {
   const shown = sheet.shown.value;
@@ -243,7 +253,7 @@ function Box<T, A>({ sheet, id, label, described, cls, focus, children }: {
     }
   }, [shown, data]);
   return (
-    <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={(ev) => sheet.closed(ev.currentTarget)}>
+    <dialog id={id} ref={(el) => { sheet.box = el; }} class={cls} aria-labelledby={label} aria-describedby={described} onClose={(ev) => sheet.closed(ev.currentTarget)} onCancel={(ev) => { if (held) ev.preventDefault(); }}>
       <div class="sheet-card">
         {children}
         <div id={id.replace("-dialog", "-wait")} class="sheet-waiting">
@@ -325,7 +335,21 @@ function MoveSheet() {
   );
 }
 
-/** mountSheets draws the three sheets into the page's #sheets once, at its start, the language being set. */
+/** The sign-in by which the password confirms a new server (signin.tsx). */
+function SignInSheet() {
+  const s = signin.data.value;
+  const none = useRef<HTMLInputElement>(null);
+  // the comparison has no title: its question names it
+  const compared = !!s && s.compare.value !== null;
+  return (
+    <Box sheet={signin} id="signin-dialog" label={compared ? "signin-ask" : "signin-title"} focus={s?.userRef || none} held={s?.held.value}>
+      <h3 id="signin-title" class={compared ? "hidden" : undefined}>{t("connect.signin.title")}</h3>
+      {s && <SignInBody key={s.n} s={s} />}
+    </Box>
+  );
+}
+
+/** mountSheets draws the four sheets into the page's #sheets once, at its start, the language being set. */
 export const mountSheets = mounter("sheets", () => (
   <>
     <Guard sheet={trust}>
@@ -336,6 +360,9 @@ export const mountSheets = mounter("sheets", () => (
     </Guard>
     <Guard sheet={link}>
       <LinkSheet />
+    </Guard>
+    <Guard sheet={signin}>
+      <SignInSheet />
     </Guard>
   </>
 ));

@@ -27,10 +27,12 @@ its handles to elements and objects stay plain.
 `TestStateWrittenWhole` reads a field's writes by the name `conn.<field>`:
 a property of an item taken from a field, through `find`, `serverById` or `for … of`,
 it does not see, so that review holds those.
-Its three sheets, the fingerprint sheet, the move sheet and the question of a link,
+Its four sheets, the fingerprint sheet, the move sheet, the question of a link
+and the sign-in that confirms a new server,
 are parts drawn from signals into `#sheets` (AP AppPages v2.1, Block 25,
 `ui/src/connect/sheets.tsx`), with the ids they had as markup (`#fp-dialog`,
-`#move-dialog`, `#link-dialog`, their titles, texts and buttons);
+`#move-dialog`, `#link-dialog`, their titles, texts and buttons;
+`#signin-dialog` since AP AppPages v2.2, Block 31);
 they exist once the page has started, as the bridge is found,
 and draw a tick after the module asks (`askTrust`, `askLink`, `askMove`).
 Its cards are parts too (AP AppPages v2.1, Block 29, `ui/src/connect/cards.ts`):
@@ -165,10 +167,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
-  then the fingerprint sheet for a certificate the phone cannot check, its
-  own or one the box's CA signed ("The server's CA"), each
-  fingerprint on it with a copy icon, its "Copied" shown in the sheet
-  (`showBubble` places the bubble in an open modal dialog);
+  then, for a certificate of the box's CA that the phone cannot check,
+  the sign-in that confirms the server ("The sign-in at a new server"),
+  and for a certificate of the server's own the comparison in the same sheet;
   the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
   the field also takes the link that adds a server,
@@ -367,8 +368,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
   disabled until that call has answered or failed;
-- **One sheet at a time** (AP AppPages v2.2, Block 33): the three sheets,
-  the fingerprint sheet, the move sheet and the question of a link,
+- **One sheet at a time** (AP AppPages v2.2, Block 33): the four sheets,
+  the fingerprint sheet, the move sheet, the question of a link and the sign-in,
   are asked in one queue (`ui/src/connect/queue.ts`, `sheets`).
   A sheet asked while another is asked or open waits, in the order asked,
   and opens when the open one has closed, whichever way
@@ -420,7 +421,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   with something open Back never leaves the app, and with nothing open it does.
   The page closes the top layer at each `back` and tells its state again:
   the sheet that is open, as its Cancel does (the fingerprint sheet's, the
-  move sheet's Not now, the link's), the next that waits then opening
+  move sheet's Not now, the link's, the sign-in's, which is held while the app
+  checks the server), the next that waits then opening
   ("One sheet at a time"), before the rest;
   then a floating box, among them the password's dialog (Cancel's close) and
   the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
@@ -1121,30 +1123,28 @@ An unknown `type` is ignored by the page.
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
     as does an address that turns out to answer with a saved server's node;
-  - after **Add**, the addresses are probed;
-    no fingerprint is compared where one answers with the link's node id,
-    over a certificate the phone trusts
-    or under a CA whose key is the link's `ca`,
-    which the app then pins;
-    any other answer is added as an address typed is,
-    with the trust question, and takes nothing from the link but the addresses;
-  - where the answer is over a certificate the phone trusts, the public
-    address typically, and the link has a `ca`, the app asks that address for
-    its signed answer (`linkKey`, "A learned key only narrows") before
-    anything is saved, and compares the CA key the answer carries with the
-    link's `ca`: the link's `ca` is a confirmation of that key, as the sheet
-    of a first time is.
-    A key that is another's, or an address that proves nothing, adds
-    nothing and says so (`connect.link.caOther`, `connect.link.unproven`; a
-    public address that gives no signed answer, a proxy that blocks it
-    included, refuses the add of a link that carries a `ca`);
-    a key that is the link's is pinned as one the user confirmed, and the
-    link's other addresses are saved beside it, so that the server is
-    reached at home by the box's own address as one added there is.
-    An address that is not asked (plain, or written as a number) leaves the
-    link's `ca` unused, and a link without one asks nothing;
-  - a link's other addresses are saved beside the verified one
-    only where a CA is pinned, which every later request checks;
+  - a link adds a server only where its `ca` is proven (D55-A):
+    at an address that answers with the link's node id, either a box CA
+    of that fingerprint signed the certificate shown, or, where the phone
+    trusts the certificate, the public address typically,
+    the app asks that address for its signed answer
+    (`linkKey`, "A learned key only narrows") and the CA key it carries
+    is the link's.
+    Nothing is saved before that, and no fingerprint is compared:
+    the sign-in that confirms the server follows, at a proven address,
+    and its "I sign in another way" saves the server as the link says,
+    after a sentence that says that only the link says it is the user's,
+    the CA key pinned as one the user confirmed;
+  - a link never reaches the trust question: one without `ca`,
+    and one not proven at any address, is refused (`connect.link.unshown`;
+    `connect.link.caOther` where an address shows another CA key;
+    a public address that gives no signed answer, a proxy that blocks it
+    included, proves nothing), and one with no address that answers
+    says so (`connect.noAnswer`);
+  - the link's other addresses are saved beside the proven ones,
+    which the pinned CA then checks at every request,
+    so that the server is reached at home by the box's own address;
+    a plain address proves nothing and is never saved (D57-A);
   - an address is taken only of printable ASCII, at a port there is,
     and never the phone's own (a loopback address or `localhost`);
     a name keeps no character that hides, reorders or draws nothing,
@@ -1174,6 +1174,38 @@ An unknown `type` is ignored by the page.
   the same way; the app requests no other host for an intent.
   All of a following takes 15 seconds at most,
   whatever each answer does.
+- **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
+  "The password confirms the server", `ui/src/connect/signin.tsx`).
+  A server not in the list that shows a box CA the phone does not trust,
+  typed, found or reached by a redirect (both addresses named),
+  gets a sheet with the sign-in's form, the switch "Keep the login by
+  fingerprint" where the phone has a strong biometric, "I sign in another way"
+  and Cancel.
+  The page shows nothing the server says before the app's check has passed:
+  each refusal is a text of the page's own, by its code, with the address,
+  but for the certificate's dates and a failed save, which are the app's words.
+  It drops a start it does not finish, holds the sheet while the check runs,
+  and empties the password field after each try and at every close.
+  A stretching above `m=65536,t=4,p=4` is refused before any of it runs.
+  "I sign in another way" is offered only until the password has opened the
+  server's answer, and on a link no more once it has not opened one,
+  for that node or CA key in this run.
+  A user with a second factor gives its code in the same sheet;
+  a factor to set up, or a sign-in that failed after the check, is said,
+  the server staying added and its page opened.
+  **The comparison** (D56-A) stands in the same sheet where no check can be made
+  of a server typed or found: no box CA, no users, a stretching above the
+  ceiling, or "I sign in another way".
+  One field takes the server's link or a fingerprint `massimo tls show`
+  prints, of the box CA key or of the certificate, the certificate's with its
+  separators or without, in any case, a box CA key's in its own case, each
+  whole.
+  Only that text answers it: a scanned code or an opened link is a link add of
+  its own.
+  The page shows, logs and writes to the document nothing of what the server
+  showed, before a mismatch or after it, and offers no Trust.
+  On a match the server is pinned and saved, and its own page signs in.
+  The Trust sheet stays for a saved server.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;
@@ -1206,8 +1238,9 @@ An unknown `type` is ignored by the page.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
   and unless it moved so, the page asks first, naming both:
-  on the sheet of the target's certificate, or, where the phone trusts that
-  one, about the redirect, whose certificate is then trusted for that target.
+  above the sign-in or the comparison, or, where the phone trusts that
+  target's certificate, about the redirect, whose certificate is then trusted
+  for that target.
 - **Plain HTTP** is allowed for a server without a CA;
   the page warns for an `http://` address outside the private ranges,
   where anyone on the way can read the token and change the page,
@@ -1593,8 +1626,8 @@ and no trust of the user's replaces the CA for it.
   learned ("The link that adds a server"); a key whose fingerprint is another's
   is refused there, so that a certificate for the public name held at that
   asking plants nothing. An address the app does not ask (plain, or written as
-  a number) still adds the server, and learns its key at the first asking as
-  before.
+  a number) proves a link's `ca` only by a box CA's signature; a server added
+  by its address learns its key at the first asking as before.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
