@@ -114,8 +114,15 @@ func TestSiteNewestAptIndex(t *testing.T) {
 func TestAptReleasesChanged(t *testing.T) {
 	bash := scriptShell(t)
 	script := stepScript(t, "release.yml", "Attach the signed index to the release")
-	wants(t, "apt-build", workflowJob(t, readWorkflow(t, "release.yml"), "apt-build"),
-		`packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"`)
+	// Listed first, before the choice and publish.sh's own listing: a release
+	// published in between is then a change.
+	job := workflowJob(t, readWorkflow(t, "release.yml"), "apt-build")
+	before := strings.Index(job, `packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"`)
+	choose := strings.Index(job, "packaging/newer-line.sh ")
+	publish := strings.Index(job, "packaging/apt/publish.sh")
+	if before < 0 || choose < before || publish < choose {
+		t.Errorf("apt-build lists at %d, chooses at %d, publishes at %d: want that order", before, choose, publish)
+	}
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)

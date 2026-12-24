@@ -1040,7 +1040,10 @@ What it does not take from its own tag is what a newer line may have added to:
   Where no newer release carries one, F-Droid is skipped with a warning
   and apt fails.
   The two F-Droid jobs choose each for itself, and the signing one signs
-  nothing where they differ: run both again.
+  nothing where they differ: re-run "Index the F-Droid repository" on its own,
+  then "Sign the F-Droid repository";
+  the repository goes online with the next deploy of another commit,
+  since Pages keeps the first deploy of a commit (see "The site").
 - The apt job lists the releases again before it attaches its index,
   and attaches nothing where they changed: run the job again.
 

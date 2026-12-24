@@ -211,6 +211,7 @@ func TestNewerLineBothJobs(t *testing.T) {
 		{"the newer one gone", newerCommit, "own", "", false},
 		{"no scripts here", own, "none", "", false},
 		{"nothing recorded", "", "own", "", false},
+		{"no commit recorded", "main\n::warning::x", "own", "", false},
 	} {
 		dir := t.TempDir()
 		if tc.made != "" {
@@ -219,9 +220,11 @@ func TestNewerLineBothJobs(t *testing.T) {
 		cmd := exec.Command(bash, "-e", "-c", script)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "STATE="+tc.state, "COMMIT="+tc.commit, "SHA="+own)
-		if out, err := cmd.CombinedOutput(); (err == nil) != tc.ok {
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v, want ok %v\n%s", tc.name, err, tc.ok, out)
 		}
+		lacks(t, tc.name, string(out), "::warning::x")
 	}
 }
 

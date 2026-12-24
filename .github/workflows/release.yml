@@ -814,6 +814,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
+          # The releases before the choice and before publish.sh lists them:
+          # the index is attached only where they are still the same.
+          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"
           choice="$(packaging/newer-line.sh "$TAG" massimo-apt-index.tar.gz)"
           printf '%s\n' "$choice" | tee -a "$GITHUB_OUTPUT"
           if grep -qx 'state=none' <<<"$choice"; then
@@ -851,9 +854,6 @@ jobs:
           printf '%s\n' "$APT_KEY" | gpg --batch --quiet --import
           key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
           command -v apt-ftparchive >/dev/null || sudo apt-get -qq install -y apt-utils
-          # The releases as they are before publish.sh lists them: the index
-          # is attached only where they are still the same.
-          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"
           "$SCRIPTS/packaging/apt/publish.sh" --out site --key "$key" --index-asset "$RUNNER_TEMP/massimo-apt-index.tar.gz"
 
       - name: Attach the signed index to the release
@@ -979,6 +979,8 @@ jobs:
         with:
           name: fdroid-index
           path: fdroid-out
+          # The job run again on its own replaces its artifact.
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
 
@@ -1078,8 +1080,13 @@ jobs:
           SHA: ${{ inputs.sha }}
         run: |
           made="$(cat fdroid-index/scripts-commit)"
+          # From the other job's artifact: printed only once it is a commit.
+          if [[ ! $made =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::fdroid-index/scripts-commit names no commit: nothing is signed."
+            exit 1
+          fi
           if [ "$STATE" = none ] || [ "$made" != "${COMMIT:-$SHA}" ]; then
-            echo "::error::The repository was made with the scripts of ${made}, and this job chooses others (${STATE} ${COMMIT:-$SHA}): a release was published in between. Nothing is signed; run both F-Droid jobs again."
+            echo "::error::The repository was made with the scripts of ${made}, and this job chooses others (${STATE} ${COMMIT:-$SHA}): a release was published in between. Nothing is signed. Re-run Index the F-Droid repository on its own, then this job; the repository goes online with the next deploy of another commit."
             exit 1
           fi
 
