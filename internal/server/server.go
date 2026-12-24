@@ -59,6 +59,7 @@
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
+//	POST /api/v1/login/handover/check                at the home address, whether the exchange would take a handover token, which stays (handover_api.go)
 //	POST /api/v1/login/handover/discard              at the home address, a handover token ended unexchanged (handover_api.go)
 //	POST /api/v1/me/handover                         a handover token for the session of a sign-in (handover_api.go)
 //	POST /api/v1/logout                              end the session
@@ -445,6 +446,11 @@ type Options struct {
 	// files on this box (internal/serve, RestoreTLSPlace); nil restores
 	// none (serverrestore.go).
 	RestoreTLSPlace func() serverbackup.TLSPlace
+	// CheckBoxCert has the server's own certificate checked, and made
+	// again where the box's CA did not sign it, at once (internal/serve,
+	// certs.ByName.CheckBox): after a restore of TLS files that no restart
+	// follows (serverrestore.go); nil checks none.
+	CheckBoxCert func()
 	// ServerBackupNoCatchUp leaves a scheduled server backup missed while
 	// the server was down to the next daily time, instead of making it
 	// five minutes after the start (serve -backup-catch-up=false): for a
@@ -477,7 +483,7 @@ type Options struct {
 	passwordChecked func(name string)
 	signInChecked   func(name string)
 	// writeJudged, for the tests, is called between what a change of a user,
-	// a role or an integration was judged on and its write. nil in
+	// a role, an integration or a key was judged on and its write. nil in
 	// production.
 	writeJudged func()
 }
@@ -549,9 +555,9 @@ type Server struct {
 	// plainRefusals keeps when a refused plain request was last logged
 	// (plain.go).
 	plainRefusals plainRefusals
-	// noALPNRefusals keeps when a handover refused for a handshake with no
-	// ALPN was last logged at warn, for each address (handover_api.go).
-	noALPNRefusals plainRefusals
+	// handoverRefusals keeps when a refused handover was last logged at warn,
+	// for each address and reason (handover_api.go).
+	handoverRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -738,6 +744,7 @@ type runtime struct {
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
 	structure chan struct{}
+	configs   chan struct{} // one configuration write at a time (lockConfig)
 
 	// evlog takes the events' lines (eventline.go): the server's root
 	// logger, each line saying its own source.
@@ -775,6 +782,22 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 		return func() { <-rt.structure }, nil
 	case <-ctx.Done():
 		return nil, refuse(http.StatusServiceUnavailable, codeStructureBusy)
+	}
+}
+
+// lockConfig takes the Cube's lock of the configuration writes, so that
+// one at a time is merged into the devices' configurations, sent and
+// recorded as on its way (writtenConfig): two merged into the same
+// configuration would each put the other's change back, since a 0x11 or
+// a 0x12 carries every value of its kind (AP ConfigWrites v1.0). It
+// waits as long as ctx lets it and returns the function that releases
+// the lock.
+func (rt *runtime) lockConfig(ctx context.Context) (func(), error) {
+	select {
+	case rt.configs <- struct{}{}:
+		return func() { <-rt.configs }, nil
+	case <-ctx.Done():
+		return nil, refuseSaying(http.StatusBadGateway, ctx.Err().Error(), codeCommandTimedOut)
 	}
 }
 
@@ -1039,7 +1062,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
-		proofs: requestLimit{burst: proofBurst, window: proofWindow}, noALPNRefusals: plainRefusals{every: noALPNLogEvery}}
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -1108,16 +1131,27 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	// The log's writer (log.go), before the Cubes connect, on a context
 	// of its own: it ends once the server's goroutines have, so that what
-	// they emit as they stop is written, and Run waits for it.
-	writerDone, stopWriter := make(chan struct{}), func() {}
+	// they emit as they stop is written, and Run waits for it. It is
+	// registered when StartEvents returns, so that a read of the log
+	// (storedLog) waits for it from here on; and what was queued before
+	// Run, by a seed or by New, is written before the listeners and the
+	// Cubes start, so that a watch that reads the log once, at a Cube's
+	// first greeting, or reads the store without a flush, finds it there.
+	var writerDone <-chan struct{}
+	stopWriter := func() {}
 	if st := s.opts.Store; st != nil {
 		wctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		stopWriter = cancel
-		go func() { defer close(writerDone); st.RunEvents(wctx) }()
+		writerDone = st.StartEvents(wctx)
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.pruneBackupsDaily(ctx, st) }()
+		if err := st.FlushEvents(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("the log's events queued before the start not written", "error", err)
+		}
 	} else {
-		close(writerDone)
+		none := make(chan struct{})
+		close(none)
+		writerDone = none
 	}
 	s.logStarted(ctx)
 	// The listeners before the Cubes' connections: a runtime that has not
@@ -1663,6 +1697,10 @@ func (s *Server) withWindow(devs []view.Device) []view.Device {
 	return devs
 }
 
+// firstOwnerPattern is the route that, on an open server, makes the first
+// owner and nothing else.
+const firstOwnerPattern = "POST /api/v1/users"
+
 // Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler { return s.handler }
 
@@ -1707,6 +1745,7 @@ func (s *Server) routes() {
 				sw = &statusWriter{ResponseWriter: w}
 				w = sw
 			}
+			r = r.WithContext(context.WithValue(r.Context(), arrivedKey{}, s.proofNow()))
 			p, ok := s.authorize(w, r, capability)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
@@ -1720,6 +1759,28 @@ func (s *Server) routes() {
 			}
 			if !ok {
 				return
+			}
+			// A body may come long after the admission, so a caller that
+			// has one is asked again once it has been read, before anything
+			// is done with it: it may be revoked, disabled or demoted by
+			// now, or the server no longer open. A GET's body nobody reads.
+			// The first owner's request keeps what it was let in with: the
+			// store counts the users again as it writes the owner.
+			if capability != capNone && r.ContentLength != 0 && !strings.HasPrefix(pattern, "GET ") &&
+				!(p.mode == modeOpen && pattern == firstOwnerPattern) {
+				// beginAudit has read an audited one; a streamed one is
+				// read by its handler, which asks again itself.
+				if au == nil && !streamedBodies[pattern] {
+					s.readAhead(r)
+				}
+				again, ok := s.authorize(w, r, capability)
+				if again != nil && au != nil {
+					au.p = again // the audit names who was refused
+				}
+				if !ok {
+					return
+				}
+				p = again
 			}
 			if capability != capNone {
 				s.noteProxied(r, p)
@@ -1761,6 +1822,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/login/handover", "none", s.loginHandover)
+	api("POST /api/v1/login/handover/check", "none", s.checkHandover)
 	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
 	api("POST /api/v1/me/handover", "read", s.postMyHandover)
 	api("POST /api/v1/logout", "any", s.logout)
@@ -2424,9 +2486,9 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "body must be {\"locked\": true|false}")
 	}
 	m := cube.CmdLockControls(cube.Target{RFAddress: rf}, *req.Locked)
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	res := rt.enqueue(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}})
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
@@ -2550,10 +2612,10 @@ func (s *Server) setpoint(w http.ResponseWriter, r *http.Request, rt *runtime, t
 	if err != nil {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
 	rt.setpointAsked(t) // a newer write than a waiting re-send to its room (resend.go)
-	res := rt.enqueue(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: "setpoint:" + key, Priority: engine.PriorityHigh, Target: target, Lines: []cube.Message{m}})
 	var roomCmd uint8
 	if t.Room {
 		roomCmd = t.RoomID

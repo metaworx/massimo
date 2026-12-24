@@ -542,6 +542,28 @@ func (in signIn) state() store.PasswordState {
 	return *in.password
 }
 
+// markSignIn marks the new session of the sign-in in with the password it
+// is of: the one a step that stored one left, else the one the sign-in
+// matched, else, for a sign-in with none, a provider's, the user's as it
+// is now.
+func (s *Server) markSignIn(ctx context.Context, session, user int64, in signIn) {
+	var state store.PasswordState
+	switch {
+	case in.made != nil:
+		state = in.made.Password
+	case in.password != nil:
+		state = *in.password
+	default:
+		now, ok, err := s.opts.Store.CurrentPasswordState(ctx, user)
+		if err != nil || !ok {
+			s.log.Warn("api: session not marked: the password not read", "error", err)
+			return
+		}
+		state = now
+	}
+	s.marks.mark(session, s.askNow(), state)
+}
+
 // needsSecond reports whether the sign-in of u gives nothing until the
 // second step (second_api.go).
 func (in signIn) needsSecond(u store.User) bool { return in.by == byPassword && u.HasFactor }
@@ -657,10 +679,10 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			// A sign-in by a password, after its second factor where it has
 			// one, or by a provider is a password entered on the session; a
 			// key's session starts unmarked (asks.go; AP KeyLife, D29-A).
-			s.marks.mark(tok.ID, s.askNow())
+			s.markSignIn(ctx, tok.ID, u.ID, in)
 		}
 		if in.factorCode {
-			s.codeMarks.mark(tok.ID, s.askNow())
+			s.codeMarks.mark(tok.ID, s.askNow(), store.PasswordState{})
 		}
 		if in.upgrade && u.AuthVersion == 1 {
 			upgrade, _ = s.logins.issueUpgradeProof(u.ID, in.state(), s.askNow())
@@ -1029,10 +1051,14 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
 	}
 	if p.token.Kind == store.TokenSession {
-		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
+		until, _, ok, err := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
+		if err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if ok {
 			me.PasswordUntil = &until
 		}
-		if until, ok := s.codeMarks.until(p.token.ID, s.askNow()); ok {
+		if until, _, ok := s.codeMarks.until(p.token.ID, s.askNow()); ok {
 			me.CodeUntil = &until
 		}
 	}

@@ -1363,7 +1363,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   While the server's sign offers something to do,
   that is the list's second item: **Software update** with the version,
   the reload for the server's new version,
-  or **Open at home address** while the server cannot be reached.
+  or, while the server cannot be reached,
+  **Back to the server list** in the app and **Open at home address** in a browser.
   The second factor is listed first, under your name,
   as **Set up your second factor** or **Enter code**, which open its dialog
   (see "The second factor's warning and its dialog").
@@ -1516,7 +1517,17 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the open plug, blinking, the pill filled red, after a poll without an answer:
   the page's other signs are greyed, their state not known,
   Cube read says how long ago the last update came,
-  and the page tries again at every poll.
+  and the page tries again at every poll,
+  as **Refresh now** does at once.
+  In the app the list's second item is then **Back to the server list**,
+  with the icon of ☰'s **Select server**,
+  which calls `connect()` (docs/app.md);
+  it stands for every way the server is out of reach,
+  the app's refusal to sign the request among them.
+  The connect page probes each server and searches the network as it loads,
+  and takes there, or asks for, a saved server's new address on the LAN
+  where its rules allow
+  (AP AppPages v2.2, Block 30, D53-A).
   In a browser the list's second item is then **Open at home address**,
   the box's address at home (the first `https://` one of `lan` of
   `GET /api/v1/app-link` that is not the page's own,
@@ -1550,6 +1561,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and a man in the middle would pass the server's along, or rewrite it.
   In the apps neither line asks for the comparison:
   the app pinned the fingerprint when the server was added (`docs/app.md`).
+  Through a reverse proxy neither line shows:
+  `/healthz` says nothing of the box's certificate there
+  (`docs/api-v1.md`, "GET /healthz"; a proxy that adds no forwarding header
+  and is not named as trusted is not told from a browser).
 - A certificate that ends within two weeks, or one the server could not
   get from Let's Encrypt yet, is a warning in the same line.
   The duty cycle and the free memory slots limit how many radio commands the
@@ -2655,9 +2670,15 @@ with `#handover=<token>&user=<name>`, and this page keeps both.
 The app's page does neither.
 
 The page opened so reads the two and removes them from the address bar
-before anything else (`boot.js`), and asks **Continue as <name>?**
+before anything else (`boot.js`), and has the box check the token
+(`POST /api/v1/login/handover/check`), which uses it not up.
+Where the box would take it, the page asks **Continue as <name>?**
 in a dialog, also where this browser has a session there already,
 saying that the page it came from is signed out.
+A check that got no answer asks too: the exchange then has the last word.
+Where the box refuses it, the dialog asks nothing:
+under the title **Session not taken over**, which names no user,
+it says why, and its **Close** leads to the sign-in or the page.
 **Cancel** exchanges nothing and has the box discard the token
 (`POST /api/v1/login/handover/discard`);
 the page goes on as it was, or to the sign-in.
@@ -2675,10 +2696,10 @@ refusal takes the line.
 A session that merely expired gets no such line.
 The name only words the question:
 an answer of another user ends the new session.
-Where the token no longer works
+A refusal of the exchange is said the same way, under the same title:
+the token no longer works
 (replaced, used, ended, or a password changed),
-or the box does not take it because the request did not come from home,
-the dialog says so, and its **Close** leads to the sign-in or the page.
+or the box does not take it because the request did not come from home.
 Where the exchange got no answer, the dialog says so and stays.
 The try may have gone through all the same, the answer alone lost:
 the next try then says that the handover no longer works,
@@ -3247,7 +3268,7 @@ a user enabled again or its end moved later in its panel; an account assigned,
 a provider added or changed, a role added or widened,
 a role or a capability enabled again; an integration approved, accepted,
 widened, made active or its user linked; the password sign-in turned on;
-a server backup uploaded, pulled or restored, and a backup key added.
+a server backup uploaded, pulled or restored, and a backup key added or confirmed.
 The server refuses it with `403 password_needed`,
 and the page opens the dialog **Confirm with your password**,
 which leads with the line **This change requires your authorization.**
@@ -5184,6 +5205,8 @@ the head's last place, `span.section-menu`, is the chrome's for the card's menu 
 (`cardMenu`), right of the ?, the ⋯ the head's right-most item,
 at the top right of the head at 390 px,
 where it has an item, and an empty place hidden where it has none.
+Slots of one key show one state:
+a press on either button shows or hides the explanation in all of them.
 `go test ./internal/server` holds every id a plain script looks up to the
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`
@@ -5277,7 +5300,12 @@ AP AppPages v1.2, Block 12; Block 14, D27-D; docs/app.md, the servers of
 the list): the handle it returns has `show(state)` (the name, the address, the
 badges and what the ⋯ holds), `button()`
 (the questions' anchor and the focus's place), `open()` (a long press),
-`run(fn)` (the ⋯ turns while it runs) and `destroy()`, which hands the focus on
+`run(fn)` (the ⋯ turns while it runs,
+one action at a time,
+every item that would start a second one off meanwhile,
+Open as, Sign in, Sign out, Forget login…, Remove server…
+and the server's pages; Stored logins, Server info and Settings stay on:
+AP AppPages v2.2, D52-A, D54-A) and `destroy()`, which hands the focus on
 as the row goes; the row's frame is the head's (AP AppPages v1.4, Block 21,
 F12): the open button and the ⋯ have none of their own, the ⋯ is the head's
 right end, as tall as the row, set apart by a hairline, and keeps its tooltip;

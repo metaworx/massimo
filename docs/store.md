@@ -1996,7 +1996,10 @@ the roles and their sets are rows (section 5), seeded by the first migration.
 
 ### Login in the web UI
 
-`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers
+`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers,
+for a password of `auth_version` 1 only
+(one of version 2 signs in by OPAQUE; a script takes an API key,
+docs/api-v1.md),
 `{"token": "…", "expires_at": "…", "user": {"name": …, "role": …}}`;
 `POST /api/v1/logout` revokes the session; `GET /api/v1/me` returns the user,
 the role and its effective capabilities,
@@ -2825,6 +2828,16 @@ and the start does not tell which names exist.
 The suite is ristretto255-SHA512 with 3DH,
 `github.com/bytemare/opaque` on the server and `@serenity-kit/opaque`
 (`opaque-ke` in WebAssembly) in the browser.
+The answer to a start also carries `check`,
+an HMAC of the node id and the CA's public key keyed with the KE3 the server expects,
+by which an app that knows the password confirms the CA
+before it trusts the server's certificate
+(docs/api-v1.md, "The sign-in by OPAQUE"; `Store.ServerCheck`).
+It is no proof of which server has the password:
+any server holding a record of the same password can make one for its own CA,
+and so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+A copy of this store and key file is this server to any client.
 `bytemare/ksf`, which the Go module pulls in, does not build for 32-bit
 targets in its release 0.5.0; `third_party/bytemare-ksf` is that release with
 the two lines fixed, through a `replace` in `go.mod`, until a release has it.
@@ -3343,6 +3356,8 @@ so a target lists its backups by ranged reads, without fetching a whole file,
 and the payload's size and hash are checked without the key.
 
 A backup is made in steps, and nothing of it is held whole in memory:
+the log's lines the server has not yet written are written first,
+so that the backup holds the line of a change it holds;
 the snapshot (`VACUUM INTO`, as `store backup <file>` writes it)
 goes to a temporary directory in the data directory;
 the payload is encrypted into a temporary `payload.age` and hashed as it is written;
@@ -3968,6 +3983,14 @@ A restore, in this order:
    it keeps its keys and its node in memory.
    It restarts also where a file failed after the store's commit,
    which the answer then names.
+   Where no restart follows a restore of TLS files,
+   because the server cannot restart itself or the restart did not start,
+   it checks its own certificate before it answers:
+   a restored one that the box's CA did not sign,
+   another box's, is made again, so that the next handshake shows its own,
+   and one of this CA stays as restored.
+   Not where the restore took users and sign-in or the identity,
+   since the server holds the old CA key until it is restarted.
 
 "Take the backup's identity" takes `node.id` and `tenant.id` only;
 the box's keys change with users and sign-in alone.
@@ -4233,7 +4256,10 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
-  before a read and at the stop; the paging query;
+  before a read, before a server backup and at the stop;
+  a line the store refuses, such as one of a command that a restore removed
+  while the line waited, is dropped alone, counted and warned of;
+  the paging query;
   the daily prune per Cube in chunks of 5000,
   answering a read and a stop between two chunks);
   `internal/server/log.go` (`remember` hands a Cube's event to the writer,
@@ -4245,6 +4271,10 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
   1.3 s at 90,000 events, while it held the store's one connection.
   The writer stops after the server's other goroutines,
   so that what they emit as they stop is written.
+  It starts before the Cubes connect:
+  `StartEvents` registers it before it returns,
+  so that a read of the log (`FlushEvents`) waits for it,
+  and `Run` writes the events queued before it before it starts a listener or a Cube.
 - API: `GET …/log?before=&limit=&kind=&device=`,
   `before` an event's `id` or a time, `limit` 1 to 1000 (200),
   each event with its `id`, oldest first; the stream is unchanged.

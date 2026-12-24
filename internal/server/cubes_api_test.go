@@ -105,9 +105,16 @@ func TestPutCube(t *testing.T) {
 		t.Fatal(code)
 	}
 	greetingAt(t, p2)
-	if c, err := net.DialTimeout("tcp", p1, time.Second); err == nil {
-		c.Close()
-		t.Fatal("old proxy address still listens")
+	// The old address no longer serves: the proxy closed the listener it
+	// was given there and listened there no more. A dial of p1 that is
+	// refused is not asserted: the proxy gave the port up, and another
+	// program can take it, so that a dial connects and says nothing of
+	// the proxy.
+	if !ports.Closed(t, p1) {
+		t.Fatal("old proxy address still listens: its listener is open")
+	}
+	if n := ports.Listens(p1); n != 1 {
+		t.Fatalf("old proxy address listened at %d times, want once", n)
 	}
 
 	// Each field as typed has its code, a hidden radio address too; what

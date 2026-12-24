@@ -102,8 +102,8 @@ func TestOwnPasswordEndsOthers(t *testing.T) {
 	// what was entered on each session: the ended ones forget it, the kept one keeps it
 	now := r.s.askNow()
 	for _, id := range []int64{ids.other, ids.caller} {
-		r.s.marks.mark(id, now)
-		r.s.codeMarks.mark(id, now)
+		r.s.marks.mark(id, now, store.PasswordState{})
+		r.s.codeMarks.mark(id, now, store.PasswordState{})
 	}
 	code, text := callAPI(t, r.ts, "PUT", endOwnPath, e.caller, endOwn(`,"end_others":true`))
 	if code != 200 {
@@ -114,16 +114,16 @@ func TestOwnPasswordEndsOthers(t *testing.T) {
 		t.Errorf("ended %v (named %v), failed %v, want %v: %s", ended, has, failed, want, text)
 	}
 	at := r.s.askNow()
-	if _, ok := r.s.marks.until(ids.other, at); ok {
+	if _, _, ok := r.s.marks.until(ids.other, at); ok {
 		t.Error("the ended session keeps the password's mark")
 	}
-	if _, ok := r.s.codeMarks.until(ids.other, at); ok {
+	if _, _, ok := r.s.codeMarks.until(ids.other, at); ok {
 		t.Error("the ended session keeps the code's mark")
 	}
-	if _, ok := r.s.marks.until(ids.caller, at); !ok {
+	if _, _, ok := r.s.marks.until(ids.caller, at); !ok {
 		t.Error("the calling session lost the password's mark")
 	}
-	if _, ok := r.s.codeMarks.until(ids.caller, at); !ok {
+	if _, _, ok := r.s.codeMarks.until(ids.caller, at); !ok {
 		t.Error("the calling session lost the code's mark")
 	}
 	if u := decodeUserView(text); u.Name != "anna" || !u.HasPassword {

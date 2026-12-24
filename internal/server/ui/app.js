@@ -1053,9 +1053,11 @@ const helpOpen = new Set(); // keys of the explanations shown
 let helpSeq = 0;
 
 // helpParts returns a labelled button that toggles the explanation of a
-// setting (help.<key> in the translation table), and the explanation,
-// hidden until asked for. An open explanation stays open when its tile
-// is drawn again.
+// setting (help.<key> in the translation table), the explanation,
+// hidden until asked for, and show, which puts both in a state. An open
+// explanation stays open when its tile is drawn again, and a press on
+// the button of one card's head shows or hides it in every head of the
+// same key.
 function helpParts(key, label) {
   const text = textEl("p", t("help." + key), "help-text");
   text.id = "help-" + key + "-" + ++helpSeq;
@@ -1072,8 +1074,11 @@ function helpParts(key, label) {
     if (on) helpOpen.add(key);
     else helpOpen.delete(key);
     show(on);
+    for (const slot of document.querySelectorAll("[data-help]")) {
+      if (slot.dataset.help === key) slot.showHelp(on);
+    }
   });
-  return { btn, text };
+  return { btn, text, show };
 }
 
 // initHelpSlots puts a help button into every element of the page with
@@ -1085,6 +1090,7 @@ function initHelpSlots() {
     const h = helpParts(slot.dataset.help, t(slot.dataset.helpLabel || ""));
     if (slot.helpText) slot.helpText.remove();
     slot.helpText = h.text;
+    slot.showHelp = h.show;
     clear(slot);
     slot.appendChild(h.btn);
     slot.parentElement.appendChild(h.text);

@@ -289,9 +289,9 @@ ui:
 # tsconfig.json), then their hooks (biome lint, the two rules of
 # tools/ui-check/biome.jsonc), with the TypeScript and the Biome
 # tools/ui-check/package-lock.json locks, installed by npm without
-# running a package's scripts once per lock file for every checkout of
-# the project, in the main checkout's GUIDELINES/temp/ui-check/, by
-# tools/ui-check/install.sh, which prints where (AP CleanRuns, D1-A;
+# running a package's scripts once per lock file and checkout, in that
+# checkout's GUIDELINES/temp/ui-check/ (a worktree's own), by
+# tools/ui-check/install.sh, which prints where (AP CleanRuns;
 # tools/ui-check/README.md). Needs Node.js and npm; CI's job UI types
 # runs it (GUIDELINES/project/CI.md, section 2).
 ui-check:
@@ -728,13 +728,12 @@ clean-tests:
 	find tools -name .venv -prune -o -name node_modules -prune -o -type d -name __pycache__ -prune -exec rm -rf {} +
 
 # clean and clean-tests, and what make installed into the checkout: the
-# type check's tools/ui-check/node_modules, where npm installed it there
-# (tools/ui-check/README.md), the brand generator's Python environment
-# the app's Gradle builds and the core's .aar and XCFramework (make
-# app-core-android, make app-core-ios). Never .env, a store, tools/ui-test/.venv,
-# which is made by hand (tools/ui-test/README.md), or what every checkout
-# shares: Go's caches, npm's, the type check's install in the main
-# checkout's GUIDELINES/temp/ui-check/ and Docker's images (AP CleanRuns,
-# D5-A).
+# type check's GUIDELINES/temp/ui-check/, and tools/ui-check/node_modules
+# where npm installed it there (tools/ui-check/README.md), the brand
+# generator's Python environment, the app's Gradle builds and the core's
+# .aar and XCFramework (make app-core-android, make app-core-ios). Never
+# .env, a store, tools/ui-test/.venv, which is made by hand
+# (tools/ui-test/README.md), or what every checkout shares: Go's caches,
+# npm's and Docker's images (AP CleanRuns, D5-A).
 distclean: clean clean-tests
-	rm -rf tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
+	rm -rf GUIDELINES/temp/ui-check tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks

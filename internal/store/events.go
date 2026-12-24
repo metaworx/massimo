@@ -9,17 +9,19 @@ package store
 // a restart and reaches back further than the 500 events the server
 // held in memory. AddEvent never blocks: it hands the event to one
 // goroutine, RunEvents, which writes a batch in one transaction at 100
-// events or a second after the first, before every read of the log
-// (FlushEvents) and at its stop, so that a burst after a reconnect is
-// one write to the SD card rather than hundreds. The same goroutine
-// prunes the events older than log.keep_days, and the audit's rows
-// older than audit.keep_days, at its start, daily and when a setting
-// changes, and the finished commands older than commands.keep_days when
-// that changes (PruneCommandsSoon), in chunks, so that the one
-// connection is never held for long. The server never runs VACUUM: the pages freed are reused by the
-// next days' events, and store backup writes a compact copy.
+// events or a second after the first, before every read of the log and
+// every server backup (FlushEvents) and at its stop, so that a burst
+// after a reconnect is one write to the SD card rather than hundreds.
+// The same goroutine prunes the events older than log.keep_days, and the
+// audit's rows older than audit.keep_days, at its start, daily and when a
+// setting changes, and the finished commands older than
+// commands.keep_days when that changes (PruneCommandsSoon), in chunks, so
+// that the one connection is never held for long. The server never runs
+// VACUUM: the pages freed are reused by the next days' events, and store
+// backup writes a compact copy.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -239,23 +241,40 @@ func (s *Store) EventStats() (written, dropped, flushes int64) {
 	return s.ev.written.Load(), s.ev.dropped.Load(), s.ev.flushes.Load()
 }
 
-// RunEvents is the writer: it writes the events AddEvent hands over and
-// prunes them, until ctx ends, then writes what is pending and returns.
-// One runs at a time; a store opened read-only has none.
-func (s *Store) RunEvents(ctx context.Context) {
+// StartEvents starts the writer, which writes the events AddEvent hands
+// over and prunes them, until ctx ends, then writes what is pending. It
+// returns the channel that is closed once the writer has stopped, and the
+// writer is registered before it returns: from then on FlushEvents waits
+// for it, where it returned at once while the writer's goroutine had not
+// run yet. One runs at a time, and a store opened read-only has none; in
+// either case (the second is logged) the channel it returns is closed.
+func (s *Store) StartEvents(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
 	if s.readOnly {
-		return
+		close(done)
+		return done
 	}
 	w := &s.ev
-	done := make(chan struct{})
 	w.mu.Lock()
 	if w.done != nil {
 		w.mu.Unlock()
 		s.log.Error("store: an events writer runs already")
-		return
+		close(done)
+		return done
 	}
 	w.done = done
 	w.mu.Unlock()
+	go s.runEvents(ctx, done)
+	return done
+}
+
+// RunEvents is StartEvents that returns once the writer has stopped.
+func (s *Store) RunEvents(ctx context.Context) { <-s.StartEvents(ctx) }
+
+// runEvents is the writer, registered as w.done by StartEvents; it closes
+// done as it stops.
+func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
+	w := &s.ev
 	defer func() {
 		w.mu.Lock()
 		w.done = nil
@@ -274,7 +293,8 @@ func (s *Store) RunEvents(ctx context.Context) {
 		if len(batch) == 0 {
 			return nil
 		}
-		err := s.writeEvents(context.WithoutCancel(ctx), batch)
+		// a row refused is dropped and logged: the others are readable
+		_, err := s.insertEvents(context.WithoutCancel(ctx), batch)
 		batch = batch[:0]
 		return err
 	}
@@ -359,10 +379,23 @@ func (s *Store) RunEvents(ctx context.Context) {
 	}
 }
 
-// writeEvents writes a batch in one transaction; a failure drops the
-// batch, and is logged once a minute.
+// writeEvents writes a batch in one transaction (insertEvents); the
+// error is the batch's, or the first row's the store refused.
 func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
-	err := func() error {
+	refused, err := s.insertEvents(ctx, batch)
+	return cmp.Or(err, refused)
+}
+
+// insertEvents writes a batch in one transaction. A row the store refuses
+// for what it holds (refusedRow), such as one that names a command or a
+// user a restore removed while it waited, is dropped alone, as AddEvent
+// drops one without JSON: refused is the first such row's error, and the
+// rest of the batch is written. Any other failure, err, drops the batch.
+// Either drop is counted and logged once a minute.
+func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
+	var bad Event // the first row refused
+	n := 0        // the rows refused
+	err = func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -387,8 +420,15 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 			if realID == 0 {
 				realID = e.EffectiveUserID
 			}
-			if _, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis); err != nil {
+			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis)
+			switch {
+			case err == nil:
+			case refusedRow(err):
+				if n++; refused == nil {
+					bad, refused = e, fmt.Errorf("store: events: %w", err)
+				}
+			default:
 				return err
 			}
 		}
@@ -399,12 +439,30 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 		if s.warn("write") {
 			s.log.Error("store: events not written", "events", len(batch), "error", err)
 		}
-		return fmt.Errorf("store: events: %w", err)
+		return nil, fmt.Errorf("store: events: %w", err)
 	}
-	s.ev.written.Add(int64(len(batch)))
+	if n > 0 {
+		s.ev.dropped.Add(int64(n))
+		if s.warn("refused") {
+			s.log.Warn("store: events dropped, the store refused their rows", "events", n, "kind", bad.Kind, "cube_id", bad.CubeID,
+				"user_id", bad.EffectiveUserID, "command_id", bad.CommandID, "error", refused)
+		}
+	}
+	s.ev.written.Add(int64(len(batch) - n))
 	s.ev.flushes.Add(1)
-	return nil
+	return refused, nil
 }
+
+// refusedRow reports whether err is a constraint of the log that a row
+// broke, a reference to a row the store no longer holds among them:
+// SQLite then undoes that insert alone, and the transaction goes on.
+func refusedRow(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code()&0xff == sqliteConstraint
+}
+
+// sqliteConstraint is SQLite's primary result code SQLITE_CONSTRAINT.
+const sqliteConstraint = 19
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

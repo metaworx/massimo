@@ -9,14 +9,16 @@
  * one who may install it, amber once the server runs a new version (its
  * triangle blinks), red after a poll without an answer (it blinks, and the
  * pile is filled red); and, while its state offers something to do, that
- * as an item of the pile's list: Software update, or the reload for the
- * new version.
+ * as an item of the pile's list: Software update, the reload for the new
+ * version, or, while the server cannot be reached, the way back to the
+ * app's servers or, in a browser, the address at home.
  */
 
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
 import { showCard } from "../shared/card";
 import { showView } from "../shared/pages";
+import { toServers } from "../shared/app";
 import { updateLatest, updateOut } from "../shared/update";
 
 /** The icon of each state of the server's sign. */
@@ -54,11 +56,14 @@ function openSoftware(): void {
 /**
  * ServerItem is what the server's state offers, an item of the pile's
  * list: while an update is out, Software update; once the server runs a
- * new version, the page's reload; while it cannot be reached, "Open at
- * home address" where the page has learned one, in a new tab that keeps no
- * hold of this one (header.js loadHomeAddress), with the session's handover
- * token where the page holds one (homeLink); nothing otherwise, where
- * Refresh now is what there is to do.
+ * new version, the page's reload; while it cannot be reached, in the app
+ * "Back to the server list" (connect()). That is the way out, so it stands
+ * for whatever kept the server from answering, the app's refusal to sign
+ * the request among it (AP AppPages v2.2, Block 30, D53-A). In a browser
+ * the item is then "Open at home address" where the page has learned one, in a new tab that keeps no
+ * hold of this one (header.js loadHomeAddress, which reads none in the
+ * app), with the session's handover token where the page holds one
+ * (homeLink); nothing otherwise, where Refresh now is what there is to do.
  */
 export function ServerItem({ st }: { st: string }) {
   if (st === "info") {
@@ -66,6 +71,9 @@ export function ServerItem({ st }: { st: string }) {
   }
   if (st === "new") {
     return <MenuItem cls="server-item" icon={<Icon symbol="icon-refresh" cls="ni" />} label={t("server.reload")} onClick={() => location.reload()} />;
+  }
+  if (st === "down" && appConnect()) {
+    return <MenuItem cls="server-item" icon={<Icon symbol="icon-servers" cls="ni" />} label={t("server.backToList")} onClick={toServers} />;
   }
   const home = state.homeAddress;
   if (st === "down" && !state.cannotSign && home) {
