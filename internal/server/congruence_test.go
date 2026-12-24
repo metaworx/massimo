@@ -730,10 +730,9 @@ func TestMismatchSeededFromTheLog(t *testing.T) {
 		}
 	})
 	// The first greeting's check, in the pump's turn, which the start
-	// and its wait for the check have passed. Its events wait in the
-	// store's queue for the writer, which may not be up yet and does not
-	// answer a read until it is, so the test waits for the one it needs
-	// before it reads the rest.
+	// and its wait for the check have passed. Its events are queued for
+	// the store's writer, which a read of the log writes first, and the
+	// test waits for the one it needs before it reads the rest.
 	if !testkit.Within(testkit.Wait, func() bool { return c.event(t, view.MismatchType, "0a0109", "cleared") != nil }) {
 		t.Fatalf("the finding that no longer holds is not cleared: %+v", c.events(t))
 	}
