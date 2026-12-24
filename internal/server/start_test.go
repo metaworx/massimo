@@ -151,13 +151,12 @@ func seedStore(f func(st *store.Store, cubeID int64)) startOpt {
 // seedEvent writes ev to the store at once, as the store keeps an event
 // (storedEvent), for the function seedStore is given, which has no t of
 // its own: the test's is the one to give. It fails the test on an error.
-// An event st.AddEvent hands over is only queued, and the writer that
-// writes it starts in Run, after the seed; a watch that reads the log
-// once, at the Cube's first greeting (the slots', the mismatches'),
-// finds the log without it if that greeting comes first, and does not
-// read again. The store prunes at the writer's start what is older than
-// log.keep_days, 30 days, from its time: an event seeded with a date in
-// the past needs the store on the test's clock (storeOn).
+// An event st.AddEvent hands over is only queued for the writer, which
+// starts in Run, after the seed, and which Run flushes before it starts a
+// Cube: the seed does not depend on that start. The store prunes at the
+// writer's start what is older than log.keep_days, 30 days, from its
+// time: an event seeded with a date in the past needs the store on the
+// test's clock (storeOn).
 func seedEvent(t *testing.T, st *store.Store, cubeID int64, ev event) {
 	t.Helper()
 	if err := st.InsertEvent(t.Context(), storedEvent(cubeID, ev)); err != nil {

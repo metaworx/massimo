@@ -934,16 +934,27 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	// The log's writer (log.go), before the Cubes connect, on a context
 	// of its own: it ends once the server's goroutines have, so that what
-	// they emit as they stop is written, and Run waits for it.
-	writerDone, stopWriter := make(chan struct{}), func() {}
+	// they emit as they stop is written, and Run waits for it. It is
+	// registered when StartEvents returns, so that a read of the log
+	// (storedLog) waits for it from here on; and what was queued before
+	// Run, by a seed or by New, is written before the listeners and the
+	// Cubes start, so that a watch that reads the log once, at a Cube's
+	// first greeting, or reads the store without a flush, finds it there.
+	var writerDone <-chan struct{}
+	stopWriter := func() {}
 	if st := s.opts.Store; st != nil {
 		wctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		stopWriter = cancel
-		go func() { defer close(writerDone); st.RunEvents(wctx) }()
+		writerDone = st.StartEvents(wctx)
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.pruneBackupsDaily(ctx, st) }()
+		if err := st.FlushEvents(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("the log's events queued before the start not written", "error", err)
+		}
 	} else {
-		close(writerDone)
+		none := make(chan struct{})
+		close(none)
+		writerDone = none
 	}
 	s.logStarted(ctx)
 	// The listeners before the Cubes' connections: a runtime that has not
