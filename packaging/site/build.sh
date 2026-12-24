@@ -24,7 +24,7 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --apt <dir>          the numbered suites as publish.sh built them, copied as they are
   --apt-index <file>   the signed index of a release (massimo-apt-index.tar.gz),
                        its pool fetched by pool.tsv and every package checked by its sum;
-                       "newest" takes it from the newest version tag's release with one
+                       "newest" takes it from the version tag's release whose index was made last
   --rolling-index <f>=<file>
                        the signed index of the rolling suite <f>, repeatable; default the one
                        of each rolling release there is, release/devel and release/nightly.
@@ -643,27 +643,27 @@ unpack_fdroid() { # <index tarball> <dir>
 	done
 }
 
-# newest_fdroid_index downloads the index of the numbered release whose index
-# was made last into <dir>, and prints its path; it prints nothing where no
-# release carries one. The time is the index asset's, not the release's (a
-# release's created_at is its commit's date): a re-run that makes the index
-# again makes it the newest, as F-Droid's app, which leaves aside an index
-# that is not newer than the one it has seen, would have it. A listing that
-# fails is an error, never "none".
-newest_fdroid_index() { # <dir>
-	local rows tag
+# newest_index downloads, from the numbered release whose asset of that name
+# was made last, that index into <dir>, and prints its path; it prints
+# nothing where no release carries one, and fails where the releases are not
+# listed. Not the highest version: an older release's run that attaches its
+# index again makes it the newest, as F-Droid's app, which leaves aside an
+# index not newer than the one it has seen, needs it, and as apt's index,
+# which holds every release, is the one made last.
+newest_index() { # <asset> <what> <dir>
+	local asset=$1 what=$2 dir=$3 rows tag
 	# shellcheck disable=SC2016
 	# The jq filter is single-quoted on purpose: its $t is jq's, not the shell's.
-	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | .tag_name as $t | .assets[] | select(.name == "massimo-fdroid-index.tar.gz") | [.created_at, $t] | @tsv') || {
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$")) | .tag_name as $t | .assets[] | select(.name == "'"$asset"'") | [.created_at, $t] | @tsv') || {
 		echo "build.sh: the releases of $repo not listed" >&2
 		return 1
 	}
 	tag=$(printf '%s\n' "$rows" | sort -r | sed -n 1p | cut -f2)
 	[ -n "$tag" ] || return 0
-	echo "build.sh: the F-Droid index of $tag" >&2
-	mkdir -p "$1"
-	gh release download "$tag" --repo "$repo" --pattern massimo-fdroid-index.tar.gz --dir "$1" >&2 &&
-		printf '%s\n' "$1/massimo-fdroid-index.tar.gz"
+	echo "build.sh: the $what of $tag" >&2
+	mkdir -p "$dir"
+	gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$dir" >&2 &&
+		printf '%s\n' "$dir/$asset"
 }
 
 # 1. The apt repository: the numbered suites, from --apt's directory or a
@@ -673,14 +673,7 @@ if [ -n "$apt_dir" ]; then
 	cp -R "$apt_dir" "$site/apt"
 elif [ -n "$apt_index" ]; then
 	if [ "$apt_index" = newest ]; then
-		apt_index=""
-		for tag in $(gh release list --repo "$repo" --limit 100 --exclude-drafts --json tagName --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$"))'); do
-			apt_index=$(release_index "$tag" "$work/numbered-index")
-			if [ -n "$apt_index" ]; then
-				echo "build.sh: the apt index of $tag"
-				break
-			fi
-		done
+		apt_index=$(newest_index massimo-apt-index.tar.gz "apt index" "$work/numbered-index") || exit 1
 		if [ -z "$apt_index" ]; then
 			echo "build.sh: no release carries massimo-apt-index.tar.gz: no site without the apt repository"
 			exit 3
@@ -739,7 +732,7 @@ if [ -n "$fdroid_dir" ]; then
 	cp -R "$fdroid_dir" "$site/fdroid/repo"
 elif [ -n "$fdroid_index" ]; then
 	if [ "$fdroid_index" = newest ]; then
-		fdroid_index=$(newest_fdroid_index "$work/fdroid-index") || exit 1
+		fdroid_index=$(newest_index massimo-fdroid-index.tar.gz "F-Droid index" "$work/fdroid-index") || exit 1
 		if [ -z "$fdroid_index" ]; then
 			echo "::notice::build.sh: no release carries massimo-fdroid-index.tar.gz yet: the site has no F-Droid repository"
 		fi

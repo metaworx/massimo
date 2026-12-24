@@ -98,8 +98,6 @@ jobs:
     environment: signing
     permissions:
       contents: write
-    outputs:
-      newest: ${{ steps.newest.outputs.newest }}
     env:
       TAG: ${{ inputs.tag }}
       SHA: ${{ inputs.sha }}
@@ -200,19 +198,11 @@ jobs:
           packaging/release-assets.sh "$TAG" dist/massimo-* dist/*.deb dist/SHA256SUMS dist/SHA256SUMS.sig
 
       # A release of an older line, maint/<x.y>, leaves the release branch
-      # and the site to the newer release that has them
+      # of a flavour a newer release has to that one
       # (packaging/newer-release.sh).
       - name: Look for a newer release
-        id: newest
         run: |
           tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
-          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
-          if [ -n "$newer" ]; then
-            echo "::notice::${newer} is newer than ${TAG}: the site stays as it is."
-            echo "newest=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "newest=true" >> "$GITHUB_OUTPUT"
-          fi
           echo "NEWER_OF_FLAVOUR=$(packaging/newer-release.sh "$TAG" "$FLAVOUR" <<<"$tags")" >> "$GITHUB_ENV"
 
       # The release branch follows the published release: release/<flavour>
@@ -864,6 +854,9 @@ jobs:
           printf '%s\n' "$APT_KEY" | gpg --batch --quiet --import
           key="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')"
           command -v apt-ftparchive >/dev/null || sudo apt-get -qq install -y apt-utils
+          # The releases as they are before publish.sh lists them: the index
+          # is attached only where they are still the same.
+          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.before"
           "$SCRIPTS/packaging/apt/publish.sh" --out site --key "$key" --index-asset "$RUNNER_TEMP/massimo-apt-index.tar.gz"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
@@ -872,7 +865,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" --clobber "$RUNNER_TEMP/massimo-apt-index.tar.gz"
+        run: |
+          # A run that listed before another release was published, and
+          # attaches after that one's run, would leave a newer-looking index
+          # without it.
+          packaging/numbered-releases.sh --tags > "$RUNNER_TEMP/releases.now"
+          if ! cmp -s "$RUNNER_TEMP/releases.before" "$RUNNER_TEMP/releases.now"; then
+            echo "::error::The releases changed while the apt repository was built: nothing is attached. Run this job again."
+            exit 1
+          fi
+          gh release upload "$TAG" --clobber "$RUNNER_TEMP/massimo-apt-index.tar.gz"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.HAS_APT_KEY == 'true'
@@ -1175,7 +1177,6 @@ jobs:
     needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling ]
     if: >-
       ${{ !cancelled() && inputs.site != 'false'
-      && needs.sign.outputs.newest != 'false'
       && contains(fromJSON('["success","skipped"]'), needs.sign.result)
       && contains(fromJSON('["success","skipped"]'), needs.apt-build.result)
       && contains(fromJSON('["success","skipped"]'), needs.rolling.result) }}
