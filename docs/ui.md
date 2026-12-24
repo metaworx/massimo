@@ -3258,7 +3258,7 @@ a user enabled again or its end moved later in its panel; an account assigned,
 a provider added or changed, a role added or widened,
 a role or a capability enabled again; an integration approved, accepted,
 widened, made active or its user linked; the password sign-in turned on;
-a server backup uploaded, pulled or restored, and a backup key added.
+a server backup uploaded, pulled or restored, and a backup key added or confirmed.
 The server refuses it with `403 password_needed`,
 and the page opens the dialog **Confirm with your password**,
 which leads with the line **This change requires your authorization.**
@@ -5195,6 +5195,8 @@ the head's last place, `span.section-menu`, is the chrome's for the card's menu 
 (`cardMenu`), right of the ?, the ⋯ the head's right-most item,
 at the top right of the head at 390 px,
 where it has an item, and an empty place hidden where it has none.
+Slots of one key show one state:
+a press on either button shows or hides the explanation in all of them.
 `go test ./internal/server` holds every id a plain script looks up to the
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`

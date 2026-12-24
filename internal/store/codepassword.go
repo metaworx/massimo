@@ -155,9 +155,10 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 // row's password is compared first, in the same transaction: it holds the
 // file's one write lock from its start (_txlock immediate), so that nobody,
 // another process neither, writes between the two. ErrPasswordChanged where
-// it is another.
-func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, update string, args ...any) error {
-	failed := func(err error) error { return fmt.Errorf("store: user %s: %w", name, err) }
+// it is another. It returns the state of the password as it left it.
+func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, update string, args ...any) (PasswordState, error) {
+	var none PasswordState
+	failed := func(err error) (PasswordState, error) { return none, fmt.Errorf("store: user %s: %w", name, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return failed(err)
@@ -166,10 +167,10 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 	if expect != nil {
 		stands, err := passwordStands(ctx, tx, "name = ?", NormalName(name), *expect)
 		if err != nil {
-			return err
+			return none, err
 		}
 		if !stands {
-			return fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
+			return none, fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
 		}
 	}
 	res, err := tx.ExecContext(ctx, update, args...)
@@ -177,7 +178,7 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 		return failed(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+		return none, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
 	}
 	if sets {
 		if err := passwordSet(ctx, tx, name); err != nil {
@@ -193,8 +194,12 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 			return failed(err)
 		}
 	}
+	written, _, err := readPasswordState(ctx, tx, "name = ?", NormalName(name))
+	if err != nil {
+		return none, err
+	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
 	}
-	return nil
+	return written, nil
 }

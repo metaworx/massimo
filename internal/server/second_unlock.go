@@ -273,26 +273,28 @@ type startRequest struct {
 // setupCodeFor reads what a request to set a factor up needs of a one-time
 // code: it returns the code's uuid for the enrolment to spend, "" where
 // none is needed. It asks the password where the rest holds, so that none
-// is spent on a request that lacks the code.
-func (s *Server) setupCodeFor(w http.ResponseWriter, r *http.Request, u store.User, typed string) (string, error) {
+// is spent on a request that lacks the code, and returns the state of the
+// password that let the request through, nil where none was asked.
+func (s *Server) setupCodeFor(w http.ResponseWriter, r *http.Request, u store.User, typed string) (string, *store.PasswordState, error) {
 	needs, err := s.needsSetupCode(r.Context(), principalOf(r), u)
 	if err != nil {
-		return "", userFail(err)
+		return "", nil, userFail(err)
 	}
 	if needs && typed == "" {
-		return "", refuse(http.StatusForbidden, code2FASetupCodeNeeded)
+		return "", nil, refuse(http.StatusForbidden, code2FASetupCodeNeeded)
 	}
-	if err := s.asks(r, askGive); err != nil {
-		return "", err
+	password, err := s.asksBy(r, askGive)
+	if err != nil {
+		return "", nil, err
 	}
 	if !needs {
-		return "", nil
+		return "", password, nil
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	c, err := s.oneTimeCodeOf(w, r, u, typed)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return c.UUID, nil
+	return c.UUID, password, nil
 }

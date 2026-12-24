@@ -379,10 +379,10 @@ func TestWritesThatExpectThePassword(t *testing.T) {
 			t.Fatalf("a user without a password, set %v: %v, %v", state.set, stands, err)
 		}
 	}
-	if err := s.SetPasswordIf(ctx, "anna", "first password", &NoPassword, 0); err != nil {
+	if _, err := s.SetPasswordIf(ctx, "anna", "first password", &NoPassword, 0); err != nil {
 		t.Fatalf("a first password: %v", err)
 	}
-	if err := s.SetPasswordIf(ctx, "anna", "another first", &NoPassword, 0); !errors.Is(err, ErrPasswordChanged) {
+	if _, err := s.SetPasswordIf(ctx, "anna", "another first", &NoPassword, 0); !errors.Is(err, ErrPasswordChanged) {
 		t.Fatalf("a first password where there is one: %v", err)
 	}
 	state, err := s.CheckPasswordState(ctx, "anna", "first password")
@@ -405,7 +405,7 @@ func TestWritesThatExpectThePassword(t *testing.T) {
 		return real(password, salt, time, memory, threads, keyLen)
 	}
 	t.Cleanup(func() { argonKey = real })
-	err = s.SetPasswordIf(ctx, "anna", "overtaken", &state, 0)
+	_, err = s.SetPasswordIf(ctx, "anna", "overtaken", &state, 0)
 	argonKey = real
 	if !errors.Is(err, ErrPasswordChanged) {
 		t.Fatalf("a password written while the hash was made: %v", err)

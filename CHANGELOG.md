@@ -8,6 +8,70 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.18.1-alpha.1] - 2026-12-24
+
+### Fixed
+
+- The password box gives its field the focus as it is drawn, not a
+  frame later, so a click elsewhere in the box keeps the focus.
+
+- The F-Droid repository's address shows a page when a browser opens it,
+  with a pointer to the repository's page, /fdroid/, and no longer a 404.
+
+- In the app, a failed Save, Remove, Sign out, Turn off or Store login
+  whose settings were closed or left meanwhile is said in a toast that
+  names the server.
+
+- In the app, the red line in a server's settings that says a Sign out,
+  Turn off or Store login failed goes once a later success makes it
+  untrue.
+
+- A change of a user or a role made while another changes the same one,
+  or the user's role, no longer stops the server from reading its store
+  until the caller gives up.
+
+- A server backup taken just after a change holds that change's line of
+  the log.
+
+- After a restore, one line of the log that names a command or a user
+  the restore removed no longer takes the lines written with it away.
+
+- The "?" of the Cube's Backup and restore and of Cube backups show one
+  explanation; after one was pressed, the first press on the other did
+  nothing visible.
+
+- In the app, a slow Save or Remove no longer closes another server's
+  settings opened meanwhile.
+
+- In the app, a second tap on Sign out no longer signs a server out
+  again while the first runs, and Sign out of all and a server's
+  sign-out no longer overlap.
+
+- In the app, the list of servers found no longer leaves rows behind,
+  and a row's Add adds the server it shows, by the name last heard.
+
+### Security
+
+- A password entered before the password was changed no longer spares a
+  session the next ask, so that such a session can neither make a key nor
+  write over the new password unasked.
+
+- A new API key, an integration's approval, or a key's new secret or
+  life, whose session or key is revoked or ends before it is written is
+  now refused.
+
+- Confirming a server-backup key the server made now asks for the
+  password, as adding one does; a script that confirms with an API key
+  alone must now send a password proof.
+
+- A sign-in begun with a password that is since changed or removed makes
+  no session, and after a change its proofs and one's own password
+  change begun with it are refused.
+
+- A request whose body arrives late is checked again before it changes
+  anything: a sign-in revoked, disabled or demoted meanwhile no longer
+  adds users, sets passwords or gives roles.
+
 ## [0.18.0-alpha.4] - 2026-12-18
 
 ### Added
@@ -483,6 +547,51 @@ the next minor, a fix counts the suffix up.
 - A change that gives access, or to an API key, the idle limit or one's
   own sign-in, asks for the password 5 minutes after it was last given
   and at each change made with a pasted key; taking access away never.
+
+## [0.17.1-alpha.1] - 2026-12-24
+
+### Fixed
+
+- In the app, a slow Save or Remove no longer closes another server's
+  settings opened meanwhile, and their Open at start switch shows what
+  was saved.
+
+- In the app, the list of servers found no longer leaves rows behind,
+  and a row's Add adds the server it shows, by the name last heard.
+
+- In the app, a second tap on Sign out no longer signs a server out
+  again while the first runs, and Sign out of all and a server's
+  sign-out no longer overlap.
+
+- In the app, a failed Save, Remove, Sign out or Turn off whose settings
+  were closed meanwhile is said in a toast that names the server.
+
+- In the app, the red line in a server's settings that says a Sign out or
+  Turn off failed goes once the same action works for that server.
+
+- A change of a user made while another changes that user's role no
+  longer stops the server from reading its store until the caller
+  gives up.
+
+- The "?" of the Cube's Backup and restore and of Cube backups show one
+  explanation; after one was pressed, the first press on the other did
+  nothing visible.
+
+### Security
+
+- `golang.org/x/net` v0.64.0 closes GO-2026-7051: excessive CPU use in
+  the processing of internationalized domain names.
+
+- A sign-in begun with a password that is since changed or removed makes
+  no session, and after a change its proofs and one's own password
+  change begun with it are refused.
+
+- A request for an API key, or an integration's approval, whose session
+  or key is revoked or ends before it is written is now refused.
+
+- A request whose body arrives late is checked again before it changes
+  anything: a sign-in revoked, disabled or demoted meanwhile no longer
+  adds users, sets passwords or gives roles.
 
 ## [0.17.0-alpha.1] - 2026-12-09
 

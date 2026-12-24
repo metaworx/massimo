@@ -1996,7 +1996,10 @@ the roles and their sets are rows (section 5), seeded by the first migration.
 
 ### Login in the web UI
 
-`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers
+`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers,
+for a password of `auth_version` 1 only
+(one of version 2 signs in by OPAQUE; a script takes an API key,
+docs/api-v1.md),
 `{"token": "…", "expires_at": "…", "user": {"name": …, "role": …}}`;
 `POST /api/v1/logout` revokes the session; `GET /api/v1/me` returns the user,
 the role and its effective capabilities,
@@ -3353,6 +3356,8 @@ so a target lists its backups by ranged reads, without fetching a whole file,
 and the payload's size and hash are checked without the key.
 
 A backup is made in steps, and nothing of it is held whole in memory:
+the log's lines the server has not yet written are written first,
+so that the backup holds the line of a change it holds;
 the snapshot (`VACUUM INTO`, as `store backup <file>` writes it)
 goes to a temporary directory in the data directory;
 the payload is encrypted into a temporary `payload.age` and hashed as it is written;
@@ -4251,7 +4256,10 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
-  before a read and at the stop; the paging query;
+  before a read, before a server backup and at the stop;
+  a line the store refuses, such as one of a command that a restore removed
+  while the line waited, is dropped alone, counted and warned of;
+  the paging query;
   the daily prune per Cube in chunks of 5000,
   answering a read and a stop between two chunks);
   `internal/server/log.go` (`remember` hands a Cube's event to the writer,
