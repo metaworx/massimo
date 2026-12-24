@@ -118,6 +118,10 @@ paths:
       summary: Log in with a name and a password
       x-capability: none
       description: |
+        Takes a password of auth_version 1 only: a user whose password is
+        of version 2 signs in by OPAQUE (login/start, login/finish) and is
+        answered 401 login_wrong here, as for a wrong password. A script
+        uses an API key.
         Answers a session token, good for 30 days from its last use,
         which the client sends as the bearer header. A wrong pair counts
         against the address and the user name (429 after ten in a

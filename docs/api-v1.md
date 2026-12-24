@@ -165,9 +165,12 @@ those that are not an integration's, disabled ones included:
 
 - **Users**, a store with at least one regular user:
   every `/api` request carries `Authorization: Bearer <token>`,
-  a session from `POST /api/v1/login` (or made from a key by
-  `POST /api/v1/login/key`) or an API key from `POST /api/v1/users/{name}/tokens`;
+  a session from a sign-in (by OPAQUE, or by `POST /api/v1/login`
+  for a password of `auth_version` 1 only; or through a provider),
+  one made from a key by `POST /api/v1/login/key`,
+  or an API key from `POST /api/v1/users/{name}/tokens`;
   otherwise `401`.
+  A script takes an API key, not a password.
   The token names a user, the user's role grants capabilities,
   and every route needs one of them (the table below);
   a request without it is `403` with the message `capability "pair" required`.
@@ -1895,6 +1898,25 @@ until the server is removed and added again.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 
+**`POST /api/v1/login` takes a password only for a user
+of `auth_version` 1.**
+A user whose password is of version 2 signs in by OPAQUE
+(`login/start` and `login/finish`, below) alone:
+this route answers them `401` `login_wrong`,
+deliberately the same as for a wrong password,
+and counts it as a failed sign-in, towards the lockout.
+Of version 2 is every password set by `massimo user add` or
+`massimo user passwd` on the box, and every one set from the web UI's pages,
+which register it by OPAQUE in the browser.
+A sign-in with a password on those pages also moves a user of version 1
+to version 2, so that a password that worked here can stop working.
+Of version 1 is a plain `password` sent to `POST /api/v1/users`,
+`PUT /api/v1/users/{name}` or the password step of `POST /api/v1/login/second`.
+**A script uses an API key**, not a password, as the bearer header:
+`massimo user token <name> -label <label>` on the box,
+or `POST /api/v1/users/{name}/tokens`.
+
+For a user of version 1,
 `POST /api/v1/login` with `{"user": "anna", "password": "…"}`,
 and an optional `label` that names the session under the user's tokens
 ("Firefox on the laptop"; the browser's `User-Agent` when absent;
