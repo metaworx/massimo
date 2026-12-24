@@ -43,6 +43,8 @@ var serialTests = map[string]string{
 
 	// A package variable swapped while the test runs.
 	"TestRunAnnounces":          "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
+	"TestRunAnnouncesLater":     "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
+	"TestRunStopsUnannounced":   "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
 	"TestRunAnnouncesBySetting": "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
 	"TestRunUnannouncedWarns":   "swaps startAnnounce and browseHomeAssistant (fakeAnnounce)",
 }

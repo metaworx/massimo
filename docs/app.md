@@ -3165,8 +3165,9 @@ of `lan`, of the app's being in front or of the service.
   and is not made again for a new one, the next start included:
   a browser then warns at an address it lacks,
   while the app, which trusts the server's CA, connects.
-  A server that started with no network that takes multicast is not announced
-  until it starts again, as by **Other devices may connect** off and on.
+  A server that started with no network that takes multicast
+  is announced once there is one:
+  until then it asks every ten seconds.
 - **A file picker takes the app out of the front.**
   The page opens the phone's file picker where it asks for a file:
   a backup to upload, a key file to read (Maintenance → Server backups, and
