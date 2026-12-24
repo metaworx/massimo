@@ -3979,6 +3979,9 @@ As a device's mode lags its setpoint,
 a boost started right after a change of mode,
 before the device reported that,
 can name the mode from before the change.
+So can a later boost after a held connection resumed,
+where the first device list to arrive then was an old answer,
+made before the change.
 A virtual wall thermostat has none.
 A radiator or wall thermostat's entry, beside `state`,
 carries `comfort_temp` and `eco_temp`,
