@@ -1047,6 +1047,10 @@ What it does not take from its own tag is what a newer line may have added to:
 - The apt job lists the releases again before it attaches its index,
   and attaches nothing where they changed: run the job again.
 
+apt keeps the ten newest releases of each channel (`publish.sh --releases`),
+by version, so an older line's patch can fall out of apt
+once ten newer releases of its channel exist.
+
 Approve one release run at a time, so that two runs do not overlap.
 
 What an older line relies on in `main`'s side is listed and tested in

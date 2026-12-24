@@ -4,6 +4,7 @@
 package packaging
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,21 +71,51 @@ func TestOlderLineSite(t *testing.T) {
 			t.Errorf("site.yml has no input %s (it has %v)", name, inputs)
 		}
 	}
-	grants := 0
-	for _, block := range regexp.MustCompile(`(?m)^ *permissions:(.*)\n((?: {2,}[a-z-]+: [a-z]+\n)*)`).FindAllStringSubmatch(wf, -1) {
-		if strings.TrimSpace(block[1]) != "" {
-			t.Errorf("site.yml grants permissions%s at once", block[1])
-		}
-		for _, line := range strings.Split(strings.TrimSpace(block[2]), "\n") {
-			grant := strings.TrimSpace(line)
-			grants++
-			if !slices.Contains(olderLine.sitePermissions, grant) && !strings.HasSuffix(grant, ": none") {
-				t.Errorf("site.yml asks for %q, which an older line's call does not grant", grant)
-			}
+	grants := permissionGrants(wf)
+	for _, grant := range grants {
+		if !slices.Contains(olderLine.sitePermissions, grant) && !strings.HasSuffix(grant, ": none") {
+			t.Errorf("site.yml asks for %q, which an older line's call does not grant", grant)
 		}
 	}
-	if grants == 0 {
+	if len(grants) == 0 {
 		t.Error("no permissions read from site.yml")
+	}
+}
+
+// permissionGrants returns every grant of every permissions: of a workflow,
+// "<scope>: <access>", comments and blank lines passed over; a permissions:
+// that grants at once, as write-all does, is its own grant.
+func permissionGrants(wf string) []string {
+	var grants []string
+	depth := -1 // of the permissions: whose block is read
+	for _, line := range strings.Split(wf, "\n") {
+		text, _, _ := strings.Cut(line, "#")
+		text = strings.TrimRight(text, " ")
+		if text == "" {
+			continue
+		}
+		indent := len(text) - len(strings.TrimLeft(text, " "))
+		if depth >= 0 && indent > depth {
+			grants = append(grants, strings.TrimSpace(text))
+			continue
+		}
+		depth = -1
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(text), "permissions:"); ok {
+			if rest = strings.TrimSpace(rest); rest != "" && rest != "{}" {
+				grants = append(grants, rest)
+			}
+			depth = indent
+		}
+	}
+	return grants
+}
+
+// TestPermissionGrants: a comment does not end a block of permissions.
+func TestPermissionGrants(t *testing.T) {
+	got := permissionGrants("permissions: # all of them\n  contents: read\n# a comment\n\n  actions: write # why\njobs:\n  a:\n" +
+		"    permissions: write-all\n    steps:\n")
+	if want := []string{"contents: read", "actions: write", "write-all"}; !slices.Equal(got, want) {
+		t.Errorf("grants %q, want %q", got, want)
 	}
 }
 
@@ -108,7 +139,10 @@ func TestOlderLineScripts(t *testing.T) {
 				t.Errorf("%s takes no %s", script, o)
 			}
 		}
-		for _, m := range required.FindAllStringSubmatch(text, -1) {
+	}
+	// The scripts and the library the F-Droid ones source.
+	for _, script := range append(slices.Sorted(maps.Keys(olderLine.options)), "fdroid/lib.sh") {
+		for _, m := range required.FindAllStringSubmatch(read(script), -1) {
 			if _, ok := olderLine.env[m[1]]; !ok {
 				t.Errorf("%s requires %s, which an older line does not set", script, m[1])
 			}

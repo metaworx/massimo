@@ -1628,7 +1628,7 @@ but for a security fix.
 `release/<flavour>` only moves forward, so such a release,
 of a version older than one already out, leaves `release/<flavour>`
 and the Homebrew formula as the newer one made them.
-It reaches F-Droid, apt and the site
+Its run makes the repositories and deploys the site
 ([packaging/README.md](packaging/README.md), "A release of an older line").
 Approve one release run at a time.
 The store's migrations are numbered in blocks of 100:

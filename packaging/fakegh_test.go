@@ -34,14 +34,14 @@ const fakeGHHead = `#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || { echo "fake gh: no command but api: $1" >&2; exit 2; }
 shift
-method=GET jqx=. path="" body="" paginate=false
+method=GET jqx=. path="" body="" paginate=false accept=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-X) method="$2"; shift 2 ;;
 	--jq) jqx="$2"; shift 2 ;;
 	--paginate) paginate=true; shift ;;
 	-F) body="${2#body=@}"; shift 2 ;;
-	-H) shift 2 ;;
+	-H) accept="$2"; shift 2 ;;
 	-*) echo "fake gh: unknown flag $1" >&2; exit 2 ;;
 	*) path="$1"; shift ;;
 	esac

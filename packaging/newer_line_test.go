@@ -38,7 +38,9 @@ var releaseRoutes = fakeRoutes{
 	each: `logcall`,
 	paths: `
 "GET repos/"*"/releases?"*) [ ! -e "$FAKE_GH/fail-list" ] || fail "HTTP 502"; answer_pages . "$FAKE_GH/releases.json" ;;
-"GET https://api.example.invalid/assets/"*) f="$FAKE_GH/${path#*assets/}"; [ -e "$f" ] || not_found; cat "$f" ;;
+"GET https://api.example.invalid/assets/"*)
+	[ "$accept" = "Accept: application/octet-stream" ] || fail "asked for the asset's JSON, not its bytes"
+	f="$FAKE_GH/${path#*assets/}"; [ -e "$f" ] || not_found; cat "$f" ;;
 `,
 }
 
