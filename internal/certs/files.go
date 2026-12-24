@@ -4,12 +4,14 @@
 package certs
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +22,9 @@ import (
 // re-read when either changes: a stat of both per handshake, which is
 // microseconds, so that a renewal by certbot, acme.sh or win-acme is
 // served at the next handshake with no signal and no restart. A changed
-// pair that does not load is logged once and the loaded one kept.
+// pair that does not load is logged once and the loaded one kept. A pair
+// loaded again is logged where its certificates differ from those served,
+// or it did not load in between.
 type Files struct {
 	source            string
 	certPath, keyPath string
@@ -31,6 +35,8 @@ type Files struct {
 	status            Status
 	certInfo, keyInfo fileInfo
 	warned            bool   // the files changed and do not load, or cannot be read; said once
+	broken            bool   // warned since the pair was loaded: the next one loaded is logged
+	held              bool   // the pair is being written here (hold): the files are not read
 	changed           func() // called after a changed pair is loaded (OnChange)
 }
 
@@ -167,6 +173,19 @@ func (f *Files) Reload() {
 	f.reloadLocked()
 }
 
+// hold keeps the files from being read until release is called, while the
+// pair is written here, so that no handshake meets the one file new and the
+// other old; the pair loaded serves meanwhile.
+func (f *Files) hold() (release func()) {
+	set := func(held bool) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.held = held
+	}
+	set(true)
+	return func() { set(false) }
+}
+
 // holds reports whether the certificate loaded is for name and not past
 // its end, without looking at the files.
 func (f *Files) holds(name string, now time.Time) bool {
@@ -228,6 +247,9 @@ func (f *Files) Status() Status {
 
 // reloadLocked re-reads the files when their size or time changed.
 func (f *Files) reloadLocked() {
+	if f.held {
+		return
+	}
 	ci, ki, err := f.stat()
 	if err != nil {
 		f.warnOnce("tls: certificate files cannot be read; keeping the loaded certificate", err)
@@ -245,14 +267,21 @@ func (f *Files) reloadLocked() {
 	}
 	f.warned = false
 	st.Warning = f.status.Warning
+	// Files written again with the certificates they held, as a renewal
+	// that was not made leaves them, are no news.
+	news := f.broken || !slices.EqualFunc(cert.Certificate, f.cert.Certificate, bytes.Equal)
+	f.broken = false
 	f.cert, f.status = cert, st
-	f.log.Info("tls: certificate reloaded", "names", st.Names, "expires", st.NotAfter, "fingerprint", st.Fingerprint)
+	if news {
+		f.log.Info("tls: certificate reloaded", "names", st.Names, "expires", st.NotAfter, "fingerprint", st.Fingerprint)
+	}
 	if f.changed != nil {
 		f.changed()
 	}
 }
 
 func (f *Files) warnOnce(msg string, err error) {
+	f.broken = true
 	if f.warned {
 		return
 	}

@@ -169,9 +169,10 @@ func TestCheckAddressesLeavesTheFilesAlone(t *testing.T) {
 	}
 }
 
-// A renewal that keeps failing is logged once, not at every look: again
-// where the addresses lacking change, and where it fails anew after it has
-// succeeded. So is a failure that keeps the files from being checked.
+// A renewal that keeps failing is logged once, not at every look, and
+// nothing else beside it: again where the addresses lacking change, and
+// where it fails anew after it has succeeded. So is a failure that keeps the
+// files from being checked.
 func TestCheckAddressesLogsAPersistingFailureOnce(t *testing.T) {
 	t.Parallel()
 	const one, two, three = "192.168.9.30", "192.168.9.31", "192.168.9.32"
@@ -194,11 +195,13 @@ func TestCheckAddressesLogsAPersistingFailureOnce(t *testing.T) {
 			b.CheckAddresses(time.Now())
 		}
 	}
+	// said counts the lines of every level since mark.
+	mark := logged.Mark()
 	said := func(what string, want int) {
 		t.Helper()
-		errs := logged.Since(0, func(r testkit.Record) bool { return r.Level == slog.LevelError })
-		if len(errs) != want {
-			t.Errorf("%s: %d errors, want %d: %v", what, len(errs), want, errs)
+		lines := logged.Since(mark, func(testkit.Record) bool { return true })
+		if len(lines) != want {
+			t.Errorf("%s: %d lines, want %d: %v", what, len(lines), want, lines)
 		}
 	}
 
@@ -217,16 +220,19 @@ func TestCheckAddressesLogsAPersistingFailureOnce(t *testing.T) {
 	said("the addresses gone and back", 3)
 
 	full.Store(false)
+	mark = logged.Mark()
 	look(1)
 	if leaf, _ := served(t, b); !slices.Contains(entries(leaf), two) {
 		t.Fatalf("with room again: %v", entries(leaf))
 	}
+	logged.Has(t, mark, "the new certificate", testkit.Msg("tls: certificate reloaded"))
 	lan.set(three) // a certificate without the two before
 	look(1)
 	full.Store(true)
 	lan.set(one, two)
+	mark = logged.Mark()
 	look(3)
-	said("failing anew after it succeeded", 4)
+	said("failing anew after it succeeded", 1)
 
 	// A start that failed so is not said again by the looks after it. Its
 	// names hold the address the LAN has by then.
@@ -234,9 +240,12 @@ func TestCheckAddressesLogsAPersistingFailureOnce(t *testing.T) {
 	log, logged = testkit.LogWatch(nil)
 	o.Log, o.Names = log, append(boxNames(), one)
 	b = openBox(t, o)
-	said("at the start", 1)
+	if errs := logged.Since(0, func(r testkit.Record) bool { return r.Level == slog.LevelError }); len(errs) != 1 {
+		t.Errorf("at the start: %v", errs)
+	}
+	mark = logged.Mark()
 	look(3)
-	said("at a start and after it", 1)
+	said("after a start that failed", 0)
 
 	// The files cannot even be locked.
 	tls := filepath.Join(dir, SelfSignedDir)
@@ -247,8 +256,41 @@ func TestCheckAddressesLogsAPersistingFailureOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	lan.set(two)
+	mark = logged.Mark()
 	look(3)
-	said("no lock of the files", 2)
+	said("no lock of the files", 1)
+}
+
+// A handshake that comes while the box writes its pair reads no file, so
+// that it meets no new key beside the old certificate and says nothing.
+func TestBoxServesNoHalfWrittenPair(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	certPath, _ := BoxPaths(dir)
+	var lan lanList
+	var full atomic.Bool
+	var b *Box
+	o := watched(dir, newKey(t), &lan)
+	o.write = func(p string, data []byte) error {
+		if full.Load() && p == certPath {
+			// The key is written by now and the certificate is not.
+			if _, err := b.GetCertificate(nil); err != nil {
+				t.Error(err)
+			}
+			return errors.New("no space left on device")
+		}
+		return writeAtomic(p, data)
+	}
+	log, logged := testkit.LogWatch(nil)
+	o.Log = log
+	b = openBox(t, o)
+	mark := logged.Mark()
+	full.Store(true)
+	lan.set("192.168.9.30")
+	b.CheckAddresses(time.Now())
+	if lines := logged.Since(mark, func(testkit.Record) bool { return true }); len(lines) != 1 || lines[0].Level != slog.LevelError {
+		t.Errorf("lines of a renewal that fails under a handshake: %v", lines)
+	}
 }
 
 // The server's stop waits for a look that makes a certificate, which writes

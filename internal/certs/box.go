@@ -138,6 +138,9 @@ type BoxOptions struct {
 	// write writes the server certificate's two files at an issue; nil is
 	// writeAtomic. For tests.
 	write func(path string, b []byte) error
+	// hold keeps the pair from being read while it is written (Files.hold);
+	// nil where nothing serves it yet.
+	hold func() (release func())
 }
 
 func (o BoxOptions) withDefaults() BoxOptions {
@@ -230,6 +233,7 @@ func OpenBox(o BoxOptions) (*Box, error) {
 		return nil, err
 	}
 	b := &Box{Files: f, o: o, caKey: base64.StdEncoding.EncodeToString(spki)}
+	b.o.hold = f.hold
 	b.ca.Store(ca)
 	if kept != nil {
 		b.logFailed(b.lacking(), keptMessage, kept)
@@ -799,6 +803,9 @@ func issueLeaf(o BoxOptions, ca *x509.Certificate, names []string) (Status, erro
 	// The key of the certificate there, put back where the new certificate
 	// is not written, so that the two files stay a pair.
 	oldKey, noOldKey := os.ReadFile(keyPath)
+	if o.hold != nil {
+		defer o.hold()()
+	}
 	if err := write(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})); err != nil {
 		return Status{}, fmt.Errorf("tls: %w", err)
 	}

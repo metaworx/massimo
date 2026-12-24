@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,61 @@ func TestFilesServesAndReloads(t *testing.T) {
 	cert, _ = f.GetCertificate(nil)
 	if Fingerprint(cert.Certificate[0]) != fpC {
 		t.Fatal("repaired pair not served")
+	}
+}
+
+// A pair loaded again is logged where its certificates differ from those
+// served, or where it did not load in between: files written again with
+// what they held are no news.
+func TestFilesLogsAReloadThatIsNews(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	at := time.Now().Add(-time.Minute)
+	certPath, keyPath, _ := writePair(t, dir, []string{"massimo.example.net"}, time.Now().Add(400*24*time.Hour), at)
+	log, logged := testkit.LogWatch(nil)
+	f, err := OpenFiles(certPath, keyPath, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := os.ReadFile(certPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// longer is another chain under the same leaf.
+	longer := slices.Concat(leaf, leaf)
+	write := func(b []byte) {
+		t.Helper()
+		at = at.Add(2 * time.Second)
+		if err := os.WriteFile(certPath, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(certPath, at, at); err != nil {
+			t.Fatal(err)
+		}
+		f.Reload()
+	}
+	for _, c := range []struct {
+		what   string
+		writes func()
+		want   int
+	}{
+		{"the same again", func() { write(leaf) }, 0},
+		{"another chain under the same leaf", func() { write(longer) }, 1},
+		{"good again after one that does not load", func() { write([]byte("not a certificate\n")); write(longer) }, 1},
+		{"back after the file was gone", func() {
+			if err := os.Remove(certPath); err != nil {
+				t.Fatal(err)
+			}
+			f.Reload()
+			write(longer)
+		}, 1},
+		{"the same again after that", func() { write(longer) }, 0},
+	} {
+		mark := logged.Mark()
+		c.writes()
+		if n := logged.Count(mark, testkit.Msg("tls: certificate reloaded")); n != c.want {
+			t.Errorf("%s: logged %d times, want %d: %v", c.what, n, c.want, logged.Since(mark, nil))
+		}
 	}
 }
 
