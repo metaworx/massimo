@@ -48,6 +48,17 @@
 // Users, CreateOwner and SetPassword are what the app does to the users,
 // with the store alone (owner.go), whether the server runs or not.
 //
+// The server's certificate is made at its first start, signed by its own
+// certificate authority (internal/certs). A phone changes networks and has
+// no command that makes a certificate, so a Start at which the phone has an
+// address on the LAN that the certificate lacks, and the authority may
+// sign, makes a new one under the same authority (serve.TLS's
+// RenewForAddress). An app that pinned the authority, and a browser that
+// installed it, ask nothing; a browser that only let the certificate pass
+// asks once more. The addresses on the LAN are those of certs.LANAddresses,
+// not a mobile network's or a VPN's. A server that runs while the phone
+// gets an address keeps its certificate until the next Start.
+//
 // Events, which SetEvents registers (nil takes it away), is what the app
 // implements to be told:
 //

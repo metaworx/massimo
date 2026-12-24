@@ -424,7 +424,9 @@ func TestStatusBeforeAnyStart(t *testing.T) {
 
 // What Start hands the server where the options say nothing: the
 // loopback's port 8099 for an empty listen, no proxy, no announcement,
-// the data directory given, and the notifications as the app's.
+// the data directory given, the notifications as the app's, and the
+// certificate renewed for a new address of the LAN, a phone having no
+// command that makes one.
 func TestStartDefaultsAreLoopbackWithoutProxyOrAnnouncement(t *testing.T) {
 	t.Parallel()
 	h := testHost(t)
@@ -446,8 +448,8 @@ func TestStartDefaultsAreLoopbackWithoutProxyOrAnnouncement(t *testing.T) {
 	if got.Announce.On || got.Announce.Auto {
 		t.Errorf("announce %+v, want none", got.Announce)
 	}
-	if got.Token != "" || got.TLS != (serve.TLS{}) || got.PlainHTTP.All || len(got.PlainHTTP.From) != 0 {
-		t.Errorf("token, TLS or plain HTTP set: %+v", got)
+	if got.Token != "" || got.TLS != (serve.TLS{RenewForAddress: true}) || got.PlainHTTP.All || len(got.PlainHTTP.From) != 0 {
+		t.Errorf("token or plain HTTP set, or TLS not the renewal for a new address alone: %+v", got)
 	}
 	if got.PollInterval != nil || got.RefreshInterval != nil || got.DiscoverInterval != nil {
 		t.Errorf("intervals set: %v %v %v", got.PollInterval, got.RefreshInterval, got.DiscoverInterval)

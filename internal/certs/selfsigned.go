@@ -307,6 +307,42 @@ func namesWith(hostname string, addrs []net.IP, listenHost string, extra []strin
 	return names
 }
 
+// LANAddresses are the addresses others on the LAN reach this host at:
+// the unicast addresses, neither loopback nor link-local, of the
+// interfaces that are up and broadcast-capable (Wi-Fi, a hotspot,
+// Ethernet). A phone's mobile network and a VPN are no broadcast
+// interfaces, so their addresses, new at each connection, are not among
+// them.
+func LANAddresses() []string {
+	ifaces, err := netif.Interfaces()
+	if err != nil {
+		return nil
+	}
+	return lanAddressesOf(ifaces, netif.Addrs)
+}
+
+func lanAddressesOf(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error)) []string {
+	const lan = net.FlagUp | net.FlagBroadcast
+	var out []string
+	for _, ifc := range ifaces {
+		if ifc.Flags&lan != lan {
+			continue
+		}
+		addrs, err := addrsOf(ifc)
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			// Global unicast is every unicast address but the loopback
+			// and the link-local ones, private ones included.
+			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+				out = append(out, n.IP.String())
+			}
+		}
+	}
+	return out
+}
+
 // ParseNames reads -tls-names: names and addresses separated by commas
 // or spaces.
 func ParseNames(s string) []string {

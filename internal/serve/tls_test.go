@@ -198,6 +198,47 @@ func TestTLSSourceBox(t *testing.T) {
 	}
 }
 
+// RenewForAddress, which app/core sets, reaches the box's certificate: a
+// start makes it anew for an address of the LAN that it lacks, under the
+// same CA. Without it, as serve on a box runs, the certificate stays.
+func TestTLSSourceRenewsForANewAddress(t *testing.T) {
+	testkit.Swapping(t)
+	// Unswapped, the addresses are the LAN's of this machine.
+	if got, want := (TLS{RenewForAddress: true}).renewFor(), certs.LANAddresses(); !slices.Equal(got, want) {
+		t.Errorf("renews for %v, want the LAN's addresses %v", got, want)
+	}
+	old := lanAddresses
+	lanAddresses = func() []string { return []string{"192.168.77.2"} }
+	t.Cleanup(func() { lanAddresses = old })
+	data := t.TempDir()
+	keys, err := store.DeriveKeys(store.NewIdentityKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The listen host is one of the box's names, so it stands for the
+	// address the box has at a start.
+	start := func(o TLS, address string) (names []string, leaf, ca string) {
+		t.Helper()
+		src, err := sourceFor(o, address+":8443", data, boxIdentity{key: keys.CA})
+		if err != nil {
+			t.Fatal(err)
+		}
+		box, ok := src.Box().(*certs.Box)
+		if !ok {
+			t.Fatalf("source %T", src.Box())
+		}
+		return box.Status().Names, box.Status().Fingerprint, certs.Fingerprint(box.CACertificate().Raw)
+	}
+	_, first, ca := start(TLS{}, "192.168.77.1")
+	if _, leaf, _ := start(TLS{}, "192.168.77.2"); leaf != first {
+		t.Error("serve on a box made a new certificate for a new address")
+	}
+	names, leaf, ca2 := start(TLS{RenewForAddress: true}, "192.168.77.2")
+	if leaf == first || ca2 != ca || !slices.Contains(names, "192.168.77.2") {
+		t.Errorf("a new address: new certificate %v, same CA %v, names %v", leaf != first, ca2 == ca, names)
+	}
+}
+
 // MASSIMO_LOCAL_NAMES names the box's certificate in every mode, "off"
 // naming nobody; MASSIMO_TLS_NAMES does with off and self-signed alone,
 // as a box of 0.18 has it, is the public certificate's with acme and

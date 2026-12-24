@@ -486,6 +486,86 @@ func TestBoxRenewal(t *testing.T) {
 	}
 }
 
+// The server on a phone gives the addresses of its LAN (RenewFor): a start
+// makes a new server certificate under the same CA where it lacks one of
+// them. Without RenewFor, as serve on a box runs, the certificate stays.
+func TestBoxRenewsForANewAddress(t *testing.T) {
+	t.Parallel()
+	const moved, addedLater = "192.168.9.30", "fd00::30"
+	dir := t.TempDir()
+	key := newKey(t)
+	first, ca := served(t, openBox(t, boxOptions(dir, key)))
+
+	o := boxOptions(dir, key)
+	o.Names = append(o.Names, moved)
+	log, logged := testkit.LogWatch(nil)
+	o.Log = log
+	kept, _ := served(t, openBox(t, o))
+	if !bytes.Equal(kept.Raw, first.Raw) {
+		t.Error("without RenewFor a new address made a new certificate")
+	}
+	logged.Has(t, 0, "the box's notice", testkit.Contains(RegenerateCommand, moved))
+
+	o.RenewFor = []string{"192.168.1.20", moved}
+	second, sent := served(t, openBox(t, o))
+	if bytes.Equal(second.Raw, first.Raw) || !bytes.Equal(sent.Raw, ca.Raw) {
+		t.Fatalf("a new address: new certificate %v, same CA %v", !bytes.Equal(second.Raw, first.Raw), bytes.Equal(sent.Raw, ca.Raw))
+	}
+	for _, n := range append(boxNames(), moved) {
+		if err := verify(second, ca, n); err != nil {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+
+	again, _ := served(t, openBox(t, o))
+	if !bytes.Equal(again.Raw, second.Raw) {
+		t.Error("a start with nothing changed made a new certificate")
+	}
+
+	// A running server keeps the certificate for an address it gets: the
+	// next start renews.
+	o.RenewFor = append(o.RenewFor, addedLater)
+	o.Current = func() []string { return append(slices.Clone(o.Names), addedLater) }
+	b := openBox(t, o)
+	b.Check(time.Now())
+	if checked, _ := served(t, b); !bytes.Equal(checked.Raw, second.Raw) {
+		t.Error("the running server's check renewed for a new address")
+	}
+	o.Names = append(o.Names, addedLater)
+	if third, _ := served(t, openBox(t, o)); !slices.Contains(entries(third), addedLater) {
+		t.Errorf("the next start: %v", entries(third))
+	}
+}
+
+// What does not renew: an address the CA may not sign or one that is none
+// of the box's names, which no new certificate would list, so that it
+// would be renewed at every start; a host name alone; and no network.
+func TestBoxKeepsTheCertificate(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct{ names, renewFor []string }{
+		"outside the CA's limit": {names: []string{"203.0.113.5", "2001:db8::5"}, renewFor: []string{"203.0.113.5", "2001:db8::5"}},
+		"not among the names":    {renewFor: []string{"192.168.9.99"}},
+		"a new host name alone":  {names: []string{"renamed-box.local"}, renewFor: []string{"192.168.1.20"}},
+		"no network":             {},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			key := newKey(t)
+			first, _ := served(t, openBox(t, boxOptions(dir, key)))
+			o := boxOptions(dir, key)
+			o.Names = append(o.Names, c.names...)
+			o.RenewFor = c.renewFor
+			if what == "no network" {
+				o.Names = []string{"sample-box", "sample-box.local", "localhost", "127.0.0.1", "::1"}
+			}
+			if kept, _ := served(t, openBox(t, o)); !bytes.Equal(kept.Raw, first.Raw) {
+				t.Errorf("a new certificate: %v", entries(kept))
+			}
+		})
+	}
+}
+
 // Another key file, as after a restore: a new CA and a new certificate
 // under it.
 func TestBoxOtherKey(t *testing.T) {

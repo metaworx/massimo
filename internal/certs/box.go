@@ -13,6 +13,8 @@ package certs
 // the box, the settings of now and those added by hand (tls/box.byhand),
 // never from the certificate before: a name the settings gave up
 // (tls/box.settings says which came from them) leaves at the next start.
+// A new address alone issues none, but at a start of a server that asks
+// for it (BoxOptions.RenewFor), as the one on a phone does.
 // It takes the place of the self-signed pair (selfsigned.go), whose key
 // signs the hand-over statement first (handover.go). A server without a
 // key file (serve -addr on a data directory that has none) serves the
@@ -115,6 +117,12 @@ type BoxOptions struct {
 	// Warn takes the warning of a public name the CA newly may sign; nil
 	// logs it.
 	Warn func(string)
+	// RenewFor are addresses whose absence from the server certificate
+	// renews it at a start: each that the CA may sign and that Names
+	// holds. The server on a phone gives those of its LAN (LANAddresses),
+	// where no command makes a certificate; none renews for no address, as
+	// serve on a box does.
+	RenewFor []string
 	// Hostname is the box's host name; "" takes os.Hostname.
 	Hostname string
 	// Log takes the notices; nil is slog.Default().
@@ -171,8 +179,9 @@ type Box struct {
 // certificate where needed, and the server certificate where it is
 // missing, unreadable, near its end, not signed by this CA, lists a name
 // the CA may not sign, or lists one the public certificate covers or
-// lacks one it gave up. A name of the box that an existing
-// certificate lacks is logged, as with the self-signed pair.
+// lacks one it gave up, or lacks an address of RenewFor. A name of the
+// box that an existing certificate lacks is logged, as with the
+// self-signed pair.
 func OpenBox(o BoxOptions) (*Box, error) {
 	o = o.withDefaults()
 	if o.Key == nil {
@@ -520,9 +529,10 @@ func (b *Box) Held() []string {
 // ensureLeaf makes the server certificate where it is missing or needs
 // it, and writes the current CA certificate behind one that stays. At a
 // start, atStart, a name the settings gave it and give it no more is such
-// a need; while the server runs it is not, since its settings are those of
-// its start and a command may have issued with later ones. It reports
-// whether it issued one.
+// a need, and so is an address of RenewFor that it lacks; while the server
+// runs they are not, since its settings are those of its start and a
+// command may have issued with later ones, and a new address waits for
+// the next start. It reports whether it issued one.
 func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) {
 	certPath, keyPath := BoxPaths(o.DataDir)
 	cert, st, err := Load("self-signed", certPath, keyPath)
@@ -533,9 +543,10 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 	names := o.leafNames(st.Names)
 	// back are the names left to the public certificate before, which it
 	// covers no more and the server certificate lacks; gone those the
-	// settings gave the server certificate and give it no more.
+	// settings gave the server certificate and give it no more; lacking
+	// the addresses of RenewFor it does not list.
 	_, free := o.split(names)
-	var back, gone []string
+	var back, gone, lacking []string
 	if leaf != nil && err == nil {
 		limit := LimitOf(ca)
 		for _, n := range readNames(o.DataDir, boxWithheldFile) {
@@ -547,6 +558,14 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 			for _, n := range readNames(o.DataDir, boxSettingsFile) {
 				if slices.Contains(st.Names, n) && !slices.Contains(normalNames(names), n) {
 					gone = append(gone, n)
+				}
+			}
+			// Only what a new certificate would list: an address it
+			// leaves out would renew it at every start.
+			listable := inside(limit, normalNames(names))
+			for _, a := range normalNames(o.RenewFor) {
+				if slices.Contains(listable, a) && !slices.Contains(st.Names, a) {
+					lacking = append(lacking, a)
 				}
 			}
 		}
@@ -568,6 +587,8 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) 
 			reason = gone[0] + " is in the settings no more"
 		} else if len(back) > 0 {
 			reason = "the public certificate covers " + back[0] + " no more"
+		} else if len(lacking) > 0 {
+			reason = "it lacks the address " + lacking[0]
 		}
 	}
 	if reason == "" {

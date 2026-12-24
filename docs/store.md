@@ -2736,6 +2736,9 @@ of the settings now and those added by hand,
 never those of the certificate before.
 A start issues it again where the settings gave it a name
 that they give no more; a changed host name or address alone does not.
+On a phone, where no command makes a certificate,
+a start of the server there also issues it again
+for an address on the LAN that it lacks ([docs/app.md](app.md), "The core").
 A name that moved to the names of `-tls acme` stays listed
 until Let's Encrypt's certificate for it is loaded.
 
