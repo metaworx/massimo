@@ -3248,6 +3248,48 @@ def test_connect_link_barred_later_than_now_ends_a_day_from_now(new_context, cas
     assert offered(page)
 
 
+def test_connect_link_barred_a_day_ago_is_dropped_as_the_page_starts(new_context, case, watch, guard):
+    """An entry a day old leaves the storage with the page's start, not only
+    with the next judged try."""
+    page = open_new_server(new_context, guard, watch)
+    page.evaluate("([old, fresh]) => localStorage.setItem('massimo.barred', JSON.stringify({[old]: Date.now() - 24 * 3600 * 1000, [fresh]: Date.now()}))",
+                  [NODE2, CA1])
+    page.reload()
+    page.locator("#servers").wait_for(state="visible")
+    assert page.evaluate(f"Object.keys({STORED})") == [CA1]
+
+
+def test_connect_link_judged_again_starts_the_day_anew(new_context, case, watch, guard):
+    """Each further judged try bars the link for a day from then."""
+    page = open_connect(new_context, guard, watch, {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link()}}, clock=True)
+    watch.expected += [("/api/v1/login/finish", 401)]
+    open_add(page)
+    open_link(page)
+    judge_wrong(page)
+    page.clock.fast_forward("10:00:00")
+    open_link(page)
+    judge_wrong(page)
+    page.clock.fast_forward("15:00:00")
+    assert not offered(page), "a day after the first try, within a day of the second"
+
+
+def test_connect_password_comparison_lifts_no_bar(new_context, case, watch, guard):
+    """A server added by the comparison, no password at it, keeps the bar of
+    its link."""
+    page = open_new_server(new_context, guard, watch, links={LINK: a_link()})
+    open_link(page)
+    judge_wrong(page)
+    before = page.evaluate(STORED)
+    assert sorted(before) == sorted([NODE2, CA1])
+    add_typed(page, LINK_LAN)
+    page.locator("#signin-other").click()
+    compared(page)
+    give(page, CA1)
+    wait_toast(page, "192.168.1.60")
+    page.locator("#signin-dialog").wait_for(state="hidden")
+    assert page.evaluate(STORED) == before
+
+
 @pytest.mark.parametrize("other_ca", [False, True], ids=["the-same-ca", "a-link-of-another-ca"])
 def test_connect_password_by_address_lifts_the_bar_of_its_server(new_context, case, watch, guard, other_ca):
     """A right password at the server's address adds it and lifts the bar of
