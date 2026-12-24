@@ -788,6 +788,13 @@ On a loaded runner their keep-alives came seconds apart,
 and `TestStreamEndsWithItsInstallation` failed 11 of 14 runs of the package;
 the question asked once has nothing in its way.
 
+A date the code under test compares with the real clock is never a literal:
+it is future when written and past some day later,
+and the test then fails with no change to the code
+(`TestUserCommands` gave a guest an end date written out).
+The test takes the day from the clock, as `time.Now().UTC().Add(48 * time.Hour)`,
+or pins the code's clock.
+
 ## The scale
 
 `MASSIMO_TEST_SCALE` multiplies every wait: a positive number.
