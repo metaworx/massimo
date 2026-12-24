@@ -114,6 +114,31 @@ abstract class LocalTest {
         "core.$call($arg), rejected",
     ) as String
 
+    /** openOnPhone opens the phone's server as the card's "Open on this phone" does, and waits for the server's page. */
+    protected fun openOnPhone() {
+        page.waitFor("!document.getElementById('core-open').classList.contains('hidden')", "the card's Open on this phone")
+        page.click("#core-open")
+        page.waitFor(
+            "location.href.startsWith('http://127.0.0.1:8099/') && document.readyState === 'complete' && typeof signIn === 'function'",
+            "the phone's server's page",
+        )
+    }
+
+    /** toConnect goes back to the connect page, by the server page's Select server. */
+    protected fun toConnect() {
+        page.click("#menu-servers")
+        page.waitConnectPage("the connect page again", "typeof massimo.core === 'object'")
+    }
+
+    /**
+     * session is the token of a session that the server page's own sign-in makes for the owner with [password], or
+     * [REFUSED] where it is refused as a wrong password. The page is the server's, so [openOnPhone] comes first.
+     */
+    protected fun session(password: String): String = page.run(
+        "try { return (await signIn('$OWNER', '$password')).token; } catch (e) { return e && e.status === 401 ? '$REFUSED' : String(e && (e.message || e.status)); }",
+        "the page's sign-in",
+    ) as String
+
     /** served waits until the phone's own server answers at the loopback, and the status says it runs. */
     protected fun served() {
         Wait.until("the phone's own server answers at the loopback") { Local.answers() }
@@ -135,6 +160,7 @@ abstract class LocalTest {
 
     protected companion object {
         const val OWNER = "anna"
+        const val REFUSED = "refused"
 
         /** PASSWORD is a password the rules take: long enough, not common, holding neither the owner's name nor the phone's. */
         const val PASSWORD = "lantern-orbit-4821"

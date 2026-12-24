@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/sharedport"
 )
 
@@ -176,7 +177,7 @@ func (r *Responder) close() {
 // an address of the socket's family, and returns how many interfaces are
 // joined.
 func (r *Responder) join() int {
-	ifs, _ := net.Interfaces()
+	ifs, _ := netif.Interfaces()
 	total := 0
 	for _, c := range r.conns {
 		c.mu.Lock()
@@ -359,9 +360,9 @@ func (r *Responder) asksHost(q dnsmessage.Question) bool {
 // ip, else the host's.
 func (r *Responder) addressesFor(ip net.IP) []net.IP {
 	if len(r.opts.sendTo) == 0 {
-		ifs, _ := net.Interfaces()
+		ifs, _ := netif.Interfaces()
 		for _, ifi := range ifs {
-			addrs, _ := ifi.Addrs()
+			addrs, _ := netif.Addrs(ifi)
 			for _, a := range addrs {
 				if n, ok := a.(*net.IPNet); ok && ifi.Flags&net.FlagLoopback == 0 && n.Contains(ip) {
 					return interfaceAddresses(ifi)
@@ -374,7 +375,7 @@ func (r *Responder) addressesFor(ip net.IP) []net.IP {
 
 // interfaceAddresses are an interface's unicast addresses.
 func interfaceAddresses(ifi net.Interface) []net.IP {
-	addrs, _ := ifi.Addrs()
+	addrs, _ := netif.Addrs(ifi)
 	var out []net.IP
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsMulticast() {
@@ -387,7 +388,7 @@ func interfaceAddresses(ifi net.Interface) []net.IP {
 // hostAddresses are the unicast addresses of every interface that is up
 // and has a link, but the loopback's.
 func hostAddresses() []net.IP {
-	ifs, _ := net.Interfaces()
+	ifs, _ := netif.Interfaces()
 	var out []net.IP
 	for _, ifi := range ifs {
 		if ifi.Flags&net.FlagUp != 0 && ifi.Flags&net.FlagRunning != 0 && ifi.Flags&net.FlagLoopback == 0 {

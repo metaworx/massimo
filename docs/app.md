@@ -3141,8 +3141,13 @@ of `lan`, of the app's being in front or of the service.
   With `lan` on the link holds the node, the key of the server's CA and the
   addresses the server finds:
   its announced name, `massimo-<id>.local`, at port 8099,
-  and those of the phone's interfaces, which Android may not let the core read;
-  that is not known from here.
+  and those of the phone's interfaces.
+  From Android 11 an app may not list the interfaces the way Go does (b/155595000),
+  so the core lists them by the C library's `getifaddrs` (`internal/netif`);
+  the server's certificate, its announcement and its Cube search
+  take them from there too.
+  On the emulator with Android 14 the certificate and the link name the phone's address,
+  and the server announces itself.
   None of it has been tried on a phone.
   Without the link another phone finds the server by its search ("On this network"),
   which the announcement of `lan` serves,
@@ -3151,6 +3156,14 @@ of `lan`, of the app's being in front or of the service.
   both go through the app's own
   check of the certificate and ask the user to trust it,
   where the link names the CA and asks for nothing of the kind.
+- **A network that comes or changes while the server runs.**
+  The link names the addresses of the moment it is asked for.
+  The certificate names those of the server's first start
+  and is not made again for a new one, the next start included:
+  a browser then warns at an address it lacks,
+  while the app, which trusts the server's CA, connects.
+  A server that started with no network that takes multicast is not announced
+  until it starts again, as by **Other devices may connect** off and on.
 - **A file picker takes the app out of the front.**
   The page opens the phone's file picker where it asks for a file:
   a backup to upload, a key file to read (Maintenance → Server backups, and

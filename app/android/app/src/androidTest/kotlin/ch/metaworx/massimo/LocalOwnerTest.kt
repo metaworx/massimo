@@ -69,32 +69,8 @@ class LocalOwnerTest : LocalTest() {
         assertEquals("the password was not set, or a code was answered: $said", 0, said.length())
     }
 
-    // openOnPhone opens the phone's server as the card's "Open on this phone" does, and waits for the server's page.
-    private fun openOnPhone() {
-        page.waitFor("!document.getElementById('core-open').classList.contains('hidden')", "the card's Open on this phone")
-        page.click("#core-open")
-        page.waitFor(
-            "location.href.startsWith('http://127.0.0.1:8099/') && document.readyState === 'complete' && typeof signIn === 'function'",
-            "the phone's server's page",
-        )
-    }
-
-    // toConnect goes back to the connect page, by the server page's Select server.
-    private fun toConnect() {
-        page.click("#menu-servers")
-        page.waitConnectPage("the connect page again", "typeof massimo.core === 'object'")
-    }
-
-    // session is the token of a session that the server page's own sign-in makes for the owner with [password], or
-    // [REFUSED] where it is refused as a wrong password.
-    private fun session(password: String): String = page.run(
-        "try { return (await signIn('$OWNER', '$password')).token; } catch (e) { return e && e.status === 401 ? '$REFUSED' : String(e && (e.message || e.status)); }",
-        "the page's sign-in",
-    ) as String
-
     private companion object {
         const val NEW_PASSWORD = "harbour-violet-2956"
         const val THIRD_PASSWORD = "meadow-copper-6083"
-        const val REFUSED = "refused"
     }
 }
