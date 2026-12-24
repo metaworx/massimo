@@ -106,6 +106,53 @@ func forDevice(snap *cubelan.Snapshot, rf cube.RFAddress, want map[string]any) m
 	return out
 }
 
+// writtenConfig is t with the values of the configuration writes to rf
+// still on their way: those the device's C line does not show yet and
+// that are not past their last re-read, from when a write starts from
+// what the device shows again (AP ConfigWrites v1.0, D3-A). merged takes
+// it, since each radiogram carries every value of its kind.
+func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cube.ThermostatConfig {
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.writes {
+		if !w.byConfig || w.late {
+			continue
+		}
+		for _, f := range w.open[rf] {
+			switch v := w.want[f]; f {
+			case cfgComfort:
+				t.ComfortTemp = v.(float64)
+			case cfgEco:
+				t.EcoTemp = v.(float64)
+			case cfgMax:
+				t.MaxSetpoint = v.(float64)
+			case cfgMin:
+				t.MinSetpoint = v.(float64)
+			case cfgOffset:
+				t.TempOffset = v.(float64)
+			case cfgWindowTemp:
+				t.WindowOpenTemp = v.(float64)
+			case cfgWindowMins:
+				t.WindowOpenMins = v.(int)
+			case cfgBoostMins:
+				t.BoostMinutes = v.(int)
+			case cfgBoostValve:
+				t.BoostValvePct = v.(int)
+			case cfgDecalcDay:
+				t.DecalcDay = v.(cube.Weekday)
+			case cfgDecalcHour:
+				t.DecalcHour = v.(int)
+			case cfgMaxValve:
+				t.MaxValvePct = v.(int)
+			case cfgValveOffset:
+				t.ValveOffsetPct = v.(int)
+			}
+		}
+	}
+	return t
+}
+
 // configValue is field's value in c, a device's configuration from its C
 // line, a day's programme for a day's field; false where it holds none.
 func configValue(c *cube.DeviceConfig, field string) (any, bool) {

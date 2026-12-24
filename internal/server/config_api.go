@@ -112,9 +112,9 @@ func roomThermostats(rt *runtime, room uint8) (radiators, walls []cube.RFAddress
 // run sends one command through the queue and answers like the setpoint
 // endpoint: ok with the budget, or an error with the discard explanation.
 func (s *Server) run(w http.ResponseWriter, r *http.Request, rt *runtime, cmd engine.Command, roomCmd uint8) error {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	res := rt.enqueue(ctx, cmd).Wait(ctx)
+	res := rt.sendWrite(ctx, cmd)
 	if err := s.commandError(rt, res, roomCmd); err != nil {
 		return err
 	}
@@ -461,7 +461,7 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 			watch := rt.beginStructure("move", rf, cur.RoomID, newRoom)
 			out, in := cubeio.MoveCommands(rt.client.Snapshot(), rf, c.Type, cur.RoomID, newRoom, members, rt.hidden())
 			for _, cmd := range []engine.Command{out, in} {
-				res := rt.enqueue(ctx, cmd).Wait(ctx)
+				res := rt.sendWrite(ctx, cmd)
 				if cmd.Key == in.Key {
 					was.hold(rt, cubeio.Reached(cmd, res)) // the link half reached the room
 				}
@@ -755,10 +755,11 @@ func (q configRequest) validate() error {
 	return nil
 }
 
-// merged returns the thermostat settings with the request applied. For a
+// merged returns the thermostat settings with written, the writes to the
+// device still on their way (writtenConfig), and the request applied. For a
 // wall thermostat, the values it does not store come from ref, a
 // radiator thermostat of the room or the software's defaults.
-func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig) cube.ThermostatConfig {
+func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig, written func(cube.ThermostatConfig) cube.ThermostatConfig) cube.ThermostatConfig {
 	var t cube.ThermostatConfig
 	switch {
 	case c.Thermostat != nil:
@@ -769,6 +770,7 @@ func (q configRequest) merged(c *cube.DeviceConfig, ref cube.ThermostatConfig) c
 		t.ComfortTemp, t.EcoTemp, t.MaxSetpoint, t.MinSetpoint = w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint
 		t.TempOffset, t.WindowOpenTemp, t.BoostMinutes, t.BoostValvePct = w.TempOffset, w.WindowOpenTemp, w.BoostMinutes, w.BoostValvePct
 	}
+	t = written(t)
 	set := func(dst *float64, v *float64) {
 		if v != nil {
 			*dst = *v
@@ -803,7 +805,8 @@ func configLines(rt *runtime, rf cube.RFAddress, c *cube.DeviceConfig, q configR
 		return nil, fail(http.StatusBadRequest, "device %s is a %s and has no settings to write", rf, c.Type)
 	}
 	t := cube.Target{RFAddress: rf}
-	m := q.merged(c, cubeio.RoomRadiator(rt.client.Snapshot(), c.RoomID, rf))
+	m := q.merged(c, cubeio.RoomRadiator(rt.client.Snapshot(), c.RoomID, rf),
+		func(t cube.ThermostatConfig) cube.ThermostatConfig { return rt.writtenConfig(rf, t) })
 	var lines []cube.Message
 	if q.temperatures() {
 		l, err := cube.CmdSetTemperatures(t, cube.TemperatureSettings{Comfort: m.ComfortTemp, Eco: m.EcoTemp, Max: m.MaxSetpoint, Min: m.MinSetpoint,
@@ -853,13 +856,21 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	if err := q.validate(); err != nil {
 		return err
 	}
+	ctx, cancel := writeContext(r, 2*time.Minute)
+	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if now := rt.client.Snapshot().Config(rf); now != nil {
+		c = now // as it is once the write before is through
+	}
 	lines, err := configLines(rt, rf, c, q)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	res := rt.writerOf(ctx).Do(ctx, engine.Command{Key: "config:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
+	res := rt.sendWrite(ctx, engine.Command{Key: "config:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
@@ -914,6 +925,13 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	if !q.temperatures() && !q.valve() {
 		return fail(http.StatusBadRequest, "nothing to change")
 	}
+	ctx, cancel := writeContext(r, 5*time.Minute)
+	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	radiators, walls := roomThermostats(rt, room.ID)
 	if len(radiators)+len(walls) == 0 {
 		return noThermostat(rt, http.StatusConflict, room.ID)
@@ -945,9 +963,7 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		}
 		lines = append(lines, ls...)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-	res := rt.enqueue(ctx, engine.Command{Key: fmt.Sprintf("config:room:%d", room.ID), Target: per[0], RoomID: room.ID, Wakeup: true, Lines: lines}).Wait(ctx)
+	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("config:room:%d", room.ID), Target: per[0], RoomID: room.ID, Wakeup: true, Lines: lines})
 	// One result per device, from the reply to each of its lines.
 	results := map[cube.RFAddress]*deviceResult{}
 	var order []cube.RFAddress
@@ -1191,9 +1207,9 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	res := rt.writerOf(ctx).Do(ctx, engine.Command{Key: "program:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
+	res := rt.sendWrite(ctx, engine.Command{Key: "program:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
@@ -1236,9 +1252,9 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	res := rt.writerOf(ctx).Do(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
+	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
 	if err := s.commandError(rt, res, room.ID); err != nil {
 		return err
 	}
