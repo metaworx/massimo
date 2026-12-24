@@ -85,8 +85,18 @@ func TestUserCommands(t *testing.T) {
 	if _, err := runUserWith(t, "\n", "add", "bob", "-password-stdin"); err == nil {
 		t.Fatal("empty password accepted")
 	}
-	if _, err := runUserWith(t, "", "add", "-no-password", "-role", "guest", "-expires", "2026-12-24T18:00:00Z", "guest1"); err != nil {
+	// The end dates come from the real clock, which the command compares
+	// them with: a date written out expires some day, and the list then
+	// says "expired" where the test wants "until". The command prints the
+	// day in the local zone, so the test names it the same way.
+	const day = "2006-01-02"
+	ends := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	ended := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	if _, err := runUserWith(t, "", "add", "-no-password", "-role", "guest", "-expires", ends.Format(time.RFC3339), "guest1"); err != nil {
 		t.Fatalf("add a guest with the flags first: %v", err)
+	}
+	if _, err := runUserWith(t, "", "add", "-no-password", "-role", "guest", "-expires", ended.Format(time.RFC3339), "guest2"); err != nil {
+		t.Fatalf("add a guest that has ended: %v", err)
 	}
 	st, err := store.OpenReadOnly(dir, store.Options{})
 	if err != nil {
@@ -106,8 +116,11 @@ func TestUserCommands(t *testing.T) {
 	st.Close()
 
 	out, err := runUserWith(t, "", "list")
-	if err != nil || !strings.Contains(out, "anna") || !strings.Contains(out, "operator") || !strings.Contains(out, "until 2026-12-24") || !strings.Contains(out, "NAME") {
+	if err != nil || !strings.Contains(out, "anna") || !strings.Contains(out, "operator") || !strings.Contains(out, "until "+ends.Local().Format(day)) || !strings.Contains(out, "NAME") {
 		t.Fatalf("list: %q %v", out, err)
+	}
+	if !strings.Contains(out, "expired "+ended.Local().Format(day)) {
+		t.Fatalf("list, a guest that has ended: %q", out)
 	}
 	if _, err := runUserWith(t, "a-pass-002\n", "passwd", "anna", "-password-stdin"); err != nil {
 		t.Fatalf("passwd: %v", err)
