@@ -109,6 +109,8 @@ jobs:
     environment: signing
     permissions:
       contents: write
+    outputs:
+      newest: ${{ steps.newest.outputs.newest }}
     env:
       TAG: ${{ inputs.tag }}
       SHA: ${{ inputs.sha }}
@@ -208,6 +210,22 @@ jobs:
           # name files the release lacks (packaging/release-assets.sh).
           packaging/release-assets.sh "$TAG" dist/massimo-* dist/*.deb dist/SHA256SUMS dist/SHA256SUMS.sig
 
+      # A release of an older line, maint/<x.y>, leaves the release branch
+      # and the site to the newer release that has them
+      # (packaging/newer-release.sh).
+      - name: Look for a newer release
+        id: newest
+        run: |
+          tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
+          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
+          if [ -n "$newer" ]; then
+            echo "::notice::${newer} is newer than ${TAG}: the site stays as it is."
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "NEWER_OF_FLAVOUR=$(packaging/newer-release.sh "$TAG" "$FLAVOUR" <<<"$tags")" >> "$GITHUB_ENV"
+
       # The release branch follows the published release: release/<flavour>
       # names what the flavour's boxes are offered. It is pushed with a
       # deploy key, since GitHub refuses GITHUB_TOKEN a branch update that
@@ -221,6 +239,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           branch="release/${FLAVOUR}"
+          if [ -n "$NEWER_OF_FLAVOUR" ]; then
+            echo "::notice::${NEWER_OF_FLAVOUR} is newer than ${TAG}: ${branch} stays where it is."
+            exit 0
+          fi
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::warning::RELEASE_BRANCH_DEPLOY_KEY is not set; ${branch} stays where it is."
             exit 0
@@ -976,7 +998,11 @@ jobs:
   # takes the newest index there is where it fails: a failure here holds
   # back no binary, no apt and no app, and fails no release
   # (continue-on-error, as build.yml's Android app). Without the certificate
-  # it makes nothing, as the signing job signs nothing.
+  # it makes nothing, as the signing job signs nothing. Nor where a newer
+  # release is out (packaging/newer-release.sh): a release of an older line
+  # would write an index with that line's scripts, and the site takes the
+  # index made last. The signing job then finds no artifact and signs
+  # nothing; the next newer release's repository holds this one's app too.
   fdroid-index:
     name: Index the F-Droid repository
     needs: app-publish
@@ -985,12 +1011,20 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the certificate
         id: cert
         run: |
+          tags="$(git ls-remote --tags --refs origin 'refs/tags/v*')"
+          newer="$(packaging/newer-release.sh "$TAG" <<<"$tags")"
+          if [ -n "$newer" ]; then
+            echo "::notice::${newer} is newer than ${TAG}: no F-Droid repository is made, and the site keeps the newer one."
+            exit 0
+          fi
           if [ ! -f app/android/signing/fdroid-cert.pem ]; then
             echo "::warning::app/android/signing/fdroid-cert.pem is not committed: no F-Droid repository is made, and the site keeps the one of the newest index."
             exit 0
@@ -1371,6 +1405,7 @@ jobs:
     needs: [ sign, apt-build, fdroid-index, fdroid-sign, rolling, fdroid-rolling-index, fdroid-rolling-sign ]
     if: >-
       ${{ !cancelled() && inputs.site != 'false'
+      && needs.sign.outputs.newest != 'false'
       && contains(fromJSON('["success","skipped"]'), needs.sign.result)
       && contains(fromJSON('["success","skipped"]'), needs.apt-build.result)
       && contains(fromJSON('["success","skipped"]'), needs.rolling.result) }}

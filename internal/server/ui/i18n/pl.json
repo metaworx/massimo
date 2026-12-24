@@ -50,6 +50,7 @@
   "server.toUpdate": "Aktualizacja oprogramowania: {version}",
   "server.reload": "Przeładuj stronę dla nowej wersji",
   "server.openHome": "Otwórz pod adresem domowym",
+  "server.backToList": "Wróć do listy serwerów",
   "handover.title": "Kontynuować jako {name}?",
   "handover.text": "Ta przeglądarka przejmuje Twoją sesję. Strona, z której przychodzisz, zostaje wylogowana.",
   "handover.continue": "Kontynuuj",

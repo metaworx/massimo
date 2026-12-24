@@ -6,7 +6,7 @@ server gone, each its icon in its colour, named in the pile's label; what
 the state offers to do is the second item of the pile's list."""
 import json
 
-from helpers import safe_route, show_view, wait_until
+from helpers import bridge_calls, bridge_proofs, has_focus, own_page, safe_route, show_view, wait_until
 
 SUM = "#cube-problems .problems-sum"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -144,4 +144,99 @@ def test_server_home_address(page, case, watch):
         page.unroute("**/healthz")
         page.unroute("**/api/v1/app-link")
         page.evaluate("checkVersion()")
+        show_view(page, "tiles")
+
+
+BACK_TO_LIST = {"en": "Back to the server list", "de": "Zurück zur Serverliste"}
+
+
+def server_gone(page, watch):
+    """The server answers the page's version check no more, until the route
+    is taken away; the sign shows it."""
+    watch.expected.append(("/healthz", 503))  # the refusal is the test's
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "gone"}'))
+    page.evaluate("checkVersion()")
+    assert wait_until(page, "document.querySelector('.pile').dataset.server === 'down'", 5), "gone"
+
+
+def test_server_gone_in_the_app_offers_the_server_list(new_context, case, watch, guard):
+    """In the app, while the server cannot be reached, the pile's list
+    offers the way back to the app's servers, which calls connect() once,
+    also where the app could not sign the request; none while the server
+    answers (AP AppPages v2.2, Block 30, D53-A)."""
+    signed = {"w": "now", "s": "c2lnbmF0dXJl", "off": 0}
+    page = own_page(new_context, guard, watch, app={}, more={"proofs": [signed]}, ready="started")
+    open_list(page)
+    assert page.locator(ITEM).count() == 0, "nothing offered while the server answers"
+    page.keyboard.press("Escape")
+    server_gone(page, watch)
+    open_list(page)
+    item = page.locator(ITEM)
+    assert item.count() == 1, "the way back is offered"
+    assert item.inner_text() == BACK_TO_LIST[case.lang], f"its words: {item.inner_text()!r}"
+    assert item.locator("use").get_attribute("href") == "#icon-servers", "with the icon of the list's entry in ☰"
+    item.click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'connect')", 3), "connect() is called"
+    assert len(bridge_calls(page, "connect")) == 1, "once"
+    # the app's refusal to sign the request is a way out of the page too
+    page.unroute("**/healthz")
+    bridge_proofs(page, "error:locked")  # a locked phone: the next request is not sent
+    page.evaluate("checkVersion()")
+    open_list(page)
+    offered = page.evaluate("(sel) => [state.cannotSign !== '', state.serverDown, document.querySelectorAll(sel).length]", ITEM)
+    assert offered == [True, True, 1], f"the way back where the app could not sign: {offered}"
+    page.keyboard.press("Escape")
+    bridge_proofs(page, signed)  # unlocked
+    page.evaluate("checkVersion()")
+    assert wait_until(page, "document.querySelector('.pile').dataset.server === 'up'", 5), "back"
+    open_list(page)
+    assert page.locator(ITEM).count() == 0, "gone once the server answers"
+    assert len(bridge_calls(page, "connect")) == 1
+
+
+def test_server_list_by_keyboard(new_context, case, watch, guard):
+    """The way back to the server list is reached and taken by the keyboard,
+    in the pile's list after Refresh now (AP AppPages v2.2, Block 30)."""
+    page = own_page(new_context, guard, watch, app={}, ready="started")
+    server_gone(page, watch)
+    page.locator(SUM).focus()
+    page.keyboard.press("Enter")
+    page.locator(ITEM).wait_for(state="visible")
+    page.keyboard.press("Tab")
+    assert has_focus(page, "#cube-problems .problems-list .refresh-now"), "Refresh now first"
+    page.keyboard.press("Tab")
+    assert has_focus(page, ITEM), "then the way back"
+    page.keyboard.press("Enter")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'connect')", 3), "connect() is called"
+    assert len(bridge_calls(page, "connect")) == 1, "once"
+
+
+def test_server_gone_in_a_browser_offers_no_list(page, case, watch):
+    """In a browser, which has no list of servers, a server gone offers no
+    way back to one: with the box's address at home known the one item is
+    "Open at home address", without one there is none (AP AppPages v2.2,
+    Block 30)."""
+    own = page.evaluate("location.origin + '/'")
+    link = {"link": "", "qr": "", "addresses": [], "lan": [own], "proxy_lan": []}
+    safe_route(page, "**/api/v1/app-link", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(link)))
+    try:
+        for home, items in (("", 0), ("https://box.example.invalid:62910/", 1)):
+            link["lan"] = [own, home] if home else [own]
+            page.evaluate("serverReached(false); serverReached(true)")  # read anew, as once back
+            assert wait_until(page, f"state.homeAddress === '{home}'", 5), f"the address at home: {home!r}"
+            server_gone(page, watch)
+            open_list(page)
+            item = page.locator(ITEM)
+            assert item.count() == items, f"{items} item with the address at home {home!r}"
+            if items:
+                assert item.locator("use").get_attribute("href") == "#icon-house" and "box.example.invalid:62910" in item.inner_text(), \
+                    f"Open at home address, not the list: {item.inner_text()!r}"
+            page.keyboard.press("Escape")
+            page.unroute("**/healthz")
+            page.evaluate("checkVersion()")
+            assert wait_until(page, "document.querySelector('.pile').dataset.server === 'up'", 5), "back"
+    finally:
+        page.unroute("**/healthz")
+        page.unroute("**/api/v1/app-link")
+        page.evaluate("serverReached(false); serverReached(true)")
         show_view(page, "tiles")

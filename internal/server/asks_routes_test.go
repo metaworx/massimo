@@ -86,10 +86,10 @@ func TestAskTableCoversRoutes(t *testing.T) {
 // a session past its 5 minutes is refused 403 password_needed, and the
 // same change passes with an API key used directly and a proof; each
 // change that takes access away passes on that session unasked. The
-// upload, the pull, a restore, a backup key and an installation accepted
-// are seen refused, and passing the ask with a proof, the change then
-// failing or not on its own (a backup or a target that is not there);
-// are seen refused alone. A user without a password is made by a key used
+// upload, the pull, a restore, a backup key added or confirmed and an
+// installation accepted are seen refused, and passing the ask with a
+// proof, the change then failing or not on its own (a backup, a target or
+// a key that is not there). A user without a password is made by a key used
 // directly unasked, and an integration makes its guest unasked.
 func TestGivingRoutesAsk(t *testing.T) {
 	t.Parallel()
@@ -253,6 +253,7 @@ func TestGivingRoutesAsk(t *testing.T) {
 	give("a pull", "POST", "/api/v1/server-backups/someone/copies/elsewhere/pull", "", 0)
 	give("a restore", "POST", "/api/v1/server-backups/someone/restore", string(restore), 0)
 	give("a backup key", "POST", "/api/v1/server-backup-keys", `{"label":"laptop","make":"classic"}`, 0)
+	give("a backup key confirmed", "POST", "/api/v1/server-backup-keys/elsewhere/confirm", `{"last_six":"AAAAAA"}`, 0)
 
 	// settings, last: the password sign-in switched off
 	take("another setting", "PUT", "/api/v1/settings", `{"auth.key_idle_days": 0}`, 200)

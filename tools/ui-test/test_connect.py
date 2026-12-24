@@ -1261,13 +1261,20 @@ def test_connect_failed_save_is_said_where_its_panel_closed(new_context, case, w
 def failure_page(new_context, guard, watch, case, **more):
     """The page with Home (a login, a session) and Cabin, a call of Home's
     settings held on its way and answered with an error when the test says
-    (AP AppPages v2.2, Block 32, D47-A)."""
+    (AP AppPages v2.2, Block 32, D47-A). It is given once the session checks
+    have ended: the one that finds a user reads the list again, which would
+    else land in what the test does next; one of an "error:…" reads nothing."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "anna"}}
     config.update(more)
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    reads = 1 + sum(1 for user in config["sessions"].values() if user and not user.startswith("error:"))
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'servers').length === {reads}", 3), "the list read again"
+    # the fake bridge answers servers() by a timer of no time (later, fake_bridge.js): one set now runs after it, and after
+    # what the page draws from the answer
+    page.evaluate("new Promise((resolve) => setTimeout(resolve))")
     return page
 
 
@@ -3821,6 +3828,160 @@ def test_connect_sign_out_of_all_draws_sign_out_busy(new_context, case, watch, g
     wait_toast(page, "no answer", bad=True)
     assert wait_until(page, "!document.querySelector('.server-sign-out').disabled", 3), "free again"
     assert cabin.locator(".server-sign-out").get_attribute("aria-busy") is None
+
+
+def arrow_items(page, rw):
+    """Opens the row's ⋯ by the keyboard (ArrowDown on its button) and gives
+    the classes of the items the arrow keys reach."""
+    rw.locator(".server-menu-btn").focus()
+    page.keyboard.press("ArrowDown")
+    rw.locator("details.dots[open]").wait_for()
+    reached = []
+    for _ in range(12):
+        reached.append(page.evaluate("document.activeElement.className"))
+        page.keyboard.press("ArrowDown")
+    return reached
+
+
+# Home's ⋯ while it turns (D52-A, D54-A): each item it holds, with its text's key and whether it is off
+TURNING_ITEMS = {
+    "open": (None, True),  # Open as anna, a text with a name in it (OPEN_AS)
+    "signin": ("connect.signInOther", True),
+    "sign-out": ("connect.signOut", True),
+    "forget": ("connect.loginOff", True),
+    "logins": ("connect.rowLogins", False),
+    "info": ("connect.rowInfo", False),
+    "settings": ("connect.settings", False),
+    "remove": ("connect.removeServerMenu", True),
+    "page-log": ("nav.logTitle", True),
+    "page-info": ("nav.infoTitle", True),
+    "page-me": ("nav.userTitle", True),
+}
+
+
+def turning_page(new_context, guard, watch, case, **more):
+    """failure_page with Home's session a viewer's, so that its ⋯ offers the server's pages too."""
+    servers = [dict(server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", session="anna"), capabilities=["read"]),
+               server("s2", "Cabin", NODE2, lan=CABIN_LAN)]
+    return failure_page(new_context, guard, watch, case, servers=servers, **more)
+
+
+def hold_open(page):
+    """Holds every open from now on until the page's window.__openGo(error) is called, "" to let it through;
+    window.__opens holds the arguments of each."""
+    page.evaluate("""() => { const b = window.massimo; const open = b.open; window.__opens = [];
+      b.open = (...a) => new Promise((resolve, reject) => { window.__opens.push(a);
+        window.__openGo = (error) => error ? reject(new Error(error)) : resolve(open.apply(b, a)); }); }""")
+
+
+def menu_items(rw):
+    """The row's ⋯, opened: its items in order, {name: (text, off)}."""
+    row_item(rw, "settings")
+    got = rw.locator(".menu-items > button").evaluate_all("""(bs) => bs.map((b) => [b.className.split(' ').filter((c) => c.startsWith('server-menu-')).pop().slice(12),
+      b.querySelector('.menu-item-label').textContent, b.disabled])""")
+    return {name: (text, off) for name, text, off in got}
+
+
+def assert_focus_on_menu(page, what):
+    assert wait_until(page, "document.activeElement === document.querySelector(\".server-row[data-id='s1'] .server-menu-btn\")", 3), what
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+@pytest.mark.parametrize("action", ["signOut", "forget", "open"], ids=["sign_out", "forget_login", "open_as"])
+def test_connect_menu_asks_no_second_action_while_it_turns(new_context, case, watch, guard, action, fails):
+    """While an action started from a row's ⋯ runs, every item that would
+    start a second one is off, the arrow keys passing over them: Open as,
+    Sign in, Sign out, Forget login…, Remove server… and the server's pages;
+    Logins, Info and Settings stay on. They are on again when the action has
+    ended, after a failure too (AP AppPages v2.2, D52-A, D54-A)."""
+    more = {{"signOut": "holdSignOut", "forget": "holdForget"}[action]: True} if action != "open" else {}
+    if fails and action != "open":
+        more["fails"] = {action: "boom turning"}
+    page = turning_page(new_context, guard, watch, case, **more)
+    home = row(page, "Home")
+    if action == "open":
+        hold_open(page)
+        row_item(home, "open").click()
+        assert wait_until(page, "window.__opens.length === 1", 3), "the action is under way"
+    else:
+        row_item(home, {"signOut": "sign-out", "forget": "forget"}[action]).click()
+    # the ⋯ has just closed on its choice: the focus is on its button, or in the question it asks
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] details.dots\").open", 3), "the ⋯ closed on its choice"
+    if action == "forget":
+        asked(page)
+        focus_is(page, "confirm-yes", "the focus is on the question's Yes")
+        ask_yes(page)
+        assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3), "the action is under way"
+    else:
+        assert_focus_on_menu(page, "the focus is on the ⋯'s button")
+    if action == "signOut":
+        assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOut')", 3), "the action is under way"
+    want = {name: (OPEN_AS[case.lang].format(user="anna") if key is None else page_text(page, key), off) for name, (key, off) in TURNING_ITEMS.items()}
+    if action == "signOut":
+        del want["sign-out"]  # not offered while it runs (D44-A)
+    assert menu_items(home) == want
+    page.keyboard.press("Escape")
+    seen = arrow_items(page, home)
+    reached = {name for name in TURNING_ITEMS for c in seen if f"server-menu-{name}" in c.split()}
+    assert reached == {"logins", "info", "settings"}, f"the arrow keys reach the items that are on: {reached}"
+    if action == "open":
+        page.evaluate(f"window.__openGo({'boom turning' if fails else ''!r})")
+    else:
+        page.evaluate(f"window.__fakeBridge.answer{ANSWERS[action]}()")
+    if fails:
+        wait_toast(page, "boom turning", bad=True)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-remove\").disabled", 3), "Remove is on again"
+    after = menu_items(home)
+    assert not [name for name, (_, off) in after.items() if off], f"all on again: {after}"
+    if fails or action == "open":
+        assert list(after) == list(TURNING_ITEMS), f"and all there: {list(after)}"
+
+
+@pytest.mark.parametrize("key", ["click", "Enter"])
+@pytest.mark.parametrize("item,sent", [("open", ["s1", HOME_LAN]), ("signin", ["s1", HOME_LAN, {"signIn": True}]), ("page-info", ["s1", HOME_LAN + "#info"])],
+                         ids=["open_as", "sign_in", "page"])
+def test_connect_menu_item_that_goes_off_by_its_own_choice(new_context, case, watch, guard, item, sent, key):
+    """An item of a row's ⋯ that starts an action goes off by its own choice:
+    the ⋯ closes all the same, the focus going to its button, and the call is
+    made, once (AP AppPages v2.2, D54-A)."""
+    page = turning_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    hold_open(page)
+    entry = row_item(home, item)
+    if key == "click":
+        entry.click()
+    else:
+        entry.press("Enter")
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] details.dots\").open", 3), "the ⋯ closed on its choice"
+    assert_focus_on_menu(page, "the focus is on the ⋯'s button")
+    assert menu_items(home)[item][1], "the item is off meanwhile"
+    page.evaluate("window.__openGo('')")
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-remove\").disabled", 3), "on again"
+    assert page.evaluate("window.__opens") == [sent], "called once"
+
+
+# the ways a row's ⋯ opens: its button clicked, ArrowDown on it, a long press on the row
+OPENINGS = {
+    "click": lambda page, rw: rw.locator(".server-menu-btn").click(),
+    "arrow_down": lambda page, rw: (rw.locator(".server-menu-btn").focus(), page.keyboard.press("ArrowDown")),
+    "long_press": lambda page, rw: rw.locator(".server-open").dispatch_event("contextmenu"),
+}
+
+
+@pytest.mark.parametrize("opening", OPENINGS)
+@pytest.mark.parametrize("item", ["remove", "forget"])
+def test_connect_opening_a_menu_takes_its_question_back(new_context, case, watch, guard, item, opening):
+    """A question asked from a row's ⋯ goes as the ⋯ is opened, so that no
+    other action of the ⋯ starts while it waits for its answer (AP AppPages
+    v2.2, D52-A)."""
+    page = failure_page(new_context, guard, watch, case)
+    home = row(page, "Home")
+    row_item(home, item).click()
+    asked(page)
+    OPENINGS[opening](page, home)
+    home.locator(".server-menu-settings").wait_for(state="visible")
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert bridge_calls(page, item) == [], "answered by nothing"
 
 
 def test_connect_sign_out_from_the_menu_busies_the_panel(new_context, case, watch, guard):

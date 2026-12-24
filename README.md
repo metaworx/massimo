@@ -1940,8 +1940,11 @@ merges it upward into `main` straight away, with a `merge:` commit,
 so that `main` holds every fix.
 CI tests a push to `maint/<x.y>` as one to `main`,
 but the `devel` and `nightly` builds and the site stay `main`'s.
-An old maintenance branch releases nothing after the next freeze:
-`release/<flavour>` only moves forward.
+An old maintenance branch releases nothing after the next freeze,
+but for a security fix.
+`release/<flavour>` only moves forward, so such a release,
+of a version older than one already out, leaves `release/<flavour>`,
+the Homebrew formula and the site as the newer one made them.
 The store's migrations are numbered in blocks of 100:
 the line keeps numbering in its block,
 and `main`'s next migration starts at the next hundred,

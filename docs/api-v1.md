@@ -451,6 +451,11 @@ without it the headers are ignored, since anyone can set them,
 and behind a reverse proxy the limit then applies to the proxy as a whole
 (docs/reverse-proxy.md).
 
+A request with a body is checked when it arrives and again once its body has been read:
+a caller revoked, ended, disabled or demoted in between,
+or without a token on a server that has its first owner by then,
+is answered as that request would be now, and nothing is changed.
+
 The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
@@ -573,7 +578,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
-| `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
+| `PUT /api/v1/users/{name}/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
 | `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
@@ -619,7 +624,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
 | `POST /api/v1/server-backup-targets/{uuid}/test` | – | always |
 | `POST /api/v1/server-backup-keys` | always | – |
-| `POST /api/v1/server-backup-keys/{uuid}/confirm` | – | always |
+| `POST /api/v1/server-backup-keys/{uuid}/confirm` | always | – |
 | `PUT /api/v1/server-backup-keys/{uuid}` | – | always |
 | `DELETE /api/v1/server-backup-keys/{uuid}` | – | always |
 | `POST /api/v1/server-backups/{id}/restore/plan` | – | always |
@@ -631,7 +636,9 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
 
-- **A session** is not asked within 5 minutes after a password was entered on it:
+- **A session** is not asked within 5 minutes after a password was entered on it,
+  while the user still has the password it had then
+  (the upgrade of its stored record to version 2 is no other password):
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
@@ -2070,7 +2077,8 @@ the server may start from a backup instead ("A new box from a backup").
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
 entered a password (5 minutes after the last ask it let through, 30 minutes
-after the password at the latest), absent for none and for a key;
+after the password at the latest), absent for none, for a key
+and once the password is another;
 `code_until` the same for a code of the second factor
 ("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
@@ -2316,7 +2324,7 @@ Every message is base64url without padding.
 the client's KE1 (96 bytes), answers
 
 ```json
-{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…"}
+{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…", "node_id": "…", "check": "…"}
 ```
 
 KE2 (320 bytes), the argon2id parameters the client is to run for the record,
@@ -2336,6 +2344,46 @@ for a client whose finish fails:
 the web UI then signs in with the password and `login`,
 and upgrades a user of version 1 at once.
 A bad KE1 is `400`; the name's lockout `429`, as for the login.
+
+**The server check** (AP AppPages v2.2, Block 31, D55-A).
+`node_id` and `check` are for an app that does not trust the server's certificate yet:
+with them the password confirms the server's CA.
+`node_id` is the server's instance id, as in `/healthz`,
+and `check` is base64url without padding, 43 characters, of
+
+```
+HMAC-SHA-256(key, "massimo server check v1\n" + node_id + "\n" + ca_key + "\n")
+```
+
+`key` is the 64 bytes of KE3,
+which the server expects from KE2 on and a client has once its password has opened KE2;
+`ca_key` is the public key of the server's CA,
+SubjectPublicKeyInfo DER in standard base64 with padding,
+as the signed answer writes it.
+A client computes the value with the key of the box's CA
+in the chain of its own TLS handshake.
+Where the chain holds none (a public certificate, a proxy's),
+there is nothing to compare:
+it takes the `ca_key` of a signed answer it has proven, or does not use `check`.
+Where the values differ, it sends no KE3.
+KE3 finishes the sign-in, so whoever gets it gets the session:
+a client sends it only after `check` fits,
+and only over a connection under that CA.
+The server never sends it, and it cannot be computed from `check`.
+Every answer of a start has both fields, with a purpose or without,
+and for a name without a record of version 2 too, in the same shape;
+only a server older than 0.19 sends neither,
+and a client that needs the check treats a missing one as a wrong one.
+`check` says no more about a guessed password than KE2 does.
+Its limit: any server that holds a record of the same password
+can make a `check` for its own CA,
+whatever node id it names,
+such as another Massimo box on which the user has that password;
+so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+And a copy of this server's store and key file is this server to any client.
+The label, the lines and the encodings are fixed once released;
+`internal/store/testdata/server_check_vector.json` holds a known answer.
 
 `POST /api/v1/login/finish` with `{"login": "…", "ke3": "…"}`
 and an optional `label` answers the session of `POST /api/v1/login`.
@@ -2372,7 +2420,14 @@ Who sets another user's password ends them,
 and one's own new password ends the user's others where it asks for that
 (`end_others`, "Users").
 One that stays and was marked by a password entered before the change
-stays marked for the rest of its five minutes.
+is marked no longer and is asked again;
+the session that changed its own user's password stays marked,
+from when that password was entered.
+One's own password write that a mark let through
+changes nothing where the password has changed since,
+and an upload of a server backup is not kept
+where its sender's password changed while the file came:
+both `403 password_needed`.
 
 ### The second step: POST /api/v1/login/second
 
@@ -2917,6 +2972,8 @@ A record that does not decode, or a `ksf` below the cost of
 The last enabled owner without an end date cannot be disabled, demoted
 or given an end date (`409`): an owner with one does not count,
 nor does an integration's user, whatever its role.
+A change made while another changes the same user is judged again on the row it writes;
+a user changed more than once meanwhile is `409`, its fields not written.
 
 `DELETE /api/v1/users/{name}` removes a user: its sessions and keys are revoked,
 with the keys its keys made ("Tokens", below),
@@ -3011,6 +3068,10 @@ It asks for the password ("The password asked again"):
 a session is not asked within 5 minutes of a password entered on it
 or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
+The `PUT` with the first code asks nothing,
+unless the user has another password by then:
+then the current one is asked (`403 password_needed`),
+and the secret waits for the request sent again.
 
 Where the password is not enough it takes the user's **one-time code** too,
 as `{"code": "abcde-fghij"}` (AP SecondFactor v1.12, Block 22):
@@ -3270,6 +3331,10 @@ The key made has passed it where the token that made it had.
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
+The request's own session or key is checked again as the key is written,
+and as a key's life or secret is (below):
+one that ended since the request was let in writes nothing, `401`,
+as the same request would be answered now:
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -3874,6 +3939,8 @@ An integration is registered by the owner, without a key typed anywhere:
    whose address is not known is `400`.
    The key is refused from any other address, so an installation that moves
    registers again.
+   An approval whose session or key ended before it was written approves nothing,
+   `401`.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
@@ -8717,8 +8784,8 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 ### Server backups
 
-An upload, a pull, a restore and a backup key added ask for the password ("The
-password asked again"): each brings, or reads,
+An upload, a pull, a restore and a backup key added or confirmed ask for the
+password ("The password asked again"): each brings, or reads,
 the users and their password records;
 so does a retry that puts a failed copy on a local target again from another target,
 none on a local target being there.
@@ -8975,6 +9042,8 @@ a comment of nothing else names nothing.
 A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
 `{"last_six": "…"}`, gets the identity's last six characters,
 without regard to case (`422` for others), within an hour, after which it goes.
+It asks for the password as the add does ("The password asked again"),
+since the key reads every later backup from then on.
 The server keeps the public part and a hash of those six, never the identity,
 and no audit row or command keeps either.
 A box's keys are all post-quantum or all classic, as age requires:
@@ -9060,6 +9129,11 @@ and so is a backup whose store is newer than this server's: update first.
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
+  Where no restart follows a restore of TLS files,
+  the server checks its own certificate before it answers,
+  so that one of another box's CA is made again under its own;
+  not where the restore took users and sign-in or the identity
+  (a restart that did not start).
   It names the backup taken first (`before_backup`), the `report`, the `files`,
   and the `cubes` restored,
   each with the Cube backup the Cube restore could write onto it (`backup`;

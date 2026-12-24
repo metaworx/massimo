@@ -49,6 +49,7 @@
   "server.toUpdate": "Software update: {version}",
   "server.reload": "Reload the page for the new version",
   "server.openHome": "Open at home address",
+  "server.backToList": "Back to the server list",
   "handover.title": "Continue as {name}?",
   "handover.text": "This browser takes over your session. The page you came from is signed out.",
   "handover.continue": "Continue",

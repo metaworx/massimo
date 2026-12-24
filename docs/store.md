@@ -2825,6 +2825,16 @@ and the start does not tell which names exist.
 The suite is ristretto255-SHA512 with 3DH,
 `github.com/bytemare/opaque` on the server and `@serenity-kit/opaque`
 (`opaque-ke` in WebAssembly) in the browser.
+The answer to a start also carries `check`,
+an HMAC of the node id and the CA's public key keyed with the KE3 the server expects,
+by which an app that knows the password confirms the CA
+before it trusts the server's certificate
+(docs/api-v1.md, "The sign-in by OPAQUE"; `Store.ServerCheck`).
+It is no proof of which server has the password:
+any server holding a record of the same password can make one for its own CA,
+and so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+A copy of this store and key file is this server to any client.
 `bytemare/ksf`, which the Go module pulls in, does not build for 32-bit
 targets in its release 0.5.0; `third_party/bytemare-ksf` is that release with
 the two lines fixed, through a `replace` in `go.mod`, until a release has it.
@@ -3968,6 +3978,14 @@ A restore, in this order:
    it keeps its keys and its node in memory.
    It restarts also where a file failed after the store's commit,
    which the answer then names.
+   Where no restart follows a restore of TLS files,
+   because the server cannot restart itself or the restart did not start,
+   it checks its own certificate before it answers:
+   a restored one that the box's CA did not sign,
+   another box's, is made again, so that the next handshake shows its own,
+   and one of this CA stays as restored.
+   Not where the restore took users and sign-in or the identity,
+   since the server holds the old CA key until it is restarted.
 
 "Take the backup's identity" takes `node.id` and `tenant.id` only;
 the box's keys change with users and sign-in alone.

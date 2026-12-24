@@ -82,7 +82,13 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   info** and **Settings**, the settings panel at its Login, Info or
   Connection tab; and **Remove server…**, a warning from the ⋯ (below).
   A failure of Sign out, Forget login… or Remove from the ⋯ goes to the
-  toast, red, and the ⋯ turns while the request runs;
+  toast, red, and the ⋯ turns while the request runs.
+  It runs one action at a time, so while it turns every item that would start
+  a second one is off: **Open as**, **Sign in**, **Sign out**,
+  **Forget login…**, **Remove server…** and the server's pages;
+  **Stored logins**, **Server info** and **Settings** stay on
+  (AP AppPages v2.2, D52-A, D54-A).
+  A question asked from the ⋯ goes as the ⋯ is opened again, unanswered;
 - **the page links** in the Servers card's head (AP AppPages v1.1,
   Block 11): **Servers**, **Add server** and **Settings** (the app's own
   settings, where the app has `settings`), each with its icon and its name,
@@ -1064,7 +1070,7 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `proof(resync)` | `{w, s, off}`, or `null` | version 8: the phone's signature for this server's page, `null` for a login not bound: the window `w` and its signature `s` (base64url) for the key of the kept login, and `off`, the server's clock less the phone's in ms as the app has learnt it, from which the page makes each request's `t` and `d` itself ("The login bound to the phone"). `resync` is `true` after a `401` `clock_off` of the page's own request, else absent: the app then learns the server's clock again from a request of its own, at the page's address and, where that is `https://`, over the pinned connection (`GET /healthz`, whose `Date` it takes as it takes every answer's, not more than once in 10 s per address; at an `http://` address no `Date` is taken, "The server's clock"), never from the page, which could name any time and so harvest signatures of windows to come. A login whose signing key the phone no longer gives for good (no such key, or the phone took it back) rejects and is turned off (D153-C); any other failure of the Keystore, a locked phone among them, rejects this call alone and the login stays. The page sends no request of a bound session unsigned: where the call rejects, the request fails there as a broken connection does. At an `http://` address the proof of a bound login is attached as at any other, for the user's own acts alone (AP ServerTrust, D31-A); the kept key's secret is never sent or made there |
 | `login.off()` | `true` | version 8: turns the kept login off after a password's sign-in that did not keep a new one (D155-C): the login kept before binding forgotten, its key ended by its revoke code at once and, where the server did not take it, left noted with it; the page's session stays. It is the one call of a server's page that changes a login without the fingerprint (D73-A says why a server's page gets no settings), so it acts only in the case `login.status`'s `rebind` names, a login kept and not bound at a server that can bind, and only once the page holds a session in this opening; any other call is refused |
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would, the session it replaces ended whoever's it is and those noted there ended by their revoke codes ("A fingerprint login ends the others", D169-C); `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent (AP ServerTrust, D26-A) |
-| `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
+| `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", the pile's "Back to the server list" while the server cannot be reached (AP AppPages v2.2, Block 30), and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
 | `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
 | `codeTaken(code)` | `null` | version 12 (AP AppPages v1.4, Block 17, D31-D): the page tells that the server took this TOTP code from it, after a request the server answered without a refusal; six digits once white space is left out, anything else is ignored; kept for this server alone ("The codes the server took") |
@@ -2046,7 +2052,9 @@ but its sessions make no key.
   the password stays the other way.
   "Select server", last in the form's ☰, calls `connect()`,
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
-  in the app the Cube choice ends with the same entry.
+  in the app the Cube choice ends with the same entry,
+  and while the server cannot be reached the header's pile offers
+  **Back to the server list**, which calls `connect()` too (docs/ui.md, "Header").
 - **When the fingerprint is asked** (`ask`,
   chosen per server on the connect page;
   a server without a kept login keeps its session sealed):

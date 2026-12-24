@@ -445,6 +445,11 @@ type Options struct {
 	// files on this box (internal/serve, RestoreTLSPlace); nil restores
 	// none (serverrestore.go).
 	RestoreTLSPlace func() serverbackup.TLSPlace
+	// CheckBoxCert has the server's own certificate checked, and made
+	// again where the box's CA did not sign it, at once (internal/serve,
+	// certs.ByName.CheckBox): after a restore of TLS files that no restart
+	// follows (serverrestore.go); nil checks none.
+	CheckBoxCert func()
 	// ServerBackupNoCatchUp leaves a scheduled server backup missed while
 	// the server was down to the next daily time, instead of making it
 	// five minutes after the start (serve -backup-catch-up=false): for a
@@ -477,7 +482,7 @@ type Options struct {
 	passwordChecked func(name string)
 	signInChecked   func(name string)
 	// writeJudged, for the tests, is called between what a change of a user,
-	// a role or an integration was judged on and its write. nil in
+	// a role, an integration or a key was judged on and its write. nil in
 	// production.
 	writeJudged func()
 }
@@ -1663,6 +1668,10 @@ func (s *Server) withWindow(devs []view.Device) []view.Device {
 	return devs
 }
 
+// firstOwnerPattern is the route that, on an open server, makes the first
+// owner and nothing else.
+const firstOwnerPattern = "POST /api/v1/users"
+
 // Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler { return s.handler }
 
@@ -1707,6 +1716,7 @@ func (s *Server) routes() {
 				sw = &statusWriter{ResponseWriter: w}
 				w = sw
 			}
+			r = r.WithContext(context.WithValue(r.Context(), arrivedKey{}, s.proofNow()))
 			p, ok := s.authorize(w, r, capability)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
@@ -1720,6 +1730,28 @@ func (s *Server) routes() {
 			}
 			if !ok {
 				return
+			}
+			// A body may come long after the admission, so a caller that
+			// has one is asked again once it has been read, before anything
+			// is done with it: it may be revoked, disabled or demoted by
+			// now, or the server no longer open. A GET's body nobody reads.
+			// The first owner's request keeps what it was let in with: the
+			// store counts the users again as it writes the owner.
+			if capability != capNone && r.ContentLength != 0 && !strings.HasPrefix(pattern, "GET ") &&
+				!(p.mode == modeOpen && pattern == firstOwnerPattern) {
+				// beginAudit has read an audited one; a streamed one is
+				// read by its handler, which asks again itself.
+				if au == nil && !streamedBodies[pattern] {
+					s.readAhead(r)
+				}
+				again, ok := s.authorize(w, r, capability)
+				if again != nil && au != nil {
+					au.p = again // the audit names who was refused
+				}
+				if !ok {
+					return
+				}
+				p = again
 			}
 			if capability != capNone {
 				s.noteProxied(r, p)
