@@ -453,6 +453,51 @@ class ServerStoreTest {
         assertEquals(listOf("https://192.0.2.10:62910/"), st.get(a.id)!!.home)
     }
 
+    @Test
+    fun theNetworksAHomeWayAnsweredOnAreKeptPerServerAndBounded() {
+        // AP ServerTrust, D54-D: by the server's node, the newest last, gone with the server and with its node
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
+        val other = st.save(input("name" to "Cabin", "node" to "node-b", "remote" to "https://cabin.example.invalid/"))
+        fun key(i: Int) = "10.0.$i.0/24 10.0.$i.1"
+        st.homeNet(a.id, "node-other", listOf(key(1)))
+        assertEquals("another node's", emptyList<String>(), st.get(a.id)!!.homeNets)
+        st.homeNet(a.id, "node-a", listOf(key(1), key(2)))
+        st.homeNet(a.id, "node-a", listOf(key(1)))
+        assertEquals(listOf(key(1), key(2)), st.get(a.id)!!.homeNets)
+        (3..40).forEach { st.homeNet(a.id, "node-a", listOf(key(it))) }
+        assertEquals("bounded", ServerStore.MAX_NETS, st.get(a.id)!!.homeNets.size)
+        assertEquals("the newest stay", key(40), st.get(a.id)!!.homeNets.last())
+        assertEquals(emptyList<String>(), st.get(other.id)!!.homeNets)
+        assertFalse("the page is told nothing of it", st.get(a.id)!!.toJson().has("home_nets"))
+        // read again, and kept through a save of the same node
+        val again = ServerStore(file())
+        assertEquals(ServerStore.MAX_NETS, again.get(a.id)!!.homeNets.size)
+        again.save(input("id" to a.id, "name" to "House", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
+        assertEquals(key(40), again.get(a.id)!!.homeNets.last())
+        again.save(input("id" to a.id, "name" to "House", "node" to "node-c", "remote" to "https://massimo.example.invalid/"))
+        assertEquals("another server", emptyList<String>(), again.get(a.id)!!.homeNets)
+    }
+
+    @Test
+    fun aHomeWayThatAnswersHasItsNetworkKept() {
+        val st = ServerStore(file())
+        val public = "https://massimo.example.invalid/"
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "https://192.0.2.10:62910/", "remote" to public))
+        st.pinned(a.id, "the CA's key")
+        val net = object : Net {
+            override val key: Any = "lan"
+            override val facts = NetFacts(listOf(LinkRange(java.net.InetAddress.getByName("192.0.2.7"), 24)), listOf(java.net.InetAddress.getByName("192.0.2.1")))
+            override fun addresses(host: String) = arrayOf(java.net.InetAddress.getByName(host))
+            override fun socket() = java.net.Socket()
+        }
+        fun probe(vararg up: String) = { u: String, _: String? -> ProbeResult(u, ok = u in up, node = "node-a") }
+        st.chooseWay(st.get(a.id)!!, net, probe(public))
+        assertEquals("the public way says nothing of the network", emptyList<String>(), st.get(a.id)!!.homeNets)
+        assertEquals(true, st.chooseWay(st.get(a.id)!!, net, probe("https://192.0.2.10:62910/"))?.home)
+        assertEquals(net.facts.keys(), st.get(a.id)!!.homeNets)
+    }
+
     // What one server tells as its address at home never stands for an address another server has: the app would take
     // that one's requests for the first's.
     @Test

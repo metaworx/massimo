@@ -353,6 +353,12 @@ class RouteTest : EmulatorTest() {
         ) as String
         reloadList()
         Wait.until("the server's CA pinned") { server(id).optString("ca_fingerprint").isNotEmpty() }
+        // The relay stands for home on the emulator's loopback, which no network's range holds: the network is kept as
+        // one a way at home answered on, so that it looks like home (AP ServerTrust, D54-D).
+        val app = Rig.app.applicationContext as MassimoApp
+        val network = DeviceNet.current(app)!!.facts.keys()
+        assertTrue("the network says nothing of itself", network.isNotEmpty())
+        app.servers.homeNet(id, app.servers.get(id)!!.node, network)
         return id
     }
 

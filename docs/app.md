@@ -1158,9 +1158,13 @@ An unknown `type` is ignored by the page.
   the row says another server answers there (D164-C),
   and no page opens there until the user takes it on (`takeNode`);
   an answer without a `node` names no server,
-  and the row says the server is not reachable.
+  and the row says the server is not reachable;
+  a name that cannot be looked up, as where the phone has no internet,
+  is said in one plain sentence.
   The adapter chooses so too where it opens a server itself,
-  at its start (`start`): it takes the LAN address as soon as it answers,
+  at its start (`start`), showing a spinner from its first frame until the page
+  is there (a server with a way at home is chosen for as "The way at home" says):
+  it takes the LAN address as soon as it answers,
   and the remote one where the LAN one failed,
   or has not answered within a second of it;
   an `http://` address is not asked at all there,
@@ -1585,10 +1589,25 @@ proxy's address, shows the error of "**Never less than before**" at its home
 address.
 
 - **Which way.**
-  The box's address where its probe passes, the saved one before a told one;
-  else the reverse proxy's where its probe passes; else the public address.
-  All are asked at once, and an earlier one is waited for only a moment after a
+  The ways at home are the box's addresses, the saved one before a told one,
+  then the reverse proxy's;
+  which side is asked first is the network's (AP ServerTrust, D54-D).
+  Where it **looks like home**,
+  the ways at home and the public address are both tried, home 50 ms ahead,
+  and the first whose probe passes wins:
+  a host that only takes a connection drops nothing.
+  Among the ways at home an earlier one is waited for only a moment after a
   later one passed.
+  Elsewhere the public address is tried first,
+  and the ways at home only where it fails or has not passed within a second.
+  A network looks like home where one of its address ranges holds an address of
+  a way at home (a name is resolved first,
+  and one that does not resolve is not home),
+  or where a way at home has answered on this range with this gateway before;
+  the app keeps that with the server, the newest twelve,
+  and forgets them with it.
+  The ranges and the gateway are what Android says of the network without a
+  permission for the location; no network name is read.
   The box's address is probed by the address itself and checked against the
   pinned CA before anything goes there that names the public host.
   A saved plain `http://` LAN address is asked for its redirect alone,

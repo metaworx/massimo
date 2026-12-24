@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
 import java.security.KeyStore
 import java.security.cert.CertificateException
@@ -203,13 +204,18 @@ class Prober(
                     f.cancel(true)
                     ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_timeout), unreached = true)
                 } catch (e: ExecutionException) {
-                    ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_unreachable, reason(e.cause ?: e)), unreached = true)
+                    ProbeResult(urls[i], ok = false, error = unreachable(e.cause ?: e), unreached = true)
                 }
             }
         } finally {
             pool.shutdownNow()
         }
     }
+
+    // unreachable is why an address was not reached, as the user is told it: a name that cannot be looked up, as where
+    // the phone has no internet, in one plain sentence, else in the system's words.
+    private fun unreachable(e: Throwable): String =
+        if (e is UnknownHostException) texts.get(R.string.probe_no_name) else texts.get(R.string.probe_unreachable, reason(e))
 
     // Step is what one address answered: the result, a redirect's status and
     // Location, the pin after what the address taught, and the handshake.
@@ -398,7 +404,7 @@ class Prober(
     // it trusts is an address that does not answer for the server.
     private fun unproven(at: String, step: Step, e: IOException): Step {
         val tls = step.tm?.seen()
-        val error = if (e is Unproven) texts.get(e.text) else texts.get(R.string.probe_unreachable, reason(e))
+        val error = if (e is Unproven) texts.get(e.text) else unreachable(e)
         val trusted = step.tm?.refused == false
         return Step(ProbeResult(at, ok = false, tls = tls?.copy(trusted = trusted), error = error, unreached = e !is Unproven), step.pin, step.tm)
     }
@@ -446,7 +452,7 @@ class Prober(
             val result = when {
                 seen != null && !seen.trusted -> ProbeResult(at, ok = false, tls = seen)
                 e is SocketTimeoutException -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_timeout), unreached = true)
-                else -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_unreachable, reason(e)), unreached = true)
+                else -> ProbeResult(at, ok = false, tls = seen, error = unreachable(e), unreached = true)
             }
             Step(result, pin, tm)
         } finally {

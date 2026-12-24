@@ -39,6 +39,26 @@ class RoutesTest {
             ProbeResult(u, ok = name in up, node = node, movedTo = moved[name])
         }
 
+    // Lan is a network of the phone's with the addresses [own], as "192.0.2.7/24", which resolves a name as [names] says
+    // and fails for any other.
+    private class Lan(private vararg val own: String, private val names: Map<String, String> = emptyMap()) : Net {
+        override val key: Any = "lan"
+
+        override val facts = NetFacts(own.map { LinkRange(InetAddress.getByName(it.substringBefore('/')), it.substringAfter('/').toInt()) }, listOf(InetAddress.getByName("192.0.2.1")))
+
+        override fun addresses(host: String): Array<InetAddress> =
+            arrayOf(InetAddress.getByName(names[host] ?: host.takeIf { h -> h.all { it.isDigit() || it == '.' || it == ':' } } ?: throw java.net.UnknownHostException(host)))
+
+        override fun socket(): Socket = Socket()
+    }
+
+    // a network that holds the home addresses, and one that holds none
+    private val atHome = Lan("192.0.2.7/24")
+    private val away = Lan("198.51.100.7/24")
+
+    // ceiling is a head start or a wait that no answer in a test lives to see: what ends it is the other side's answer
+    private val ceiling = HeldAnswer.CEILING_MS
+
     @Test
     fun theBoxsWaysAreThoseOfAServerWithAPinnedCaAndAPublicHttpsAddress() {
         assertTrue(Routes.has(server()))
@@ -55,22 +75,132 @@ class RoutesTest {
     @Test
     fun theBoxsAddressFirstThenTheReverseProxysThenThePublicOne() {
         val s = server(home = listOf(learned), proxy = listOf(front))
-        assertEquals(Route(true, lan), Routes.choose(s, probe(lan, learned, atFront, public)))
-        assertEquals(Route(true, learned), Routes.choose(s, probe(learned, atFront, public)))
-        assertEquals(Route(true, public, front), Routes.choose(s, probe(atFront, public)))
-        assertEquals(Route(false, public), Routes.choose(s, probe(public)))
-        assertNull(Routes.choose(s, probe()))
+        fun choose(vararg up: String) = Routes.choose(s, probe(*up), atHome, headMs = ceiling)
+        assertEquals(Route(true, lan), choose(lan, learned, atFront, public))
+        assertEquals(Route(true, learned), choose(learned, atFront, public))
+        assertEquals(Route(true, public, front), choose(atFront, public))
+        assertEquals(Route(false, public), choose(public))
+        assertNull(choose())
     }
 
     @Test
-    fun aBetterWayThatAnswersLateIsNotWaitedForLong() {
+    fun anEarlierHomeWayIsWaitedForAMomentAfterALaterOne() {
         val s = server(proxy = listOf(front))
-        val slow = { u: String, via: String? ->
-            if (via != null || u == lan) Thread.sleep(2000)
-            ProbeResult(u, ok = true, node = "node")
+        val box = HeldAnswer(ProbeResult(lan, ok = true, node = "node"))
+        val slow = { u: String, via: String? -> if (u == lan) box.answer() else ProbeResult(u, ok = true, node = "node") }
+        assertEquals(Route(true, public, front), Routes.choose(s, slow, atHome, headMs = ceiling, momentMs = 20))
+        assertFalse("waited for the box", box.given)
+        val letGo = { u: String, via: String? ->
+            if (u == lan) box.answer() else ProbeResult(u, ok = true, node = "node").also { box.letGo() }
         }
-        assertEquals(Route(false, public), Routes.choose(s, slow, graceMs = 20))
-        assertEquals(Route(true, lan), Routes.choose(s, slow, graceMs = 5000))
+        assertEquals(Route(true, lan), Routes.choose(s, letGo, atHome, headMs = ceiling, momentMs = ceiling))
+    }
+
+    @Test
+    fun atHomeThePublicAddressIsAskedAHeadStartLater() {
+        val asked = mutableListOf<String>()
+        assertEquals(Route(true, lan), Routes.choose(server(), probe(lan, public, asked = asked), atHome, headMs = ceiling))
+        assertEquals("the home way alone, within its head start", listOf(lan), asked)
+    }
+
+    @Test
+    fun atHomeTheFirstThatHasProvenItselfWins() {
+        val box = HeldAnswer(ProbeResult(lan, ok = true, node = "node"))
+        val slow = { u: String, _: String? -> if (u == lan) box.answer() else ProbeResult(u, ok = true, node = "node") }
+        assertEquals(Route(false, public), Routes.choose(server(), slow, atHome, headMs = 10, momentMs = ceiling))
+        assertFalse("waited for the home way", box.given)
+    }
+
+    // A host that takes the connection at the home address and is not the box drops nothing: the public one is asked, at
+    // once, without the head start that its failure ends.
+    @Test(timeout = 20_000)
+    fun aHomeWayThatProvesNothingDropsNothing() {
+        val stranger = { u: String, _: String? -> ProbeResult(u, ok = true, node = if (u == lan) "other" else "node") }
+        assertEquals(Route(false, public), Routes.choose(server(), stranger, atHome, headMs = 3 * ceiling))
+    }
+
+    @Test
+    fun elsewhereThePublicAddressGoesFirstAndHomeIsNotAskedWhereItAnswers() {
+        val s = server(home = listOf(learned), proxy = listOf(front))
+        val asked = mutableListOf<String>()
+        assertEquals(Route(false, public), Routes.choose(s, probe(lan, learned, atFront, public, asked = asked), away, fallbackMs = ceiling))
+        assertEquals("no home address hears anything", listOf(public), asked)
+        // nor on a network the phone says nothing of
+        asked.clear()
+        assertEquals(Route(false, public), Routes.choose(s, probe(lan, public, asked = asked), null, fallbackMs = ceiling))
+        assertEquals(listOf(public), asked)
+    }
+
+    @Test(timeout = 20_000)
+    fun elsewhereHomeIsAskedWherePublicFails() {
+        assertEquals(Route(true, lan), Routes.choose(server(), probe(lan), away, fallbackMs = 3 * ceiling))
+        assertNull(Routes.choose(server(), probe(), away, fallbackMs = 3 * ceiling))
+    }
+
+    @Test
+    fun elsewhereHomeIsAskedWherePublicIsSilent() {
+        val far = HeldAnswer(ProbeResult(public, ok = true, node = "node"))
+        val silent = { u: String, _: String? -> if (u == public) far.answer() else ProbeResult(u, ok = true, node = "node") }
+        assertEquals(Route(true, lan), Routes.choose(server(), silent, away, fallbackMs = 10))
+        assertFalse("waited for the public address", far.given)
+    }
+
+    @Test
+    fun aNetworkAHomeWayAnsweredOnBeforeLooksLikeHome() {
+        val asked = mutableListOf<String>()
+        val s = server().copy(homeNets = away.facts.keys())
+        assertEquals(Route(true, lan), Routes.choose(s, probe(lan, public, asked = asked), away, headMs = ceiling, fallbackMs = ceiling))
+        assertEquals(listOf(lan), asked)
+    }
+
+    @Test
+    fun aHomeAddressThatIsANameIsResolvedFirstAndOneThatDoesNotResolveIsNotHome() {
+        val named = "https://box.example.invalid:62910/"
+        val s = server(lan = named)
+        val asked = mutableListOf<String>()
+        val here = Lan("192.0.2.7/24", names = mapOf("box.example.invalid" to "192.0.2.10"))
+        assertEquals(Route(true, named), Routes.choose(s, probe(named, public, asked = asked), here, headMs = ceiling, fallbackMs = ceiling))
+        assertEquals(listOf(named), asked)
+        asked.clear()
+        assertEquals(Route(false, public), Routes.choose(s, probe(named, public, asked = asked), atHome, headMs = ceiling, fallbackMs = ceiling))
+        assertEquals("unresolved: the public one first", listOf(public), asked)
+    }
+
+    @Test
+    fun aRangeHoldsTheAddressesOfItsPrefixAlone() {
+        val facts = Lan("192.168.1.7/24", "fe80::1/64", "2001:db8:1::7/64", "127.0.0.1/8").facts
+        fun holds(a: String) = facts.holds(InetAddress.getByName(a))
+        assertTrue(holds("192.168.1.200"))
+        assertFalse(holds("192.168.2.1"))
+        assertTrue(holds("2001:db8:1::99"))
+        assertFalse(holds("2001:db8:2::99"))
+        assertFalse("a link's own says nothing of where the phone is", holds("fe80::2"))
+        assertFalse(holds("127.0.0.2"))
+        assertFalse("a range of everything is none", Lan("10.0.0.1/0").facts.holds(InetAddress.getByName("192.0.2.1")))
+        // what is remembered of it: each range with its gateway, a link's own and the loopback's left out
+        assertEquals(listOf("192.168.1.0/24 192.0.2.1", "2001:db8:1:0:0:0:0:0/64 "), facts.keys())
+    }
+
+    // AP ServerTrust, the owner's finding 1: no second round at the app's start.
+    @Test
+    fun noAddressIsAskedTwiceWhereTheAppStarts() {
+        val s = server(proxy = listOf(front))
+        val asked = mutableListOf<String>()
+        fun start(vararg up: String, moved: Map<String, String> = emptyMap(), server: Server = s): Pair<Route?, String?> {
+            asked.clear()
+            val p = probe(*up, asked = asked, moved = moved)
+            return Routes.atStart(server, true, p) { Routes.choose(server, it, away, fallbackMs = ceiling) }
+        }
+        assertEquals(null to null, start())
+        assertEquals("each address once", listOf(lan, atFront, public).sorted(), asked.sorted())
+        assertEquals(Route(false, public) to public, start(public))
+        // a public address that moved is no way: it is opened where it led to, without asking it again
+        val there = "https://other.example.invalid/"
+        assertEquals(null to there, start(public, moved = mapOf(public to there)))
+        assertEquals("the public address once", 1, asked.count { it == public })
+        // without ways the two addresses are asked as before
+        asked.clear()
+        assertEquals(null to lan, Routes.atStart(s, false, probe(lan, public, asked = asked)) { throw AssertionError("no ways") })
     }
 
     @Test
@@ -78,9 +208,9 @@ class RoutesTest {
         val s = server(ca = "", home = listOf(learned), proxy = listOf(front))
         assertTrue(Routes.has(s))
         val asked = mutableListOf<String>()
-        assertEquals(Route(true, public, front), Routes.choose(s, probe(lan, learned, atFront, public, asked = asked)))
+        assertEquals(Route(true, public, front), Routes.choose(s, probe(lan, learned, atFront, public, asked = asked), atHome, headMs = ceiling))
         synchronized(asked) { assertTrue("an address of the box is not asked", asked.all { it == atFront || it == public }) }
-        assertEquals(Route(false, public), Routes.choose(s, probe(lan, learned, public)))
+        assertEquals(Route(false, public), Routes.choose(s, probe(lan, learned, public), atHome, headMs = ceiling))
     }
 
     @Test
@@ -106,10 +236,11 @@ class RoutesTest {
     @Test
     fun aPlainSavedAddressIsTheWayOfWhereItRedirects() {
         val plain = "http://192.0.2.10:62910/"
-        assertEquals(Route(true, lan), Routes.choose(server(lan = plain), probe(plain, public, moved = mapOf(plain to lan))))
+        fun choose(moved: Map<String, String> = emptyMap()) = Routes.choose(server(lan = plain), probe(plain, public, moved = moved), atHome, headMs = ceiling)
+        assertEquals(Route(true, lan), choose(mapOf(plain to lan)))
         // one that answers over plain HTTP is none, nor one that leads to the public address
-        assertEquals(Route(false, public), Routes.choose(server(lan = plain), probe(plain, public)))
-        assertEquals(Route(false, public), Routes.choose(server(lan = plain), probe(plain, public, moved = mapOf(plain to public))))
+        assertEquals(Route(false, public), choose())
+        assertEquals(Route(false, public), choose(mapOf(plain to public)))
     }
 
     @Test
