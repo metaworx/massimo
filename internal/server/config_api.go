@@ -308,6 +308,11 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat()
+	if withCopy && req.RoomID != nil {
+		// From before the change until the copy is sent: the room's
+		// members are on their way (congruence.go).
+		defer rt.holdCopy(uint8(*req.RoomID))()
+	}
 	var at placement
 	if idx < 0 {
 		at, err = s.addDevice(ctx, r, rt, md, c, req.Name, req.RoomID, withCopy)
@@ -991,13 +996,18 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	for _, rf := range order {
 		if results[rf].OK {
 			okCount++
-			rt.writer().Reread(ctx, rf)
 			written = append(written, rf)
 		}
 		out = append(out, *results[rf])
 	}
 	if okCount > 0 {
+		// Followed before the C lines are read back one by one, so that no
+		// check between them takes the room half read for the room as it
+		// is (congruence.go).
 		rt.afterWrite(written...)
+		for _, rf := range written {
+			rt.writer().Reread(ctx, rf)
+		}
 	}
 	if okCount == 0 {
 		if err := s.commandError(rt, res, 0); err != nil {
@@ -1218,6 +1228,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	rt.afterWrite(rf)
 	if prog, _, ok := rt.programOf(rf); ok && !res.Discarded {
 		rt.programs.note(rf, withDays(prog, body))
+		rt.follow.rouse() // to wake when it runs out (nextLapse)
 	}
 	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c) // confirm_config.go
 	after, _ := rt.programOfDevice(rf, c)
@@ -1260,10 +1271,13 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
+	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines})
 	if err := s.commandError(rt, res, room.ID); err != nil {
 		return err
 	}
+	// Followed, and the programme pending, before the C lines are read
+	// back one by one, so that no check between them takes the room half
+	// read for the room as it is (congruence.go).
 	rt.afterWrite(append(radiators, walls...)...)
 	if !res.Discarded {
 		for _, rf := range append(radiators, walls...) {
@@ -1271,6 +1285,10 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 				rt.programs.note(rf, withDays(prog, body))
 			}
 		}
+		rt.follow.rouse() // to wake when they run out (nextLapse)
+	}
+	for _, rf := range append(radiators, walls...) {
+		rt.writerOf(ctx).Reread(ctx, rf)
 	}
 	// Every thermostat of the room takes the days, confirmed by its own C
 	// line (confirm_config.go).
