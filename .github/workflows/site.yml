@@ -37,6 +37,10 @@ name: Site
 on:
   workflow_call:
     inputs:
+      ref:
+        description: The ref the site is built from; empty for the caller's own.
+        type: string
+        default: ''
       apt-artifact:
         description: The artifact holding the apt repository a release has just built, or empty.
         type: string
@@ -61,6 +65,7 @@ jobs:
       # main, each version named by packaging/version.sh.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
           submodules: true
 

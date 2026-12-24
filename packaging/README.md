@@ -1029,6 +1029,10 @@ is built by `packaging/site/build.sh`, without a key,
 and deployed to GitHub Pages by `.github/workflows/site.yml`,
 which the release workflow calls at every run: a release,
 a push to `main` (the devel build) and the nightly build.
+A release calls `main`'s `site.yml` and builds from `main`'s tree,
+not from its tag's:
+a deploy replaces the whole site,
+so an older line's copy would drop what it does not know of.
 A release commit is deployed by its tag's run alone:
 its push to `main` runs no release workflow, since the tag's run tests it,
 and a nightly build that finds it at `main`'s head builds and deploys nothing
