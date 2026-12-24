@@ -2286,12 +2286,16 @@ nginx at its default is thought to send none, and the project's browser
 checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
 a Go proxy at their defaults are thought to send none, and Apache to offer
 `http/1.1`, none of them verified.
-The box logs a refusal for no ALPN at warn once in five minutes for an
-address, and at debug otherwise.
 "Refused" proves no proxy, and "not refused" no browser.
 Browsers are expected to offer `h2` and `http/1.1`;
 that is not yet verified in Chrome, Firefox and Safari.
 The discard route has the same test.
+
+Every refusal of the exchange and of the discard route is a line of the box's
+log, `api: handover refused, <reason>`, with the peer's address, the path and
+the `Host`, never the token:
+at warn once in five minutes for an address and a reason, and at debug
+otherwise, since these requests need no sign-in.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
