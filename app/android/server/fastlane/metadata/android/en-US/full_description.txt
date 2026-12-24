@@ -9,7 +9,7 @@ In the Massimo app you choose when the server runs:
 
 A MAX! Cube takes one client at a time: while the server on the phone holds it, nothing else can.
 
-Other devices can use the server where you allow it; without that, it listens on the phone alone. Other apps on the phone can reach it too: set up its first account before you rely on it, since until then any of them can claim it.
+Other devices can use the server where you allow it; without that, it listens on the phone alone. Other apps on the phone can reach it too and try to sign in; the server runs only once it has an owner, whom you create in the app.
 
 The server keeps its data on the phone, and Android's backups leave it out: losing the phone or removing the add-on loses it. To keep a copy elsewhere, set up a backup target on the server's own pages.
 

@@ -4,7 +4,7 @@ Massimo ist quelloffene, selbst betriebene Software für eQ-3 MAX!-Heizungen, ge
 
 In Massimo nightly wählst du, wann der Server läuft: gar nicht, solange die App offen ist, oder immer im Hintergrund, mit einer Benachrichtigung. Ein MAX!-Cube nimmt nur einen Client zur Zeit: Solange der Server auf dem Telefon ihn hält, kann ihn nichts anderes nutzen.
 
-Andere Geräte können den Server nutzen, wo du es erlaubst. Auch andere Apps auf dem Telefon erreichen ihn: Lege sein erstes Konto an, bevor du dich auf ihn verlässt, denn bis dahin kann jede ihn übernehmen. Der Server behält seine Daten auf dem Telefon, und die Android-Sicherungen lassen sie aus: Mit dem Telefon oder mit der Erweiterung gehen sie verloren.
+Andere Geräte können den Server nutzen, wo du es erlaubst. Auch andere Apps auf dem Telefon erreichen ihn und können versuchen, sich anzumelden; der Server läuft erst, wenn er einen Eigentümer hat, den du in der App anlegst. Der Server behält seine Daten auf dem Telefon, und die Android-Sicherungen lassen sie aus: Mit dem Telefon oder mit der Erweiterung gehen sie verloren.
 
 Dieser Build verspricht keine Stabilität. Er stammt aus der Hauptlinie des Projekts vor einem Release, also kann etwas darin noch nicht funktionieren. Verlass dich für die tägliche Heizung nicht darauf. Gibt es einen neueren Build als den nächtlichen, bietet F-Droid ihn als Beta-Version an, denen, die Beta-Versionen eingeschaltet haben.
 
