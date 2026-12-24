@@ -1103,17 +1103,21 @@ or a picture of another link, fails `go test`, in Vet and test.
 The rolling repository has a picture and a test of its own (below).
 
 **A release from a line without the add-on.**
-A release runs the scripts of its own tag, and those of `maint/0.18` know one package:
-where such a release is cut after one that carries the add-on,
-its index lists the app alone, is the newest, and takes the add-on out of the repository
-(its own site build, and every later one that takes the newest index)
-until a release of a line with add-on support is made again;
-its own site build also refuses a newest index of two packages
-(`build.sh` of that line, exit 1, so that nothing is deployed)
-where its F-Droid jobs did not give it one of its own.
-The choices are the owner's: carry the two-package scripts to the maintenance lines,
-run the newest add-on line's release workflow again after such a release,
-or accept the gap.
+A release runs the scripts of its own tag,
+and those of a line before 0.20 know one package, the app.
+Where a newer version tag is on `origin`, of whatever flavour
+(`packaging/newer-release.sh`), such a release makes no F-Droid repository
+and deploys no site, so it takes nothing out of the repository.
+So a 0.19.x cut after a 0.20 pre-release is published with its app on GitHub,
+and the index made last stays the 0.20 release's, with the add-on.
+F-Droid's app offers that 0.19.x
+only once a later release of the newest line makes the repository again,
+which holds the newest version of every minor (above);
+until then a fix in it reaches nobody through F-Droid.
+A tag made before that check, such as `v0.18.0-alpha.4`, has none:
+a release run of it made again would index the app alone,
+and that index, the newest made,
+would take the add-on out until the next release of the newest line.
 The `maint/0.17` tree has no F-Droid repository at all.
 
 **What a thief of the key could do:** offer another app, or an old version of
