@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -328,6 +329,90 @@ func TestAnnounceWithoutMulticastWarns(t *testing.T) {
 	o.listen = func(string, int) (net.PacketConn, error) { return nil, refuse }
 	if _, err := start(context.Background(), testService(), quietLog(), o); err == nil || !errors.Is(err, refuse) || !strings.Contains(err.Error(), "no mDNS socket") {
 		t.Fatalf("no socket: %v", err)
+	}
+}
+
+// startWaiting starts a responder that asks for the group every
+// millisecond and is given none until up is set; tries counts the asking.
+func startWaiting(t *testing.T, log *slog.Logger) (r *Responder, s net.PacketConn, up *atomic.Bool, tries *atomic.Int32) {
+	t.Helper()
+	port, listen := heldSockets(t)
+	s, up, tries = sink(t), &atomic.Bool{}, &atomic.Int32{}
+	r, err := start(context.Background(), testService(), log, options{port: port, listen: listen, sendTo: []net.Addr{s.LocalAddr()},
+		hostAddrs: func() []net.IP { return testAddrs }, retry: time.Millisecond,
+		join: func() int {
+			tries.Add(1)
+			if up.Load() {
+				return 1
+			}
+			return 0
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Stop)
+	return r, s, up, tries
+}
+
+// Where no interface takes the group at the start, as before the network
+// is up, the responder starts all the same, asks again until one does and
+// announces from then on, and logs nothing at its tries.
+func TestAnnounceWaitsForANetwork(t *testing.T) {
+	log, logged := testkit.LogWatch(slog.LevelDebug)
+	r, s, up, tries := startWaiting(t, log)
+	testkit.Eventually(t, "the group asked for again and again", func() bool { return tries.Load() > 3 })
+	select {
+	case <-r.Joined():
+		t.Fatal("joined with no interface")
+	default:
+	}
+	// A short read: it finds an announcement already there, and can only prove less.
+	if m := receive(t, s, 5*time.Millisecond); m != nil {
+		t.Fatalf("announced with no interface: %+v", m)
+	}
+	up.Store(true)
+	select {
+	case <-r.Joined():
+	case <-time.After(testkit.Scale(5 * time.Second)):
+		t.Fatal("not joined once an interface would")
+	}
+	if m := receive(t, s, testkit.Scale(5*time.Second)); m == nil || len(byType(m, dnsmessage.TypePTR)) != 1 {
+		t.Fatalf("not announced: %+v", m)
+	}
+	if n := logged.Count(0, nil); n != 0 {
+		t.Errorf("%d lines logged while waiting", n)
+	}
+}
+
+// Stop ends the asking while nothing has joined: it returns, and nothing
+// is said goodbye to that was never announced.
+func TestAnnounceStopsWhileWaiting(t *testing.T) {
+	r, s, _, tries := startWaiting(t, quietLog())
+	testkit.Eventually(t, "the group asked for again", func() bool { return tries.Load() > 1 })
+	r.Stop()
+	select {
+	case <-r.Joined():
+		t.Fatal("joined with no interface")
+	default:
+	}
+	// A short read: a goodbye sent by Stop would be in the socket by now.
+	if m := receive(t, s, 5*time.Millisecond); m != nil {
+		t.Fatalf("sent with nothing announced: %+v", m)
+	}
+}
+
+// An interface that refuses the group is logged once for each error, not
+// at every try.
+func TestAnnounceRefusalLoggedOnce(t *testing.T) {
+	log, logged := testkit.LogWatch(slog.LevelDebug)
+	r, c := &Responder{log: log}, &conn{refused: map[int]string{}}
+	ifi := net.Interface{Index: 7, Name: "test0"}
+	for range 3 {
+		r.notJoined(c, ifi, errors.New("refused for the test"))
+	}
+	r.notJoined(c, ifi, errors.New("refused otherwise"))
+	if n := logged.Count(0, testkit.Msg("mdns: group not joined", "interface", "test0")); n != 2 {
+		t.Errorf("%d lines, want one for each of the two errors", n)
 	}
 }
 

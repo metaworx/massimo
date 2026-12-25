@@ -232,13 +232,14 @@ func findIntegrations(ctx context.Context) ([]server.FoundIntegration, error) {
 }
 
 // startAnnounce starts the responder; a test replaces it, so that no
-// test reaches the network.
-var startAnnounce = func(ctx context.Context, svc announce.Service, log *slog.Logger) (stop func(), err error) {
+// test reaches the network. joined is closed once an interface takes the
+// announcement (announce.Responder.Joined).
+var startAnnounce = func(ctx context.Context, svc announce.Service, log *slog.Logger) (joined <-chan struct{}, stop func(), err error) {
 	r, err := announce.Start(ctx, svc, log)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return r.Stop, nil
+	return r.Joined(), r.Stop, nil
 }
 
 // Instance is a server opened and not yet stopped.
@@ -430,9 +431,10 @@ func (i *Instance) Run(ctx context.Context) error {
 }
 
 // announce starts the announcement on the LAN, which ends with ctx, and
-// returns what waits for its goodbye. A responder that cannot start
-// (no multicast, the port refused) is a warning, and the server runs
-// unannounced.
+// returns what waits for its goodbye. A responder that cannot start (the
+// port refused) is a warning, and the server runs unannounced. So is one
+// that no interface takes yet (no multicast, or no network so far); a
+// line follows once one does.
 func (i *Instance) announce(ctx context.Context) (wait func()) {
 	if i.st == nil {
 		i.log.Info("not announced on the LAN", "reason", "no store (-addr), so no node")
@@ -459,13 +461,35 @@ func (i *Instance) announce(ctx context.Context) (wait func()) {
 	if src := i.src; src != nil {
 		svc.Fingerprint = func() string { return src.Status().Fingerprint }
 	}
-	stop, err := startAnnounce(ctx, svc, i.root.With("source", "announce"))
+	joined, stop, err := startAnnounce(ctx, svc, i.root.With("source", "announce"))
 	if err != nil {
 		i.log.Warn("not announced on the LAN", "error", err)
 		return func() {}
 	}
-	i.log.Info("announced on the LAN", "service", announce.ServiceType, "name", announce.InstanceName(name), "port", port)
-	return stop
+	said := func() {
+		i.log.Info("announced on the LAN", "service", announce.ServiceType, "name", announce.InstanceName(name), "port", port)
+	}
+	select {
+	case <-joined:
+		said()
+		return stop
+	default:
+	}
+	i.log.Warn("not announced on the LAN", "error", announce.ErrNoInterface, "retry", "until an interface joins")
+	ended, waited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(waited)
+		select {
+		case <-joined:
+			said()
+		case <-ended:
+		}
+	}()
+	return func() {
+		close(ended)
+		<-waited
+		stop()
+	}
 }
 
 // Close releases an instance that was not run: its listener and its
