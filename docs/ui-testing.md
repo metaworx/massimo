@@ -334,6 +334,17 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   types a value into a field and commits it once.
   ("A value typed and committed once")
 
+**helpers.py, the sliding switch**
+
+- `slide_choice`:
+  the option of a sliding switch (`ui/src/shared/slide.tsx`) tapped,
+  and the value chosen.
+- `slide_look`:
+  a sliding switch as it is drawn:
+  whether its filled part is measured and glides,
+  how far that part is from the chosen label,
+  the labels not whole and the rows they take.
+
 **helpers.py, the bubble**
 
 - `bubble`:
