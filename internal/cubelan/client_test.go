@@ -1507,6 +1507,30 @@ func TestAFailedWriteIsNotConnected(t *testing.T) {
 	}
 }
 
+// shortWrite is a connection whose Write fails after it took a byte.
+type shortWrite struct{ failingWrite }
+
+func (s shortWrite) Write(b []byte) (int, error) {
+	_, err := s.failingWrite.Write(b)
+	return 1, err
+}
+
+// A write that fails with no byte out marks its command as not written;
+// one that fails part way through does not.
+func TestAFailedWriteIsUnsentWithNoByteOut(t *testing.T) {
+	t.Parallel()
+	failing := failingWrite{cause: os.NewSyscallError("write", syscall.EPIPE)}
+	for conn, unsent := range map[net.Conn]bool{failing: true, shortWrite{failing}: false} {
+		c := New(Options{})
+		c.mu.Lock()
+		c.conn = conn
+		c.mu.Unlock()
+		if err := c.write(cube.CmdList); Unsent(err) != unsent || !errors.Is(err, ErrNotConnected) {
+			t.Errorf("%T: %v, unsent %v, want %v", conn, err, Unsent(err), unsent)
+		}
+	}
+}
+
 // pastDeadline is a connection whose write deadline has passed as soon as
 // it is set, whatever time it is given: its Write fails as one that ran
 // into its deadline.

@@ -752,6 +752,9 @@ type runtime struct {
 	// sentTo names, per device, the command last sent to it, for the
 	// device's next state line (proxylog.go).
 	sentTo stateCommands
+	// asked is who asked for what of each device, for the source of its
+	// setpoint changes (asked.go).
+	asked askedRecord
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
@@ -883,6 +886,10 @@ type event struct {
 	// discard and a retry, its outcome), GET /api/v1/commands/{id}; 0
 	// for none, and once the command is pruned.
 	Command int64 `json:"command,omitempty"`
+	// SetBy says who or what changed a setpoint, on the event of a setpoint
+	// change that is explained (setby.go): "user", "proxy" or "server";
+	// absent for any other. It names nobody: By does.
+	SetBy string `json:"set_by,omitempty"`
 	// CubeSerial is the S/N of the Cube whose event it is, in a page of
 	// every Cube's log (GET /api/v1/log); absent elsewhere, and for the
 	// server's own events.
@@ -892,9 +899,6 @@ type event struct {
 	// integration's user of a call through it (log.real_user_id).
 	userID     int64
 	realUserID int64
-	// setBy is who or what changed a setpoint, on the event of a setpoint
-	// change alone (the log's set_by); "" for any other.
-	setBy string
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
@@ -1452,6 +1456,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				rt.follow.forget(e.Device)
 				rt.confirms.forget(e.Device)
 				rt.errWatch.forget(e.Device)
+				rt.asked.forget(e.Device)
 			}
 			if e.Kind == cubelan.EventPaired {
 				// The metadata does not change by pairing; the device's C
@@ -1464,7 +1469,17 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			after := s.detail(ctx, rt, e, &ev)
 			ev.settle()
+			// Who changed the setpoint, around the event's line: its command
+			// goes on the line, the names and the proxy's address stay out of
+			// the server's log.
+			source, explained := s.setpointSource(rt, e, &ev)
+			if explained {
+				ev.Command = source.commandID
+			}
 			rt.line(ev)
+			if explained {
+				s.setBy(ctx, source, &ev)
+			}
 			rt.remember(ev)
 			s.notifyEvent(rt, ev)
 			rt.subsMu.Lock()
