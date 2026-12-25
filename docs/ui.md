@@ -2192,13 +2192,17 @@ whatever the browser's clock and time zone are.
 A room whose switch point is unknown is passed over there,
 and where none of the ticked rooms has one, the choice reads
 **Until the next switch point (then Auto)**.
+As in MORE, a switch point is no longer named from a minute before it
+by the Cube's clock: where that of a ticked room has come,
+the choice reads so too, until the following one is read,
+rather than name the other rooms' times alone.
 It follows the rooms ticked.
 The switch points are read as the form opens,
-every minute while it stays open
-and right after the earliest of them;
+every minute while it stays open,
+a minute before each of them and right after it;
 a read that fails leaves that room without a time.
 Each room's line of the result names its own time,
-or "until the next switch point".
+or "until the next switch point" where that is unknown or has come.
 Where another choice does not offer the duration chosen,
 **Permanently** is what it shows and sends,
 and ECO or COMFORT chosen again have their third back.

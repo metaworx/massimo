@@ -535,30 +535,51 @@ def test_house_writes_an_end_within_24_hours_as_its_time(page, case, reads):
 
 @pytest.mark.clock
 def test_house_reads_the_switch_points_again(page, case, reads):
-    """While the panel is open the programmes are read again, a second after
-    the earliest switch point by the Cube's clock and then every minute, and
-    the choice names what they say then."""
+    """While the panel is open the programmes are read again: a minute before
+    a switch point by the Cube's clock, a second after it, and every minute.
+    From a minute before it neither the choice nor its room's result line
+    names it, and the choice does not name the other rooms' times alone."""
     ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
     nxt = {rid: tell_next(page, reads, rid) for rid in ids}
 
-    def tell(end, now):
+    def tell(first, others, now):
         for rid in ids:
-            nxt[rid][:] = [end, now]
+            nxt[rid][:] = [first if rid == ids[0] else others, now]
 
+    def said(rid, key, params):
+        return page.evaluate("""([rid, key, params]) => {
+          const r = state.rooms.find((r) => r.id === rid);
+          return presetTemps(r).then((p) => t("house.roomOk",
+            { room: r.name, what: t(key, Object.assign({ temp: fmtSetpoint(p.eco), label: fmtSetpoint(p.eco) }, params)) }));
+        }""", [rid, key, params])
+
+    later = "2031-03-06 06:00"
     try:
-        tell("2031-03-05 22:00", "2031-03-05 21:59:50")
+        # 90 s before the first room's switch point: named, until a minute before it
+        tell("2031-03-05 22:00", later, "2031-03-05 21:58:30")
         page.locator("#house-eco").click()
-        switch_says(page, "room.presetUntilTime", {"time": "22:00"})
-        tell("2031-03-05 23:00", "2031-03-05 22:00:01")
-        page.clock.run_for(11_500)
-        switch_says(page, "room.presetUntilTime", {"time": "23:00"})
-        tell("2031-03-06 06:00", "2031-03-05 22:01:00")
+        page.locator("#house-rooms .check-all input").check()
+        switch_says(page, "room.presetUntilTime", {"time": "22:00\u201306:00"})
+        tell("2031-03-05 22:00", later, "2031-03-05 21:59:01")
+        page.clock.run_for(30_500)
+        switch_says(page, "room.presetUntilSwitch")
+        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        send_each(page, len(ids))
+        lines = page.locator("#house-panel .tile-result").inner_text().strip().splitlines()
+        want = [said(ids[0], "label.presetAuto", {})] + [said(rid, "house.tempUntilTime", {"time": "06:00"}) for rid in ids[1:]]
+        assert lines == want, f"a time that has come is not named: {lines}"
+
+        tell("2031-03-05 23:00", later, "2031-03-05 22:00:01")
+        page.clock.run_for(60_500)
+        switch_says(page, "room.presetUntilTime", {"time": "23:00\u201306:00"})
+        tell(later, later, "2031-03-05 22:01:00")
         page.clock.run_for(60_500)
         switch_says(page, "room.presetUntilTime", {"time": "06:00"})
         page.locator("#house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
+        page.evaluate("state.rooms.forEach((r) => { roomUI(r).awaiting = null; })")
 
 
 def test_boost_from_the_room_menu(page, case):

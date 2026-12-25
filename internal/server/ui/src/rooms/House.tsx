@@ -15,7 +15,8 @@
  * until (D8-A), a field hidden no part of the form; for ECO and COMFORT
  * also until the next switch point of each room's week programme, then
  * Auto, named with the ticked rooms' time or times, a time within the next
- * 24 hours alone, else with its date (AP SetpointModes v1.0, Block 6); and
+ * 24 hours alone, else with its date, and not from a minute before it by the
+ * Cube's clock (AP SetpointModes v1.1, Block 6); and
  * a room with a thermostat each. Send refuses an end that has passed, and
  * else sets one room after another and says how each went. Under the modes,
  * the house's lowest and highest measured and set
@@ -40,7 +41,7 @@ import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
 import { house } from "./store";
 import { apiUntil } from "../model/room";
-import { soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
+import { named, soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
 
 /** The modes of the House tile, by their value, with their button's id and their text; Holiday the fifth (D7-A). */
 const MODES: [string, string, string][] = [["eco", "house-eco", "mode.eco"], ["auto", "house-auto", "mode.auto"], ["comfort", "house-comfort", "mode.comfort"],
@@ -212,13 +213,15 @@ async function houseRequests(seen: Record<number, Switch>): Promise<void> {
 
 /**
  * untilNext words a room's outcome of a temperature kept until its next
- * switch point, named where the room's read (at) knows it: its time of day
- * alone within the next 24 hours by the Cube's clock, else with its date.
+ * switch point, named where the room's read (at) has one still to come
+ * (named): its time of day alone within the next 24 hours by the Cube's
+ * clock, else with its date.
  */
 function untilNext(temp: string, at: Switch | undefined): string {
-  if (!at?.next) return t("label.presetAuto", { label: temp });
-  const time = soon(at.next, at);
-  return time ? t("house.tempUntilTime", { temp, time }) : t("house.tempUntil", { temp, until: fmtUntil(at.next) });
+  const next = at ? named(at) : "";
+  if (!at || !next) return t("label.presetAuto", { label: temp });
+  const time = soon(next, at);
+  return time ? t("house.tempUntilTime", { temp, time }) : t("house.tempUntil", { temp, until: fmtUntil(next) });
 }
 
 /** lowHigh is the lowest and the highest of the values, those undefined passed over; null where none is left. */

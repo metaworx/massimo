@@ -118,8 +118,8 @@ export function useNextSwitch(roomId: number, open: boolean, end: string): [Swit
   return [seen[roomId] || UNREAD, () => read().then((at) => at[roomId])];
 }
 
-/** named is the switch point the entry can name: "" where it is unknown, and once it has come (come), until a read gives the following one. */
-function named(s: Switch): string {
+/** named is the switch point an entry or a result line can name: "" where it is unknown, and once it has come (come), until a read gives the following one. */
+export function named(s: Switch): string {
   return s.next && come(s.next, s) ? "" : s.next;
 }
 
@@ -144,11 +144,12 @@ function untilText(until: string, s: Switch): string {
  * switch point, over what its rooms' reads say: untilText where they name
  * one time, else from the first to the last, each end written by the rule
  * of the next 24 hours (soon), the words by the first; without a time where
- * no room's is known.
+ * no room's is known, and where one that is known has come (named), as the
+ * others' times alone would not say when that room's ends.
  */
 export function untilSwitches(seen: Switch[]): string {
   const known = seen.filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next));
-  if (!known.length) return t("room.presetUntilSwitch");
+  if (!known.length || !known.every(named)) return t("room.presetUntilSwitch");
   const first = known[0];
   const last = known[known.length - 1];
   if (first.next === last.next) return untilText(first.next, first);
