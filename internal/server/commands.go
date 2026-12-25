@@ -124,6 +124,9 @@ func (s *Server) newObserver(rt *runtime) engine.Observer {
 // stepEvent is the log's line of a step of the command parent, in a
 // state: the device it is for, the step's row and what it says.
 func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, level string, summary map[string]any) {
+	if cmd.Quiet && state != store.StateAcknowledged {
+		return
+	}
 	if summary == nil {
 		summary = map[string]any{}
 	}

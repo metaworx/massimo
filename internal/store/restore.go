@@ -263,6 +263,10 @@ var scopeTables = []scopeTable{
 	{table: "backup_pending"},
 	{table: "server_backups"},
 	{table: "server_backup_copies"},
+	// a settings run goes on over a restore of the server; its command and
+	// its Cube are cleared or kept by the schema
+	{table: "config_runs"},
+	{table: "config_run_values"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with

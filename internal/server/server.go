@@ -573,6 +573,9 @@ type Server struct {
 	// automatic update (update_auto.go); the update loop's alone.
 	updateNext time.Time
 	auto       autoState
+	// yieldUntil is until when, in Unix nanoseconds, no settings run
+	// begins a room, so that an update gets its turn (config_run_resume.go).
+	yieldUntil atomic.Int64
 	// updateMu holds one update request at a time (startUpdate).
 	updateMu sync.Mutex
 	// historyMu holds the last updates' row while it is read and written
@@ -1364,6 +1367,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					s.seedLearned(ctx, rt)
 				}
 				s.learnStoreID(ctx, rt)
+				s.loadRun(rt)                      // a run a start before this one left live
 				s.seedErrorWatch(ctx, rt, s.now()) // where the greeting's states could not
 			}
 			switch e.Kind {

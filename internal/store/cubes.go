@@ -333,6 +333,9 @@ func (s *Store) RemoveCube(ctx context.Context, serial string, by int64) (Remove
 		SourceUI, now, now, nullID(by), s.nodeID, c.ID); err != nil {
 		return RemovedCube{}, fmt.Errorf("store: remove cube %s: %w", sn, err)
 	}
+	if err := s.endCubesRun(ctx, tx, c.ID, "stopped"); err != nil {
+		return RemovedCube{}, fmt.Errorf("store: remove cube %s: %w", sn, err)
+	}
 	var r RemovedCube
 	var at sql.NullString
 	if r.Cube, err = scanCube(scannerPlus{tx.QueryRowContext(ctx, `SELECT `+cubeColumns+`, deleted_at FROM cubes WHERE id = ?`, c.ID), &at}); err != nil {

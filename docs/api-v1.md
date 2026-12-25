@@ -6843,9 +6843,25 @@ one that shows the new value is `confirmed`,
 one that shows the old one is sent again once
 (a day of two radiograms of which some arrived is sent again whole),
 any other is `skipped`.
-It ends by itself where it has sent nothing for two hours,
-with the server and with its Cube.
-It is held in memory, so a restart of the server ends it.
+It ends by itself where it has sent nothing for two hours, with its Cube,
+and where the user who started it, or the API key, may no longer send it
+(gone, disabled, or without `configure`, or `lock` for key locks).
+
+A run of a Cube with a row in a writable store is kept there
+and goes on after the server stops or is killed;
+elsewhere it is held in memory and ends with the server.
+After a start it waits (`why` `restart`)
+until seven minutes after the Cube's first greeting,
+reads the Cube again, and judges what was on its way:
+a value the device shows is `confirmed`,
+an old one is sent again, once after a restart at most
+(then `unconfirmed`), any other is `skipped` `changed`.
+It is not resumed where the server was away for more than a day,
+or the clocks read more than ten minutes before the run's last time.
+
+While an automatic update is due, no room begins (`why` `update`)
+for two minutes at a time, fifteen at most in one update window,
+and none while an update is being started or runs.
 "Sent" says that the Cube accepted a command;
 only what the thermostat then shows confirms it.
 
@@ -6864,8 +6880,9 @@ The Cube's run (capability `read`), `{"state": "none"}` where there was none:
 `state` of the run is `running`, `waiting`, `done` (nothing left to send),
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
-`reading` (a cut-off command waits for its device to be read) or `silent`,
-and of an interrupted run `idle` or `stopped`.
+`reading` (a cut-off command waits for its device to be read), `silent`,
+`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
 (`why` `changed` or `gone`), `unsent` (the run ended first)
@@ -6884,6 +6901,8 @@ a room not begun is not sent, a command being sent finishes,
 the waiting ends at once.
 The answer comes before the run has ended: it may still say `running` or `waiting`.
 `404 config_run_none` where no run is running or waiting.
+The abort is stored before it is answered,
+so that a restart does not take the run up again.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 
@@ -7974,7 +7993,8 @@ a Cube that is not configured, see POST /cubes/discover),
 see POST /restore),
 `config_run` (a settings run's state: `id`, `state`, `why`, `rooms`, `sent`,
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
-`ceiling_pct`; `warn` where a run ends with a room failed, partial or unknown,
+`ceiling_pct`; `state` also `paused` at the server's stop
+and `resumed` after its start; `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
 `notification` (with `notification`, what the stream's user is told, on that

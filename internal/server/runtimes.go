@@ -152,6 +152,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 		rt.storeID.Store(c.StoreID)
 		rt.loadOptions(context.Background())
 		s.resumeBackupWatch(context.Background(), rt)
+		s.loadRun(rt)
 	}
 	return rt
 }

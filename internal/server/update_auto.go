@@ -171,8 +171,8 @@ func (s *Server) radioBusy() string {
 			return name + ": a write waits for its devices to show it"
 		case rt.restoring() != nil:
 			return name + ": a restore runs"
-		case rt.runs.live() != nil:
-			return name + ": a settings run runs"
+		case rt.runs.live() != nil && rt.runs.live().sending():
+			return name + ": a settings run sends a room"
 		case rt.client.Inclusion().Active:
 			return name + ": pairing is on"
 		}
@@ -189,6 +189,23 @@ type autoState struct {
 	// version the update; told is set once update_postponed said so.
 	busy, version string
 	told          bool
+	// yielding is when the window's due update first held the settings
+	// runs, zero before.
+	yielding time.Time
+}
+
+// yieldRuns holds the settings runs from their next room, for the night's
+// due update to find the radio quiet: for runTimes.yield from each tick,
+// and in all for runTimes.yieldMax in a window.
+func (s *Server) yieldRuns(now time.Time) {
+	times := s.opts.run.withDefaults()
+	a := &s.auto
+	if a.yielding.IsZero() {
+		a.yielding = now
+	}
+	if left := times.yieldMax - now.Sub(a.yielding); left > 0 {
+		s.yieldUntil.Store(time.Now().Add(min(times.yield, left)).UnixNano())
+	}
 }
 
 // nightTick runs the automatic update at a tick of the update loop
@@ -233,6 +250,7 @@ func (s *Server) nightTick(ctx context.Context, now time.Time, checked bool) {
 	// the settings file before the radio: only a fix of the file ends it
 	why := settingsRefused
 	if len(s.refusedAtNextStart()) == 0 {
+		s.yieldRuns(now) // before the radio is asked
 		why = s.radioBusy()
 	}
 	if why != "" {

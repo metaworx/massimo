@@ -49,6 +49,7 @@ const (
 
 // runField is a field of a thermostat that the run sends.
 type runField struct {
+	pos        int // its place among the run's, for the store
 	name       string
 	old, new   any
 	state, why string
@@ -66,6 +67,11 @@ type runField struct {
 	// that the run asked for that read.
 	sentAt       time.Time
 	stale, asked bool
+	// attempts counts the commands queued with it; restarted says that it
+	// was sent again after a restart, afterRestart that what it was cut off
+	// by was one.
+	attempts                int
+	restarted, afterRestart bool
 }
 
 type runDevice struct {
@@ -99,7 +105,9 @@ func (s *Server) newRoomUnit(rt *runtime, run *configRun, p plannedRoom) *roomUn
 	for _, d := range p.devices {
 		rd := &runDevice{rf: d.rf}
 		for _, f := range d.fields {
-			rd.fields = append(rd.fields, &runField{name: f.name, old: f.old, new: f.new, state: unitWaiting})
+			rd.fields = append(rd.fields, &runField{pos: run.nextPos, name: f.name, old: f.old, new: f.new, state: unitWaiting})
+			run.nextPos++
+			run.locks = run.locks || f.name == fieldLocked
 		}
 		u.devices = append(u.devices, rd)
 	}
@@ -261,15 +269,30 @@ func (u *roomUnit) resolve(now time.Time) {
 			continue
 		}
 		u.run.mu.Lock()
-		switch judgeCutOff(f.old, f.new, shown, f.partial, f.resent) {
+		var verdict cutVerdict
+		if f.afterRestart {
+			verdict = judgeRestart(f.old, f.new, shown, f.partial)
+		} else {
+			verdict = judgeCutOff(f.old, f.new, shown, f.partial, f.resent)
+		}
+		switch verdict {
 		case cutConfirmed:
 			f.state = unitConfirmed
 		case cutResend:
-			f.state, f.resent = unitWaiting, true
+			switch {
+			case !f.afterRestart:
+				f.state, f.resent = unitWaiting, true
+			case f.restarted: // once after a restart at most
+				f.state, f.sentAt, f.stale = unitUnconfirmed, now, false
+			default:
+				f.state, f.restarted = unitWaiting, true
+				// Half a day is sent again whole.
+				f.partial = f.partial || !sameValue(shown, f.old)
+			}
 		case cutChanged:
 			f.state, f.why = unitSkipped, skipChanged
 		}
-		f.cutAt, f.asked = time.Time{}, false
+		f.cutAt, f.asked, f.afterRestart = time.Time{}, false, false
 		u.run.mu.Unlock()
 	}
 }
@@ -491,10 +514,15 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		}
 	}
 	u.mark(c.refs, unitSending)
-	hooks.sending()
+	u.count(c.refs, 1)
+	if err := hooks.sending(); err != nil {
+		u.mark(c.refs, unitWaiting)
+		u.count(c.refs, -1)
+		return runSent{held: whyStore}
+	}
 	withdraw, cancel := context.WithTimeout(ctx, next.held)
 	defer cancel()
-	res := u.rt.sendWrite(withdraw, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted})
+	res := u.rt.sendWrite(withdraw, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
 	hooks.replied()
 
 	if res.Sent == 0 {
@@ -507,9 +535,11 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 			return runSent{cost: wakeupCostPct}
 		case errors.Is(res.Err, engine.ErrUnwanted), errors.Is(res.Err, context.Canceled):
 			u.mark(c.refs, unitWaiting)
+			u.count(c.refs, -1)
 			return held()
 		case errors.Is(res.Err, context.DeadlineExceeded) && withdraw.Err() != nil:
 			u.mark(c.refs, unitWaiting)
+			u.count(c.refs, -1)
 			return runSent{held: whyQueue}
 		}
 		u.mark(c.refs, unitWaiting)
@@ -701,6 +731,17 @@ func (u *roomUnit) mark(refs [][]fieldRef, state string) {
 			if slices.Contains(line, fieldRef{rf, f.name}) {
 				f.state = state
 			}
+		}
+	}
+}
+
+// count adds n to the attempts of the fields of refs.
+func (u *roomUnit) count(refs [][]fieldRef, n int) {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for rf, f := range u.fields {
+		if slices.ContainsFunc(refs, func(line []fieldRef) bool { return slices.Contains(line, fieldRef{rf, f.name}) }) {
+			f.attempts += n
 		}
 	}
 }

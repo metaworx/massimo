@@ -967,6 +967,21 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `config_runs` and `config_run_values` (migration 0301)
+  are the server's settings runs, one per Cube, finished ones too
+  until the next one takes its place, so that a run goes on after a restart:
+  `config_runs` the run (uuid, Cube, kind, state, why, the request's command,
+  user and API key, started, ended, alive, idle seconds),
+  `config_run_values` one field of one thermostat
+  (room, device, field, `old`, `new`, `was` as JSON, state, why, attempts
+  and what a cut-off send left open).
+  The rows of a run are committed before its first radiogram,
+  a room's as `sending` before its command is queued, the result after.
+  A removed Cube's run is ended (`interrupted`); a deleted row's run goes
+  with it (`ON DELETE CASCADE`).
+  The command a live run names is not dropped at a start.
+  They are not replicated, without `version`, `deleted_at` or `origin`,
+  and never restored, so a restore of the server leaves a run going.
 - `server_backup_keys`, `server_backup_targets`, `server_backups` and
   `server_backup_copies` (migration 0103) are the catalogue of the server's own
   backups ("Server backups", section 7).
@@ -1587,6 +1602,15 @@ A binary for 202 or later reads the file and writes its log rows without them.
 Its down part, `0300_log_setpoints.down.sql`, drops the indexes and the columns,
 taking the file back to 204;
 it loses the room and the setpoint source of every log row, and only that.
+
+`0301_config_runs.sql` (AP HouseSettings v1.5, Block 3)
+adds the tables `config_runs` and `config_run_values`
+with the indexes `config_runs_cube` and `config_runs_command`,
+additively, keeping `min_reader` 202.
+A binary for 202 or later reads the file, neither resumes nor locks,
+and leaves the rows.
+Its down part, `0301_config_runs.down.sql`, drops both tables,
+taking the file back to 300; only the settings runs are lost.
 
 Rules:
 
@@ -3876,7 +3900,7 @@ a table added later is placed there, or a restore would leave it out.
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup from before the box's key
 
