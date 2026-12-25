@@ -1626,3 +1626,79 @@ func TestRepairResendTakenLate(t *testing.T) {
 	r.rt.writer().Reread(t.Context(), copyWall)
 	testkit.Eventually(t, "the repair seen taken", func() bool { return !r.rt.unconfirmedConfig(copyWall) })
 }
+
+// A device moved into a room whose settings it has already: its C line
+// shows all the copy sent from the start, and the move's follow-up, which
+// the copy's replaces, still waits for it to name the room.
+func TestCopyKeepsTheMovesFollowUp(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(),
+		editOptions(func(o *Options) {
+			o.PollInterval, o.FollowUpReconnectGap = 50*time.Millisecond, time.Hour
+			o.FollowUpDelays = slices.Repeat([]time.Duration{50 * time.Millisecond}, 1200)
+		}),
+		withFake(func(fc *fakecube.Server) {
+			fc.Apply = true
+			ref := rawConfig(t, fc.Greeting, 0x0a010a)
+			for i, g := range fc.Greeting {
+				if g.Type == 'C' && strings.HasPrefix(g.Data, copyNew2.String()+",") {
+					fc.Greeting[i] = configLine(ref, copyNew2, 0, "TEQ0000004")
+				}
+			}
+		}))
+	// The room agrees first, so that the copy changes nothing.
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	waitFollowEnded(t, r)
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/"+copyNew2.String(), `{"room_id":1}`); code != 200 {
+		t.Fatalf("the move: %d %v", code, out)
+	}
+	followed := func() (step int, ok bool) {
+		r.rt.follow.mu.Lock()
+		defer r.rt.follow.mu.Unlock()
+		if d := r.rt.follow.devices[copyNew2]; d != nil {
+			return d.step, true
+		}
+		return 0, false
+	}
+	testkit.Eventually(t, "two re-reads of the moved device", func() bool {
+		step, ok := followed()
+		return !ok || step >= 2
+	})
+	if _, ok := followed(); !ok {
+		t.Fatalf("the follow-up ended with the C line's room %d", r.rt.client.Snapshot().Config(copyNew2).RoomID)
+	}
+	release()
+	waitFollowEnded(t, r)
+	if room := r.rt.client.Snapshot().Config(copyNew2).RoomID; room != 1 || r.rt.unconfirmedConfig(copyNew2) {
+		t.Fatalf("the moved device: room %d, unconfirmed %v", room, r.rt.unconfirmedConfig(copyNew2))
+	}
+}
+
+// Notes that ran out before the follow-up's last re-read, the re-reads held
+// up, show nothing: a repair not taken stays unconfirmed.
+func TestRepairResendNotTakenPastItsNotes(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, repairing(),
+		editOptions(func(o *Options) {
+			o.PollInterval, o.FollowUpReconnectGap = 50*time.Millisecond, time.Hour
+			o.FollowUpDelays = []time.Duration{300 * time.Millisecond, 300 * time.Millisecond}
+		}),
+		withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+	t.Cleanup(r.fc.HoldApply())
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0c0d0e/repair/config", ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	r.rt.confirms.mu.Lock()
+	for i := range r.rt.confirms.sent {
+		r.rt.confirms.sent[i].at = time.Now().Add(-pendingTimeout - time.Second)
+	}
+	r.rt.confirms.mu.Unlock()
+	waitFollowEnded(t, r)
+	if !r.rt.unconfirmedConfig(copyWall) {
+		t.Fatal("not taken, and no longer unconfirmed")
+	}
+}

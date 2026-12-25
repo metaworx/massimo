@@ -84,8 +84,10 @@ type followed struct {
 	// unchanged marks a write that changes nothing (changesNothing): its
 	// follow-up ends at the first re-read.
 	unchanged bool
-	// noted marks one a copy or a repair sent to (noteSent): its follow-up
-	// ends once the C line shows all of it, at its start already too.
+	// noted marks one a copy or a repair sent to (noteSent) while no
+	// follow-up of the device was running: it ends at a re-read where the C
+	// line shows all of it, unchanged since its start too. A follow-up it
+	// replaced may wait for more, as a move's for the device's room.
 	noted bool
 }
 
@@ -129,7 +131,7 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 		prior := f.devices[rf]
 		_, unseen := f.unseen[rf]
 		f.devices[rf] = &followed{baseline: line.Data, next: now.Add(f.delays[0]), until: now.Add(f.total()),
-			earlier: prior != nil && !prior.unchanged || unseen, noted: rt.claimSent(rf)}
+			earlier: prior != nil && !prior.unchanged || unseen, noted: rt.claimSent(rf) && prior == nil}
 	}
 	f.budgetAfter = now.Add(f.settle)
 	f.mu.Unlock()
@@ -322,7 +324,9 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
 		case check.expected && !check.waiting && check.failed:
 			delete(f.devices, rf) // not confirmed: its unconfirmed event says so
-		case !check.expected && !sent && (d.noted || line.Data != d.baseline):
+		// Notes that ran out show nothing: without one, only the C line's
+		// change counts.
+		case !check.expected && !sent && (d.noted && len(rt.sentValues(rf)) > 0 || line.Data != d.baseline):
 			delete(f.devices, rf)
 			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
