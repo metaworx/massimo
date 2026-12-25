@@ -284,7 +284,7 @@ func TestCubeClockSet(t *testing.T) {
 
 // The estimate is 1 point per device the Cube holds a valid state for and 3
 // per device with no state or a link error, in the Cube's view and the
-// clock route's answer alike (D19-D).
+// clock route's answer alike (ClockWakeup.D19-D).
 func TestCubeClockEstimateByAnswer(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -337,7 +337,7 @@ func TestClockEstimate(t *testing.T) {
 // The v: goes at once at a duty cycle of 80 %, though its estimate, 18
 // points with all 6 devices silent, is more than the 15 left below the
 // queue's limit, which the Cube's view shows next to it; no hold comes
-// (D16-A, D19-D).
+// (ClockWakeup.D16-A, ClockWakeup.D19-D).
 func TestCubeClockGoesPastItsEstimate(t *testing.T) {
 	t.Parallel()
 	at := clockGreeting.Add(20 * time.Second)
@@ -411,8 +411,8 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	}
 }
 
-// Setting the clocks needs the capability cubes (D2-A): without it 403,
-// nothing sent; with it the v: goes.
+// Setting the clocks needs the capability cubes (ClockWakeup.D2-A):
+// without it 403, nothing sent; with it the v: goes.
 func TestCubeClockNeedsCubes(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))

@@ -139,8 +139,8 @@ func TestQueueHoldsAWakeupLine(t *testing.T) {
 // A command with radio traffic of its own, a v: that sets the Cube's
 // clock and makes it push the time to its devices (AP ClockWakeup v1.1,
 // Block 3), waits for the budget's holds as a radiogram does and for
-// nothing more (v1.2, D16-A): at a duty cycle of 80 % it goes at once,
-// however much its push may cost; at 95 % or more it waits until the
+// nothing more (v1.2, ClockWakeup.D16-A): at a duty cycle of 80 % it goes at
+// once, however much its push may cost; at 95 % or more it waits until the
 // budget read again has fallen, and while few memory slots are free. Its
 // lines are stamped once the holds have let it pass, so the line sent is
 // the stamp's; one no longer wanted after a wait of the hold is dropped,

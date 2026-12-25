@@ -3085,7 +3085,7 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
   color: var(--fg);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
   pointer-events: auto;
-  /* no long-press menu on a card (D97-A; toastinput.ts touchMenu) */
+  /* no long-press menu on a card (UiCleanup.D97-A; toastinput.ts touchMenu) */
   -webkit-touch-callout: none;
 }
 .toast-card[data-kind="error"] { border-left-color: var(--bad); }

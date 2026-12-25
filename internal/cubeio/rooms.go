@@ -19,9 +19,9 @@ import (
 // dead, the first of the same order with the dead in it, since such a
 // radiogram must name one (RoomMajority.D9). ok is false where no
 // member but leave is a thermostat. Every member of the numbered room
-// takes such a radiogram, whichever member the header names (T135,
-// docs/cube-protocol.md, "Set temperature (0x40) addressing"). Passing
-// over a dead member has not been tried on hardware.
+// takes such a radiogram, whichever member the header names
+// (docs/cube-protocol.md, 2026-11-15, "Set temperature (0x40) addressing").
+// Passing over a dead member has not been tried on hardware.
 func Addressee(snap *cubelan.Snapshot, master cube.RFAddress, members []cube.DeviceMeta, leave cube.RFAddress) (cube.RFAddress, bool) {
 	if order := roomorder.Of(snap, master, members, leave); len(order) > 0 {
 		return order[0], true
@@ -83,12 +83,12 @@ func RoomMaster(snap *cubelan.Snapshot, room uint8) cube.RFAddress {
 // rule (the owner, 2026-12-08; Apartments.D2-A; FakeGroup v1.1 Block 6):
 // a master still an RT or WT of the room stays; else the room's WT, else
 // its first RT (roomorder.Of, RoomMajority.D9), never a window sensor or
-// eco button (D167); 000000 where no RT or WT is left. So an RT or WT
-// put into a room at 000000 becomes its master, and a room left with
-// its WT alone gets the WT, where the original software wrote 000000.
-// The members and their types are md's own, none passed over as dead.
-// md.Rooms is replaced by a copy, so that the list md was copied from
-// keeps its masters.
+// eco button (DeviceUnPairingFix.D167); 000000 where no RT or WT is left.
+// So an RT or WT put into a room at 000000 becomes its master,
+// and a room left with its WT alone gets the WT, where the original software
+// wrote 000000. The members and their types are md's own,
+// none passed over as dead. md.Rooms is replaced by a copy,
+// so that the list md was copied from keeps its masters.
 func SettleMasters(md *cube.Metadata, rooms ...uint8) {
 	md.Rooms = slices.Clone(md.Rooms)
 	for i, r := range md.Rooms {

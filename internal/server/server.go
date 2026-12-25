@@ -2256,10 +2256,11 @@ type cubeView struct {
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
 	// cycle, in points: 1 per device that answers and 3 per silent one
-	// (D19-D), counted in ClockDevicesAnswering and ClockDevicesSilent
-	// (the devices the Cube holds a valid state for, and the others);
-	// ClockRoomPct the room its duty cycle leaves below the queue's limit,
-	// at which radio commands wait, for the UI to show next to it (D16-A).
+	// (ClockWakeup.D19-D), counted in ClockDevicesAnswering and
+	// ClockDevicesSilent (the devices the Cube holds a valid state for,
+	// and the others); ClockRoomPct the room its duty cycle leaves below the
+	// queue's limit, at which radio commands wait, for the UI to show next to
+	// it (ClockWakeup.D16-A).
 	ClockOff              *clockOff `json:"clock_off,omitempty"`
 	ClockEstimatePct      int       `json:"clock_estimate_pct"`
 	ClockDevicesAnswering int       `json:"clock_devices_answering"`
