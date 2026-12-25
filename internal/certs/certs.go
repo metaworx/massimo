@@ -56,6 +56,26 @@ func Watch(ctx context.Context, src Source, every time.Duration) {
 	}
 }
 
+// WatchAddresses runs src's CheckAddresses every interval until ctx is
+// done, so that the box's certificate is made again for an address its host
+// gets while the server runs. It returns at once where that certificate is
+// renewed for no address.
+func WatchAddresses(ctx context.Context, src *ByName, every time.Duration) {
+	if c, ok := src.box.(addressChecker); !ok || !c.RenewsForAddresses() {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			src.CheckAddresses(now)
+		}
+	}
+}
+
 // Status describes the certificate a source serves.
 type Status struct {
 	// Source is where the certificate comes from: "files",

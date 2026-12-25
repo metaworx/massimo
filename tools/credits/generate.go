@@ -32,6 +32,14 @@ const ownLicence = "AGPL-3.0-or-later"
 // target is a platform the binary is built for: GOOS, GOARCH and GOARM.
 type target struct{ goos, goarch, goarm string }
 
+// coreTarget is a platform gomobile binds the core (app/core) for, which
+// the apps carry (the Makefile's app-core-android and app-core-ios), and
+// bind, the package of golang.org/x/mobile that the Go file gomobile
+// generates for it imports, which go list does not see in app/core's own
+// imports: the library links the module for it. The ABIs of Android build
+// the same modules, so that one stands for them.
+type coreTarget struct{ goos, goarch, bind string }
+
 // targets are the platforms the Makefile's cross builds, in its order
 // (TestTargetsAreTheMakefiles).
 var targets = []target{
@@ -42,6 +50,13 @@ var targets = []target{
 	{"linux", "arm", "6"},
 	{"darwin", "amd64", ""},
 	{"darwin", "arm64", ""},
+}
+
+// coreTargets are the platforms the Makefile binds the core for, in its
+// order (TestCoreTargetsAreTheMakefiles).
+var coreTargets = []coreTarget{
+	{"android", "arm64", "golang.org/x/mobile/bind/java"},
+	{"ios", "arm64", "golang.org/x/mobile/bind/objc"},
 }
 
 // module is a Go module the binary links: its path and version, the
@@ -63,15 +78,48 @@ type source struct {
 	modules func() ([]module, error)
 }
 
-// linkedModules are the modules go list -deps finds for ./cmd/massimo
-// on every target, as the Makefile's cross builds them (no cgo), their
-// union by path. A module of two versions is an error.
+// walk is a go list -deps: the packages it names, for the platform its
+// environment sets, and a label for its errors.
+type walk struct {
+	label string
+	env   []string
+	pkgs  []string
+}
+
+// walks are the go lists that find what the credits cover: ./cmd/massimo
+// on every platform the Makefile's cross builds it for, without cgo, and
+// the core, ./app/core with the package of gomobile's that its binding
+// imports, on the platforms the Makefile binds it for, with cgo.
+func walks() []walk {
+	var out []walk
+	for _, t := range targets {
+		out = append(out, walk{
+			label: t.goos + "/" + t.goarch + t.goarm,
+			env:   []string{"GOOS=" + t.goos, "GOARCH=" + t.goarch, "GOARM=" + t.goarm, "CGO_ENABLED=0"},
+			pkgs:  []string{"./cmd/massimo"},
+		})
+	}
+	for _, t := range coreTargets {
+		out = append(out, walk{
+			label: "the core for " + t.goos + "/" + t.goarch,
+			env:   []string{"GOOS=" + t.goos, "GOARCH=" + t.goarch, "GOARM=", "CGO_ENABLED=1"},
+			pkgs:  []string{"./app/core", t.bind},
+		})
+	}
+	return out
+}
+
+// linkedModules are the modules go list -deps finds on every walk (the
+// massimo binary on each platform the Makefile's cross builds, no cgo; the
+// core on each it binds), their union by path. A module of two versions is
+// an error.
 func linkedModules(root string) ([]module, error) {
-	found := make([][]module, len(targets))
-	errs := make([]error, len(targets))
+	all := walks()
+	found := make([][]module, len(all))
+	errs := make([]error, len(all))
 	var wg sync.WaitGroup
-	for i, t := range targets {
-		wg.Go(func() { found[i], errs[i] = modulesFor(root, t) })
+	for i, w := range all {
+		wg.Go(func() { found[i], errs[i] = modulesFor(root, w) })
 	}
 	wg.Wait()
 	byPath := map[string]module{}
@@ -94,17 +142,17 @@ func linkedModules(root string) ([]module, error) {
 	return out, nil
 }
 
-// modulesFor are the modules go list -deps finds for ./cmd/massimo on t.
-func modulesFor(root string, t target) ([]module, error) {
-	cmd := exec.Command("go", "list", "-deps", "-json=ImportPath,Module", "./cmd/massimo")
+// modulesFor are the modules go list -deps finds for the packages of w.
+func modulesFor(root string, w walk) ([]module, error) {
+	cmd := exec.Command("go", append([]string{"list", "-deps", "-json=ImportPath,Module"}, w.pkgs...)...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOOS="+t.goos, "GOARCH="+t.goarch, "GOARM="+t.goarm, "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), w.env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("credits: go list for %s/%s%s: %w\n%s\n(go list reads the modules from the module cache and downloads one missing there where GOPROXY allows; with GOPROXY=off, go mod download fills the cache)",
-			t.goos, t.goarch, t.goarm, err, bytes.TrimSpace(stderr.Bytes()))
+		return nil, fmt.Errorf("credits: go list for %s: %w\n%s\n(go list reads the modules from the module cache and downloads one missing there where GOPROXY allows; with GOPROXY=off, go mod download fills the cache)",
+			w.label, err, bytes.TrimSpace(stderr.Bytes()))
 	}
 	type mod struct {
 		Path, Version, Dir string
@@ -116,7 +164,7 @@ func modulesFor(root string, t target) ([]module, error) {
 	for d := json.NewDecoder(bytes.NewReader(out)); d.More(); {
 		var p struct{ Module *mod }
 		if err := d.Decode(&p); err != nil {
-			return nil, fmt.Errorf("credits: go list for %s/%s%s: %w", t.goos, t.goarch, t.goarm, err)
+			return nil, fmt.Errorf("credits: go list for %s: %w", w.label, err)
 		}
 		m := p.Module
 		if m == nil || m.Main || seen[m.Path] {

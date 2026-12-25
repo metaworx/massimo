@@ -15,15 +15,19 @@
 //	Stop() error
 //	Status() string
 //	SetEvents(Events)
+//	Users(dataDir string) (string, error)
+//	CreateOwner(dataDir, name, password string) (string, error)
+//	SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
 //
-// Start opens the store in dataDir, which it creates, and serves the API
+// Start opens the store in dataDir and serves the API
 // and the web UI on listen until Stop. An empty listen is 127.0.0.1:8099,
 // plain HTTP on the loopback; port 0 takes a free port, which Status
 // gives. The loopback is the device's, not the app's: every program on
-// the same device can reach the port, on Android every app, so the server
-// answers any of them, and a store that has no owner yet can be claimed
-// by the first that asks. What carries the core has to treat the port as
-// open to all of them. There is one server at a time: Start while one
+// the same device can reach the port, on Android every app, so what
+// carries the core has to treat the port as open to all of them. It never
+// runs open: Start refuses a data directory whose store has no user
+// ("no owner"), which the app makes first with CreateOwner; no HTTP
+// request of the server makes one. There is one server at a time: Start while one
 // runs is an error, and Stop where none runs does nothing. Stop returns
 // once the server has stopped and the store is closed, or with an error
 // after 30 seconds, and then the server still counts as running (Status
@@ -41,6 +45,25 @@
 //	         configured}, [] while the server does not run
 //	error    only when set: how the last run ended, where it ended by
 //	         itself and not by Stop, or what a call to Status met
+//
+// Users, CreateOwner and SetPassword are what the app does to the users,
+// with the store alone (owner.go), whether the server runs or not.
+//
+// The server's certificate is made at its first start, signed by its own
+// certificate authority (internal/certs). A phone changes networks and has
+// no command that makes a certificate, so a Start at which the phone has an
+// IPv4 address on the LAN that the certificate lacks, and the authority may
+// sign, makes a new one under the same authority (serve.TLS's
+// RenewForAddress), where listen lets others on the LAN connect, which a
+// loopback address alone does not. An app that pinned the authority, and a
+// browser that installed it, ask nothing; a browser that only let the
+// certificate pass asks once more. The addresses on the LAN are those of
+// certs.LANAddresses, not a mobile network's or a VPN's. An IPv6 address
+// renews nothing, since a phone may get temporary ones that change. A
+// server that runs looks for such an address every 30 seconds too, and
+// serves the new certificate from the next handshake. Where a new
+// certificate is not written, the server logs that, once for as long as the
+// same addresses are lacking, and serves the old one.
 //
 // Events, which SetEvents registers (nil takes it away), is what the app
 // implements to be told:
@@ -129,6 +152,7 @@ import (
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // Events is what the app implements to be told what the server does
@@ -161,9 +185,9 @@ const (
 // work on; the tests of the host's behaviour make hosts of their own.
 var std = newHost()
 
-// Start opens the store in dataDir, which it makes where it is not there,
-// and serves the API and the web UI on listen, 127.0.0.1:8099 where listen
-// is empty, until Stop. optionsJSON is a JSON object of options, or empty
+// Start opens the store in dataDir and serves the API and the web UI on
+// listen, 127.0.0.1:8099 where listen is empty, until Stop. A store without
+// a user is refused ("no owner"). optionsJSON is a JSON object of options, or empty
 // for none; a key it does not know is refused (docs/app.md, "The core").
 // Start returns once the server listens, and is an error while one runs.
 func Start(dataDir, listen, optionsJSON string) error {
@@ -243,6 +267,10 @@ type delivery struct {
 type running struct {
 	address string
 	url     string
+	// dataDir and store are the data directory served and its open store,
+	// for the writes of the users while the server runs.
+	dataDir string
+	store   *store.Store
 	cancel  context.CancelFunc
 	done    chan struct{} // closed when the goroutine has ended
 	// cubes lists the Cubes of the server's store.
@@ -285,6 +313,9 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 		return fmt.Errorf("core: the server is running already, at %s; Stop it first", r.address)
 	}
 	h.mu.Unlock()
+	if err := h.requireOwner(dataDir); err != nil {
+		return err
+	}
 
 	cfg := o.config(dataDir, listen)
 	cfg.Logger = h.logger
@@ -298,6 +329,8 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 	r := &running{
 		address: inst.Addr(),
 		url:     localURL(inst.Addr()),
+		dataDir: dataDir,
+		store:   inst.Store(),
 		cancel:  cancel,
 		done:    make(chan struct{}),
 		cubes: func(ctx context.Context) ([]cubeStatus, error) {

@@ -8,7 +8,7 @@ tested and put on a phone.
 
 | Directory | What |
 |---|---|
-| `android/` | the Gradle project of the Android app, the module `app` |
+| `android/` | the Gradle project of the Android app: the app (`app`), its add-on "Massimo Server", the server on the phone (`server`), and what the two say to each other (`link`) |
 | `core/` | the server as a library, a Go package the apps carry, bound by `make app-core-android` and `make app-core-ios` (`docs/app.md`, "The core") |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
 | `android/signing/` | the public certificates of the app's signing keys and of the two F-Droid repositories' keys (below, "The signing keys") |
@@ -82,6 +82,29 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `Prober` | `GET <url>healthz` of each address in parallel; a certificate the server's CA signed, else one of the pinned fingerprint or one the system trusts for the host counts, any other is reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`); it follows the hand-over to the CA, a new key and a redirect (docs/app.md, "The server's CA"); `PinningTrustManager` is the rule, `ServerApi`'s too |
 | `CaTrust`, `SignedTexts`, `Proven` | the rules of a box's CA: which certificate is the server's, the signed answer and the key statements as they are verified, the requests for both, which carry nothing the app holds, and what was found of addresses while the app runs |
 | `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |
+| `AddonClient`, `AddonRule`, `AndroidAddonHost` | the app's side of the link to the add-on "Massimo Server" (docs/app.md, "The server on the phone"): binds it only where its package is signed with the app's key, checks the link's version first, says whether the app is in front, passes its status on as `addon`; every call on a thread of its own, none on the main thread |
+| `CoreCalls` | the connect page's `core.status`, `core.setMode`, `core.setLan`, `core.setBoot`, `core.install` and `core.setup`, which refuse what is not a mode or a boolean before anything is asked |
+
+### The add-on, Massimo Server
+
+`android/server/` is the server on the phone, an app of its own
+(`ch.metaworx.massimo.server`, `.nightly.server` for Massimo nightly;
+flavours `foss` and `nightly`),
+with the app's version, icon and signing key;
+its application id is the app's plus `.server`,
+and the two check each other's signature.
+`android/link/` is the AIDL and the constants both are built against.
+By class (`android/server/src/main/kotlin/ch/metaworx/massimo/server/`):
+
+| Class | What it does |
+|---|---|
+| `LinkService`, `LinkEndpoint`, `CallerCheck` | the link: an exported bound service with no intent filter, every call of which is answered only for the add-on's own app, signed as it is |
+| `Clients` | who holds the link and says the app is in front, forgotten when its binder dies |
+| `CoreHost`, `CoreLib` | the seam to the core: `CoreHost` is what the controller asks of it (`start`, `stop`, `status`, `setEvents`, and the calls on the users, `users`, `createOwner`, `setPassword`), `CoreLib.factory` makes one where the build has `core/core.aar` (`src/withCore/`, a wrapper of gomobile's `core.Core`) and is `null` where it has not (`src/noCore/`); `CoreOnPhone` (in `CoreAndroid.kt`) also makes it `null` on a 32-bit phone below Android 11 |
+| `CoreSettings`, `CoreRule` | the three choices of the user, kept in a JSON file of the add-on's own and never in the core's store: the mode (`off`, `foreground`, `permanent`), the switch **Other devices may connect** and the switch **Start when the phone starts**; `CoreRule` is the rule of what runs when, pure, with a table of cases for each answer |
+| `CoreController` | the one owner of the server on the phone: runs it only where it has an owner (`OwnerMark`), knows the choices and whether the app is in front, and brings the core and the service to what the rule wants after each change, one `Start` or `Stop` at a time on a worker thread of its own, never on a caller's; says what went wrong in the add-on's words and tries again only at the next change |
+| `CoreService`, `BootReceiver`, `CoreAndroid` | the mode Always: a foreground service of type `connectedDevice` with a notification, its Switch off action and a Wi-Fi lock, started by the controller, by the add-on's screen, by the phone's start (`BOOT_COMPLETED`, where the choice is on) and again by an update of the add-on (`MY_PACKAGE_REPLACED`, `UpdatedReceiver`, for Always); `CoreAndroid` is what the controller asks of Android: the notification permission, the battery list, the model name, the data directory (`noBackupFilesDir/core`) |
+| `SetupActivity` | the add-on's one screen and launcher entry: the server's state, Switch off and Open Massimo; started by the app with `setup`, it asks what Always needs and starts its service |
 
 The icon is Massimo's mark as an adaptive icon,
 with a monochrome layer for themed icons:
@@ -92,6 +115,7 @@ The network security configuration allows plain HTTP (the page warns outside the
 private ranges) and trusts the system's certificate authorities alone.
 Nothing of the app is backed up or moved to a new phone:
 the tokens could not be opened there anyway.
+The add-on backs up nothing either: its data is the server's.
 The WebView's metrics and Safe Browsing are off.
 No emoji font is loaded from Google Play services:
 the manifest removes the start-up initializer of androidx.emoji2,
@@ -154,9 +178,9 @@ never an app:
 
 | Key | Signs | Secrets, environment | Certificate |
 |---|---|---|---|
-| the app signing key, alias `massimo` | the released APK, which every phone and F-Droid's `AllowedAPKSigningKeys` know it by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
+| the app signing key, alias `massimo` | the released APKs, the app's and the add-on's (Massimo Server), which every phone and F-Droid's `AllowedAPKSigningKeys` know them by; it cannot be replaced | `MASSIMO_APP_KEYSTORE`, `MASSIMO_APP_KEYSTORE_PASSWORD`, `signing` | `android/signing/app-cert.pem` |
 | Google Play's upload key, alias `upload` | the AAB for Play; Play can reset it | `MASSIMO_APP_UPLOAD_KEYSTORE`, `MASSIMO_APP_UPLOAD_KEYSTORE_PASSWORD`, `signing` | `android/signing/upload-cert.pem` |
-| the rolling key, alias `rolling` | the nightly app's APK, of the devel and the nightly build; the one signer of every APK in the rolling F-Droid repository | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
+| the rolling key, alias `rolling` | the APKs of the devel and the nightly build, the nightly app's and the add-on's; the one signer of every APK in the rolling F-Droid repository | `MASSIMO_APP_ROLLING_KEYSTORE`, `MASSIMO_APP_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/rolling-cert.pem` |
 | the F-Droid repository's key, alias `fdroid` | the index of the repository at `https://massimo.metaworx.ch/fdroid/repo`, never an app (`packaging/README.md`, "The F-Droid repository"); its address and its key are for good | `MASSIMO_FDROID_KEYSTORE`, `MASSIMO_FDROID_KEYSTORE_PASSWORD`, `signing` | `android/signing/fdroid-cert.pem` |
 | the F-Droid rolling repository's key, alias `fdroid-rolling` | the index of the repository at `https://massimo.metaworx.ch/fdroid/rolling/repo`, which holds the nightly app and no release (`packaging/README.md`, "The rolling F-Droid repository"); a key of its own, never the numbered repository's and never an app's; its address and its key are for good | `MASSIMO_FDROID_ROLLING_KEYSTORE`, `MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD`, `signing-rolling` | `android/signing/fdroid-rolling-cert.pem` |
 
@@ -164,7 +188,8 @@ Each is a PKCS#12 keystore with an RSA key of 4096 bits,
 in base64 as its secret, with its password beside it.
 `packaging/app-sign.sh` signs with one and checks the signer against its
 certificate before a file is handed on;
-without a key's secrets or its certificate the release warns and carries no app.
+without a key's secrets or its certificate the release warns and carries no app
+and no add-on.
 The two F-Droid keys are used by `packaging/fdroid/sign.sh` the same way,
 with `--kind rolling` for the rolling one:
 a keystore whose certificate is not the committed one signs nothing,
@@ -242,7 +267,8 @@ gh secret set MASSIMO_FDROID_ROLLING_KEYSTORE_PASSWORD --env signing-rolling
 ```
 
 A downloaded APK is checked against the committed certificate with the
-build-tools' `apksigner`; the digest it prints must be the certificate's:
+build-tools' `apksigner`; the digest it prints must be the certificate's
+(the add-on's `massimo-server-android.apk` has the same signer as the app's):
 
 ```bash
 apksigner verify --print-certs massimo-android.apk
@@ -268,6 +294,23 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   one under `ANDROID_HOME/ndk/`, or the one `ANDROID_NDK_HOME` names.
 - Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
   Gradle runs the web UI's bundler with it (above, `makeUi`).
+- The server on the phone, which is optional in the build too: with
+  `app/android/core/core.aar` (`make app-core-android`, at the repository's root,
+  with the NDK above and the JDK 17) the add-on carries the core and serves
+  (not on a 32-bit phone below Android 11,
+  which cannot run it whatever the build carries);
+  without it the add-on builds and lints and passes its tests,
+  and says that it cannot.
+  The app holds nothing of the core either way. Gradle looks for the file at
+  each build and takes the source set `server/src/withCore/` or `server/src/noCore/` by it,
+  so a build after `make app-core-android` needs nothing else,
+  and `make distclean` takes the file away.
+  The target binds the `.aar` with 16 KB pages,
+  which lint's `Aligned16KB` asks of the add-on
+  (`docs/app.md`, "The server on the phone", "The build"), for the four ABIs.
+  `make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android`
+  makes the one an x86-64 emulator runs, a quarter of the size;
+  `android/arm64` makes the one a release of the add-on carries.
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
   SHA-256 in `gradle/wrapper/gradle-wrapper.properties`;
   the first build downloads it and the dependencies into `~/.gradle`,
@@ -283,7 +326,18 @@ cd app/android
 ./gradlew :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug
 ```
 
-The debug APK is `app/build/outputs/apk/foss/debug/app-foss-debug.apk`.
+```bash
+./gradlew :server:assembleFossDebug :server:testFossDebugUnitTest :server:lintFossDebug
+```
+
+The debug APKs are `app/build/outputs/apk/foss/debug/app-foss-debug.apk`
+and `server/build/outputs/apk/foss/debug/server-foss-debug.apk`;
+`./gradlew :server:installFossDebug` puts the add-on on a phone beside the app
+(both debug builds are signed with the same debug key, which the two check).
+The app holds nothing of the core: its unsigned release APK is 2.0 MB.
+The add-on's holds the core's library, stored compressed:
+43 MB for the four ABIs (the `.aar` is 44 MB, the library 27 to 29 MB each before),
+10 MB for `arm64-v8a` alone, which a release of it carries.
 Lint runs with every warning an error.
 The unit tests run on the JVM (`app/src/test/`): the server store,
 the token store with a JVM key, the probe against a local HTTP server,
@@ -301,11 +355,25 @@ revoked at the next session (`FakeServer`),
 the certificate's details (`src/test/resources/san.pem`, made for the test,
 its key thrown away), the address the server opened at start is taken at,
 the app's settings,
-and the merged manifest without the emoji font's initializer (`ManifestTest`).
+the merged manifest without the emoji font's initializer and with none of the server's
+service, receivers or permissions, the exact list of permissions and the one package
+the app sees (`ManifestTest`);
+and the app's side of the link: what is trusted and said of the add-on, row for row
+(`AddonRuleTest`), the client over a fake add-on and a fake phone (`AddonClientTest`)
+and the connect page's calls (`CoreCallsTest`).
+The add-on's tests (`server/src/test/`, `testFossDebugUnitTest` of `:server`)
+check who may call the link (`CallerCheckTest`, `LinkEndpointTest`),
+who is in front (`ClientsTest`), what the screen asks for (`SetupTest`),
+the rule of the three modes row for row
+(`CoreRuleTest`, `BootTest`, `UpdatedTest`, `CoreOnPhoneTest`),
+the choices kept (`CoreSettingsTest`),
+the controller over a fake core, a fake phone and a fake service
+(`CoreControllerTest`, with `CoreRig`) and the merged manifest (`ManifestTest`).
+The helpers both use are in `android/testing/`.
 No JVM test bounds the time a thing takes, nor waits a fixed time for one,
 which a loaded host overruns (AP SteadyTests, Block 25):
 an answer the code waits for, a probe's or a server's,
-is a `HeldAnswer` (`app/src/test/`), which answers once the test lets it go.
+is a `HeldAnswer` (`android/testing/`), which answers once the test lets it go.
 The test lets it go after another answer
 (`Addresses.pick`'s `took` is told the first answer it takes),
 or never, and `given` says whether it came,
