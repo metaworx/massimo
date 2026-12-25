@@ -63,6 +63,10 @@ type PlanOptions struct {
 type Current struct {
 	Snapshot *cubelan.Snapshot
 	NTP      []string // nil when not requested
+	// Written is a device's configuration with the writes to it still on
+	// their way, which its C line does not show yet; nil where none are
+	// known. What differs from the backup in either is planned.
+	Written func(cube.RFAddress) *cube.DeviceConfig
 }
 
 // NewPlan compares the backup with the Cube's current state and lists the
@@ -132,7 +136,7 @@ func NewPlan(f *File, cur Current, opts PlanOptions) (*Plan, error) {
 		}
 	}
 	for _, d := range present {
-		if err := p.planDevice(f, snap, known[d.RFAddress], d, opts); err != nil {
+		if err := p.planDevice(f, cur, known[d.RFAddress], d, opts); err != nil {
 			return nil, err
 		}
 	}
@@ -399,11 +403,12 @@ func hasRoom(rooms []cube.RoomMeta, id uint8) bool {
 
 // planDevice compares one device's configuration and queues the radio
 // commands that differ, after a wakeup of its room.
-func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, want Device, opts PlanOptions) error {
+func (p *Plan) planDevice(f *File, live Current, cur cube.DeviceMeta, want Device, opts PlanOptions) error {
 	name := want.Name
 	if name == "" {
 		name = cur.Name
 	}
+	snap := live.Snapshot
 	c := snap.Config(want.RFAddress)
 	if c == nil {
 		if want.Thermostat != nil || want.Wall != nil {
@@ -419,16 +424,21 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 	if want.Thermostat == nil && want.Wall == nil {
 		return nil // nothing else to configure (shutter contact, eco switch)
 	}
+	written := c
+	if live.Written != nil {
+		if o := live.Written(want.RFAddress); o != nil && (o.Thermostat != nil) == (c.Thermostat != nil) && (o.Wall != nil) == (c.Wall != nil) {
+			written = o
+		}
+	}
 	t := cube.Target{RFAddress: want.RFAddress, RoomID: room}
 	var lines []cube.Message
 	var what []string
 
 	switch {
 	case want.Thermostat != nil && c.Thermostat != nil:
-		w, h := want.Thermostat, c.Thermostat
+		w, h, o := want.Thermostat, c.Thermostat, written.Thermostat
 		if !opts.SkipSettings {
-			if w.ComfortTemp != h.ComfortTemp || w.EcoTemp != h.EcoTemp || w.MaxSetpoint != h.MaxSetpoint || w.MinSetpoint != h.MinSetpoint ||
-				w.TempOffset != h.TempOffset || w.WindowOpenTemp != h.WindowOpenTemp || w.WindowOpenMins != h.WindowOpenMins {
+			if tempsOf(w) != tempsOf(h) || tempsOf(w) != tempsOf(o) {
 				m, err := cube.CmdSetTemperatures(t, cube.TemperatureSettings{Comfort: w.ComfortTemp, Eco: w.EcoTemp, Max: w.MaxSetpoint, Min: w.MinSetpoint,
 					Offset: w.TempOffset, WindowOpen: w.WindowOpenTemp, WindowOpenMinutes: w.WindowOpenMins})
 				if err != nil {
@@ -438,8 +448,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 				what = append(what, fmt.Sprintf("temperatures comfort %.1f eco %.1f max %.1f min %.1f offset %+.1f window %.1f/%dmin",
 					w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint, w.TempOffset, w.WindowOpenTemp, w.WindowOpenMins))
 			}
-			if w.BoostMinutes != h.BoostMinutes || w.BoostValvePct != h.BoostValvePct || w.DecalcDay != h.DecalcDay || w.DecalcHour != h.DecalcHour ||
-				w.MaxValvePct != h.MaxValvePct || w.ValveOffsetPct != h.ValveOffsetPct {
+			if valveOf(w) != valveOf(h) || valveOf(w) != valveOf(o) {
 				m, err := cube.CmdSetValveConfig(t, cube.ValveSettings{BoostMinutes: w.BoostMinutes, BoostValvePct: w.BoostValvePct, DecalcDay: w.DecalcDay,
 					DecalcHour: w.DecalcHour, MaxValvePct: w.MaxValvePct, ValveOffsetPct: w.ValveOffsetPct})
 				if err != nil {
@@ -451,7 +460,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 			}
 		}
 		if !opts.SkipPrograms {
-			days, err := programDiff(t, w.WeekProgram, h.WeekProgram)
+			days, err := programDiff(t, w.WeekProgram, h.WeekProgram, o.WeekProgram)
 			if err != nil {
 				return fmt.Errorf("device %s: %w", want.RFAddress, err)
 			}
@@ -461,7 +470,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 			}
 		}
 	case want.Wall != nil && c.Wall != nil:
-		w, h := want.Wall, c.Wall
+		w, h, o := want.Wall, c.Wall, written.Wall
 		// The original software writes wall thermostats with the same
 		// commands as radiator thermostats; the values a wall thermostat
 		// does not store (window-open minutes, decalcification, valve
@@ -469,8 +478,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 		// else from the software's defaults.
 		ref := cubeio.RoomRadiator(snap, room, want.RFAddress)
 		if !opts.SkipSettings {
-			if w.ComfortTemp != h.ComfortTemp || w.EcoTemp != h.EcoTemp || w.MaxSetpoint != h.MaxSetpoint || w.MinSetpoint != h.MinSetpoint ||
-				w.TempOffset != h.TempOffset || w.WindowOpenTemp != h.WindowOpenTemp {
+			if wallOf(w) != wallOf(h) || wallOf(w) != wallOf(o) {
 				m, err := cube.CmdSetTemperatures(t, cube.TemperatureSettings{Comfort: w.ComfortTemp, Eco: w.EcoTemp, Max: w.MaxSetpoint, Min: w.MinSetpoint,
 					Offset: w.TempOffset, WindowOpen: w.WindowOpenTemp, WindowOpenMinutes: ref.WindowOpenMins})
 				if err != nil {
@@ -490,7 +498,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 					what = append(what, "display shows "+shown)
 				}
 			}
-			if w.BoostMinutes != h.BoostMinutes || w.BoostValvePct != h.BoostValvePct {
+			if boostOf(w) != boostOf(h) || boostOf(w) != boostOf(o) {
 				m, err := cube.CmdSetValveConfig(t, cube.ValveSettings{BoostMinutes: w.BoostMinutes, BoostValvePct: w.BoostValvePct, DecalcDay: ref.DecalcDay,
 					DecalcHour: ref.DecalcHour, MaxValvePct: ref.MaxValvePct, ValveOffsetPct: ref.ValveOffsetPct})
 				if err != nil {
@@ -501,7 +509,7 @@ func (p *Plan) planDevice(f *File, snap *cubelan.Snapshot, cur cube.DeviceMeta, 
 			}
 		}
 		if !opts.SkipPrograms {
-			days, err := programDiff(t, w.WeekProgram, h.WeekProgram)
+			days, err := programDiff(t, w.WeekProgram, h.WeekProgram, o.WeekProgram)
 			if err != nil {
 				return fmt.Errorf("device %s: %w", want.RFAddress, err)
 			}
@@ -557,10 +565,28 @@ type dayChange struct {
 	lines []cube.Message
 }
 
-func programDiff(t cube.Target, want, have cube.WeekProgram) ([]dayChange, error) {
+// What a configuration radiogram carries of a radiator thermostat's (RT)
+// and a wall thermostat's (WT) configuration, to compare.
+func tempsOf(c *cube.ThermostatConfig) [7]float64 {
+	return [7]float64{c.ComfortTemp, c.EcoTemp, c.MaxSetpoint, c.MinSetpoint, c.TempOffset, c.WindowOpenTemp, float64(c.WindowOpenMins)}
+}
+
+func valveOf(c *cube.ThermostatConfig) [6]int {
+	return [6]int{int(c.BoostMinutes), int(c.BoostValvePct), int(c.DecalcDay), int(c.DecalcHour), int(c.MaxValvePct), int(c.ValveOffsetPct)}
+}
+
+func wallOf(c *cube.WallConfig) [6]float64 {
+	return [6]float64{c.ComfortTemp, c.EcoTemp, c.MaxSetpoint, c.MinSetpoint, c.TempOffset, c.WindowOpenTemp}
+}
+
+func boostOf(c *cube.WallConfig) [2]int {
+	return [2]int{int(c.BoostMinutes), int(c.BoostValvePct)}
+}
+
+func programDiff(t cube.Target, want, have, written cube.WeekProgram) ([]dayChange, error) {
 	var out []dayChange
 	for d := cube.Saturday; d <= cube.Friday; d++ {
-		if len(want[d]) == 0 || slices.Equal(want[d], have[d]) {
+		if len(want[d]) == 0 || slices.Equal(want[d], have[d]) && slices.Equal(want[d], written[d]) {
 			continue
 		}
 		lines, err := cube.CmdSetDayProgram(t, d, want[d])
@@ -572,11 +598,17 @@ func programDiff(t cube.Target, want, have cube.WeekProgram) ([]dayChange, error
 	return out, nil
 }
 
+// Sender sends a step's command and waits for its result, as
+// cubeio.Writer does.
+type Sender interface {
+	Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result
+}
+
 // Run sends the plan's steps through the queue one after the other and
 // returns one result per step; metadata writes are mirrored into the
 // snapshot. It stops at the first failure; done, if not nil, is called
 // after each step.
-func (p *Plan) Run(ctx context.Context, w cubeio.Writer, done func(i int, s Step, r engine.Result)) ([]engine.Result, error) {
+func (p *Plan) Run(ctx context.Context, w Sender, done func(i int, s Step, r engine.Result)) ([]engine.Result, error) {
 	var out []engine.Result
 	for i, s := range p.Steps {
 		r := w.Do(ctx, s.Command)
