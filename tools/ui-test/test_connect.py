@@ -34,7 +34,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
+                     frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
 
 CONNECT = URL + "ui/connect.html"
@@ -334,7 +334,7 @@ def copy_fingerprint(page, sel, value, key):
     assert page.locator(sel).inner_text() == value, f"{sel}: the fingerprint's text as it was"
     name = page_text(page, "copy.what", what=page_text(page, key)) if key == "connect.cert.fingerprint" else page_text(page, key)
     copies(page, sel, value, name, keeps_text=True)
-    t, i = page.locator(sel).bounding_box(), page.locator(sel + " + .copy-icon").bounding_box()
+    t, i = boxes(page, sel, sel + " + .copy-icon")
     assert 0 <= i["x"] - (t["x"] + t["width"]) <= 8, f"{sel}: its icon beside it, not at the row's end: {t} {i}"
     where = wait_bubble_at(page, sel + " + .copy-icon", page_text(page, "copy.done"))
     assert where in ("above", "below"), f"{sel}: Copied beside its icon: {where}"
