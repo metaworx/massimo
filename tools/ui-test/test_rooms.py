@@ -762,9 +762,10 @@ def test_make_them_match(page, case, reads):
     AP SetpointModes v1.0, Block 3) a notice there offers Make them match,
     off while the editor holds a change; it writes those days of the
     programme shown to the room, with its tag. The programme is loaded
-    again by the list's button where the tab is open already, after Make
-    them match and after a Send. The programmes are the test's and the
-    writes are stubbed; nothing reaches the Cube."""
+    again by the list's button where the tab is open already; the days
+    that differ are read again after Make them match and after a Send. The
+    programmes are the test's and the writes are stubbed; nothing reaches
+    the Cube."""
     names = page.evaluate("""() => {
       const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual));
       const d = r.devices.find((d) => isThermostat(d) && !d.virtual);
@@ -834,7 +835,7 @@ def test_make_them_match(page, case, reads):
         time_input.focus()
         page.keyboard.type("0115A")
         tile.locator(".config-body .cfg-form button[type=submit]").click()
-        notice.wait_for(state="visible")  # loaded again after the Send
+        notice.wait_for(state="visible")  # what differs read again after the Send
         assert len(writes) == 2, f"the Send wrote: {writes}"
         tile.locator(".config-tabs .close").click()
     finally:

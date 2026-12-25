@@ -1270,9 +1270,10 @@ Every room has a tile:
       (`differing_days`, one that has not reported not counted),
       a notice above the editor offers **Make them match**:
       it writes those days of the programme shown to the room, with its tag,
-      then loads the programme again, as a **Send** does,
-      and the problem list's "own week programme" where the configuration
-      is open already.
+      then reads the days that differ again, as a **Send** does,
+      the programme shown staying the one sent.
+      The problem list's "own week programme" loads the programme again
+      where the configuration is open already.
       The temperatures are no part of it.
       The button is off while the editor has unsaved changes
       (**Send** or reset them first) and while a write runs.
@@ -4519,8 +4520,9 @@ open while `roomUI`'s `config` says so:
 `configuration.ts` keeps per room of its Cube, live,
 the tab shown and the Copy tab's choice, kept across a close,
 the configuration and the week programme as loaded with the programme's tag,
-which a Send of the programme and **Make them match** load again,
-as the problem list does that opens its tab,
+which a Send of the programme makes the one it sent,
+reading what differs after it as **Make them match** does,
+and the problem list that opens its tab loads again,
 the result line and the write under way, and sends what each tab sends,
 as `config.js` sent it; its tabs are `Tabs`, its fields `TextField`s,
 `NumberField`s, `Select`s and `Switch`es with their drafts and their help,

@@ -487,7 +487,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
     }
     say(cs, resultText(label, res), ok);
     forgetDetails();
-    if (ok) await loadProgram(room, cs); // the days that differ now
+    if (ok) await loadDiffering(room, cs);
   } catch (e) {
     if (!stillSession(n)) return false;
     if ((e as { status?: number }).status === 412) {
@@ -502,16 +502,13 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
   return ok;
 }
 
-/**
- * reloadProgram loads the room's programme as it is now, with its tag, in
- * place of the one edited; without replace, one edited meanwhile stays.
- */
-export async function reloadProgram(room: PageRoom, cs: ConfigState, replace = true): Promise<void> {
+/** reloadProgram loads the room's programme as it is now, with its tag, in place of the one edited. */
+export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   try {
     const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
-    cs.program = programmeOf(prog, replace);
+    cs.program = programmeOf(prog, true);
     cs.programError = "";
     say(cs, t("prog.reloaded"), true);
   } catch (e) {
@@ -521,10 +518,10 @@ export async function reloadProgram(room: PageRoom, cs: ConfigState, replace = t
 }
 
 /**
- * loadProgram loads the room's programme again, in place of the one
- * loaded, the day edited kept; an edit of the old one stays in the editor
- * (Config.tsx kept). It says nothing, and where the read fails what is
- * loaded stays.
+ * loadProgram loads the room's programme again for a configuration open
+ * already, in place of the one loaded, the day edited kept; an edit of the
+ * old one stays in the editor (Config.tsx kept). It says nothing, and
+ * where the read fails what is loaded stays.
  */
 async function loadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
@@ -542,11 +539,29 @@ async function loadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
 }
 
 /**
+ * loadDiffering reads the programme again after a write and takes from it
+ * only the days on which the thermostats differ: the programme kept stays
+ * the one sent, with the write's tag, which the Copy tab copies. It says
+ * nothing, and where the read fails what is known stays.
+ */
+async function loadDiffering(room: PageRoom, cs: ConfigState): Promise<void> {
+  const n = session();
+  const seq = cs.seq;
+  try {
+    const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
+    if (!stillSession(n) || seq !== cs.seq || !cs.program) return; // after a sign-out, or a later opening's
+    cs.program = { ...cs.program, replace: undefined, differing: prog.differing_days || [] };
+  } catch {
+    // the notice stays as it was
+  }
+}
+
+/**
  * matchProgram makes the room's thermostats run the programme shown
  * (Make them match): it writes to the room the days on which they differ
- * (differing), naming the tag of the programme shown (If-Match), and loads
- * the programme again. A programme changed since it was loaded sends
- * nothing (412), as a Send does; the temperatures are no part of it. It
+ * (differing), naming the tag of the programme shown (If-Match), and reads
+ * what differs then, as a Send does. A programme changed since it was
+ * loaded sends nothing (412); the temperatures are no part of it. It
  * resolves to whether the days were taken.
  */
 export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Programme): Promise<boolean> {
@@ -563,7 +578,8 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
     const ok = !(res && res.discarded);
     say(cs, resultText(label, res), ok);
     forgetDetails();
-    if (ok) await loadProgram(room, cs);
+    if (ok && res && res.etag) shown.etag = res.etag;
+    if (ok) await loadDiffering(room, cs);
     loadCubes().catch(() => {});
     return ok;
   } catch (e) {
