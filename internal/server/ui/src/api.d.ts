@@ -3153,6 +3153,89 @@ export interface RoomConfig {
   }[];
 }
 
+export interface ConfigOverview {
+  budget: Budget;
+  rooms: OverviewRoom[];
+}
+
+export interface OverviewRoom {
+  id: number;
+  name: string;
+  /**
+   * The tag of the room's programme, as GET …/rooms/{id}/program gives it;
+   * absent for a room without a thermostat
+   */
+  program_etag?: string;
+  value?: OverviewValue;
+  /** The room's thermostats, radiator thermostats first */
+  devices: OverviewDevice[];
+}
+
+/**
+ * A room's value: the fields of GET …/rooms/{id}/config and the days of
+ * …/program; absent for a room without a thermostat
+ */
+export interface OverviewValue {
+  source?: string;
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  window_open_temp: number;
+  window_open_minutes: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day: string;
+  decalc_hour: number;
+  max_valve_pct: number;
+  valve_offset_pct: number;
+  program: WeekProgram;
+}
+
+export interface OverviewDevice {
+  rf_address: string;
+  name: string;
+  type: DeviceType;
+  /** The Cube holds no state for it since its restart */
+  silent: boolean;
+  /** The Cube has not heard it for some minutes */
+  out_of_date: boolean;
+  config: OverviewConfig;
+  program: WeekProgram;
+  /**
+   * Fields of config and program.<day> written and not shown yet, within the
+   * write's deadline
+   */
+  pending: string[];
+  /** As pending, past the deadline */
+  unconfirmed: string[];
+}
+
+/**
+ * A thermostat's own settings as written; a wall thermostat has no
+ * window_open_minutes, decalc_day, decalc_hour, max_valve_pct or
+ * valve_offset_pct
+ */
+export interface OverviewConfig {
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  temp_offset: number;
+  window_open_temp: number;
+  window_open_minutes?: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
+  /** A wall thermostat's; absent without a valid state */
+  display_actual?: boolean;
+  /** The key lock; absent without a valid state */
+  locked?: boolean;
+}
+
 export interface SwitchPoint {
   temp?: number;
   until?: string;

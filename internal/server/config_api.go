@@ -38,6 +38,7 @@ func (s *Server) configRoutes(api func(pattern, capability string, h func(http.R
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}", "rename", s.renameRoom)
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}", "rename", s.updateDevice)
 	api("DELETE /api/v1/cubes/{sn}/devices/{rf}", "structure", s.removeDevice)
+	api("GET /api/v1/cubes/{sn}/config", "read", s.getConfigOverview)
 	api("GET /api/v1/cubes/{sn}/rooms/{id}/config", "read", s.getRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/config", "configure", s.setRoomConfig)
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/config", "configure", s.setDeviceConfig)
@@ -996,24 +997,31 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// roomConfigValues are a room's settings as the API shows them
+// (roomConfig): those of GET /rooms/{id}/config and of a room's value in
+// GET /config.
+type roomConfigValues struct {
+	Source         string       `json:"source,omitempty"` // device the common fields come from
+	ComfortTemp    float64      `json:"comfort_temp"`
+	EcoTemp        float64      `json:"eco_temp"`
+	MaxSetpoint    float64      `json:"max_setpoint"`
+	MinSetpoint    float64      `json:"min_setpoint"`
+	WindowOpenTemp float64      `json:"window_open_temp"`
+	WindowOpenMins int          `json:"window_open_minutes"`
+	BoostMinutes   int          `json:"boost_minutes"`
+	BoostValvePct  int          `json:"boost_valve_pct"`
+	DecalcDay      cube.Weekday `json:"decalc_day"`
+	DecalcHour     int          `json:"decalc_hour"`
+	MaxValvePct    int          `json:"max_valve_pct"`
+	ValveOffsetPct int          `json:"valve_offset_pct"`
+}
+
 // roomConfigView is the answer of GET /rooms/{id}/config.
 type roomConfigView struct {
-	ID             uint8              `json:"id"`
-	Name           string             `json:"name"`
-	Source         string             `json:"source,omitempty"` // device the common fields come from
-	ComfortTemp    float64            `json:"comfort_temp"`
-	EcoTemp        float64            `json:"eco_temp"`
-	MaxSetpoint    float64            `json:"max_setpoint"`
-	MinSetpoint    float64            `json:"min_setpoint"`
-	WindowOpenTemp float64            `json:"window_open_temp"`
-	WindowOpenMins int                `json:"window_open_minutes"`
-	BoostMinutes   int                `json:"boost_minutes"`
-	BoostValvePct  int                `json:"boost_valve_pct"`
-	DecalcDay      cube.Weekday       `json:"decalc_day"`
-	DecalcHour     int                `json:"decalc_hour"`
-	MaxValvePct    int                `json:"max_valve_pct"`
-	ValveOffsetPct int                `json:"valve_offset_pct"`
-	Devices        []roomConfigDevice `json:"devices"`
+	ID   uint8  `json:"id"`
+	Name string `json:"name"`
+	roomConfigValues
+	Devices []roomConfigDevice `json:"devices"`
 }
 
 type roomConfigDevice struct {
@@ -1093,15 +1101,26 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		}
 		v.Devices = append(v.Devices, d)
 	}
-	if len(v.Devices) == 0 {
-		writeJSON(w, http.StatusOK, v)
-		return nil
+	v.roomConfigValues, _ = rt.roomValues(room.ID)
+	writeJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// roomValues are a room's settings (roomConfig) with the thermostat they
+// come from: the first of the room's order that has the room's
+// temperatures, else the first of the order. False, and no values, for a
+// room without a thermostat or without a configuration.
+func (rt *runtime) roomValues(room uint8) (roomConfigValues, bool) {
+	var v roomConfigValues
+	radiators, walls := roomThermostats(rt, room)
+	if len(radiators)+len(walls) == 0 {
+		return v, false
 	}
-	rs, order, ok := rt.roomConfig(room.ID, nil)
+	rs, order, ok := rt.roomConfig(room, nil)
 	if !ok {
-		writeJSON(w, http.StatusOK, v)
-		return nil
+		return v, false
 	}
+	snap := rt.client.Snapshot()
 	source := order[0]
 	for _, rf := range order {
 		if rs.SameTemperatures(snap.Config(rf)) {
@@ -1115,8 +1134,7 @@ func (s *Server) getRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	v.WindowOpenMins = rs.WindowOpenMins
 	v.BoostMinutes, v.BoostValvePct, v.DecalcDay, v.DecalcHour = vs.BoostMinutes, vs.BoostValvePct, vs.DecalcDay, vs.DecalcHour
 	v.MaxValvePct, v.ValveOffsetPct = vs.MaxValvePct, vs.ValveOffsetPct
-	writeJSON(w, http.StatusOK, v)
-	return nil
+	return v, true
 }
 
 // Week programmes.

@@ -315,7 +315,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -6683,6 +6683,52 @@ The answer's `confirmation` says whether the device's configuration shows
 what was written (see "Writes confirmed by the devices").
 The display mode is no part of the configuration the Cube reports:
 it is confirmed by the wall thermostat's state, `display_actual`.
+
+### GET /api/v1/cubes/{sn}/config
+
+The settings and week programmes of all rooms and thermostats of a Cube
+in one answer (capability `read`),
+with the radio budget as the Cube last reported it:
+
+```json
+{"budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…", "max_memory_slots": 50},
+ "rooms": [{"id": 1, "name": "…", "program_etag": "p…",
+   "value": {"source": "0a0101", "comfort_temp": 21, "eco_temp": 17, "…": "…", "program": {"monday": [], "…": []}},
+   "devices": [{"rf_address": "0a0101", "name": "…", "type": "wall_thermostat", "silent": false, "out_of_date": false,
+     "config": {"comfort_temp": 21, "…": "…", "display_actual": false, "locked": false},
+     "program": {"monday": [], "…": []},
+     "pending": ["comfort_temp"], "unconfirmed": []}]}]}
+```
+
+A room's `value` holds the fields of `GET …/rooms/{id}/config`
+(`id`, `name` and `devices` aside)
+and, as `program`, the days of `GET …/rooms/{id}/program`;
+`program_etag` is that programme's tag.
+A room without a thermostat has neither, and an empty `devices`.
+
+`devices` are the room's thermostats, radiator thermostats first.
+`config` and `program` are the thermostat's own values as written:
+a write the Cube took and the thermostat does not show yet counts,
+a configuration value until its last re-read,
+a day of the programme for ten minutes at most,
+as for the writes that follow.
+`display_actual` and `locked` are what the thermostat's state says,
+and are left out where the Cube holds no valid state for it: unknown.
+A radiator thermostat has no `display_actual`;
+a wall thermostat has no `window_open_minutes`, `decalc_day`, `decalc_hour`,
+`max_valve_pct` or `valve_offset_pct`.
+`pending` and `unconfirmed` name the fields not shown yet,
+by the write's state (see "Writes confirmed by the devices"):
+the names of `config`, and `program.<day>`, `program.<day>.2`.
+A setpoint or mode on its way is not listed,
+nor what a copy of settings or a repair sent, which `config` counts too.
+`silent` says that the Cube holds no state for the thermostat
+since its restart,
+`out_of_date` that it has not heard it for some minutes.
+
+Hidden devices and rooms are left out.
+A Cube that has not connected yet answers `503`
+(`cube_not_connected_yet`).
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 
