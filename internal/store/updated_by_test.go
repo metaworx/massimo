@@ -41,9 +41,27 @@ func TestWritersFillUpdatedBy(t *testing.T) {
 		}
 	}
 
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	berta, err := s.AddUser(ctx, User{Name: "berta", Role: RoleOperator}, "pw", 0)
 	if err != nil {
 		t.Fatal(err)
+	}
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, anna.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("cube added by anna", "cubes", "id = ?", anna.ID, cube.ID)
+	// A restored row names who restored it, not who removed it.
+	for _, by := range []struct {
+		what string
+		id   int64
+	}{{"cube restored by berta", berta.ID}, {"cube restored by the server", 0}} {
+		if _, err := s.RemoveCube(ctx, cube.Serial, anna.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddCube(ctx, Cube{UUID: cube.UUID, Serial: cube.Serial, Configured: true}, by.id); err != nil {
+			t.Fatal(err)
+		}
+		check(by.what, "cubes", "id = ?", by.id, cube.ID)
 	}
 	if _, err := s.UpdateCube(ctx, cube.Serial, func(c *Cube) error { c.Name = "Hall"; return nil }, anna.ID); err != nil {
 		t.Fatal(err)
