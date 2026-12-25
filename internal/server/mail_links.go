@@ -336,12 +336,13 @@ func (s *Server) postLinkRegister(w http.ResponseWriter, r *http.Request) error 
 
 // postLinkRedeem handles POST /api/v1/mail-links/redeem: what the link
 // permits, once. A refused one is counted in the audit per address and
-// minute (quietAudit), so that no number of them writes a row each.
+// minute, in rows of the links' own (linkRefusals), so that no number of
+// them writes a row each.
 func (s *Server) postLinkRedeem(w http.ResponseWriter, r *http.Request) error {
 	err := s.linkRedeem(w, r)
 	var he *httpError
 	if errors.As(err, &he) && he.status >= 400 && he.status < 500 {
-		s.quietAudit(r, s.clientIP(r), he.status)
+		quietAuditIn(s.linkRefusals, r, s.clientIP(r), he.status)
 	}
 	return err
 }

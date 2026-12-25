@@ -611,10 +611,13 @@ type Server struct {
 	// for each address and reason (handover_api.go).
 	handoverRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
-	// refused, and the refused redeems of mailed links: one row per address
-	// and minute of their own, apart from
+	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
 	codeRefusals *refusalAudit
+	// linkRefusals are the refused redeems of mailed links, counted as
+	// codeRefusals and apart from them: a row names one route, so that one
+	// route's refusals are not hidden in the other's count.
+	linkRefusals *refusalAudit
 	// steps writes the queues' step rows in order (commands.go).
 	steps   serialWorker
 	updates updateCheck
@@ -1213,6 +1216,7 @@ func New(opts Options) *Server {
 		s.webPush = s.newWebPush()
 		s.refusals = newRefusalAudit(s.writeRefusal)
 		s.codeRefusals = newRefusalAudit(s.writeRefusal)
+		s.linkRefusals = newRefusalAudit(s.writeRefusal)
 		// MASSIMO_API_TOKEN becomes the owner's key, or follows the file (docs/store.md section 6);
 		// an owner made from it is told what the open server left (AP AccessEnds, D14).
 		if res, err := opts.Store.Bootstrap(context.Background(), opts.Token); err != nil {
@@ -1340,6 +1344,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
 	s.codeRefusals.close()
+	s.linkRefusals.close()
 	stopWriter()
 	<-writerDone
 	return ctx.Err()

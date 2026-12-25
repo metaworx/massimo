@@ -462,7 +462,7 @@ func TestMailLinkRefusedRedeemsAuditedOnce(t *testing.T) {
 	for range 100 {
 		l.post(redeemRoute, "203.0.113.9:1", "", map[string]any{"token": "junk", "purpose": "reset"})
 	}
-	l.s.codeRefusals.close() // writes the minute's row now
+	l.s.linkRefusals.close() // writes the minute's row now
 	var found []auditView
 	for _, row := range auditRows(t, l.ts, "secret", "?limit=1000") {
 		if row.Action == "mail_link.redeem" {
@@ -471,6 +471,38 @@ func TestMailLinkRefusedRedeemsAuditedOnce(t *testing.T) {
 	}
 	if len(found) != 1 || detailOf(t, found[0])["count"] != float64(100) {
 		t.Errorf("rows: %d, %+v", len(found), found)
+	}
+}
+
+// A refused redeem and a refused revoke by code from one address within a
+// minute have a row each, whichever came first.
+func TestMailLinkRefusalsApartFromRevokeByCode(t *testing.T) {
+	t.Parallel()
+	for _, linkFirst := range []bool{true, false} {
+		l := startLinks(t)
+		const addr = "203.0.113.10:1"
+		redeem := func() { l.post(redeemRoute, addr, "", map[string]any{"token": "junk", "purpose": "reset"}) }
+		revoke := func() { l.post("/api/v1/tokens/revoke", addr, "", map[string]any{"code": "junk"}) }
+		if linkFirst {
+			redeem()
+			revoke()
+			revoke()
+		} else {
+			revoke()
+			revoke()
+			redeem()
+		}
+		l.s.linkRefusals.close()
+		l.s.codeRefusals.close()
+		counts := map[string]any{}
+		for _, row := range auditRows(t, l.ts, "secret", "?limit=1000") {
+			if row.Action == "mail_link.redeem" || row.Action == "token.revoke_code" {
+				counts[row.Action] = detailOf(t, row)["count"]
+			}
+		}
+		if len(counts) != 2 || counts["mail_link.redeem"] != float64(1) || counts["token.revoke_code"] != float64(2) {
+			t.Errorf("link first %v: %v", linkFirst, counts)
+		}
 	}
 }
 
