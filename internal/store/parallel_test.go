@@ -29,6 +29,7 @@ var serialTests = map[string]string{
 	"TestEventsPruneStops":                     "sets pruneChunk and pruneStep",
 	"TestEventsPruneYields":                    "sets pruneChunk and pruneStep",
 	"TestEventsPruned":                         "sets pruneChunk to 7",
+	"TestPruneTakesByAgeWhatAnybodyWrites":     "sets pruneChunk to 7",
 	"TestNoHashForAKnownAnswer":                "swaps argonKey",
 	"TestWritesThatExpectThePassword":          "swaps argonKey",
 	"TestPasswordChecksBounded":                "swaps argonKey",

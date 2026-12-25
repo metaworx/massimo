@@ -441,7 +441,7 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 		}
 		defer stmt.Close()
 		by := s.settler()
-		var open map[openKind]bool
+		var open map[openGroup]bool
 		if by != nil {
 			if open, err = s.openKinds(ctx, tx); err != nil {
 				return err
@@ -633,7 +633,7 @@ func (s *Store) LogKeepDays(ctx context.Context) (int, error) {
 // goes at a later chunk or prune, once a newer one is written.
 //
 // With a Settler it spares the open rows a person settles, however old
-// (AP AlertsStored, D8-A), and it waits until BackfillSettled is through:
+// (AP AlertsStored, D8-A), but those of Settler.ByAge (D9-A), and it waits until BackfillSettled is through:
 // it would take a line of before the backfill has read what it settles,
 // and the row would stay open for good.
 func (s *Store) PruneEvents(ctx context.Context, now time.Time) (int, error) {
@@ -655,7 +655,7 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() b
 		return 0, nil
 	}
 	cutoff := formatTime(now.Add(-time.Duration(days) * 24 * time.Hour))
-	cubes, err := s.cubeIDs(ctx)
+	cubes, err := readCubeIDs(ctx, s.db)
 	if err != nil {
 		return 0, fmt.Errorf("store: prune events: %w", err)
 	}
@@ -663,14 +663,14 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() b
 	removed, stopped := 0, false
 cubes:
 	for _, cube := range cubes {
-		for {
-			query, args := pruneWalk(cube, cutoff, by)
-			res, err := s.db.ExecContext(ctx, query, args...)
+		for from := ""; ; {
+			query, args := pruneWalk(cube, from, cutoff, by)
+			n, last, err := pruneOnce(ctx, s.db, query, args...)
 			if err != nil {
 				return removed, fmt.Errorf("store: prune events: %w", err)
 			}
-			n, _ := res.RowsAffected()
-			removed += int(n)
+			from = max(from, last)
+			removed += n
 			if pruneStep != nil {
 				pruneStep()
 			}
@@ -701,9 +701,9 @@ func (s *Store) logPruned(removed, days int, now time.Time) {
 	s.AddEvent(Event{Kind: "log_pruned", Source: "system", Level: LevelInfo, Time: now, Data: data})
 }
 
-// cubeIDs lists the store's Cubes by id.
-func (s *Store) cubeIDs(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM cubes ORDER BY id`)
+// readCubeIDs lists the store's Cubes by id.
+func readCubeIDs(ctx context.Context, db rowsQueryer) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM cubes ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -720,18 +720,39 @@ func (s *Store) cubeIDs(ctx context.Context) ([]int64, error) {
 }
 
 // pruneWalk is the statement of a prune's chunk of a Cube's rows, the
-// server's for cube 0: the rows before the cutoff by log_cube_time, but
-// the log's newest row (PruneEvents), whose max(id) SQLite reads at the
-// table's end, and with a Settler the open rows a person settles, which
-// it reads once a chunk by log_open (TestEventsPrunePlan).
-func pruneWalk(cube int64, cutoff string, by *Settler) (string, []any) {
-	spare, args := "", cubeArgs(cube, cutoff)
+// server's for cube 0: the rows before the cutoff in the order of their
+// times by log_cube_time, but the log's newest row (PruneEvents), whose
+// max(id) SQLite reads at the table's end, and with a Settler the open
+// rows it spares. It begins at from, the time of the last row the chunk
+// before took, so that the prune walks over the rows it spares once, and
+// not once a chunk; it returns the times of the rows it took.
+func pruneWalk(cube int64, from, cutoff string, by *Settler) (string, []any) {
+	spare, args := "", cubeArgs(cube, from, cutoff)
 	if by != nil {
-		spare = ` AND id NOT IN (SELECT id` + fromOpen + cubeTerm(cube) + ` AND ` + openTerm + ` AND kind NOT IN (` + marks(len(by.NotByHand)) + `))`
-		args = append(args, cubeArgs(cube, texts(by.NotByHand)...)...)
+		taken := append(slices.Clone(by.NotByHand), by.ByAge...)
+		spare = ` AND NOT (` + openTerm + ` AND kind NOT IN (` + marks(len(taken)) + `))`
+		args = append(args, texts(taken)...)
 	}
-	return `DELETE FROM log WHERE id IN (SELECT id FROM log WHERE ` + cubeTerm(cube) + ` AND time < ?
-		AND id < (SELECT max(id) FROM log)` + spare + ` LIMIT ?)`, append(args, pruneChunk)
+	return `DELETE FROM log WHERE id IN (SELECT id FROM log INDEXED BY log_cube_time WHERE ` + cubeTerm(cube) + ` AND time >= ? AND time < ?
+		AND id < (SELECT max(id) FROM log)` + spare + ` ORDER BY time LIMIT ?) RETURNING time`, append(args, pruneChunk)
+}
+
+// pruneOnce runs a chunk of pruneWalk: how many rows it took, and the
+// newest time of one.
+func pruneOnce(ctx context.Context, db rowsQueryer, query string, args ...any) (n int, last string, err error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return 0, "", err
+	}
+	defer rows.Close()
+	for ; rows.Next(); n++ {
+		var at string
+		if err := rows.Scan(&at); err != nil {
+			return n, last, err
+		}
+		last = max(last, at)
+	}
+	return n, last, rows.Err()
 }
 
 // cubeTerm is the term of a Cube's rows, the server's for cube 0;
@@ -766,7 +787,7 @@ var ErrBeyondNewest = errors.New("store: the cursor is beyond the log's newest r
 // rows and the server's are a walk of their own in id order, merged:
 // one query for all would sort them. The walks are statements of their
 // own, between which the writer may commit; so that each sees the same
-// rows, every walk of a page forward or of more than one walk stops at
+// rows, every walk of a page forward, of the open rows or of more than one walk stops at
 // the newest row read before them (pageBound). A row at or below it is
 // committed, since ids are given out in the order of the commits: a page
 // leaves no row out below its last, and a page forward from its last
@@ -811,7 +832,8 @@ func (s *Store) Events(ctx context.Context, q EventQuery) ([]Event, error) {
 
 // pageWalks are the walks of a page: the Cubes whose rows it reads, the
 // server's as 0, each with each of the queries, and whether Events
-// bounds them by the newest row (pageBound): a page forward, and one of
+// bounds them by the newest row (pageBound): a page forward, one of the
+// open rows, whose groups are read before them, and one of
 // more than one walk. A user's rows are two walks of each Cube's, each
 // by its index (log_user, log_real_user): those made with its rights,
 // and those it made acting as another user (an integration's user
@@ -830,7 +852,7 @@ func pageWalks(q EventQuery) (cubes []int64, queries []EventQuery, bounded bool)
 		byReal.byReal = true
 		queries = append(queries, byReal)
 	}
-	return cubes, queries, q.Forward || len(cubes)*len(queries) > 1
+	return cubes, queries, q.Forward || q.Open || len(cubes)*len(queries) > 1
 }
 
 // pageBound is a walk's query bounded by the newest row read before the
@@ -868,12 +890,69 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 // eventsWalk reads one walk of a page: the rows of cube, the server's
 // for 0, newest first, or oldest first with q.Forward.
 func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
+	if q.Open {
+		return s.openWalk(ctx, q, cube, limit)
+	}
 	query, args := eventsQuery(q, cube, limit)
 	out, err := readEvents(ctx, s.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: events: %w", err)
 	}
 	return out, nil
+}
+
+// openWalk is eventsWalk of the open rows alone: of the groups that q
+// takes, whatever is open of the others.
+func (s *Store) openWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
+	groups, err := readOpenGroups(ctx, s.db, cube, func(g openGroup) bool {
+		return (q.Kind == "" || g.kind == q.Kind) && (q.MinLevel == nil || g.level >= *q.MinLevel) &&
+			(q.Audit || g.visibility == VisibilityRead || slices.Contains(q.AuditKinds, g.kind))
+	})
+	if err == nil && len(groups) == 0 {
+		return []Event{}, nil
+	}
+	var out []Event
+	if err == nil {
+		query, args := openQuery(q, cube, groups, limit)
+		out, err = readEvents(ctx, s.db, query, args...)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: open events: %w", err)
+	}
+	return out, nil
+}
+
+// openQuery is eventsQuery of the open rows of groups, whose kind, level
+// and visibility q takes.
+func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string, []any) {
+	var where []string
+	var args []any
+	add := func(term string, value any) { where, args = append(where, term), append(args, value) }
+	if q.AfterID > 0 {
+		add("id > ?", q.AfterID)
+	}
+	if q.BeforeID > 0 {
+		add("id < ?", q.BeforeID)
+	}
+	if q.upTo > 0 {
+		add("id <= ?", q.upTo)
+	}
+	if !q.Before.IsZero() {
+		add("time < ?", formatTime(q.Before))
+	}
+	if !q.Since.IsZero() {
+		add("time >= ?", formatTime(q.Since))
+	}
+	more, values := rowTerms(q)
+	where, args = append(where, more...), append(args, values...)
+	term, order := "", "DESC"
+	if len(where) > 0 {
+		term = " AND " + strings.Join(where, " AND ")
+	}
+	if q.Forward {
+		order = "ASC"
+	}
+	return openRowsQuery(cube, groups, term, args, order, limit)
 }
 
 // eventColumns are the columns of a SELECT that readEvents scans.
@@ -920,8 +999,8 @@ func readEvents(ctx context.Context, db rowsQueryer, query string, args ...any) 
 // partial index of the warnings and errors (migration 0011): SQLite
 // takes a partial index only for terms that imply its WHERE, and cannot
 // tell that of a bound value. The page then reads those rows alone
-// instead of every row of the Cube. A page of the open rows alone names
-// their index (fromOpen), every other term its filter.
+// instead of every row of the Cube. A page of the open rows alone is
+// openQuery's.
 func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	where, args := []string{cubeTerm(cube)}, cubeArgs(cube)
 	if q.AfterID > 0 {
@@ -950,6 +1029,33 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Kind != "" {
 		where, args = append(where, "kind = ?"), append(args, q.Kind)
 	}
+	more, values := rowTerms(q)
+	where, args = append(where, more...), append(args, values...)
+	if !q.Audit {
+		// A filter, as the level: few rows are the audit's.
+		read := "+visibility = '" + VisibilityRead + "'"
+		if len(q.AuditKinds) > 0 {
+			read = "(" + read + " OR +kind IN (" + marks(len(q.AuditKinds)) + "))"
+		}
+		where, args = append(where, read), append(args, texts(q.AuditKinds)...)
+	}
+	if q.MinLevel != nil {
+		if *q.MinLevel >= LevelWarn {
+			where = append(where, warnTerm)
+		}
+		where, args = append(where, "+level >= ?"), append(args, *q.MinLevel)
+	}
+	order := "DESC"
+	if q.Forward {
+		order = "ASC"
+	}
+	return `SELECT ` + eventColumns + ` FROM log WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
+}
+
+// rowTerms are the terms of a page that are neither a bound nor a row's
+// kind, level or visibility.
+func rowTerms(q EventQuery) (where []string, args []any) {
 	if q.Source != "" {
 		where, args = append(where, "source = ?"), append(args, q.Source)
 	}
@@ -983,30 +1089,7 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.CommandID != 0 {
 		where, args = append(where, "command_id = ?"), append(args, q.CommandID)
 	}
-	if !q.Audit {
-		// A filter, as the level: few rows are the audit's.
-		read := "+visibility = '" + VisibilityRead + "'"
-		if len(q.AuditKinds) > 0 {
-			read = "(" + read + " OR +kind IN (" + marks(len(q.AuditKinds)) + "))"
-		}
-		where, args = append(where, read), append(args, texts(q.AuditKinds)...)
-	}
-	if q.MinLevel != nil {
-		if *q.MinLevel >= LevelWarn {
-			where = append(where, warnTerm)
-		}
-		where, args = append(where, "+level >= ?"), append(args, *q.MinLevel)
-	}
-	from := ` FROM log WHERE `
-	if q.Open {
-		from, where = fromOpen, append(where, openTerm)
-	}
-	order := "DESC"
-	if q.Forward {
-		order = "ASC"
-	}
-	return `SELECT ` + eventColumns + from + strings.Join(where, " AND ") +
-		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
+	return where, args
 }
 
 // NewestEventID is the id of the log's newest row, of any Cube, the

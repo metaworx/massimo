@@ -581,7 +581,7 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0301: the open ones among them
-CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a room's rows by time, for AP Apartments
@@ -895,7 +895,10 @@ Notes on the tables:
   its last chunk, which finds nothing, reads no row but the one it keeps
   (`TestEventsPrunePlan`).
   Since migration 0301 it spares the open rows of the kinds a person settles,
-  however old, and waits for the backfill (section 9 (d), "The open alerts").
+  however old, but those that whoever reaches the server can have written,
+  and waits for the backfill (section 9 (d), "The open alerts").
+  Each chunk begins at the time of the last row the one before took,
+  so that the rows it spares are read once a prune.
   Measured in `TestEventSize` (stage (d), and again with 0009's columns):
   a state event of about 420 bytes of JSON takes about 730 bytes in the file,
   its indexes included (640 before 0009),
@@ -4444,13 +4447,29 @@ and one whose settling line was pruned stays settled.
   as a command only sent, which the settler says from the line alone.
   Of a kind that only its own device's lines settle
   it reads that device's rows alone, found in `log_open`.
+- `log_open` holds the open rows by their Cube, kind, visibility and level,
+  and within these, a group, by their id, with the device.
+  A read lists the groups of a Cube first, by three seeks for each at most,
+  takes those it wants and merges their newest ids:
+  a page, a kind, what a line settles and the kinds that are open
+  cost nothing for the rows of other groups, however many there are,
+  and the worst level is read from the groups alone.
+  With 500,000 failed sign-ins open, on a busy PC,
+  the worst level and a page of a user who may see none of them
+  took 2 to 3 ms each.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
+  The server's has it from its start, also where it cannot read
+  how far the backfill is: the alerts are then pending until the backfill has looked.
 - The rows that end by their time, a hold and a lockout,
   are marked by the writer's daily pass and its pass at the start,
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
+  Among these are three kinds a person settles (D9-A):
+  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  which whoever reaches the server or its proxy can have written,
+  so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0301,
   and a restored log's, to the same state:
   the same rules, in id order, up to the newest row there was when it began,

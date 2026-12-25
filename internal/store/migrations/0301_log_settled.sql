@@ -11,9 +11,12 @@
 -- alert (below warn). No foreign key: a pruned line leaves the id behind,
 -- and the row stays settled.
 --
--- log_open holds the open rows alone, each Cube's in id order, with their
--- kind and their device, so that a read of a few kinds, or of one device's
--- rows of them, passes the others over in the index.
+-- log_open holds the open rows alone, each Cube's by their kind, their
+-- visibility and their level, and in id order within these, so that a read
+-- goes to the kinds, the visibility and the level it wants, however many
+-- rows of others are open: anybody on the network can have a failed
+-- sign-in written. With the device, one device's rows are found in the
+-- index too.
 --
 -- It raises min_reader: a binary for 300, or before, writes the
 -- lines that settle a row without saying so on the row, and the backfill,
@@ -25,5 +28,5 @@
 -- and goes with either direction of the migration, so that it starts at
 -- the first row.
 ALTER TABLE log ADD COLUMN settled_by_id INTEGER;
-CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level >= 4 AND settled_by_id IS NULL;
 DELETE FROM settings WHERE key = 'log.settled';
