@@ -71,6 +71,8 @@ const (
 type roomSetpoint struct {
 	target cube.Target
 	st     cube.SetTemperature
+	// asked is who asked for it, which a re-send of it keeps (asked.go).
+	asked any
 }
 
 // resendKey is the queue's key of a room's re-send.
@@ -283,7 +285,8 @@ func (s *Server) sendOnceMore(ctx context.Context, rt *runtime, r confirmReport,
 		}
 		return false
 	}
-	res := rt.queue.Enqueue(engine.Command{Key: resendKey(room), Priority: engine.PriorityLow, Lines: []cube.Message{m}, Wanted: wanted}).Wait(ctx)
+	res := rt.queue.Enqueue(engine.Command{Key: resendKey(room), Priority: engine.PriorityLow, Lines: []cube.Message{m}, Wanted: wanted,
+		Asked: r.w.sent.asked}).Wait(ctx)
 	if ctx.Err() != nil {
 		return
 	}

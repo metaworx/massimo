@@ -502,7 +502,9 @@ func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddres
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings were not copied: %v", rf, room, err)
 		return cubeio.Copied{Temperatures: []cube.RFAddress{}}, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(err))
 	}
-	copied, res, err := rt.writerOf(ctx).CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
+	w := rt.writerOf(ctx)
+	w.Asked = askedVia(w.Asked, viaPlacement)
+	copied, res, err := w.CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings cannot be copied: %v", rf, room, err)
 		return copied, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(passed(http.StatusBadGateway, err, codeConfigNotEncodable)))
