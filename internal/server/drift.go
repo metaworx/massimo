@@ -12,10 +12,16 @@ package server
 // of it is open (its thermostats then hold their own window-open
 // temperature), while a structure change of Massimo's concerns it
 // (structure.go), while a command to it waits or runs in the queue and
-// while a write to it is open or a setpoint to it is not confirmed
-// (roomConfirming: Block 8's re-send, D199-A; another write not confirmed
-// does not keep it out, AP ConfigWrites v1.4, D8-A); a disagreement not
-// yet reported starts again after that.
+// while a write to it is pending or its re-send is on its way
+// (roomConfirming: Block 8's re-send, D199-A); a disagreement not yet
+// reported starts again after that, and one reported and not yet re-sent
+// waits disagreeAfter again after a write. A write past its deadline
+// leaves no room out. While a setpoint to a thermostat of the room is
+// past its deadline and not shown (setpointUnshown), the checks report
+// the room and send nothing to it: the write may still be on its way and
+// be newer than the state they would send (AP ServerLeftovers v1.2,
+// D7-A, D8-D). A setpoint asked for after a check decided to send drops
+// that command when its turn comes in the queue.
 //
 // Disagreement: the members differ in mode, setpoint or until, the rule
 // of the virtual wall thermostat's Consistent (view.SameSetting), two
@@ -549,6 +555,14 @@ type resend struct {
 	until        cube.Until
 	from         string // one of the from constants: the rule that took it
 	beforeChange bool   // a state held before a structure change (holdReference)
+	// What a check that sends it notes, for a command dropped at its turn
+	// (resendRoom): the check's time, read before its snapshot, on the
+	// clock of confirmations.setAt; the room's day it took and the one
+	// before; the episode it is for, and the held state whose one re-send
+	// it is.
+	decided, day, dayBefore time.Time
+	episode                 *disagreement
+	heldBy                  *heldReference
 }
 
 // is reports whether r is the state of a setpoint of mode, temp and
@@ -695,7 +709,7 @@ const (
 	leftOutWindow                         // a window contact of the room is open
 	leftOutWatched                        // a structure change of Massimo's that concerns it is read back (structureRooms)
 	leftOutQueued                         // a command to it waits or runs in the queue (toRoom)
-	leftOutConfirming                     // a write to it is open or a setpoint to it not confirmed (roomConfirming)
+	leftOutConfirming                     // a write to it is pending, or its re-send runs (roomConfirming)
 )
 
 // leftOutNames name the reasons, in the order of their bits.
@@ -718,9 +732,10 @@ func (l leftOut) String() string {
 
 // checkedRoom is a room as a check of the room checks reads it.
 type checkedRoom struct {
-	id   uint8
-	scan roomScan
-	why  leftOut // why the check leaves it out, zero where it checks it
+	id      uint8
+	scan    roomScan
+	why     leftOut // why the check leaves it out, zero where it checks it
+	unshown bool    // a setpoint past its deadline: reported, nothing sent (setpointUnshown)
 }
 
 // scanRooms reads every room of the Cube for a check of the room checks
@@ -737,7 +752,8 @@ func (rt *runtime) scanRooms(snap *cubelan.Snapshot, md *cube.Metadata, cubeNow 
 			continue
 		}
 		sc := scanRoom(snap, r.ID, skip, cubeNow, clock)
-		rooms = append(rooms, checkedRoom{id: r.ID, scan: sc, why: rt.roomLeftOut(r.ID, sc, busy, watched)})
+		why := rt.roomLeftOut(r.ID, sc, busy, watched) // first: a write due in between has left the room out
+		rooms = append(rooms, checkedRoom{id: r.ID, scan: sc, why: why, unshown: rt.setpointUnshown(r.ID)})
 	}
 	return rooms
 }
@@ -770,6 +786,7 @@ func (s *Server) roomChecks(ctx context.Context, rt *runtime) {
 	if !rt.client.Connected() {
 		return
 	}
+	decided := time.Now() // before the snapshot: a setpoint asked for from here on is newer
 	snap := rt.client.Snapshot()
 	md := snap.Metadata()
 	if md == nil {
@@ -794,12 +811,13 @@ func (s *Server) roomChecks(ctx context.Context, rt *runtime) {
 			present[rf] = true
 		}
 		if r.why != 0 {
-			d.pause(r.id, r.scan)
+			d.pause(r.id, r.scan, r.why, now)
 			continue
 		}
-		e, send := d.checkRoom(snap, r.id, r.scan, now, cubeNow, clock, radioHeld)
+		e, send := d.checkRoom(snap, r.id, r.scan, now, cubeNow, clock, radioHeld, r.unshown)
 		evs = append(evs, e...)
 		if send != nil {
+			send.decided = decided
 			sends = append(sends, *send)
 		}
 	}
@@ -828,11 +846,18 @@ func (s *Server) roomChecks(ctx context.Context, rt *runtime) {
 	}
 }
 
-// pause leaves a room out of this check: a disagreement or a drift not
-// yet reported starts again, one reported stays as it is.
-func (d *driftState) pause(room uint8, sc roomScan) {
-	if ep, ok := d.rooms[room]; ok && ep.reported.IsZero() {
+// pause leaves a room out of this check, for why: a disagreement or a
+// drift not yet reported starts again, one reported stays as it is. Where
+// a write is why, a disagreement reported and not yet re-sent waits
+// disagreeAfter from now again, so that the room's members have that long
+// to show the write.
+func (d *driftState) pause(room uint8, sc roomScan, why leftOut, now time.Time) {
+	switch ep, ok := d.rooms[room]; {
+	case !ok:
+	case ep.reported.IsZero():
 		delete(d.rooms, room)
+	case !ep.resent && why&leftOutConfirming != 0:
+		ep.reported = now
 	}
 	for rf := range sc.all {
 		if ep, ok := d.members[rf]; ok && !ep.reported {
@@ -851,8 +876,10 @@ func (d *driftState) pause(room uint8, sc roomScan) {
 // since the first check that judged it (wishedSince), and where two
 // members or more agree, or every thermostat of the room is compared
 // and they agree, one included; its re-send goes out once even where
-// the room had one that day.
-func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, now, cubeNow time.Time, clock, radioHeld bool) ([]event, *resend) {
+// the room had one that day. Where a setpoint to the room is past its
+// deadline (unshown), it reports and sends nothing, and the ten minutes
+// before a re-send start when the write is shown or replaced.
+func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, now, cubeNow time.Time, clock, radioHeld, unshown bool) ([]event, *resend) {
 	var evs []event
 	at := time.Now()
 	hold := d.holds[id]
@@ -932,6 +959,8 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 		}
 		evs = append(evs, event{Kind: "disagree", Source: "cube", Level: "warn", Time: at,
 			Summary: map[string]any{"room": id, "outcome": "differ", "minutes": wholeMinutes(now.Sub(ep.since)), "members": members, "differs": differing(cmp)}})
+	case unshown:
+		ep.reported = now // nothing goes past a late setpoint; the wait starts once it is shown or replaced
 	case !ep.resent && now.Sub(ep.reported) >= disagreeAfter && !radioHeld:
 		ep.resent = true
 		why := ""
@@ -951,8 +980,10 @@ func (d *driftState) checkRoom(snap *cubelan.Snapshot, id uint8, sc roomScan, no
 			return evs, nil
 		}
 		if first {
-			d.holds[id].resent = true
+			r.heldBy = d.holds[id]
+			r.heldBy.resent = true
 		}
+		r.day, r.dayBefore, r.episode = now, d.resent[id], ep
 		d.resent[id] = now
 		return evs, &r
 	}
@@ -1032,7 +1063,10 @@ func (rt *runtime) structureRooms(snap *cubelan.Snapshot) map[uint8]bool {
 }
 
 // resendRoom sends a disagreeing room its intended state once more, as
-// a room command at low priority, and logs what became of it.
+// a room command at low priority, and logs what became of it. Where a
+// setpoint to the room has been asked for since the check decided, the
+// command is dropped at its turn (superseded): the room's day is free
+// again, and the disagreement asks again disagreeAfter later.
 func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	snap := rt.client.Snapshot()
 	addr, ok := cubeio.RoomAddressee(snap, r.room, rt.hidden())
@@ -1045,10 +1079,17 @@ func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 	}
 	var res engine.Result
 	if err == nil {
-		res = rt.queue.Enqueue(engine.Command{Key: fmt.Sprintf("roomcheck:room:%d", r.room), Priority: engine.PriorityLow, Lines: []cube.Message{m}}).Wait(ctx)
+		res = rt.queue.Enqueue(engine.Command{Key: fmt.Sprintf("roomcheck:room:%d", r.room), Priority: engine.PriorityLow, Lines: []cube.Message{m},
+			Wanted: func() bool { return !rt.confirms.askedSince(r.room, r.decided) }}).Wait(ctx)
 		err = res.Err
 	}
 	if ctx.Err() != nil {
+		return
+	}
+	if errors.Is(err, engine.ErrUnwanted) {
+		rt.drift.notSent(r, s.roomNow())
+		rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(),
+			Summary: map[string]any{"room": r.room, "outcome": "not_resent", "why": whySuperseded}})
 		return
 	}
 	ev := event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), Summary: r.summary("resent")}
@@ -1060,6 +1101,28 @@ func (s *Server) resendRoom(ctx context.Context, rt *runtime, r resend) {
 		rt.afterWrite()
 	}
 	rt.emit(ev)
+}
+
+// notSent takes back what the check that decided r noted, its command
+// dropped with nothing sent: the room's day, a held state's one re-send
+// and the episode's second check, which comes again disagreeAfter after
+// now.
+func (d *driftState) notSent(r resend, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.resent[r.room].Equal(r.day) {
+		if r.dayBefore.IsZero() {
+			delete(d.resent, r.room)
+		} else {
+			d.resent[r.room] = r.dayBefore
+		}
+	}
+	if r.heldBy != nil {
+		r.heldBy.resent = false
+	}
+	if ep := d.rooms[r.room]; ep != nil && ep == r.episode {
+		ep.resent, ep.reported = false, now
+	}
 }
 
 // seedRoomChecks reads the day's re-sends, the room checks' and Block
