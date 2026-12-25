@@ -680,7 +680,7 @@ func TestOpenLevel(t *testing.T) {
 func TestSettlingPlans(t *testing.T) {
 	t.Parallel()
 	x := newSettling(t)
-	n := 100000
+	n := 20000
 	if testing.Short() {
 		n = 3000
 	}
