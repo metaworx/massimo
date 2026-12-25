@@ -216,8 +216,12 @@ Nothing of a virtual wall thermostat reaches the Cube:
 Pairing a real wall thermostat through the original software is refused by it,
 since every room shows one: pair it through Massimo's web UI,
 or with the option off.
-The option is off until the test with the original software has passed (AP RoomApi,
-Block 8).
+The option is off until a test with the original software has passed:
+through the proxy with the option on, the greeting, a setpoint,
+a week programme, a configuration,
+a move of an RT into a room with a virtual wall thermostat,
+a rename and a metadata write,
+and nothing reaching a device it would not reach without the option.
 
 ## Pairing
 
