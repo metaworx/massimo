@@ -357,9 +357,11 @@ as the same user.
 
 Over a plain `http://` address, at home too,
 the app never sends the key: anyone on the way could read it there.
-The sign-in form then says so and offers your password only.
-The login by fingerprint needs `https://`;
-where the server answers plain `http://`, your password still signs you in.
+The sign-in form then says so
+and offers the other ways to sign in, without the fingerprint.
+The login by fingerprint needs `https://`.
+A server whose certificate authority the app knows
+is never opened over plain `http://`.
 
 ### Forgetting a login
 
