@@ -24,7 +24,7 @@ and only for names below `.local` and `home.arpa`, `localhost`,
 the box's short name, the private, link-local and loopback addresses,
 and the names and addresses added with `MASSIMO_LOCAL_NAMES`
 (and with `MASSIMO_TLS_NAMES` with `-tls off` and `self-signed`).
-System settings → **System info** shows the limit,
+☰ → **System info** shows the limit,
 as `sudo -u _massimo massimo tls show` does on a Linux box
 (other systems: "Get the certificate, and check it").
 
@@ -74,7 +74,7 @@ as far as a browser says what it is.
 ## Get the certificate, and check it
 
 Open the server at its own address, sign in,
-and under System settings → **System info**,
+and under ☰ → **System info**,
 "The server's certificate authority (CA)",
 follow **Download the CA certificate**; the file is `ca.crt`.
 The address is `<server>/ca.crt`, and needs no sign-in.

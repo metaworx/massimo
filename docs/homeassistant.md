@@ -47,7 +47,7 @@ maxcube:
 
 A repository of its own,
 `metaworx/massimo-homeassistant` (the integration and its card, Apache-2.0),
-not published yet.
+public, with no release yet.
 It talks to Massimo's HTTP API, signed in with an API key:
 
 - a `climate` entity per room, as the web UI's tiles are,

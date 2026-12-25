@@ -32,17 +32,21 @@ and **Sign in another way…** in its **⋯** opens its sign-in form straight aw
 
 - the app's version: touch it, or its copy icon, to copy it;
   the menu closes, and "Copied" shows at the foot of the screen.
-- **Add server…**, which shows the card to add one:
-  the servers the app finds on your network, and a field for an address.
-  The card closes once a server is added, or with **×**.
-  While the list is empty, the card is always there.
 - **Sign out of all**, which signs the app out of every server; it asks first.
 - **Forget all stored credentials**,
   where a server keeps a login by fingerprint; it asks first,
   and forgets every such login (below).
-- **App settings**, below.
 - **Exit**, which closes the app as swiping it away from the recent apps does:
   the sessions it held only in memory end at the next start.
+
+### Add a server and the app's settings
+
+Above the list are the links **Servers**, **Add server** and **Settings**.
+**Add server** shows the servers the app finds on your network,
+and a field for an address;
+it stays until a server is added or you choose another link,
+and it is the first page while the list is empty.
+**Settings** are the app's own settings ("App settings", below).
 
 ### A server's settings
 
@@ -113,7 +117,7 @@ The Login tab shows a dot while such a key or session is there.
 
 - **Server**:
   the server's version, as the app last found it, and its id,
-  which the server's **System settings** → **Maintenance** shows as its node.
+  which the server's ☰ → **System info** shows under **Store** as its node.
   While the server does not answer, the id the app saved,
   and that the version is unknown until the server answers.
 - **Certificate**, for a server reached over `https://`:

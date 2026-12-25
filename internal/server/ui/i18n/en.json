@@ -1268,7 +1268,7 @@
   "discover.failed": "Search failed: {error}",
   "discover.show": "Show",
   "discover.hint": "Add serves a Cube at once, here. A Massimo proxy is another server's: it is listed so that its Cube is not added twice. The other way is the server's settings file, with a restart:",
-  "discover.hintFile": "The settings file is /etc/massimo/env for a server installed with “massimo install”, otherwise .env in the server's working directory or the file given with -env. With several Cubes each also needs a _PROXY address; README.md describes the variables.",
+  "discover.hintFile": "The settings file is /etc/massimo/env for a server installed with “massimo install” or the Debian package (on Windows C:\\ProgramData\\Massimo\\env), otherwise .env in the server's working directory or the file given with -env. With several Cubes each also needs a _PROXY address; the variables are described at https://massimo.metaworx.ch/docs/, in the README under “Cube variables”.",
   "discover.log": "Cube {serial} at {address}, not configured",
 
   "cubes.title": "Cubes",
@@ -3087,7 +3087,7 @@
   "serverbackup.target.warned": "Check this value: the server warns of it.",
   "serverbackup.target.kindUnknown": "This page does not know the kind {kind}: its fields stay as they are. Load the page again to change them.",
 
-  "connect.noBridge": "This page belongs to the Massimo app for Android and iOS. In a browser, Massimo is the web UI at the server's address.",
+  "connect.noBridge": "This page belongs to the Massimo app for Android. In a browser, Massimo is the web UI at the server's address.",
   "connect.toWebUI": "Open the web UI",
   "connect.servers": "Servers",
   "connect.pageAdd": "Add server",

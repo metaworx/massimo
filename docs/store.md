@@ -2594,8 +2594,9 @@ A restore that takes the backup's settings file keeps this box's line
 `MASSIMO_KEY_IN_BACKUPS`, the backup's own is dropped.
 The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
-The web page of a new box that restores from a backup has no field for the key file yet:
-a backup without one is restored by the command or the API.
+The web page of a new box that restores from a backup asks for the key file
+(`identity.key`, pasted or read from a file)
+where the backup holds none, or the plan says it is needed or wrong.
 
 ### A new key
 
@@ -3039,8 +3040,14 @@ migration 0201).
 
 ### The commands
 
-`massimo user add <name> -role owner|operator|viewer|integration` (asks for the
-password twice, or `-no-password` for a key-only user), `user list`,
+`massimo user add <name> [-role <key>] [-display-name <text>]
+[-expires <time>] [-no-password | -password-stdin | -code]`
+(the role's key is `owner`, `manager`, `operator`, `guest`,
+`viewer`, the default, `integration` or that of a created role;
+`-expires` is a guest's end, RFC 3339;
+the password is asked twice, or read from standard input,
+`-no-password` makes a key-only user,
+and `-code` gives a one-time code in the password's place), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,

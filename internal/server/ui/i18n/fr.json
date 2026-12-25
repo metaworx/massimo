@@ -1270,7 +1270,7 @@
   "discover.failed": "Échec de la recherche : {error}",
   "discover.show": "Afficher",
   "discover.hint": "« Ajouter » prend en charge un Cube aussitôt, ici. Un proxy Massimo appartient à un autre serveur : il figure ici pour que son Cube ne soit pas ajouté deux fois. L'autre voie est le fichier de réglages du serveur, avec un redémarrage :",
-  "discover.hintFile": "Le fichier de réglages est /etc/massimo/env pour un serveur installé avec « massimo install », sinon .env dans le répertoire de travail du serveur ou le fichier indiqué avec -env. Avec plusieurs Cubes, chacun a aussi besoin d'une adresse _PROXY ; README.md décrit les variables.",
+  "discover.hintFile": "Le fichier de réglages est /etc/massimo/env pour un serveur installé avec « massimo install » ou le paquet Debian (sous Windows C:\\ProgramData\\Massimo\\env), sinon .env dans le répertoire de travail du serveur ou le fichier indiqué avec -env. Avec plusieurs Cubes, chacun a aussi besoin d'une adresse _PROXY ; les variables sont décrites sur https://massimo.metaworx.ch/docs/, dans le README sous « Cube variables ».",
   "discover.log": "Cube {serial} à {address}, non configuré",
 
   "cubes.title": "Cubes",
@@ -3089,7 +3089,7 @@
   "serverbackup.target.warned": "Vérifiez cette valeur : le serveur avertit à son sujet.",
   "serverbackup.target.kindUnknown": "Cette page ne connaît pas le type {kind} : ses champs restent tels quels. Rechargez la page pour les modifier.",
 
-  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android et iOS. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
+  "connect.noBridge": "Cette page appartient à l'application Massimo pour Android. Dans un navigateur, Massimo est l'interface web à l'adresse du serveur.",
   "connect.toWebUI": "Ouvrir l'interface web",
   "connect.servers": "Serveurs",
   "connect.pageAdd": "Ajouter un serveur",

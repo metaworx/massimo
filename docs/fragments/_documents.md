@@ -16,7 +16,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/user-manual.md](docs/user-manual.md): the user manual, its first
   chapter the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
-- [docs/app.md](docs/app.md): the apps for Android and iOS
+- [docs/app.md](docs/app.md): the Android app
 - [docs/proxy.md](docs/proxy.md): the server as a Cube for other clients
 - [docs/homeassistant.md](docs/homeassistant.md): Home Assistant,
   through the proxy today and with an integration of its own later

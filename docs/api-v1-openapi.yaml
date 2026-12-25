@@ -5037,7 +5037,7 @@ paths:
       summary: The server, how it was installed, the computer it runs on and the caller's address
       x-capability: read
       description: |
-        What System settings → System Info shows. Beside the version, the
+        What ☰ → System info shows. Beside the version, the
         start and the certificate, which /healthz gives anyone, how the
         server was installed, the operating system, the host's name and the
         caller's address as the server sees it (the client a trusted proxy
@@ -5056,7 +5056,7 @@ paths:
       summary: The link that adds the server to the Android app, and its QR code
       x-capability: read
       description: |
-        What System settings → System Info and the app's Server info show
+        What ☰ → System info and the app's Server info show
         under "Add to the Android app", and `massimo link` prints. The
         addresses are the server's own: nothing of the request is in the
         link (docs/api-v1.md, "GET /api/v1/app-link").

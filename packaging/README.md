@@ -139,8 +139,10 @@ It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
 or a copy of `-settings <.env>`), writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
-and enables them.
+the update helper `massimo-update.path` and `.service`,
+and enables them;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
 An account `massimo` that an older release made,
 with the home `/var/lib/massimo`, is renamed `_massimo` in place:
 it keeps its ID, so its files and a running service follow.
@@ -458,7 +460,7 @@ It installs the release binary as `/usr/bin/massimo`,
 the unit as `/usr/lib/systemd/system/massimo.service` (the embedded one with that path),
 the update helper's `massimo-update.path` and the package's own `massimo-update.service`,
 enabled (see "Updates through apt" below),
-the log rotation and the marker `/usr/share/massimo/packaged`,
+the marker `/usr/share/massimo/packaged`,
 the DNS-01 hooks `/usr/share/massimo/acme-dns-hooks/infomaniak.sh`
 and `cloudflare.sh` (see `-acme-dns-hook` above;
 it suggests their `curl` and `jq`),
@@ -631,7 +633,7 @@ changelog is `CHANGELOG.md` on GitHub).
 
 The packages of the newest ten releases of every update channel are also in an
 apt repository on the project's site,
-<https://massimo.metaworx.ch/apt/>, one suite per channel (`alpha`;
+`https://massimo.metaworx.ch/apt/`, one suite per channel (`alpha`;
 later `beta` and `stable`; the rolling `devel` and `nightly` below),
 each holding its own channel's packages and those of every more stable one
 (`devel` < `nightly` < `alpha` < `beta` < `rc` < `stable`),
@@ -1601,28 +1603,27 @@ and `include-hidden-files` was not tried (it runs on GitHub's side).
 The page's button on a phone, the statement list tester and `pm get-app-links`
 are not tested by any of it: they are the owner's checks, below.
 
+**What is published** (looked at on 2026-12-25):
+the host answers `/add` and `/.well-known/assetlinks.json`
+with `200` and no redirect, over `https://`.
+Its `assetlinks.json` names the app key's and the rolling key's certificates,
+not Google Play's.
+
 **What is not done, and is the owner's:**
 
-- the repository `metaworx/massimo-app-host`,
-  with Pages' source "GitHub Actions",
-  the `github-pages` environment's deployment branches the default one,
-  and the custom domain with HTTPS enforced;
-- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;
 - the SHA-256 fingerprint of Google Play's app signing key,
-  as a `play` line of `fingerprints.txt`: until it is there,
-  the publishing build refuses, which is the intended state;
+  as a `play` line of `fingerprints.txt`:
+  until it is there, the publishing build refuses without `--without play`;
 - whether F-Droid signs with a key of its own (an `fdroid` line);
-- the workflow's first run, and its checks:
-  `curl -sI https://app.massimo.metaworx.ch/add`
-  and `…/.well-known/assetlinks.json` both answer `200` with no redirect
-  (GitHub Pages is expected to serve `/add` from `add.html`:
-  if it answers a redirect, the page moves to `add/index.html`),
+- the checks on a phone with the app:
   Google's Digital Asset Links statement list tester,
-  `adb shell pm get-app-links ch.metaworx.massimo` on a phone with the app,
-  and the button and a scanned code tried on the phone.
+  `adb shell pm get-app-links ch.metaworx.massimo`,
+  and the button and a scanned code tried there.
 
-Until the host serves `assetlinks.json`, the `https://` link does not open the
-app by itself, and a link is pasted into the app's Add form.
+Where a phone has not verified the host,
+as with an install from Google Play so far,
+the `https://` link does not open the app by itself,
+and a link is pasted into the app's Add form.
 
 ## Install by hand
 
@@ -1869,7 +1870,8 @@ a box on `alpha` takes a beta, rc or stable release too,
 one on `devel` everything.
 The channel is `MASSIMO_UPDATE_CHANNEL` where set,
 else the setting `update.channel` (`PUT /api/v1/settings`,
-`{"update.channel": "devel"}`; the web UI's selector is still to come),
+`{"update.channel": "devel"}`,
+or ☰ → Maintenance → Software update, **Update channel**),
 else the flavour of the running binary;
 `massimo update -channel <name>` uses another for one run,
 and `massimo update -check` shows the channel and where it came from.
@@ -1964,7 +1966,7 @@ sudo systemctl enable --now massimo-update.path
 ```
 
 `massimo.service` passes `-update-request /var/lib/massimo/update-request` to `serve`,
-which enables the button under System settings → Software.
+which enables the button under ☰ → Maintenance → Software update.
 The helper's log is in `journalctl -u massimo-update`,
 its last result in `/var/lib/massimo-update/status.json` and in the UI.
 On macOS the same request starts the LaunchDaemon `ch.metaworx.massimo-update`
@@ -1999,7 +2001,7 @@ with it are accepted.
 
 ## Rebooting from the web UI
 
-The owner can reboot the computer from System settings → Maintenance
+The owner can reboot the computer from ☰ → Maintenance
 (`POST /api/v1/reboot`, for the capability `reboot`, which only `owner` has),
 60 seconds after asking or after the delay given there, 0 to 3600,
 and take the reboot back meanwhile.
@@ -2127,7 +2129,7 @@ With `-health`, a release that cannot run as a service is given up after about
 one that runs but never reports the new version on `/healthz` after `-health-timeout`,
 two minutes.
 
-The web UI starts updates too (System settings → Software,
+The web UI starts updates too (☰ → Maintenance → Software update,
 or `POST /api/v1/update` with the API token).
 Nothing on Windows watches a file, and the service already runs as LocalSystem,
 so the server starts the helper itself:

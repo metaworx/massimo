@@ -70,10 +70,11 @@ proxies of MASSIMO_TRUSTED_PROXIES alone; -plain-http names others.
 - Linux with systemd: the binary as %s, the user _massimo, %s,
   the units massimo.service and the update helper
   massimo-update.path/.service, with -reboot-helper the reboot helper
-  massimo-reboot.path/.service, and the log rotation; a unit edited by
-  hand is kept as .bak. On a box with the Debian package only the
-  settings, the listen address and the package's update and reboot
-  helpers, enabled or disabled. Needs root.
+  massimo-reboot.path/.service; the logrotate file an older install
+  wrote is removed; a unit edited by hand is kept as .bak. On a box
+  with the Debian package only the settings, the listen address and
+  the package's update and reboot helpers, enabled or disabled. Needs
+  root.
 - Windows: the binary as %s, settings and log in %s
   (SYSTEM and Administrators only), the service "massimo" (automatic
   start, restarted on failure) and a firewall rule for private and
