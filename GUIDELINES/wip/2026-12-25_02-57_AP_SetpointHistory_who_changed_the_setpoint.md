@@ -1,4 +1,4 @@
-# AP SetpointHistory v1.0: Who changed the setpoint
+# AP SetpointHistory v1.1: Who changed the setpoint
 
 ## TL;DR
 
@@ -14,11 +14,11 @@ It gets the source and the room, and a short list reads them.
 
 A hand change is found by elimination; RT or WT often cannot be told.
 Nothing is built or measured on a real device.
-Open: D11 (migration number), D12 (changelog line).
+Built with constants first, measured before 0.21 is released.
 
 ### Blocks
 
-1. Measure at real devices, results in a NOTE
+1. Measure at real devices, last, before the release of 0.21
 2. Store: migration 0400, room and source on log rows
 3. Who sent it: the record of requests
 4. What nobody sent: end, window, programme, device, not seen
@@ -42,6 +42,8 @@ Decisions of the owner, 2026-12-24 and 2026-12-25:
 | D8-D | 0.21, based on `feat/0.21`, before Apartments. |
 | D9-B | Every change counts towards the 3, after folding. |
 | D10-A | Borrow the room part of Apartments' commit by hand. |
+| D11-A | Any later multiple of 100 starts a migration block. |
+| D12-A | `packaging/line` on `feat/0.21` says 0.21, by a pull request of its own. |
 
 The special view keeps the log's own reach dropdown (D2-D).
 
@@ -59,12 +61,12 @@ On 0.21 there are no stays: everyone with `read` sees the list.
 It shows nothing the log hides today, but one tap on a room now says
 who was at home and when.
 
-### Open: D11, how 0400 can follow 0204
+### D11-A: how 0400 can follow 0204
 
 `nextVersion` (`internal/store/migrate.go`) takes only the last number plus 1
 or the next hundred. `feat/0.21` ends at 0204, as `main`: 0400 is refused.
 
-- **D11-A (recommended).** Any later multiple of 100 starts a block, in Block 2.
+- **D11-A (taken).** Any later multiple of 100 starts a block, in Block 2.
   Each release has a block of its own, and one may have no migration.
   Cost: `nextVersion`, its error text and comments;
   in `TestMigrationBlocksRefused` 0002 → 0200 moves to the accepted cases;
@@ -86,12 +88,12 @@ or the next hundred. `feat/0.21` ends at 0204, as `main`: 0400 is refused.
 Under every option, a 03xx that 0.20 adds later is skipped by a store
 already at 0400 and needs a guarded copy in the 04xx block.
 
-### Open: D12, the changelog line on `feat/0.21`
+### D12-A: the changelog line on `feat/0.21`
 
 `packaging/line` there says 0.20, as on `main`, and `check --staged` wants
 a fragment on the branch's line (`GUIDELINES/shared/COMMIT.md` §5.6).
 
-- **D12-A (recommended).** `packaging/line` → 0.21 on `feat/0.21`,
+- **D12-A (taken).** `packaging/line` → 0.21 on `feat/0.21`,
   in a small pull request of its own before Block 2's, since it affects every
   branch aimed there, agreed with the release session.
   Apartments' newest branch does so with 0.22.
@@ -100,7 +102,21 @@ a fragment on the branch's line (`GUIDELINES/shared/COMMIT.md` §5.6).
 - **D12-B.** Fragments under `0.20/`, pull requests stay drafts
   until `main` says 0.21, then they move: no block merges before the cut.
 
-The Blocks assume D11-A and D12-A.
+### Measuring comes last
+
+The owner cannot measure now (2026-12-25), and no block needs the results:
+the rules are built with constants, in one place each, and measured before the
+release of 0.21. Until then only test boxes hold rows named by them.
+
+| Constant | Starts at | Block |
+|---|---|---|
+| a request is kept after its send | 5 minutes, as `defaultConfirmWithin` | 3 |
+| distance to a switch point | 5 minutes, `roomorder.Grace` | 4 |
+| a contact's change counts for the setpoint | 5 minutes | 4 |
+| rows fold into one entry | 5 minutes; a WT reports about every 3 | 6, 7 |
+
+A fold time changed later holds for old rows too, since the page folds;
+a source is stored, so the other three hold for new rows only.
 
 ## Analysis
 
@@ -192,7 +208,7 @@ After a start `rt.last` is empty: the baseline is the last stored state.
 - How an RT and a WT show a turn of the wheel in L, and in which order.
 - Whether a programme or preset edit moves the setpoint at once,
   away from a switch point; what the eco switch does.
-- Every time window of the rules: Block 1.
+- Every time window of the rules; they start as constants ("Measuring comes last").
 - The writer's cost with one more index on a Pi 1, and the web UI's conflicts
   when Apartments merges.
 
@@ -233,7 +249,7 @@ For every block:
 
 - A worktree and branch of its own, one pull request into `feat/0.21`;
   `main` is merged in, never a rebase.
-- Commits signed, naming `AP SetpointHistory v1.0, Block <n>`,
+- Commits signed, naming `AP SetpointHistory v1.1, Block <n>`,
   `Assisted-by:` last, no `Co-Authored-By`.
 - Its docs, tests and fragment `CHANGELOG.d/0.21/<Heading>/<slug>.md` (D12).
 - Tests by the kit (`docs/testing.md`), against the fake Cube. Focused ones run
@@ -243,8 +259,8 @@ For every block:
   a push to `feat/0.21` runs none.
 - Nothing is written to a real Cube without the owner's go.
 
-Order: 1 before 4; D12-A's pull request before 2; 2 → 3 → 4 → 5;
-6 and 7 after 5, 7 after 6. Block 1 can be done at any time.
+Order: 1 last, before 0.21 is released; D12-A's pull request before 2; 2 → 3 → 4 → 5;
+6 and 7 after 5, 7 after 6.
 In the base before Block 3: AP SetpointModes' Blocks 1 to 3;
 before Block 7: its Block 5.
 
@@ -260,17 +276,19 @@ The owner acts at real devices; the agent only reads the log.
 4. Let a boost end by itself; restart nothing.
 5. **Radio writes, only with the owner's separate go:**
    one edit of a week programme and one of a preset, away from a switch point.
-6. From the results, set the windows:
+6. From the results, correct the constants:
    how long a request is kept, how soon a contact's change counts,
    the distance to a switch point (`roomorder.Grace` is 5 minutes),
    how long devices and rows fold.
 
 Result: a NOTE of this plan with the values,
 and the findings in `docs/cube-protocol.md`, with placeholders only.
-No code, so no test and no changelog fragment.
+A corrected constant is a commit of its own, with its test; the rule for a
+programme or preset edit goes where it never happens.
 
 **Verification:** each of items 1 to 5 has a result in the NOTE,
-or says "not measured" and what the rules then assume.
+or says "not measured" and what the rules then assume;
+no release of 0.21 before that.
 
 ### Block 2: Store
 
@@ -366,7 +384,7 @@ gives each member's row `set_by` `user`, that name and the command.
 
 ### Block 4: What nobody sent
 
-Sources 4 to 8, after Block 1's values.
+Sources 4 to 8, with the constants of "Measuring comes last".
 
 1. The last known setpoint, mode and end per device, beside `rt.last`, filled
    at a start from the newest stored state with a valid value (a new read in
@@ -530,14 +548,16 @@ Apartments' own work, noted here for it:
 
 ## Proposed commit message
 
-    chore(aps): +SetpointHistory v1.0, who changed the setpoint
+    chore(aps): SetpointHistory v1.1, measured last
 
-    The log gets each setpoint change's source and room, and the menu of a room or device and a view of the log show who or what changed a setpoint.
+    The rules are built with constants and measured before 0.21 is released, since the owner cannot measure now; D11-A and D12-A are taken.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.0::2026-12-25::All::Seven blocks, D1-A to D10-A taken, D11 and D12 open
-    Assisted-by: claude-code:claude-sonnet-5-6
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-57_AP_SetpointHistory_who_changed_the_setpoint.md::v1.1::2026-12-25::1::Measuring moves behind the build, with start values; D11-A and D12-A taken
+    Assisted-by: claude-code:claude-opus-5-6
 
 ## Change History
 
+- **v1.1** (2026-12-25): measuring moves to before the release, the rules
+  start with constants; D11-A and D12-A taken.
 - **v1.0** (2026-12-25): first revision, after the evaluation
   and the owner's decisions.
