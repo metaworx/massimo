@@ -446,6 +446,7 @@ def test_log_of_every_cube(page, case, after_pages):
         assert wait_until(page, "!document.getElementById('log-cubes').classList.contains('hidden')", 5), "the choice with two Cubes"
         with page.expect_response(lambda r: urlparse(r.url).path.endswith("/api/v1/log")) as answer:
             choice.select_option("all")
+        page.evaluate("clearInterval(MassimoParts.log.state.pollTimer)")  # as open_every_cubes_log has it: the test's polls are the only ones
         assert answer.value.status == 200 and isinstance(answer.value.json(), list), "every Cube's log from the server"
         assert "cubes=all" in page.evaluate("location.hash"), "All Cubes in the address"
         head = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return { sn: c.serial, name: c.name || c.serial }; })()")
@@ -479,15 +480,14 @@ def test_log_of_every_cube(page, case, after_pages):
         assert page.evaluate("MassimoParts.log.state.lines.length") == n, "no line from the stream"
         lines.append({"id": 900004, "kind": "config", "device": "0a0fee", "serial": "MEQ0000999", "source": "device", "cube_serial": SECOND_CUBE, "time": iso(0)})
         asked.clear()
-        # MassimoParts.log.poll asks again until a poll brings it: one of the timer's may be on its way
-        assert wait_until(page, "(MassimoParts.log.poll(), MassimoParts.log.state.lines.some((l) => l.id === 900004))", 5), "the poll's new line"
+        page.evaluate("MassimoParts.log.poll()")  # the test's own poll, awaited: none is on its way as the test goes on
+        assert page.evaluate("MassimoParts.log.state.lines.some((l) => l.id === 900004)"), "the poll's new line"
         assert page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id >= 900001).length") == 4, "each line once"
         q = parse_qs(urlparse(asked[0]).query)
         assert q.get("after") == ["900003"] and "since" not in q, f"asked after the newest line's id ({q})"
         new = page.locator("#log-lines .log-line.kind-config").first.locator(".log-device")
         assert new.inner_text() == "Second › MEQ0000999", f"the other Cube's device ({new.inner_text()!r})"
-        page.unroute(every_cubes_log)
-        page.locator("#log-clear").click()
+        page.locator("#log-clear").click()  # the stub stays: the page then reads this Cube's own log, which its route does not match
         assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) and choice.input_value() == "", "Clear: this Cube again"
         answered(page)  # nothing of the second Cube's still being read as it goes
         api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")

@@ -249,7 +249,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (cs.sending || !can) return;
-    void configWrite(cs, "copy", () => sendCopy(cs, k)).then((ok) => {
+    void configWrite(cs, "copy", () => sendCopy(room, cs, k)).then((ok) => {
       if (ok) cs.copyRooms = [];
     });
   };
@@ -277,7 +277,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  */
 function Body({ room }: { room: PageRoom }) {
   useLook();
-  const cs = configOf(room.id);
+  const cs = configOf(room);
   const tab = cs.tab;
   const res = cs.result;
   return (

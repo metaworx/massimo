@@ -1031,6 +1031,10 @@ compares a backup (which may be edited by hand) with the Cube and shows what
 would be written;
 without `-dry-run` it asks and then sends only the differences,
 respecting the radio duty cycle.
+A device shows a changed setting or week program only minutes later,
+and the command does not know what a running server has on its way:
+after a change, run it again a few minutes later,
+or restore in the web UI, which counts such changes.
 Each device's live state (mode, setpoint, measured temperature,
 valve) is in the file for information;
 `-state` re-applies mode and setpoint too.
