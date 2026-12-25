@@ -199,12 +199,19 @@ func (b *ByName) Statements() []Statement {
 	return nil
 }
 
-// Check runs the check of each source that has one, none after Stop.
-func (b *ByName) Check(now time.Time) {
+// CheckBox runs the check of the box's certificate alone, none after
+// Stop: for a change of its files that is to show at once, without
+// waiting on the public certificate's source.
+func (b *ByName) CheckBox(now time.Time) {
 	if c, ok := b.box.(Checker); ok && b.begin() {
 		c.Check(now)
 		b.busy.Done()
 	}
+}
+
+// Check runs the check of each source that has one, none after Stop.
+func (b *ByName) Check(now time.Time) {
+	b.CheckBox(now)
 	if c, ok := b.public.(Checker); ok && !b.isStopped() {
 		c.Check(now)
 	}

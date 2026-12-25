@@ -59,6 +59,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
 	"POST /api/v1/login/handover":                                "session.handover",
+	"POST /api/v1/login/handover/check":                          "session.handover_check",
 	"POST /api/v1/login/handover/discard":                        "",
 	"POST /api/v1/me/handover":                                   "",
 	"POST /api/v1/logout":                                        "logout",
@@ -245,7 +246,7 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "session.handover": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
@@ -287,7 +288,7 @@ var changeLines = map[string]string{
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "session.handover": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
@@ -354,6 +355,16 @@ func auditHandover(r *http.Request, got store.HandedOver) {
 		a.target = "user:" + got.User.Name
 		a.p = &principal{mode: modeUsers, user: got.User, token: got.From}
 		a.detail = map[string]any{"from_token": got.From.ID, "to_token": got.To.ID}
+	}
+}
+
+// auditHandoverCheck tells the row of a check of a handover token that would
+// be exchanged whose it is, and the session the exchange would end.
+func auditHandoverCheck(r *http.Request, u store.User, from store.Token) {
+	if a := auditOf(r); a != nil {
+		a.target = "user:" + u.Name
+		a.p = &principal{mode: modeUsers, user: u, token: from}
+		a.detail = map[string]any{"from_token": from.ID}
 	}
 }
 
@@ -498,16 +509,23 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
-		b, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
-		r.Body.Close()
-		if err != nil {
-			s.log.Warn("api: body not read", "error", err)
-		}
-		a.body, a.bodyLen = b, len(b)
-		r.Body = io.NopCloser(bytes.NewReader(b))
+		a.body = s.readAhead(r)
+		a.bodyLen = len(a.body)
 	}
 	a.cubeID, a.sn = s.cubeIDOf(r.Context(), r.PathValue("sn")), r.PathValue("sn")
 	return a, r.WithContext(context.WithValue(r.Context(), auditKey, a))
+}
+
+// readAhead reads the request's body and hands it on, so that nothing
+// after it waits for the client.
+func (s *Server) readAhead(r *http.Request) []byte {
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+	r.Body.Close()
+	if err != nil {
+		s.log.Warn("api: body not read", "error", err)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	return b
 }
 
 // cubeIDOf is the store's id of the Cube a path names, 0 for none.

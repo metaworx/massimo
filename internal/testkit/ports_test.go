@@ -6,6 +6,7 @@ package testkit
 import (
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -114,5 +115,78 @@ func TestPortsKeep(t *testing.T) {
 	}
 	if n := p.Listens(addr); n != 6 {
 		t.Fatalf("listens: %d", n)
+	}
+}
+
+// Closed says whether the product closed the listener the last listen
+// at an address got: a held port's, a kept port's, whose port stays the
+// test's after the close, and again for the listener of the next listen;
+// an address where no listen got a listener of the test fails the test
+// and names it.
+func TestPortsClosed(t *testing.T) {
+	t.Parallel()
+	var p Ports
+	noListener := func(addr string) {
+		t.Helper()
+		failed := FailureOf(t, func(tb testing.TB) { p.Closed(tb, addr) })
+		if !strings.Contains(failed, addr) || !strings.Contains(failed, "no listener of the test was handed out") {
+			t.Errorf("failure %q, want one that names %s and that no listener was handed out there", failed, addr)
+		}
+	}
+
+	held := p.Hold(t)
+	noListener(held) // held, not yet listened at
+	ln, err := p.Listen(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Closed(t, held) {
+		t.Error("a held port's listener is closed while the product has it")
+	}
+	ln.Close()
+	if !p.Closed(t, held) {
+		t.Error("a held port's listener is open after the product's close")
+	}
+
+	taken, give := p.Taken(t)
+	if ln, err := p.Listen(taken); err == nil {
+		ln.Close()
+		t.Fatal("a listen at a taken port before it is given")
+	}
+	noListener(taken) // the listen failed: the test still holds the port
+	give()
+	if ln, err = p.Listen(taken); err != nil {
+		t.Fatal(err)
+	}
+	if p.Closed(t, taken) {
+		t.Error("a taken port's listener is closed while the product has it")
+	}
+	ln.Close()
+	if !p.Closed(t, taken) {
+		t.Error("a taken port's listener is open after the product's close")
+	}
+
+	noListener(Listen(t).Addr().String()) // a port the test holds outside Ports
+
+	kept := p.Keep(t)
+	noListener(kept) // kept, not yet listened at
+	for i := range 2 {
+		ln, err := p.Listen(kept)
+		if err != nil {
+			t.Fatalf("listen %d at the kept port: %v", i, err)
+		}
+		if p.Closed(t, kept) {
+			t.Errorf("listen %d: the kept port's listener is closed while the product has it", i)
+		}
+		ln.Close()
+		if !p.Closed(t, kept) {
+			t.Errorf("listen %d: the kept port's listener is open after the product's close", i)
+		}
+		// The port stays the test's after the close: no other listener
+		// takes it, and Closed's answer is the listener's, not the port's.
+		if other, err := net.Listen("tcp", kept); err == nil {
+			other.Close()
+			t.Fatalf("listen %d: another listener took the kept port after the close", i)
+		}
 	}
 }

@@ -362,25 +362,26 @@ def test_a_holder_of_apartments_is_unchanged(page, case, after_pages):
 
 # --- the page reads no Cube route for a scoped user (AP Apartments v1.5, Block 10, part 10a) ---
 
-CUBE_ROUTE = re.compile(r"/api/v1/(cubes|system|app-link)(/|$)")
+CUBE_ROUTE = re.compile(r"/api/v1/(cubes|system)(/|$)")
 
 
 def cube_calls(page):
     """The page's requests, since it was opened, to a route a user bounded by a stay may not be asked for: the Cubes and everything under
-    them (a Cube's ticket, its time zone, its rooms, its log), System info's facts and the app's link."""
+    them (a Cube's ticket, its time zone, its rooms, its log) and System info's facts."""
     return [(m, u) for m, u in page.requests if CUBE_ROUTE.search(urlsplit(u).path)]
 
 
 def allowed_paths():
     """The paths of the API a user bounded by a stay may call, as Block 10's table gives them (part 10e; AP Apartments v1.5), by mode:
-    open (/healthz), public (the sign-in's), self (who is in, its own account under /me/profile, its settings, its push, sign-out),
+    open (/healthz), public (the sign-in's), self (who is in, its own account under /me/profile, its settings, its push, sign-out, its
+    handover token and the app's link, D67-C),
     apartment (an apartment's view and its stream by its uid, none of the routes that manage apartments), and filtered (the log and
     its alerts, a command by its id). The maker's mode (the users it made, their stays) is no guest's: a guest's page reads none of it, and none
     under /users/{name} is its own account's (that is /me/profile, part 10c)."""
     own = [
         r"/healthz",
         r"/api/v1/(login|key-statements|server-proof|tokens/revoke)(/.*)?",
-        r"/api/v1/(me|logout)(/.*)?", r"/api/v1/push/vapid",
+        r"/api/v1/(me|logout)(/.*)?", r"/api/v1/push/vapid", r"/api/v1/app-link",
         r"/api/v1/apartments/[^/]+/(rooms|events|events/ticket)",
         r"/api/v1/apartments/[^/]+/rooms/[^/]+/(config|program|setpoint)",
         r"/api/v1/apartments/[^/]+/devices/[^/]+/(setpoint|lock)",
@@ -447,16 +448,17 @@ def scoped_page_reads_no_cube(page, case_name):
 def test_a_guest_in_its_apartment_reads_no_cube_route(new_context, guard, watch, case, after_pages):
     """A guest with a current stay, in its apartment: at the start, in two
     polls, on the log page and with the addresses of System info and the
-    Cube's settings, the page asks for nothing under /api/v1/cubes, for
-    /api/v1/system or for /api/v1/app-link and takes no Cube's ticket; the
-    apartment's stream is the only one it opens, and its tiles are read
-    through the apartment."""
+    Cube's settings, the page asks for nothing under /api/v1/cubes or for
+    /api/v1/system and takes no Cube's ticket; the apartment's stream is the
+    only one it opens, and its tiles are read through the apartment. It does
+    read where the box is at home (/api/v1/app-link, D67-C)."""
     s = Set(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch, clock=True)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid && state.aptEventsOpen", 15), \
         "the guest is in its apartment, its stream open"
     apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    assert [u for m, u in page.requests if m == "GET" and urlsplit(u).path.endswith("/api/v1/app-link")], "where the box is at home is read"
     assert len(apartment_tickets(page)) == 1, f"the apartment's stream is the one stream: {apartment_tickets(page)}"
     scoped_page_reads_no_cube(page, "in an apartment")
     assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"

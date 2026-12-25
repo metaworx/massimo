@@ -209,7 +209,7 @@ class ListTest : EmulatorTest() {
         // gone since the list's probe found it: its address closed in the app, the probe's finding kept
         page.run(
             "const s = conn.servers.find((x) => x.id === ${q(id)}); keepServer(await massimo.save(Object.assign({}, s, { lan: ${q(CLOSED)} }))); " +
-                "conn.probeSeq[${q(id)}] += 1; conn.probes[${q(id)}] = { state: 'lan', url: ${q(CLOSED)} }; return 1;",
+                "conn.probeSeq = { ...conn.probeSeq, [${q(id)}]: conn.probeSeq[${q(id)}] + 1 }; conn.probes = { ...conn.probes, [${q(id)}]: { state: 'lan', url: ${q(CLOSED)} } }; return 1;",
             "the server's address closed after its probe",
         )
         page.click(row(id) + " .server-open")
@@ -240,7 +240,7 @@ class ListTest : EmulatorTest() {
         reloadList()
         page.run(
             "keepServer(Object.assign({}, conn.servers.find((x) => x.id === ${q(id)}), { fp: ${q(OTHER_FP)} })); " +
-                "conn.probeSeq[${q(id)}] += 1; conn.probes[${q(id)}] = { state: 'lan', url: ${q(t.url)} }; return 1;",
+                "conn.probeSeq = { ...conn.probeSeq, [${q(id)}]: conn.probeSeq[${q(id)}] + 1 }; conn.probes = { ...conn.probes, [${q(id)}]: { state: 'lan', url: ${q(t.url)} } }; return 1;",
             "the probe's finding kept",
         )
         page.click(row(id) + " .server-open")

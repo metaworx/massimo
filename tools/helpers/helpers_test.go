@@ -170,7 +170,7 @@ func helpersOf(file string, src []byte, kit bool) ([]helper, error) {
 }
 
 // sourceDirs are the directories whose test files are read.
-var sourceDirs = []string{"cmd", "internal", "packaging", "tools"}
+var sourceDirs = []string{"app", "cmd", "internal", "packaging", "tools"}
 
 // skippedDir is a directory that holds no code of the project's own: test
 // data, vendored code and generated bundles.
@@ -187,8 +187,45 @@ func isKitFile(rel string) bool {
 	return strings.HasPrefix(rel, kitDir+"/") && strings.HasSuffix(rel, ".go") && !isTestFile(rel)
 }
 
-// eachGoFile calls visit for every file under cmd, internal, packaging and
-// tools that keep takes, every build tag: the path relative to the
+// Every test file of this module lies under a directory of sourceDirs, so
+// that no package's tests go unread by the checks of this package.
+// GUIDELINES holds the shared rules and working notes, no code of the
+// module's.
+func TestSourceDirsHoldEveryTestFile(t *testing.T) {
+	t.Parallel()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			if skippedDir(d.Name()) || rel == "GUIDELINES" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if isTestFile(rel) && !slices.ContainsFunc(sourceDirs, func(dir string) bool { return strings.HasPrefix(rel, dir+"/") }) {
+			t.Errorf("%s: no directory of sourceDirs holds it, so the checks of %s do not read it", rel, "tools/helpers")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// eachGoFile calls visit for every file under app, cmd, internal, packaging
+// and tools that keep takes, every build tag: the path relative to the
 // repository, with slashes, and the text; the first error visit returns
 // fails the test. A directory that holds no code of the project's own
 // (skippedDir) and one of another module (tools/uibundle, tools/actionlint)
@@ -232,7 +269,7 @@ func eachGoFile(t *testing.T, keep func(rel string) bool, visit func(rel string,
 }
 
 // readHelpers reads every helper there is: the functions of every test
-// file under cmd, internal and tools, every build tag (read as text, as
+// file under sourceDirs, every build tag (read as text, as
 // testkit.ParallelOrListed does), and of every non-test file of the kit.
 func readHelpers(t *testing.T) []helper {
 	t.Helper()

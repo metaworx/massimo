@@ -309,6 +309,12 @@ export interface UserChange {
    * users it made hold the copy of its last scope
    */
   scoped?: boolean;
+  /**
+   * With the user's own new password or record: end the user's other sessions
+   * and API keys once it is stored, the calling token kept. 400 on any other
+   * request
+   */
+  end_others?: boolean;
 }
 
 export interface Role {
@@ -441,6 +447,21 @@ export interface LoginStarted {
    * @format date-time
    */
   expires_at?: string;
+  /**
+   * The server's instance id, which check covers; only a server older than 0.19
+   * sends neither
+   */
+  node_id?: string;
+  /**
+   * 43 characters of base64url: HMAC-SHA-256, keyed with KE3, of the label,
+   * node_id and the CA's public key, by which a client that knows the password
+   * checks the CA of its own handshake before it trusts the certificate
+   * (docs/api-v1.md, "The sign-in by OPAQUE"). Any server holding a record of
+   * the same password can make one for its own CA. Every answer has it, with
+   * node_id; only a server older than 0.19 sends neither, and a client that
+   * needs the check treats a missing one as a wrong one.
+   */
+  check?: string;
 }
 
 export interface LoginFinish {
@@ -1136,6 +1157,13 @@ export interface UserCreated extends User {
   setup_code?: string;
 }
 
+export interface UserEnded extends User {
+  /** With end_others: the ids of the sessions and keys ended, [] for none */
+  ended?: number[];
+  /** The new password is stored, but the others could not be ended */
+  end_failed?: boolean;
+}
+
 /**
  * What was set up before the first regular user and still works, for the first
  * owner to check, as a rule while the server was open, else left by an owner
@@ -1418,8 +1446,8 @@ export interface Me {
   new_box?: boolean;
   /**
    * Until when the caller's session is taken as having just entered a password,
-   * so that a change that gives access does not ask for it; absent for none and
-   * for a key
+   * so that a change that gives access does not ask for it; absent for none,
+   * for a key and once the password is another
    * @format date-time
    */
   password_until?: string;
@@ -3094,6 +3122,50 @@ export interface Room {
    */
   mismatches?: Mismatch[];
   confirmation?: Confirmation;
+}
+
+/** GET /api/v1/demand's answer (docs/api-v1.md, "GET /api/v1/demand") */
+export interface Demand {
+  /** The number of rooms listed */
+  count: number;
+  /** The number of rooms listed that are stale */
+  stale_count: number;
+  /**
+   * The lowest setpoint of the rooms listed, stale ones too; absent where none
+   */
+  lowest_setpoint?: number;
+  /**
+   * The highest setpoint of the rooms listed, stale ones too; absent where none
+   */
+  highest_setpoint?: number;
+  rooms: DemandRoom[];
+}
+
+/**
+ * A room that calls for heat: a valve open, or its actual temperature below its
+ * setpoint
+ */
+export interface DemandRoom {
+  /**
+   * The room's Cube; absent for a scoped principal, or before the Cube has
+   * reported it
+   */
+  cube_serial?: string;
+  /** The room's uid; absent before the server has read the room */
+  room_uid?: string;
+  /**
+   * The room's actual temperature, its virtual wall thermostat's; absent where
+   * the room has none
+   */
+  actual_temp?: number;
+  /** The room's target temperature */
+  setpoint: number;
+  /**
+   * The room is judged by old values: its Cube is not connected, or a device
+   * whose values the rule used is stale (as Device.stale) or has a link error;
+   * present when true
+   */
+  stale?: boolean;
 }
 
 /**

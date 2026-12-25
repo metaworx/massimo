@@ -8,7 +8,11 @@
  * the signs' drawings, the blink of a mark, a menu that drops down with
  * its arrow keys, the clipboard, the bubble of a short text, the result
  * line of an action, a button busy while it sends and a message at the
- * page's foot. The builders of elements stay out: a part draws its own.
+ * page's foot. The builders of elements stay out: a part draws its own,
+ * but for the few of them that a moved section of the connect page
+ * (src/connect/, AP AppPages v2.1, Block 23) still calls: elem, textEl,
+ * button, clear, setOff, setBusy and the copy builders (copyable, copyLabel, copyIcon, copyEl), and the OPAQUE client of the
+ * shared sign-in code (opaqueModule, keyStretching, NO_KE3).
  */
 
 import type { MessageText, ToastHandle, ToastOptions } from "../shared/toast";
@@ -69,6 +73,40 @@ declare global {
   function showToast(text: MessageText, opts?: ToastOptions): ToastHandle;
   /** Makes the calls of showToast and hideToast kept until the parts were there. */
   function toastsReady(): void;
+  /** Removes every child of an element. */
+  function clear(el: Element): void;
+  /** An element of a tag with a text and a class. */
+  function textEl<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cls?: string): HTMLElementTagNameMap[K];
+  /** An element of a tag with a class and children (elements, or strings, which become text). */
+  function elem<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K];
+  /** The options of a button: a string is the class; an object gives cls, aria (the accessible name), title and, for an icon-only button, icon. */
+  type ButtonOpts = string | { cls?: string; aria?: string; title?: string; icon?: boolean };
+  /** A type=button with a text, its options and a click handler. */
+  function button(label: string, opts?: ButtonOpts, onClick?: (ev: MouseEvent) => void): HTMLButtonElement;
+  /** Marks a button as sending, or ends that: off, with a spinner and aria-busy while on; no button does nothing. */
+  function setBusy(btn: HTMLElement | null, on: boolean): void;
+  /** Makes an element copy what get() returns on a click, Enter or Space, named by label (with foot, the bubble at the window's foot); the element. */
+  function copyable<E extends HTMLElement>(el: E, get: () => string, label: string, opts?: { foot?: boolean }): E;
+  /** Names a copyable element: what it copies, for a screen reader and as its tooltip. */
+  function copyLabel(el: HTMLElement | null, label: string): void;
+  /** A small button with the copy icon that copies what get() returns; label names what it copies. */
+  function copyIcon(get: () => string, label: string, opts?: { foot?: boolean }): HTMLElement;
+  /** A text that copies itself, as a mono span, and with icon a copy icon after it; label names what. */
+  function copyEl(text: string, opts?: { label?: string; icon?: boolean; cls?: string }): HTMLElement;
+  /** Turns a button off or on; a busy one keeps turning, and is off or on as set here once its request has answered. */
+  function setOff(btn: HTMLElement | null, off: boolean): void;
+  /** The vendored OPAQUE client (ui/vendor/opaque.js), loaded when first needed. */
+  interface OpaqueClient {
+    client: {
+      startLogin(p: { password: string }): { clientLoginState: string; startLoginRequest: string };
+      finishLogin(p: { clientLoginState: string; loginResponse: string; password: string; keyStretching: unknown }): { finishLoginRequest: string } | undefined | null;
+    };
+  }
+  function opaqueModule(): Promise<OpaqueClient>;
+  /** The argon2id a record asks for ("m=19456,t=2,p=1"), in the client's terms. */
+  function keyStretching(ksf: string | undefined): unknown;
+  /** A KE3 the server refuses as a wrong password, which ends a sign-in whose answer the password did not open. */
+  const NO_KE3: string;
   /** Saves a blob as a file of the name given. */
   function downloadBlob(name: string, blob: Blob): void;
 }

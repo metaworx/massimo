@@ -103,16 +103,18 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     published on F-Droid and on Google Play.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
-18. **Rooms in the page, for v0.19**:
+18. **Rooms in the page, for v0.20**:
     create a room, and move a device into a new room;
     the page offers neither today (the owner, 2026-11-26;
-    moved from v0.18 to v0.19 on 2026-12-09).
+    moved from v0.18 to v0.19 on 2026-12-09,
+    to v0.20 on 2026-12-24).
 19. **A check of the browser at the page's load**:
     test for what the page needs, not for a list of versions, and warn,
     without blocking, where it lacks some of it;
     a plain script of old JavaScript, since a browser too old cannot load the
     parts (the owner, 2026-12-09).
-20. **Long files split, at the end of v0.20** (the owner, 2026-12-10):
+20. **Long files split, at the end of v0.22** (the owner, 2026-12-10;
+    moved with Apartments from v0.20 on 2026-12-25):
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
     such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
@@ -132,21 +134,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a relay of the question through the server's remote address
     (the signature would have to cover the server's own addresses);
     traffic over http stays readable on that network either way.
-22. **The app's page in TSX** (no plan yet; the owner, 2026-12-13):
-    the rest of the app's connect page (`internal/server/ui/connect.js`,
-    a plain script of about 2,400 lines) moves into parts in TSX,
-    as the server's page is built,
+22. **The app's page in TSX** (AP AppPages v2.1, Blocks 23 to 29;
+    the owner, 2026-12-13):
+    the rest of the app's connect page (`connect.js` of `internal/server/ui/`,
+    a plain script of about 2,800 lines until Block 23)
+    moves into typed modules (Block 23, done),
+    then into parts in TSX, as the server's page is built,
     so that it shares the server page's code instead of keeping its own.
-    What has a twin on the server's page is shared already;
-    the rest is left, the Login section among it.
-    Open points for its plan:
-    the trust of a plain-HTTP LAN address (the whole-code review of 2026-12-11,
-    findings H6 and H10, a design decision still open),
-    which changes the probe and the session check this move rewrites:
-    decided first, or with it;
-    the Android tests' selectors
-    (`ListTest`, `TapTest`, `EmulatorTest` and the rest),
-    kept or moved with it.
+    The trust of a plain-HTTP LAN address (the whole-code review of
+    2026-12-11, findings H6 and H10) is settled by AP ServerTrust's Blocks 1
+    and 8, and the plan takes it as given;
+    the Android tests' selectors are kept.
 23. **One-time sign-in by the link** (no plan yet; AP ServerTrust, Block 10):
     the link that adds a server also carries a password good once, `otp`,
     so that a new phone is signed in without a password typed.
@@ -160,3 +158,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a user who cannot sign in asks for a code by writing an audit event,
     which an administrator settles by making a one-time code for that user.
     Later, not built; from the retired AP SecondFactor.
+25. **v0.20** (the owner, 2026-12-25):
+    the app's pages on shared parts (AP AppPages)
+    and the mobile app's core (AP MobileApp, Block 1);
+    item 18 is for it too.
+26. **v0.21** (the owner, 2026-12-25), built on the branch `feat/0.21`,
+    before Apartments:
+    all Cubes on one home page (no plan yet), first;
+    the week programmes and settings of all rooms (AP HouseSettings),
+    built after it;
+    the history of a room's setpoint changes (no plan yet).
+27. **v0.22** (the owner, 2026-12-25):
+    apartments, their scopes and guests (AP Apartments),
+    and the pages of v0.21 for a user limited to an apartment;
+    then item 20.

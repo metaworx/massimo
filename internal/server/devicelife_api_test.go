@@ -842,6 +842,35 @@ func TestDeviceLifeRestore(t *testing.T) {
 	checkNothing(t, r.ts, confirmBase+"/devices/0a0206/life/restore", "life_restore_no_settings", `{"uuid": "`+u6+`"}`)
 }
 
+// A change made while the restored settings are on their way starts from
+// them, as from a re-sent configuration, not from what the device shows
+// (AP ConfigWrites v1.1, Block 3).
+func TestConfigWriteKeepsTheRestoredLife(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
+	putOnTheWay(t, r, "/devices/0a0204/config", `{"comfort_temp":23.5}`)
+	testkit.Eventually(t, "the predecessor's settings", func() bool {
+		c := r.rt.client.Snapshot().Config(0x0a0204)
+		return c != nil && c.Thermostat != nil && c.Thermostat.ComfortTemp == 23.5
+	})
+	u4 := lifeOfDevice(t, r, "0a0204")["uuid"].(string)
+	setHidden(t, r, 0x0a0204)
+	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0205/life", `{"replaces": "`+u4+`"}`); code != 200 {
+		t.Fatalf("replaces: %d %v", code, out)
+	}
+	t.Cleanup(r.fc.HoldApply())
+	received := cubewatch.Lines(r.fc)
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+"/devices/0a0205/life/restore", ""); code != 200 {
+		t.Fatalf("the restore: %d %v", code, out)
+	}
+	if shows := r.rt.client.Snapshot().Config(0x0a0205).Thermostat; shows.ComfortTemp == 23.5 {
+		t.Fatal("the device shows the restored temperature already: the test shows nothing")
+	}
+	from := received.Mark()
+	putOnTheWay(t, r, "/devices/0a0205/config", `{"temp_offset":1.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(received, from)), 0x0a0205, map[string]any{cfgComfort: 23.5, cfgOffset: 1.5})
+}
+
 // A run of the restore with a plan from before the predecessor's
 // settings changed is refused with repair_changed and sends nothing; a
 // run without a plan is refused with 400.

@@ -91,9 +91,9 @@ through a hard link named `.massimo.run.exe` beside it,
 since Windows runs a file by its extension;
 where that fails, the binary put back takes the store back by the down parts
 the store keeps.
-A rollback from 0.20 to 0.19 or older disables every guest and every scoped user
+A rollback from 0.22 to 0.21 or older disables every guest and every scoped user
 (migration 0305's down part, docs/store.md, "Migrations"),
-since 0.19 knows no scope;
+since 0.21 knows no scope;
 an owner turns each back on by hand,
 and one turned on has its role's whole reach there.
 `-rollback` swaps `massimo.exe` and `massimo.exe.prev` (a second one goes forward again)

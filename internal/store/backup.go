@@ -54,8 +54,14 @@ var snapshotCounts = []string{
 
 // Snapshot writes a consistent copy of the database to dst, as Backup
 // does (copyTo), for a server backup (internal/serverbackup), and counts
-// its rows per scope in the copy.
+// its rows per scope in the copy. The events writer writes what is
+// pending first (FlushEvents), so that the copy holds the log's line of
+// a change it holds; where it cannot, the copy is made without those
+// lines.
 func (s *Store) Snapshot(ctx context.Context, dst string) (Snapshot, error) {
+	if err := s.FlushEvents(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("store: snapshot: the log's pending events not written", "error", err)
+	}
 	if err := s.copyTo(ctx, dst); err != nil {
 		return Snapshot{}, fmt.Errorf("store: snapshot to %s: %w", dst, err)
 	}

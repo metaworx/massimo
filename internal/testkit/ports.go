@@ -24,12 +24,16 @@ import (
 // product's close hands it back for the next listen, so that a test can
 // stop a server and start another on the same port. Any other address
 // listens as net.Listen does. The listens at each address are counted
-// (Listens), so that a test can see that a product tries no more.
+// (Listens), so that a test can see that a product tries no more, and
+// the listener a listen got is asked whether the product closed it
+// (Closed), which a dial of the freed port cannot say: another program
+// can take it.
 //
 // The zero Ports is ready to use, from any goroutine.
 type Ports struct {
 	mu    sync.Mutex
 	held  map[string]*heldPort
+	gave  map[string]net.Listener // the listener of each address's last listen the test handed out
 	tries map[string]int
 }
 
@@ -116,6 +120,7 @@ func (p *Ports) Listen(addr string) (net.Listener, error) {
 		return net.Listen("tcp", addr) // where the test holds the port, it fails
 	case !h.kept:
 		delete(p.held, addr)
+		p.handed(addr, h.ln)
 		return h.ln, nil
 	}
 	if h.last != nil {
@@ -131,7 +136,37 @@ func (p *Ports) Listen(addr string) (net.Listener, error) {
 		return nil, err
 	}
 	h.last = &keptListener{TCPListener: tl}
+	p.handed(addr, h.last)
 	return h.last, nil
+}
+
+// handed records the listener a listen at addr got from the test, for
+// Closed; the caller holds p.mu.
+func (p *Ports) handed(addr string, ln net.Listener) {
+	if p.gave == nil {
+		p.gave = map[string]net.Listener{}
+	}
+	p.gave[addr] = ln
+}
+
+// Closed reports whether the listener the product's last listen got at
+// addr from the test is closed: the check that a product stopped
+// listening, where a dial of the port would not show it, since the
+// product's close frees a held port for any program. At a kept port the
+// listener is the one the last listen got, closed where the product
+// closed it, though the port stays the test's (Keep). It fails the test,
+// naming addr, where no listen got a listener of the test at addr yet:
+// a port not held, one not given, one a Keep's listen has not met, or
+// one whose listen failed.
+func (p *Ports) Closed(t testing.TB, addr string) bool {
+	t.Helper()
+	p.mu.Lock()
+	ln := p.gave[addr]
+	p.mu.Unlock()
+	if ln == nil {
+		t.Fatalf("testkit: no listener of the test was handed out at %s", addr)
+	}
+	return Closed(t, ln)
 }
 
 // keptListener is a kept port's listener as a product gets it: its close

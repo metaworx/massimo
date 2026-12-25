@@ -8,8 +8,8 @@
 // scripts, from src/index.ts and what it imports; and
 // internal/server/ui/connect-parts.js, which the apps' connect page loads
 // and the app carries (docs/app.md), from src/connect.tsx and what it
-// imports, the shared parts alone, which take no global of the web page
-// (guard.go). Preact and its signals come from
+// imports: the page's own code, src/connect/, and the shared parts it
+// draws with, which take no global of the web page (guard.go). Preact and its signals come from
 // third_party/preact/, never from a node_modules; an import of anything
 // else is an error.
 //

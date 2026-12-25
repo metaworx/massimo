@@ -92,7 +92,7 @@ func (s *Server) buildLifeRestore(r *http.Request, rt *runtime) (*repairAction, 
 		delete(from, "cube")
 		delete(from, "backup_id")
 	}
-	a := &repairAction{name: "life_restore", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress}, details: from, notes: notes}
+	a := &repairAction{name: "life_restore", config: true, device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress}, details: from, notes: notes}
 	for _, step := range plan.Steps {
 		a.steps = append(a.steps, repairCmd{what: step.What, cmd: step.Command})
 	}
