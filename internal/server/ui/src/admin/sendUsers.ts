@@ -21,7 +21,7 @@
  * capabilities'.
  */
 
-import type { User } from "../api";
+import type { InvitationCreate, InvitationLinks, InvitationMade, User } from "../api";
 import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
 import { type Confirmed, dialogs } from "../shared/affected";
@@ -30,12 +30,55 @@ import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
 import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userNames, userUI, users } from "./store";
 import { reveal } from "../shared/password";
-import { can, canManageUsersOf, isMe, me } from "../shared/me";
+import { can, canManageUsersOf, isMe, limitedOf, me, own, scopeOf } from "../shared/me";
 import { takeRoles } from "./sendRoles";
 
 /** usersAdmin says what the signed-in user may do with users where the server's may says nothing, and so whether it adds one: everything, guests only, or nothing but its own user, which with passwords or integrations alone adds none. */
 export function usersAdmin(): "all" | "guests" | "self" {
   return can("users") ? "all" : can("guests") ? "guests" : "self";
+}
+
+/**
+ * mayInvite says whether who is in may invite a guest (POST
+ * /api/v1/invitations; AP Apartments v1.6, Block 15): a signed-in session,
+ * not limited for want of a second factor, of a holder of guests who is
+ * bounded by a stay or a maker, or holds apartments too.
+ */
+export function mayInvite(): boolean {
+  return me.value?.mode === "users" && own.value?.kind === "session" && !limitedOf() && can("guests") && (scopeOf() !== null || can("apartments"));
+}
+
+/**
+ * invite sends an invitation (POST), the password asked by the page's own
+ * ask, and reads the users again; a refusal is thrown to the card, which
+ * says it at its field. The answer holds the code, which is kept nowhere
+ * but in the card that shows it.
+ */
+export async function invite(body: InvitationCreate): Promise<InvitationMade> {
+  const n = session();
+  const got = await api<InvitationMade>("POST", "api/v1/invitations", body);
+  loadUsers()
+    .then(() => {
+      if (stillSession(n)) reads.value++;
+    })
+    .catch(() => {}); // the list says at its next read that it failed
+  return got;
+}
+
+/** A guest's new one-time code, as POST …/second-factor/code answers it. */
+export type GuestCode = InvitationLinks & { setup_code: string; setup_code_expires_at: string };
+
+/**
+ * newGuestCode gives a guest a new one-time code in place of its password
+ * (D39-A), which goes, and its sessions end; got is told the answer, which
+ * holds the links and the QR code besides.
+ */
+export function newGuestCode(u: User, got: (code: GuestCode) => void): Promise<boolean> {
+  return run(u.name, async () => {
+    const n = session();
+    const code = await api<GuestCode>("POST", accountPath(u.name, "/second-factor/code"), { replaces_password: true });
+    if (stillSession(n)) got(code);
+  }, t("users.codeMade", { name: u.name }));
 }
 
 /** mayManage says whether a user is the signed-in user's to change beyond its own name and password: the server's may, else the capabilities. */

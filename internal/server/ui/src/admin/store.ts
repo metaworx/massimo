@@ -60,7 +60,7 @@ export const roleUI = liveMap(() => ({ open: false, capsOpen: false }));
 export const providerUI = liveMap(() => ({ open: false }));
 
 /** The new item's form of each list, shown or not. */
-export const adding = live({ user: false, role: false, provider: false });
+export const adding = live({ user: false, invite: false, role: false, provider: false });
 
 /** The outcome each list's message line shows. */
 export const said = live({ users: null as Outcome | null, roles: null as Outcome | null, providers: null as Outcome | null });
@@ -119,6 +119,6 @@ export function forgetAdmin(): void {
   identityUI.clear();
   roleUI.clear();
   providerUI.clear();
-  adding.user = adding.role = adding.provider = false;
+  adding.user = adding.invite = adding.role = adding.provider = false;
   said.users = said.roles = said.providers = null;
 }

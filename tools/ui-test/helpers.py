@@ -2425,15 +2425,15 @@ VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_pa
           "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
 
 
-def stub_me(page, capabilities):
+def stub_me(page, capabilities, **more):
     """The page signed in with these capabilities: GET /api/v1/me answered
     as VIEWER's with them (safe_route), and read (loadMe()); the owner's
     token still answers the other reads. Its user, viewer1, is in the
     store (run.sh), so that the personal page, whose profile reads the
     user by name, reads it as a real one's (AP IntegrationLeftovers,
-    D38-A). The route as routed; a test takes it away with
+    D38-A). more are further fields of the answer (withheld). The route as routed; a test takes it away with
     page.unroute("**/api/v1/me")."""
-    me = dict(VIEWER, capabilities=capabilities)
+    me = dict(VIEWER, capabilities=capabilities, **more)
     routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
     return routed

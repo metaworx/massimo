@@ -681,6 +681,42 @@ Update the app on phones that a guest signs in on:
 while a guest is signed in, an older app can say that another user's key
 on this phone was revoked, although it still works.
 
+### Inviting a guest
+
+Who may manage guests (and, unless limited to apartments of their own, who may
+also manage apartments) finds **Invite a guest…** in the ⋯ menu of **System
+settings → Users**, when signed in (an API key does not do).
+
+Type the guest's name (a login name), choose the apartments and, for each, the
+dates of the stay: the times start at 15:00 and 11:00, and a date left empty
+means no start or no end. The times are the apartment's local time.
+**The code is good for** 1, 7 (the default) or 30 days, or until the account
+ends, if you set an end within 30 days.
+**Create invitation** asks for your password, once.
+
+The page then shows the links for the app and for the browser, with a QR code to
+scan, **Send by mail**, and a copy icon on each link.
+These links contain the one-time code, so whoever reads them can use it.
+**Link without the code** gives links that hold the name alone, and shows the
+code beside them, to pass on another way (by telephone, say).
+The card says until when the code is good.
+The code is shown only there: once you close the card, it is gone.
+The page warns you if the link opens only on your home network, or if a browser
+will warn at the server's own certificate (the app trusts it by the link).
+
+Inviting a name that exists does the right thing: a guest who has never signed
+in gets a new code, and the old one stops working; one who signs in already just
+gets the new stays, with no code. A user who is no guest is refused: add the
+stay on the apartment's card instead.
+
+In the users list, a guest with a code says until when it is good.
+**New one-time code…** in its ⋯ menu gives a guest who cannot sign in a new
+code: it removes the password and ends the sessions, and asks first.
+**Revoke** removes a guest whose invitation was never used (no sign-in yet, a
+code still good), with its stays; for any other guest the entry is **Remove**.
+To keep the user and only end the access, end the stays on the apartment's card,
+if you may manage apartments.
+
 ### Accepting an invitation
 
 Whoever invites you sends a link, or a one-time code and your user name.

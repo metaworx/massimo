@@ -2698,6 +2698,20 @@ massimo-week-program { display: contents; }
 /* the room picker of a role without read: greyed, its reason in a tip (aria-disabled keeps the click) */
 .apartment-room-add-grey button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .apartment-lost { margin: 0 0 8px; }
+/* the invitation form and card (ui/src/admin/Invite.tsx): the title, an apartment's switch with its dates under it,
+   a link with its copy and mail under its name; long names and links wrap */
+.user-invite, .invite-card { display: flex; flex-direction: column; gap: 6px; }
+.invite-title { margin: 0; font-weight: 600; }
+.user-invite h4 { margin: 8px 0 0; }
+.invite-apartment { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.invite-dates { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; }
+.invite-dates p { margin: 0; }
+.invite-card p { margin: 0; overflow-wrap: anywhere; }
+.invite-qr { align-self: center; }
+.invite-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.invite-link .copy-pair { max-width: 100%; }
+.invite-url { overflow-wrap: anywhere; min-width: 0; }
+.invite-link-name { font-weight: 600; }
 /* System settings → Integrations (integrations.js) */
 .integrations-settings .caption { margin: 12px 0 6px; }
 .integration-caps { border: none; padding: 0; margin: 8px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }

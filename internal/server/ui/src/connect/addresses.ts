@@ -11,6 +11,7 @@
  * hasCA), moved as they were.
  */
 
+import { isPrivateHost } from "../shared/private";
 import { DEFAULT_PORT } from "./state";
 import type { Server } from "./types";
 
@@ -47,6 +48,8 @@ export function addressURLs(text: string): string[] {
   return [...new Set(urls.filter(Boolean))] as string[];
 }
 
+export { isPrivateHost };
+
 // hostOf is the host and port of an address, for the page to show.
 export function hostOf(url: string | undefined): string {
   try {
@@ -74,22 +77,6 @@ export function originOf(url: string): string {
 export function movedLine(from: string | undefined, to: string): string {
   if (!from || originOf(from) === originOf(to)) return "";
   return t("connect.fpMoved", { from: originOf(from), address: originOf(to) });
-}
-
-// isPrivateHost reports whether a host is on the home network: the
-// private IPv4 ranges (RFC 1918), loopback, link-local, IPv6 unique
-// local and link-local addresses, a .local name or a name without a dot.
-export function isPrivateHost(host: string): boolean {
-  const h = String(host).toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".local") || (!h.includes(".") && !h.includes(":"))) return true;
-  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  if (h.includes(":")) return h === "::1" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
-  return false;
 }
 
 // plainOutside reports a plain-HTTP address outside the home network,

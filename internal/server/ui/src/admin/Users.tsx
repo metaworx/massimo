@@ -15,8 +15,9 @@
  * identities at the providers; badges for what a user has of a second
  * factor (AP SecondFactor v1.14, Block 19); and in the menu ⋯ of its head
  * (AP Dropdowns v1.3, Block 13) what can be done with the user as a whole:
- * Remove, Reset 2FA…, Prepare 2FA…, Reset password… and, for an
- * integration's user, Remove the password, each where the signed-in user
+ * Remove (for a guest, Revoke), Reset 2FA…, Prepare 2FA…, Reset password…,
+ * for a guest New one-time code… (shown with its links by the invitation
+ * card, Invite.tsx) and, for an integration's user, Remove the password, each where the signed-in user
  * may, and each but the code that asks nothing asking first. Reset
  * password… opens the choice of a password, typed twice, a one-time code in
  * its place or, for a holder of users, Key only, which removes the password
@@ -50,10 +51,11 @@ import { CreatePassword, useCreatePassword } from "../shared/createpassword";
 import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userNames, userUI, users } from "./store";
-import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, setUserNames, usersAdmin, usersMsg } from "./sendUsers";
+import { createUser, type GuestCode, keepOpenOff, mayInvite, newGuestCode, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, setUserNames, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
+import { InviteCard, InviteForm, type Invited } from "./Invite";
 
 /** userName is how a user is shown: its chain (AP StoreRaise v1.2), its display name, else its login name. */
 function userName(u: User): string {
@@ -103,7 +105,8 @@ function factorBadges(u: User) {
   const until = Date.parse(u.setup_code_expires_at || "");
   const code = until > Date.now();
   if (u.second_factor) out.push(<Badge key="second" kind="ok" text="2FA" title={t("users.has2fa")} />);
-  if (code) out.push(<Badge key="code" kind="warn" text="OTP" title={t("users.hasCode", { time: fmtShortTime(until) })} />);
+  // a guest's badge says the code's end too, for whoever invited it (AP Apartments v1.6, Block 15)
+  if (code) out.push(<Badge key="code" kind="warn" text={u.guest_role ? t("users.codeUntil", { time: fmtShortTime(until) }) : "OTP"} title={t("users.hasCode", { time: fmtShortTime(until) })} />);
   if (!u.second_factor && !code && ((u.second_factor_required && (u.has_password || u.has_provider)) || u.setup_code_at_sign_in)) {
     out.push(<FactorBadge key="second-missing" kind="bad" title={t("users.needs2fa")} />);
   }
@@ -249,7 +252,7 @@ function UserForm({ u, off, affected, sent, submitRef, held }: {
  * (Remove the password, a password reset in its box), which the question
  * floats from.
  */
-type Which = "remove" | "reset" | "code" | "unset";
+type Which = "remove" | "reset" | "code" | "newcode" | "unset";
 type Sender = "save" | "menu";
 
 /**
@@ -268,7 +271,11 @@ type Sender = "save" | "menu";
  * has a password, the signed-in user holds users and manages the user (the
  * rank rule, which the server checks too); Remove the password, for an
  * integration's user that holds one. A code is for another user and a
- * signed-in person's to make, no key's.
+ * signed-in person's to make, no key's. New one-time code… (AP Apartments
+ * v1.6, D39-A) is a guest's, whoever may set its password: it takes the
+ * password's place, so a guest with neither a password nor an account at a
+ * provider has it instead of Prepare 2FA…, whose code would be the same. A guest's Remove is named Revoke while its
+ * invitation was never used: no sign-in yet, and a good one-time code.
  */
 function actionsOf(u: User) {
   const manage = mayManage(u);
@@ -278,11 +285,16 @@ function actionsOf(u: User) {
   const others = !self && !ofIntegration && session;
   const goodCode = Date.parse(u.setup_code_expires_at || "") > Date.now();
   const own = ofIntegration && (!u.integration?.id || u.integration.id === "system");
+  // an invitation never used: a guest that has not signed in and holds a one-time code
+  const revoke = u.guest_role && !ofIntegration && !u.last_login_at && goodCode;
+  const newCode = others && u.guest_role && mayPassword(u);
   return {
     goodCode,
+    newCode,
+    revoke,
     remove: manage && !own,
     reset: !!u.second_factor && mayPassword(u) && !self && session,
-    code: others && mayPassword(u) && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
+    code: others && mayPassword(u) && !u.second_factor && !(newCode && !u.has_password && !u.has_provider) && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
     password: others && mayPassword(u),
     keyOnly: others && manage && can("users") && !!u.has_password,
     unset: ofIntegration && mayPassword(u) && !!u.has_password,
@@ -318,9 +330,10 @@ function UserMenu({ u, ask, asks, turn, resets, busy }: {
     <Dots cls="user-menu" summaryCls="user-menu-sum" summaryRef={ask.ref} busy={busy} onClick={keepFold} label={t("users.userMenuLabel", { name: userName(u) })}>
       {a.password && <MenuItem cls="reset-password" label={t("users.resetPasswordItem")} disabled={busy} onClick={resets} />}
       {a.code && <MenuItem cls="make-code" label={t("users.makeCodeItem")} disabled={busy} onClick={a.goodCode ? asking("code") : turn} />}
+      {a.newCode && <MenuItem cls="new-code-item" label={t("users.newCodeItem")} disabled={busy} onClick={asking("newcode")} />}
       {a.reset && <MenuItem cls="reset-second" label={t("users.resetSecondItem")} disabled={busy} onClick={asking("reset")} />}
       {a.unset && <MenuItem cls="remove-password" label={t("users.removePassword")} disabled={busy} onClick={asking("unset")} />}
-      {a.remove && <MenuItem cls="remove-user" label={t("users.remove")} disabled={busy} onClick={asking("remove")} />}
+      {a.remove && <MenuItem cls="remove-user" label={t(a.revoke ? "users.revoke" : "users.remove")} disabled={busy} onClick={asking("remove")} />}
     </Dots>
   );
 }
@@ -336,6 +349,15 @@ function keyOnlyText(u: User): string {
   const code = Date.parse(u.setup_code_expires_at || "") > Date.now();
   if (u.second_factor) return code ? t("users.keyOnlyConfirmBoth", who) : t("users.keyOnlyConfirmFactor", who);
   return code ? t("users.keyOnlyConfirmCode", who) : t("users.keyOnlyConfirm", who);
+}
+
+/**
+ * removeText is the question of Revoke and of Remove…; a guest's says how to
+ * end the access alone, to who has the apartments' cards that do it.
+ */
+function removeText(u: User): string {
+  const text = t(actionsOf(u).revoke ? "users.revokeConfirm" : "users.removeConfirm", { name: u.name });
+  return u.guest_role && !u.integration && can("apartments") ? text + " " + t("users.keepGuest") : text;
 }
 
 /**
@@ -366,12 +388,14 @@ function keyOnlyText(u: User): string {
  * says so (it holds for 5 minutes once entered), and a removal never. While a
  * save is sent nothing but a sign-out closes the box.
  */
-function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
+function ResetPassword({ u, button, open, onClose, done, taken, affected, sent }: {
   u: User;
   button: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   done: () => void;
+  /** The server took the reset: what it replaces is gone. */
+  taken: () => void;
   affected: ReturnType<typeof useAffected>;
   sent: { current: Sender };
 }) {
@@ -413,7 +437,10 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
       asked = true;
       sent.current = "menu";
       return request().then((ok) => {
-        if (ok) done();
+        if (ok) {
+          taken();
+          done();
+        }
         return ok;
       }).finally(answered);
     });
@@ -478,6 +505,8 @@ function UserPanel({ u }: { u: User }) {
   const links = (u.links || []).map((l) => l.display || l.name || (l.id || "").slice(0, 8)).join(", ");
   const { ask, what, asks } = useAskWhat<Which>("remove");
   const [removeKeys, setRemoveKeys] = useState(false);
+  // a guest's new code with its links: in this panel's state alone, for as long as its card shows it
+  const [given, setGiven] = useState<Invited | null>(null);
   // a one-time code that asks nothing: its request, which turns ⋯
   const sending = useBusy();
   const save = useRef<HTMLButtonElement>(null);
@@ -487,7 +516,10 @@ function UserPanel({ u }: { u: User }) {
   const resetting = isSaving(passwordFormKey(u.name));
   const asked = ask.sending.busy || sending.busy || resetting;
   // a code that stands for the password is replaced by one that does too
-  const newCode = () => makeCode(u, !u.has_password && actionsOf(u).goodCode);
+  const newCode = () => {
+    setGiven(null); // the code its card shows is replaced
+    return makeCode(u, !u.has_password && actionsOf(u).goodCode);
+  };
   // Reset password…'s box closed by Cancel or a save: the focus back on ⋯
   const back = useRef(false);
   useLayoutEffect(() => {
@@ -516,11 +548,11 @@ function UserPanel({ u }: { u: User }) {
         <ResetPassword u={u} button={ask.ref} open={ui.resetting} onClose={() => { ui.resetting = false; }} done={() => {
           back.current = true;
           ui.resetting = false;
-        }} affected={affected} sent={sent} />
+        }} taken={() => setGiven(null)} affected={affected} sent={sent} />
       )}
       {affected.question}
       {ask.asking && what === "remove" && (
-        <Question ask={ask} kind="warning" text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={removeText(u)} yes={t(actionsOf(u).revoke ? "users.revoke" : "users.remove")} onYes={async () => {
           if (!(await removeUser(u))) ask.done();
         }} />
       )}
@@ -538,6 +570,16 @@ function UserPanel({ u }: { u: User }) {
           ask.done();
         }} />
       )}
+      {ask.asking && what === "newcode" && (
+        <Question ask={ask} kind="warning" text={t("users.newCodeConfirm", { name: userName(u) })} yes={t("users.newCode")} onYes={async () => {
+          await newGuestCode(u, (got: GuestCode) => setGiven({ state: "newcode", code: got.setup_code, until: got.setup_code_expires_at, links: got, user: u, past: false }));
+          ask.done();
+        }} />
+      )}
+      {given && <InviteCard key={given.code} name={u.name} got={given} done={() => {
+        setGiven(null);
+        ask.ref.current?.focus();
+      }} />}
       {ask.asking && what === "unset" && (
         <Question ask={ask} kind="warning" text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
           sent.current = "menu";
@@ -803,10 +845,15 @@ export function UsersCard() {
   }, [head, open]);
   const mayAdd = !open && usersAdmin() !== "self";
   const add = t("users.add");
+  const invites = !open && mayInvite();
+  const inviting = t("invite.menu");
   // the card's menu ⋯ holds Add a user where the form is drawn, in the page's language
   useLayoutEffect(() => {
-    cardMenu("sys-users", mayAdd ? [{ id: "user-add", label: add, run: () => showAdder("sys-users", "user-new", adding.user, (v) => { adding.user = v; }) }] : []);
-  }, [mayAdd, add]);
+    cardMenu("sys-users", [
+      ...(mayAdd ? [{ id: "user-add", label: add, run: () => showAdder("sys-users", "user-new", adding.user, (v) => { adding.user = v; }) }] : []),
+      ...(invites ? [{ id: "user-invite", label: inviting, run: () => showAdder("sys-users", "user-invite-form", adding.invite, (v) => { adding.invite = v; }) }] : []),
+    ]);
+  }, [mayAdd, add, invites, inviting]);
   if (open) {
     return (
       <>
@@ -825,6 +872,11 @@ export function UsersCard() {
       {mayAdd && (
         <Adder card="sys-users" formId="user-new" shown={adding.user} set={(v) => { adding.user = v; }}>
           <NewUser />
+        </Adder>
+      )}
+      {invites && (
+        <Adder card="sys-users" formId="user-invite-form" shown={adding.invite} set={(v) => { adding.invite = v; }}>
+          <InviteForm done={() => { adding.invite = false; }} />
         </Adder>
       )}
       <ResultLine id="users-msg" cls="small cubes-msg" role="status" res={said.users} />

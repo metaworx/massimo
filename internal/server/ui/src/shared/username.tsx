@@ -36,12 +36,16 @@ function nameProblem(name: string, taken: string[], blank: boolean): string {
   return "";
 }
 
+/** userNamesRefusal is the words of what the setting auth.user_names refuses a new name for, as api() has given them, or "" for another error. */
+export function userNamesRefusal(e: Error & { code?: string }): string {
+  return e.code === "user_name_not_email" || e.code === "user_name_no_mail_domain" || e.code === "user_name_lookup_unanswered" ? e.message : "";
+}
+
 /** wordNameError words the server's refusal of a new user's name as the check does, or returns "" for another error: 409, the name is in use; the code user_name_bad, the rule; and what auth.user_names refuses (user_name_not_email, user_name_no_mail_domain, user_name_lookup_unanswered), in the words api() has given it. */
 export function wordNameError(e: Error & { status?: number; code?: string }, name: string): string {
   if (e.status === 409) return t("users.nameTaken", { name: name.trim().toLowerCase() });
   if (e.code === "user_name_bad") return t("users.nameBad");
-  if (e.code === "user_name_not_email" || e.code === "user_name_no_mail_domain" || e.code === "user_name_lookup_unanswered") return e.message;
-  return "";
+  return userNamesRefusal(e);
 }
 
 /** A name's check as a form keeps it (useNameCheck): what is wrong now, and how the field and the submit ask. */
