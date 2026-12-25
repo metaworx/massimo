@@ -5088,7 +5088,9 @@ paths:
       summary: Ask the update helper to install the newest release, a backup of the server first
       x-capability: update
       description: |
-        Needs a configured API token even where the other routes are open.
+        A server without users refuses it (403) even where the other routes
+        are open; once there are users it needs the capability update. A
+        server without a store takes its API token.
         The server first takes a backup of itself to its local targets,
         pinned for 30 days, its id in the history's entry; without a key it
         goes on. Where it takes one, 202 comes at once with starting, and
@@ -5775,7 +5777,7 @@ paths:
       description: |
         The scopes (settings, users, integrations, cubes, cube:<serial>,
         history, all), each replaced whole in one transaction, a pinned
-        local backup taken first; opaque.key with users, the backup's
+        local backup taken first; identity.key (and opaque.key beside it) with users, the backup's
         node.key and node id with take_identity, the env file with env and
         the TLS files with tls, each file replaced kept beside as
         <name>.before-restore (but for the key of the server's own
@@ -6523,7 +6525,7 @@ paths:
         first owner made meanwhile stays, and refused for a backup without
         an enabled regular owner (409, code server_restore_no_owner), which would leave
         the box open or with nobody to sign in as its owner; no backup
-        taken first, since the box has nothing to keep; opaque.key with the users, the backup's node.key
+        taken first, since the box has nothing to keep; identity.key (and opaque.key beside it) with the users, the backup's node.key
         and node id with take_identity, the env file with env and the TLS
         files with tls, each file replaced kept beside as
         <name>.before-restore (but for the key of the server's own
@@ -7363,7 +7365,7 @@ components:
         issuer: {type: string, example: "https://cloud.example.com"}
         client_id: {type: string}
         has_secret: {type: boolean, description: The client secret is set; it is never answered}
-        secret_lost: {type: boolean, description: "The client secret is set and sealed, and the key of opaque.key does not open it: it is to be entered again"}
+        secret_lost: {type: boolean, description: "The client secret is set and sealed, and the key derived from identity.key does not open it: it is to be entered again"}
         scopes: {type: string, example: openid email profile}
         auto_create: {type: boolean, description: A sign-in without an identity creates the user}
         auto_role: {type: string, description: "The role of a user created so, viewer by default"}

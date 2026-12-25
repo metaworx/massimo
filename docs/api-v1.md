@@ -1181,7 +1181,7 @@ answers its code with `502`:
 | `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
 | `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
 | `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
-| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`identity.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
 | `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
@@ -2569,7 +2569,7 @@ version 1), or `{"proof": "…", "expires_at": "…"}`.
 - After **30 wrong codes in a row** the factor takes a recovery code alone,
   until one passes or the factor is reset:
   an app's code is then `403 2fa_codes_closed`, not judged and not counted.
-- A factor whose secret the server cannot read (`opaque.key` lost) is
+- A factor whose secret the server cannot read (`identity.key` lost) is
   **reset only**: the password is answered `403 2fa_factor_lost`,
   and no code or recovery code is taken.
 
@@ -4287,7 +4287,7 @@ an account in none of them neither signs in (`#oidc-error=group`) nor links
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:
 `has_secret` says whether there is one,
-`secret_lost` that one is set and sealed and the key of `opaque.key` no longer opens it,
+`secret_lost` that one is set and sealed and the key derived from `identity.key` no longer opens it,
 so that it is to be entered again,
 and `callback` is the redirect URI's path under the page's address,
 `api/v1/login/oidc/callback`, to register at the provider.
@@ -6477,13 +6477,13 @@ and room 255 is not found.
 
 ### PUT /api/v1/cubes/{sn}/rooms/{id}
 
-Rename a room: `{"name": "Küche"}`, up to 32 bytes.
+Rename a room: `{"name": "Bath"}`, up to 32 bytes.
 A metadata write; answers `{"ok": true}`.
 
 ### PUT /api/v1/cubes/{sn}/devices/{rf}
 
 Rename a device and/or move it to another room:
-`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine.
+`{"name": "Radiator 1", "room_id": 2}`, either field alone is fine.
 A move is done as the original software moved one in its capture of 2026-11-04:
 after a wakeup of the old room, and of the device itself (`z:1e,D,<rf>`)
 where its C line names another room or none,
@@ -7574,6 +7574,7 @@ or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
 that starts at the server's start in microseconds,
+and never below 2^50, from which a box whose clock is not set yet counts,
 far above the store's ids,
 so that the ids grow across a restart and `after` reads the new run from its start;
 `before`, `after` and `since` work there as in the store.
@@ -8140,7 +8141,7 @@ whoever changed it, the server, another client or someone at the device:
 
 ```
 event: state
-data: {"kind":"state","device":"05cdc6","state":{…},
+data: {"kind":"state","device":"0a0102","state":{…},
        "changes":{"window_open":{"from":false,"to":true},"setpoint":{"from":18,"to":5}},"time":"…"}
 ```
 
@@ -8692,8 +8693,13 @@ so that tries in a row keep one pinned.
 `{"no_backup": true}` (Update without a backup) starts it without one,
 for any holder of `update`, audited as `update.no_backup`.
 
-Needs the API token: without `MASSIMO_API_TOKEN` it answers `403` even though
-the other routes are open.
+A server without users (see "Authentication") answers `403` (`update_open`)
+even though its other routes are open:
+nobody unauthenticated replaces the binary.
+Once there are users, it needs the capability `update`;
+a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
+A server without a store takes its one API token,
+and answers `403` where it has none.
 `403` also when no helper is configured (`serve -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
@@ -9308,7 +9314,7 @@ and so is a backup whose store is newer than this server's: update first.
   `{"restart": {"started": true, "by": "systemd"}, …}`,
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
-  since it keeps `opaque.key` and its node in memory.
+  since it keeps `identity.key` and its node in memory.
   Where no restart follows a restore of TLS files,
   the server checks its own certificate before it answers,
   so that one of another box's CA is made again under its own;
@@ -9445,7 +9451,7 @@ The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.
 After the restart the server has the backup's users,
 and a client signs in as on the old box: a password of version 2 too,
-since `opaque.key` came with the users.
+since the key file, `identity.key`, came with the users.
 
 ## The LAN proxy
 

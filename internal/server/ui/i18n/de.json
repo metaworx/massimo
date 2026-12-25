@@ -152,7 +152,7 @@
   "err.backup_target_no_copy": "dieses Ziel hält keine Kopie dieser Sicherung mehr",
   "err.backup_target_not_found": "das Ziel gibt es nicht, oder es ist ausgeschaltet",
   "err.backup_target_secret_again": "diese Einstellungen sagen, wohin das Geheimnis des Ziels geht: das Geheimnis mit der Änderung erneut eingeben",
-  "err.backup_target_secret_lost": "das Geheimnis des Ziels {target} lässt sich nicht öffnen, weil sich opaque.key geändert hat: erneut eingeben",
+  "err.backup_target_secret_lost": "das Geheimnis des Ziels {target} lässt sich nicht öffnen, weil sich identity.key geändert hat: erneut eingeben",
   "err.backup_target_settings_bad": "die Einstellungen des Ziels werden nicht angenommen: {reason}",
   "err.backup_target_unknown": "es gibt kein Ziel {target}: es wurde wohl inzwischen entfernt",
   "err.backup_unknown": "der Cube {cube} hat keine Sicherung {backup}: sie wurde wohl inzwischen gelöscht",
@@ -2228,7 +2228,7 @@
 
   "providers.secretNone": "Noch keines.",
 
-  "providers.secretLost": "Gesetzt, öffnet sich aber nicht mehr: opaque.key neben dem Speicher fehlt oder ist ein anderes. Gib das Geheimnis neu ein.",
+  "providers.secretLost": "Gesetzt, öffnet sich aber nicht mehr: identity.key neben dem Speicher fehlt oder ist ein anderes. Gib das Geheimnis neu ein.",
 
   "providers.scopes": "Scopes",
 

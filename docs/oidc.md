@@ -38,7 +38,7 @@ System settings → Sign-in providers → the card's menu ⋯ → **Add a provid
 a key (`nextcloud`), the name on the button (`Nextcloud`), the issuer,
 the client ID and the client secret.
 The secret is written only; the page never shows it again.
-Massimo keeps it sealed with a key derived from `opaque.key` beside the store,
+Massimo keeps it sealed with a key derived from `identity.key` beside the store,
 so that a copy of `massimo.db` alone does not hold it;
 where that key is lost, the provider says so and the secret is entered again.
 The provider's button then shows on the sign-in card.

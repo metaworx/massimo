@@ -25,7 +25,8 @@ the box's short name, the private, link-local and loopback addresses,
 and the names and addresses added with `MASSIMO_LOCAL_NAMES`
 (and with `MASSIMO_TLS_NAMES` with `-tls off` and `self-signed`).
 ☰ → **System info** shows the limit,
-as `massimo tls show` does on the box.
+as `sudo -u _massimo massimo tls show` does on a Linux box
+(other systems: "Get the certificate, and check it").
 
 Inside that limit, a browser with the CA installed takes any certificate
 the CA's key signed.
@@ -81,18 +82,29 @@ Behind a reverse proxy there is no download:
 the browser sees the proxy's certificate there, not the box's.
 
 Or take it from the box, without the network in between,
-and copy the file to the device:
+as the service's user, and copy the file to the device:
 
 ```sh
-massimo tls ca > ca.crt
+sudo -u _massimo massimo tls ca > ca.crt
 ```
+
+That is for Linux.
+The other `massimo tls` commands on this page are run the same way.
+On macOS after `massimo install`, name the program in full,
+`/usr/local/bin/massimo`, which sudo's `PATH` there lacks.
+Under Homebrew there is no such user:
+name its settings and data,
+`massimo -env "$(brew --prefix)/etc/massimo/env" -data "$(brew --prefix)/var/massimo" tls ca ca.crt`.
+On Windows, in PowerShell opened with "Run as administrator":
+`& "C:\Program Files\Massimo\massimo.exe" -env "C:\ProgramData\Massimo\env" -data "C:\ProgramData\Massimo" tls ca ca.crt`.
 
 **Check the fingerprint before you install it.**
 Whoever stands between the box and the browser while the file is downloaded
 can hand over another CA, one without any limit.
 Compare the SHA-256 fingerprint **of the file you downloaded**,
 as the installation dialog or the commands below show it,
-with the line `box CA:` that `massimo tls show` prints on the box itself.
+with the line `box CA:`
+that `sudo -u _massimo massimo tls show` prints on the box itself.
 The number on the web page proves nothing about the file:
 someone in between can replace the file alone and leave the page right.
 (`box CA key:` there is the other fingerprint, the key's,
@@ -217,7 +229,8 @@ Use Safari.
    Without this step iOS does not use it.
 
 If Safari does not offer the profile,
-send the file that `massimo tls ca` wrote to the device, by AirDrop for example,
+send the file that `sudo -u _massimo massimo tls ca > ca.crt` wrote on the box
+to the device, by AirDrop for example,
 and go on with step 2.
 
 To remove it: **Settings → General → VPN & Device Management**,
@@ -236,7 +249,7 @@ In a browser on Android, keep the exception for the one certificate.
 
 The box makes its CA certificate again, with the same key,
 for a name or an address added to the limit,
-with `massimo tls ca -renew`,
+with `sudo -u _massimo massimo tls ca -renew`,
 and before it ends.
 A device then installs the new one:
 remove the old one first.

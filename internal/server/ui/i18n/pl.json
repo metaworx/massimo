@@ -159,7 +159,7 @@
   "err.backup_target_no_copy": "to miejsce docelowe nie ma już kopii tej kopii zapasowej",
   "err.backup_target_not_found": "tego miejsca docelowego nie ma albo jest wyłączone",
   "err.backup_target_secret_again": "te ustawienia mówią, dokąd trafia sekret miejsca docelowego: wpisz sekret ponownie razem ze zmianą",
-  "err.backup_target_secret_lost": "nie można otworzyć sekretu miejsca docelowego {target}, bo opaque.key się zmienił: wpisz go ponownie",
+  "err.backup_target_secret_lost": "nie można otworzyć sekretu miejsca docelowego {target}, bo identity.key się zmienił: wpisz go ponownie",
   "err.backup_target_settings_bad": "ustawienia miejsca docelowego nie zostały przyjęte: {reason}",
   "err.backup_target_unknown": "nie ma miejsca docelowego {target}: zapewne usunięto je w międzyczasie",
   "err.backup_unknown": "Cube {cube} nie ma kopii {backup}: być może została w międzyczasie usunięta",
@@ -2299,7 +2299,7 @@
 
   "providers.secretNone": "Jeszcze brak.",
 
-  "providers.secretLost": "Ustawiony, ale już się nie otwiera: opaque.key obok magazynu brakuje lub jest inny. Wpisz sekret ponownie.",
+  "providers.secretLost": "Ustawiony, ale już się nie otwiera: identity.key obok magazynu brakuje lub jest inny. Wpisz sekret ponownie.",
 
   "providers.scopes": "Zakresy (scopes)",
 

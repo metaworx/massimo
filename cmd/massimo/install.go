@@ -37,7 +37,7 @@ func runInstall(args []string) error {
 	plainHTTP := fs.String("plain-http", "", "the callers answered in plain HTTP beside this computer and the trusted proxies, addresses and CIDRs separated by commas, or all: sets "+env.PlainHTTP+" in the settings, kept by later installs; off takes it out")
 	dryRun := fs.Bool("dry-run", false, "only show what would be done")
 	remove := fs.Bool("remove", false, "stop and remove the service and the binary")
-	purge := fs.Bool("purge", false, "with -remove: also remove the settings and the logs (Linux and macOS: the state and the user too)")
+	purge := fs.Bool("purge", false, "with -remove: also delete the settings, the logs, the store, the key file and the local backups in the data directory; a local backup target elsewhere stays (Linux and macOS: the service user goes too)")
 	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")

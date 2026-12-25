@@ -19,7 +19,7 @@
 <main>
 <section id="en">
 <h2>Privacy policy</h2>
-<p>For Massimo: the server software, its web UI, the app for Android, and this website. As of 17 December 2026.</p>
+<p>For Massimo: the server software, its web UI, the app for Android, and this website. As of 25 December 2026.</p>
 
 <h3>In short</h3>
 <p>Massimo runs on your own hardware and sends nothing to us. There are no accounts with us, no analytics and no advertising, and this website sets no cookies.</p>
@@ -28,15 +28,20 @@
 <p>Martin Rüegg, metaworx: <a href="mailto:massimo@metaworx.ch">massimo@metaworx.ch</a>.</p>
 
 <h3>The server</h3>
-<p>The server, <code>massimo serve</code>, runs on a computer you choose and talks to your MAX! Cubes on your network. What it keeps, such as the Cubes' configuration, the users and their sign-in data, the settings and the log, stays on that computer. It sends nothing to us: no telemetry, no usage statistics, no crash reports. It reaches the internet only in these cases:</p>
+<p>The server, <code>massimo serve</code>, runs on a computer you choose and talks to your MAX! Cubes on your network. What it keeps, such as the Cubes' configuration, the users and their sign-in data, the settings and the log, stays on that computer, unless you have its backups sent elsewhere (below). It sends nothing to us: no telemetry, no usage statistics, no crash reports. It reaches the internet only in these cases:</p>
 <ul>
-<li>When you open the system settings in the web UI, or run <code>massimo update</code>, it asks GitHub whether a newer release is out, and it downloads a release from GitHub when you install one. GitHub sees the IP address of your connection.</li>
+<li>When somebody who may change the settings or install updates has the web UI open, or when you run <code>massimo update</code>, it asks GitHub whether a newer release is out, and it downloads a release from GitHub when you install one. GitHub sees the IP address of your connection.</li>
+<li>While it runs, it also asks GitHub by itself whether a newer release is out: a minute after it starts, then every six hours, and sooner after a check that failed. Where one is out and an apt repository or a Homebrew tap installed the server, it reads that repository's index, or the tap's formula on GitHub, to see whether the release is there yet.</li>
+<li>With the automatic update at night turned on, it also checks inside the time window you set and installs a newer release by itself, downloaded from GitHub, or through apt or Homebrew where one of them installed the server.</li>
+<li>When you add a backup target on another computer or a cloud service (WebDAV, Nextcloud, SFTP, S3 or SMB), it sends the server's backups there, each encrypted for the owner's key, and reads and deletes them there.</li>
+<li>When you set up sign-in through an OpenID Connect provider, it talks to that provider.</li>
 <li>When you turn on certificates with <code>-tls acme</code>, it talks to the certificate authority (Let's Encrypt, unless you name another) and to your DNS provider if you give it one.</li>
-<li>When you turn on notifications, it sends them through the push service that your phone or browser registered with it, as described below.</li>
+<li>When you turn on notifications, it sends them through the push service that your browser registered with it (Web Push), each message encrypted for that browser.</li>
 </ul>
 
 <h3>The apps</h3>
 <p>The Massimo apps connect only to the servers you add to them. They keep those servers' addresses and your sign-in on your device, in the system's protected storage, and send them nowhere else. They contain no analytics, no advertising and no tracking.</p>
+<p>The Android app has no notifications yet, so nothing in the next paragraph happens today.</p>
 <p>If you turn on notifications, your server sends them through a push service: in the Android app from Google Play, Google's Firebase Cloud Messaging; in the other Android builds, the UnifiedPush distributor you choose. Each message is encrypted for your device; the push service learns that a message is delivered to it, not what it says.</p>
 
 <h3>This website</h3>
@@ -54,7 +59,7 @@
 
 <section id="de" lang="de">
 <h2>Datenschutzerklärung</h2>
-<p>Für Massimo: die Server-Software, ihre Weboberfläche, die App für Android und diese Website. Stand: 17. Dezember 2026.</p>
+<p>Für Massimo: die Server-Software, ihre Weboberfläche, die App für Android und diese Website. Stand: 25. Dezember 2026.</p>
 
 <h3>Kurz gesagt</h3>
 <p>Massimo läuft auf Ihrer eigenen Hardware und sendet uns nichts. Es gibt keine Konten bei uns, keine Analyse und keine Werbung, und diese Website setzt keine Cookies.</p>
@@ -63,15 +68,20 @@
 <p>Martin Rüegg, metaworx: <a href="mailto:massimo@metaworx.ch">massimo@metaworx.ch</a>.</p>
 
 <h3>Der Server</h3>
-<p>Der Server, <code>massimo serve</code>, läuft auf einem Rechner Ihrer Wahl und spricht mit Ihren MAX! Cubes in Ihrem Netzwerk. Was er speichert, etwa die Konfiguration der Cubes, die Benutzer und ihre Anmeldedaten, die Einstellungen und das Protokoll, bleibt auf diesem Rechner. Er sendet uns nichts: keine Telemetrie, keine Nutzungsstatistik, keine Absturzberichte. Ins Internet geht er nur in diesen Fällen:</p>
+<p>Der Server, <code>massimo serve</code>, läuft auf einem Rechner Ihrer Wahl und spricht mit Ihren MAX! Cubes in Ihrem Netzwerk. Was er speichert, etwa die Konfiguration der Cubes, die Benutzer und ihre Anmeldedaten, die Einstellungen und das Protokoll, bleibt auf diesem Rechner, es sei denn, Sie lassen seine Sicherungen anderswohin senden (siehe unten). Er sendet uns nichts: keine Telemetrie, keine Nutzungsstatistik, keine Absturzberichte. Ins Internet geht er nur in diesen Fällen:</p>
 <ul>
-<li>Wenn Sie in der Weboberfläche die Systemeinstellungen öffnen oder <code>massimo update</code> ausführen, fragt er bei GitHub nach einer neueren Version, und er lädt eine Version von GitHub herunter, wenn Sie sie installieren. GitHub sieht dabei die IP-Adresse Ihrer Verbindung.</li>
+<li>Wenn jemand, der die Einstellungen ändern oder Aktualisierungen installieren darf, die Weboberfläche geöffnet hat, oder wenn Sie <code>massimo update</code> ausführen, fragt er bei GitHub nach einer neueren Version, und er lädt eine Version von GitHub herunter, wenn Sie sie installieren. GitHub sieht dabei die IP-Adresse Ihrer Verbindung.</li>
+<li>Während er läuft, fragt er auch von sich aus bei GitHub nach einer neueren Version: eine Minute nach dem Start, dann alle sechs Stunden, und früher wieder, wenn eine Abfrage fehlgeschlagen ist. Ist eine da und wurde der Server aus einem apt-Repository oder einem Homebrew-Tap installiert, liest er den Index dieses Repositorys oder die Formula des Taps auf GitHub, um zu sehen, ob die Version dort schon liegt.</li>
+<li>Ist die automatische Aktualisierung in der Nacht eingeschaltet, fragt er auch innerhalb des Zeitfensters, das Sie festlegen, und installiert eine neuere Version selbst, von GitHub heruntergeladen, oder über apt oder Homebrew, wenn der Server darüber installiert wurde.</li>
+<li>Wenn Sie ein Sicherungsziel auf einem anderen Rechner oder bei einem Cloud-Dienst eintragen (WebDAV, Nextcloud, SFTP, S3 oder SMB), sendet er die Sicherungen des Servers dorthin, jede für den Schlüssel des Eigentümers verschlüsselt, liest und löscht sie dort.</li>
+<li>Wenn Sie die Anmeldung über einen OpenID-Connect-Anbieter einrichten, spricht er mit diesem Anbieter.</li>
 <li>Wenn Sie Zertifikate mit <code>-tls acme</code> einschalten, spricht er mit der Zertifizierungsstelle (Let's Encrypt, sofern Sie keine andere angeben) und mit Ihrem DNS-Anbieter, falls Sie einen angeben.</li>
-<li>Wenn Sie Benachrichtigungen einschalten, sendet er sie über den Push-Dienst, den Ihr Telefon oder Browser bei ihm angemeldet hat, wie unten beschrieben.</li>
+<li>Wenn Sie Benachrichtigungen einschalten, sendet er sie über den Push-Dienst, den Ihr Browser bei ihm angemeldet hat (Web Push), jede Nachricht für diesen Browser verschlüsselt.</li>
 </ul>
 
 <h3>Die Apps</h3>
 <p>Die Massimo-Apps verbinden sich nur mit den Servern, die Sie in ihnen eintragen. Sie speichern deren Adressen und Ihre Anmeldung auf Ihrem Gerät, im geschützten Speicher des Systems, und senden sie nirgendwohin sonst. Sie enthalten keine Analyse, keine Werbung und kein Tracking.</p>
+<p>Die Android-App hat noch keine Benachrichtigungen; nichts aus dem nächsten Absatz geschieht also heute.</p>
 <p>Wenn Sie Benachrichtigungen einschalten, sendet Ihr Server sie über einen Push-Dienst: in der Android-App aus Google Play über Firebase Cloud Messaging von Google, in den anderen Android-Ausgaben über den UnifiedPush-Verteiler Ihrer Wahl. Jede Nachricht ist für Ihr Gerät verschlüsselt; der Push-Dienst erfährt, dass eine Nachricht an das Gerät geht, nicht, was sie enthält.</p>
 
 <h3>Diese Website</h3>

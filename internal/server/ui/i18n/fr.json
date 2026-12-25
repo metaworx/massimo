@@ -154,7 +154,7 @@
   "err.backup_target_no_copy": "cette cible ne détient plus de copie de cette sauvegarde",
   "err.backup_target_not_found": "la cible n'existe pas, ou elle est désactivée",
   "err.backup_target_secret_again": "ces réglages disent où va le secret de la cible : saisissez à nouveau le secret avec la modification",
-  "err.backup_target_secret_lost": "le secret de la cible {target} ne s'ouvre pas, car opaque.key a changé : saisissez-le à nouveau",
+  "err.backup_target_secret_lost": "le secret de la cible {target} ne s'ouvre pas, car identity.key a changé : saisissez-le à nouveau",
   "err.backup_target_settings_bad": "les réglages de la cible ne sont pas acceptés : {reason}",
   "err.backup_target_unknown": "il n'y a pas de cible {target} : elle a sans doute été retirée entre-temps",
   "err.backup_unknown": "le Cube {cube} n'a pas de sauvegarde {backup} : elle a peut-être été supprimée entre-temps",
@@ -2230,7 +2230,7 @@
 
   "providers.secretNone": "Aucun pour l'instant.",
 
-  "providers.secretLost": "Défini, mais il ne s'ouvre plus : opaque.key à côté du stockage manque ou en est un autre. Saisissez à nouveau le secret.",
+  "providers.secretLost": "Défini, mais il ne s'ouvre plus : identity.key à côté du stockage manque ou en est un autre. Saisissez à nouveau le secret.",
 
   "providers.scopes": "Portées (scopes)",
 
