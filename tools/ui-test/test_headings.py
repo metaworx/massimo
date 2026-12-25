@@ -11,11 +11,18 @@ with axe's own rule of the order beside it (heading-order); the groups and
 the captions each have one look wherever they stand; and a caption in a box
 that keeps its own title, the help of the messages, takes the caption's
 look. The app's page, the connect page, which the app bundles, is a page of
-its own (docs/app.md), walked with the fake bridge as test_connect.py does."""
+its own (docs/app.md), walked with the fake bridge as
+test_connect.py does. The first owner's card and a Cube in error are walked
+too, and in one case every heading of the main area's states, of those two
+among them, is checked to fit at 390 px in German, French and Polish (AP
+TestLeftovers, Block 5)."""
 import json
 
+import pytest
+
 from conftest import URL
-from helpers import CUBES, axe_results, choose_dots, config_tab, heading_levels, open_system_panel, own_page, safe_route, show_view, stub_integrations, update_json, wait_until
+from helpers import (CUBES, OPEN_SERVER, axe_results, choose_dots, config_tab, frames, heading_levels, open_system_panel, own_page, owner_card,
+                     safe_route, show_view, stub_integrations, update_json, wait_until)
 
 # axe's rule of the headings' order, run alone: it reads the same walk as heading_levels.
 ORDER = {"runOnly": {"type": "rule", "values": ["heading-order"]}}
@@ -23,6 +30,29 @@ ORDER = {"runOnly": {"type": "rule", "values": ["heading-order"]}}
 # What the page's style gives each kind of title that has one look: the font size (1 rem is 16 px, a caption's 0.9 rem is 14.4 px), the weight and,
 # for a caption, the width of the line above it (none); a group's line is the box's own where it is the box's first title.
 GROUP, CAPTION = ("16px", "600"), ("14.4px", "600", "0px")
+
+# The headings that show a name, which style.css cuts with an ellipsis by design (names are data, not translations), and those that only a
+# screen reader meets, the page's title among them where the page bar shows the settings pages in its place (style.css).
+APART = "#rooms .tile-head h3, .house-name, .panel-name, .visually-hidden, .page-bar.has-switch:not(.single-page) > h2"
+
+# Every heading shown, but those of APART and those that hold one of its names: where it starts and ends beside the window's width, and its
+# widths where it, or a part of it that cuts with an ellipsis, does not hold its text.
+FITS = """(apart) => [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+  .filter((h) => h.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }) && !h.closest('[hidden], .hidden')
+    && !h.closest(apart) && !h.querySelector('.house-name, .panel-name'))
+  .map((h) => {
+    const r = h.getBoundingClientRect();
+    const cut = [h, ...h.querySelectorAll('*')].filter((e) => e === h || getComputedStyle(e).textOverflow === 'ellipsis')
+      .find((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth);
+    return { text: h.textContent.trim(), left: r.left, right: r.right, width: document.documentElement.clientWidth,
+             cut: cut ? [cut.scrollWidth, cut.clientWidth] : null };
+  })"""
+
+# A Cube not connected, its link stale, a thermostat with a transmit error and a proxy that does not listen.
+IN_ERROR = {"connected": False, "link": {"state": "stale", "since": "2026-11-13T21:41:24+01:00"},
+            "problems": [{"rf_address": "0a0101", "type": "radiator_thermostat", "name": "Radiator", "room": "Kitchen", "serial": "MEQ0000101",
+                          "reported": True, "state": {"error": True, "battery_low": False, "link_error": False}}],
+            "proxy_failing": [{"addr": "0.0.0.0:62910", "error": "in use"}]}
 
 
 class Walk:
@@ -55,17 +85,66 @@ class Walk:
             assert looks <= {look}, f"one look for every {kind} wherever it stands, {look}: {sorted(looks)}"
 
 
-def cube_repairs(page, walk, panel_sel, where):
-    """The Cube's repairs opened from the menu ⋯ of its panel (panel_sel), walked with their entries drawn, and closed again."""
+def cube_repairs(page, look, panel_sel, where):
+    """The Cube's repairs opened from the menu ⋯ of its panel (panel_sel), looked at with their entries drawn, and closed again."""
     panel = page.locator(panel_sel).first
     panel.wait_for(state="visible")
     choose_dots(panel, ".repair-open", own=True)
     box = panel.locator(".repair-box")
     box.wait_for(state="visible")
     box.locator(".repair-name").first.wait_for()
-    walk.look(where)
+    look(where)
     box.locator(".repair-close").click()
     box.wait_for(state="detached")
+
+
+def main_states(page, look):
+    """The states of the main area that show each kind of title, look(where) called at each: Rooms (with and without the House tile, a
+    room's devices, configuration and repairs), the log, Cube settings and System settings (the Cube's repairs open in both, a user's and
+    an integration's panel), Maintenance (the update's history), System info and the personal page."""
+    look("rooms")
+    tile = page.locator("#rooms .room[data-id]").first
+    tile.locator(".tile-info").click()
+    look("a room's devices")
+    for tab in ("program", "copy", "devices"):
+        config_tab(tile, tab)
+        look(f"a room's configuration, {tab}")
+    tile.locator(".tile-cog").click()
+    tile.locator(".tile-head .menu > summary").click()
+    tile.locator(".menu-repair").click()
+    tile.locator(".repair-box:not(.hidden)").wait_for(state="visible")
+    look("a room's repairs")
+    tile.locator(".repair-close").click()
+    # the House tile is not there for a Cube without a thermostat (rooms.js hides it), Devices without a room is there for a device that has none
+    page.evaluate("() => { document.getElementById('house').classList.add('hidden'); document.getElementById('unlisted').classList.remove('hidden'); }")
+    look("rooms without the House tile, and Devices without a room")
+    page.evaluate("() => { document.getElementById('house').classList.remove('hidden'); document.getElementById('unlisted').classList.add('hidden'); }")
+    show_view(page, "log")
+    look("log")
+    # Cube settings draws the Cube's panel in no card, under the page's h2: the Cube's repairs that open in it, a group, follow the Cube's own title, an h3
+    show_view(page, "cube")
+    look("Cube settings")
+    cube_repairs(page, look, "#cube-page .cube-panel", "Cube settings, with the Cube's repairs open")
+    # and the same box in System settings' Cubes, a card
+    show_view(page, "system")
+    cube_repairs(page, look, "#cubes-list .cube-panel", "System settings, with the Cube's repairs open under Cubes")
+    made = stub_integrations(page)
+    show_view(page, "system")
+    open_system_panel(page, ".user-panel[data-name='operator']").locator(".user-tokens-box > .group-title").wait_for()
+    integration = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
+    integration.locator(".integration-user").first.wait_for()
+    page.locator("#sys-integrations .group-title").first.wait_for()
+    look("System settings, with a panel of a user and of an integration open")
+    show_view(page, "maint")
+    body = json.loads(update_json("up-to-date", "v0.0.1-test", False))
+    body["history"] = [{"at": "2026-11-14T18:00:00Z", "by": {"name": "anna", "display_name": "Anna"}, "from": "v0.0.2", "to": "v0.0.3", "channel": "devel"}]
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    page.locator("#update-check").click()
+    page.locator("#update-history-list li").first.wait_for()
+    look("Maintenance, with the update's history")
+    for view in ("info", "me"):
+        show_view(page, view)
+        look(view)
 
 
 def test_no_level_is_skipped_on_any_page_of_the_main_area_and_each_title_is_its_levels(page, case):
@@ -80,49 +159,7 @@ def test_no_level_is_skipped_on_any_page_of_the_main_area_and_each_title_is_its_
     group's title, an h5, and no heading is of no level of the model; the
     groups have one look and so have the captions."""
     walk = Walk(page)
-    walk.look("rooms")
-    tile = page.locator("#rooms .room[data-id]").first
-    tile.locator(".tile-info").click()
-    walk.look("a room's devices")
-    for tab in ("program", "copy", "devices"):
-        config_tab(tile, tab)
-        walk.look(f"a room's configuration, {tab}")
-    tile.locator(".tile-cog").click()
-    tile.locator(".tile-head .menu > summary").click()
-    tile.locator(".menu-repair").click()
-    tile.locator(".repair-box:not(.hidden)").wait_for(state="visible")
-    walk.look("a room's repairs")
-    tile.locator(".repair-close").click()
-    # the House tile is not there for a Cube without a thermostat (rooms.js hides it), Devices without a room is there for a device that has none
-    page.evaluate("() => { document.getElementById('house').classList.add('hidden'); document.getElementById('unlisted').classList.remove('hidden'); }")
-    walk.look("rooms without the House tile, and Devices without a room")
-    page.evaluate("() => { document.getElementById('house').classList.remove('hidden'); document.getElementById('unlisted').classList.add('hidden'); }")
-    show_view(page, "log")
-    walk.look("log")
-    # Cube settings draws the Cube's panel in no card, under the page's h2: the Cube's repairs that open in it, a group, follow the Cube's own title, an h3
-    show_view(page, "cube")
-    walk.look("Cube settings")
-    cube_repairs(page, walk, "#cube-page .cube-panel", "Cube settings, with the Cube's repairs open")
-    # and the same box in System settings' Cubes, a card
-    show_view(page, "system")
-    cube_repairs(page, walk, "#cubes-list .cube-panel", "System settings, with the Cube's repairs open under Cubes")
-    made = stub_integrations(page)
-    show_view(page, "system")
-    open_system_panel(page, ".user-panel[data-name='operator']").locator(".user-tokens-box > .group-title").wait_for()
-    integration = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
-    integration.locator(".integration-user").first.wait_for()
-    page.locator("#sys-integrations .group-title").first.wait_for()
-    walk.look("System settings, with a panel of a user and of an integration open")
-    show_view(page, "maint")
-    body = json.loads(update_json("up-to-date", "v0.0.1-test", False))
-    body["history"] = [{"at": "2026-11-14T18:00:00Z", "by": {"name": "anna", "display_name": "Anna"}, "from": "v0.0.2", "to": "v0.0.3", "channel": "devel"}]
-    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
-    page.locator("#update-check").click()
-    page.locator("#update-history-list li").first.wait_for()
-    walk.look("Maintenance, with the update's history")
-    for view in ("info", "me"):
-        show_view(page, view)
-        walk.look(view)
+    main_states(page, walk.look)
     walk.finish([("product", 1), ("page", 2), ("card", 3), ("group", 4), ("caption", 4), ("caption", 5)])
     # the named parts are among what the walk saw
     titles = {h["text"] for h in walk.seen if h["kind"] in ("group", "caption")}
@@ -194,6 +231,80 @@ def test_the_sign_in_card_has_its_own_title_and_the_page_no_other(new_context, c
     walk.look("the sign-in card")
     walk.finish([("dialog", 3)])
     assert [(h["kind"], h["text"]) for h in walk.seen] == [("dialog", page.evaluate("() => t('login.title')"))], f"the card's title alone: {walk.seen}"
+
+
+def cube_in_error_states(page, reads, look):
+    """The page told IN_ERROR of its Cube, look(where) called on Rooms, Cube settings, System settings and with the header's list of open
+    problems open."""
+    reads.cube(page.evaluate("state.serial"), **IN_ERROR)
+    page.evaluate("loadCubes()")
+    show_view(page, "tiles")
+    listed = page.locator("#cube-problems .problems-list")
+    assert wait_until(page, "state.cubes.some((c) => c.serial === state.serial && c.connected === false)", 5), "the page has the Cube in error"
+    look("Rooms, the Cube in error")
+    show_view(page, "cube")
+    page.locator("#cube-page .cube-panel").wait_for(state="visible")
+    look("Cube settings, the Cube in error")
+    show_view(page, "system")
+    page.locator("#cubes-list .cube-panel").first.wait_for(state="visible")
+    look("System settings, the Cube in error")
+    page.locator("#cube-problems .problems-sum").click()
+    listed.wait_for(state="visible")
+    assert "0.0.0.0:62910" in listed.inner_text(), "the open problems name the proxy that does not listen"
+    look("the header's open problem list")
+    page.keyboard.press("Escape")
+
+
+def test_the_owner_card_has_its_own_title(new_context, case, watch, guard):
+    """On a server that keeps no user yet the page shows the card with the
+    first owner's form, a dialog with an h3 for its title: no level is
+    wrong."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    walk = Walk(page)
+    walk.look("the first owner's card")
+    walk.finish([("dialog", 3)])
+
+
+def test_a_cube_in_error_skips_no_level(page, case, reads):
+    """With a Cube not connected, its link stale, a thermostat with a
+    transmit error and a proxy that does not listen, no level is wrong or
+    skipped on Rooms, Cube settings, System settings and with the open
+    problem list."""
+    walk = Walk(page)
+    cube_in_error_states(page, reads, walk.look)
+    walk.finish([("page", 2), ("card", 3)])
+
+
+@pytest.mark.cases("390-en")  # one run: it switches the page's language itself
+def test_long_headings_fit_at_390(page, case, reads, new_context, watch, guard):
+    """At 390 px every heading of the states of the other walks, those of
+    the first owner's card and of a Cube in error among them, ends within
+    the window and is not cut in German, French and Polish, whose words are
+    long; names and the titles for a screen reader apart (APART)."""
+    wrong, seen = [], {}
+
+    def looked_at(shown):
+        def look(where):
+            for lang in ("de", "fr", "pl"):
+                shown.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
+                frames(shown)
+                got = shown.evaluate(FITS, APART)
+                seen.setdefault(lang, set()).update(h["text"] for h in got)
+                wrong.extend(f'{lang}, {where}: "{h["text"]}" from {h["left"]:g} to {h["right"]:g} of {h["width"]} px, cut {h["cut"]}'
+                             for h in got if h["left"] < -0.5 or h["right"] > h["width"] + 0.5 or h["cut"])
+            shown.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
+            frames(shown)
+        return look
+
+    main_states(page, looked_at(page))
+    owner = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(owner)
+    looked_at(owner)("the first owner's card")
+    cube_in_error_states(page, reads, looked_at(page))
+    assert not wrong, "headings that do not fit:\n" + "\n".join(wrong)
+    # the walk saw headings, each language its own words
+    assert len(seen["de"]) > 10 and seen["de"] != seen["fr"] != seen["pl"], f"the headings of each language: {seen}"
 
 
 def test_the_apps_page_skips_no_level(new_context, case, watch, guard):
