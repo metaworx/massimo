@@ -21,6 +21,7 @@ package server
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +62,18 @@ func programField(p cube.DayProgramPart) string {
 		f += ".2"
 	}
 	return f
+}
+
+// sets reports whether a write of want sets field: a day's first part
+// sets its second too, which it ends or another radiogram of the write
+// sets.
+func sets(want map[string]any, field string) bool {
+	if _, ok := want[field]; ok {
+		return true
+	}
+	first, second := strings.CutSuffix(field, ".2")
+	_, ok := want[first]
+	return second && ok
 }
 
 // configWant is what a configuration radiogram sets in a C line, by
@@ -118,6 +131,8 @@ func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cub
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.expireLocked()
+	cfg := rt.client.Snapshot().Config(rf)
+	c.settleLocked(cfg, rf)
 	type set struct {
 		at     time.Time
 		fields []string
@@ -129,7 +144,6 @@ func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cub
 			sets = append(sets, set{w.at, w.open[rf], w.want})
 		}
 	}
-	cfg := rt.client.Snapshot().Config(rf)
 	for _, n := range c.sent {
 		if n.rf == rf {
 			sets = append(sets, set{n.at, missingConfig(cfg, n.want), n.want})
@@ -223,6 +237,48 @@ func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
 func (c *confirmations) expireLocked() {
 	now := time.Now()
 	c.sent = slices.DeleteFunc(c.sent, func(n sentNote) bool { return now.After(n.at.Add(pendingTimeout)) })
+}
+
+// settleLocked ends what a copy or a repair replaced of the writes to rf
+// before it, once cfg, its C line's configuration, shows the value the
+// copy or the repair sent in its place: the replaced one does not come any
+// more. Until then an earlier write stays as it is, one not confirmed
+// too, since the device may take neither. A write of the same value is
+// left to its own confirmation (judgeConfig).
+func (c *confirmations) settleLocked(cfg *cube.DeviceConfig, rf cube.RFAddress) {
+	for i, n := range c.sent {
+		if n.rf != rf {
+			continue
+		}
+		shown := maps.Clone(n.want)
+		for _, f := range missingConfig(cfg, n.want) {
+			delete(shown, f)
+		}
+		replaced := func(want map[string]any) func(string) bool {
+			return func(f string) bool {
+				v, same := shown[f]
+				return sets(shown, f) && !(same && reflect.DeepEqual(v, want[f]))
+			}
+		}
+		for _, o := range c.sent[:i] {
+			if o.rf == rf {
+				old := replaced(o.want)
+				maps.DeleteFunc(o.want, func(f string, _ any) bool { return old(f) })
+			}
+		}
+		c.writes = slices.DeleteFunc(c.writes, func(w *confirmWrite) bool {
+			fields, open := w.open[rf]
+			if !open || !w.byConfig || w.at.After(n.at) {
+				return false
+			}
+			if fields = slices.DeleteFunc(fields, replaced(w.want)); len(fields) > 0 {
+				w.open[rf] = fields
+				return false
+			}
+			delete(w.open, rf)
+			return len(w.open) == 0
+		})
+	}
 }
 
 // noteSent holds what the configuration lines of a copy or a repair set,
@@ -410,6 +466,7 @@ func (s *Server) judgeConfig(rt *runtime, rf cube.RFAddress, end bool) configChe
 	var out configCheck
 	var late, due []confirmReport
 	c.mu.Lock()
+	c.settleLocked(snap.Config(rf), rf)
 	c.writes = slices.DeleteFunc(c.writes, func(w *confirmWrite) bool {
 		fields, open := w.open[rf]
 		if !open || !w.byConfig {

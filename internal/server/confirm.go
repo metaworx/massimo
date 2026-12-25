@@ -281,7 +281,7 @@ func (c *confirmations) replaceLocked(w *confirmWrite, rf cube.RFAddress) {
 	if w.byConfig {
 		for _, n := range c.sent {
 			if n.rf == rf {
-				maps.DeleteFunc(n.want, func(f string, _ any) bool { _, set := w.want[f]; return set })
+				maps.DeleteFunc(n.want, func(f string, _ any) bool { return sets(w.want, f) })
 			}
 		}
 	}
@@ -289,7 +289,7 @@ func (c *confirmations) replaceLocked(w *confirmWrite, rf cube.RFAddress) {
 		switch {
 		case o.byConfig && w.byConfig:
 			if fields, ok := o.open[rf]; ok {
-				fields = slices.DeleteFunc(fields, func(f string) bool { _, set := w.want[f]; return set })
+				fields = slices.DeleteFunc(fields, func(f string) bool { return sets(w.want, f) })
 				if len(fields) == 0 {
 					delete(o.open, rf)
 				} else {
