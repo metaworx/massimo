@@ -2916,6 +2916,16 @@ def boxes(page, *targets, seconds=5):
             raise AssertionError(f"the boxes at one moment: {', '.join(gone)} drawn anew at every read for {scaled(seconds):g} s")
 
 
+def assert_over_rooms(page, target, seconds=5):
+    """target, a selector or a Locator, lies over the rooms: its top above
+    the first room's, the two boxes read at one moment (boxes) and looked
+    at until they hold (settled, for seconds, scaled), since the page may
+    draw above them between two reads. For a notice at the top of the page,
+    which the rooms stand under."""
+    held, got = settled(page, lambda: boxes(page, target, page.locator(".room").first), lambda g: g[0]["y"] < g[1]["y"], seconds)
+    assert held, f"over the rooms: {got}"
+
+
 # --- a fold ---------------------------------------------------------------
 
 # A fold's summary clicked, and the fold's toggle event taken, in ms
