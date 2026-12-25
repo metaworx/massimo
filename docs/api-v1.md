@@ -4778,7 +4778,8 @@ The audit row of the request names the command in `command_id`.
 A line a client of the LAN proxy passes on to the Cube is a command as well,
 with no user and no audit row: its `action` is `proxy.radio` (an `s:`),
 `proxy.delete` (a `t:`), `proxy.metadata` (an `m:`), … and its `request` the
-client's address (`remote`) and the line's letter; it is `dropped` where the
+client's address (`remote`) and the line's letter, for a setpoint also its
+`mode`, `temp` where it has one, and `room`; it is `dropped` where the
 Cube discarded it.
 The log's lines of a command name it (`GET …/log?command=`).
 
@@ -6108,10 +6109,14 @@ a thermostat in boost and one whose entry is out of date;
 a room while one of its windows is open (its thermostats then hold their own
 window-open temperature),
 while a structure change of Massimo's concerns it (see "Structure changes read back"),
-while a command to it waits or runs in the queue and while a write to it is open
-or not confirmed, its `confirmation` set (see "Writes confirmed by the devices":
+while a command to it waits or runs in the queue, while a write to it is open
+and while a setpoint to it is not confirmed
+(see "Writes confirmed by the devices":
 a room setpoint not confirmed is sent once more there);
 a difference not yet reported then starts again.
+A write of the settings, a week programme, a key lock or a display
+that is not confirmed does not leave the room out,
+though its `confirmation` stays.
 
 - **Thermostats that disagree:**
   they differ in mode, setpoint or `until`,
@@ -7784,6 +7789,8 @@ debug lines (the Cube's `hello`).
 started with its rights or by it,
 a removed user's too, under the name its removal gave it;
 a name the server does not know answers an empty page.
+The `state` rows of the RTs and WTs whose setpoint that user changed
+are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
 its outcome.
@@ -7803,6 +7810,35 @@ with `effective_user` and `real_user` as the audit names them (GET /api/v1/audit
 the server's own jobs and a server without users;
 the bootstrap token is a key of the first owner, whom it names,
 as the audit does.
+A `state` event of an RT or WT whose mode, setpoint or holiday end changed
+may say who or what changed it, in `set_by`, on the stream too:
+`user`, a request of the API's, with `by`, `effective_user` and `real_user`
+naming its user where the server has users;
+`proxy`, a setpoint of a client of the LAN proxy, with its address in
+`summary.remote`;
+or `server`, the room check's own write.
+`summary.via` says where the change came by another way than a setpoint:
+`restore`, `placement` (a room's state given to a device put into it),
+`link` (a device took its partner's state), or `programme` or `preset`
+(a write of the week programme or the preset temperatures moved the setpoint:
+claimed only where the setpoint stood at the old temperature when the write
+was sent).
+Its `command` is that request's; a row of the server's own write has none.
+What a settings run sends counts as the request's that started it,
+however much later it is sent;
+after a restore of the server's store without a restart it is `user` alone.
+The server decides it from what it sent in the last five minutes,
+when it sees the change, and only for a value that was asked, once:
+a value the device has shown is spent for every request that asked it,
+and a mode reported after its setpoint takes the setpoint's source.
+`auto` without a temperature asks the week programme's temperature at the
+time it is sent: a setpoint of a later switch point is not the request's.
+Where several asked the same, a setpoint comes before a link, a link before
+a write of the programme or the presets, and else the newest.
+A request never sent to the Cube claims nothing.
+A change without `set_by` is not explained: made at the device or by the
+week programme, say, or asked for before a restart of the server.
+A turn at the device to the value just asked looks the same as the request.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -8319,7 +8355,8 @@ or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`
-and the line's letter; its step's lines name it.
+and the line's letter, for a setpoint also its `mode`, `temp` where it has
+one, and `room`; its step's lines name it.
 A device's next `state` line after a command was sent to it, within two minutes,
 names that command too.
 Setpoints are changes too; a sign-in, a preference, a search, a restore's

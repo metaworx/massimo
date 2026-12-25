@@ -24,7 +24,7 @@ func TestRestoreKeepsAConfigRun(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := s.ReplaceConfigRun(ctx, ConfigRun{UUID: "run", CubeID: a.cubes[0].ID, Kind: "send", State: ConfigRunWaiting,
-		Command: c.UUID, Started: now, Alive: now, Values: []ConfigRunValue{{Room: 1, Device: "0a0101", Field: "eco_temp", State: "waiting"}}}); err != nil {
+		Command: c.UUID, RealUserID: 7, Started: now, Alive: now, Values: []ConfigRunValue{{Room: 1, Device: "0a0101", Field: "eco_temp", State: "waiting"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from, TakeKey: true}); err != nil {
@@ -33,6 +33,9 @@ func TestRestoreKeepsAConfigRun(t *testing.T) {
 	run, ok, err := s.ConfigRunOf(ctx, a.cubes[0].ID)
 	if err != nil || !ok || !run.Live() || len(run.Values) != 1 {
 		t.Errorf("run %v %v %+v", ok, err, run)
+	}
+	if !run.Forgotten || run.RealUserID != 0 {
+		t.Errorf("the starter kept over a restore: %+v", run)
 	}
 	var fk int
 	if err := s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {

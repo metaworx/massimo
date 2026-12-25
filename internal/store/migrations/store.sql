@@ -172,6 +172,7 @@ CREATE TABLE config_runs (
     user_id    INTEGER,
     token_id    INTEGER,
     identity_id INTEGER,
+    real_user_id INTEGER,
     level       TEXT    NOT NULL DEFAULT '',
     instance    TEXT    NOT NULL DEFAULT '',
     started    TEXT    NOT NULL,

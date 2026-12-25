@@ -564,7 +564,7 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 	}
 	withdraw, cancel := context.WithTimeout(ctx, next.held)
 	defer cancel()
-	res := u.rt.sendWrite(withdraw, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
+	res := u.rt.sendWrite(withdraw, engine.Command{Asked: u.run.starter(), Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
 	hooks.replied()
 
 	if res.Sent == 0 {

@@ -68,7 +68,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		vis = store.VisibilityAudit
 	}
 	return store.Event{CubeID: cubeID, Time: ev.Time, Kind: ev.Kind, Source: ev.Source, Level: level, Device: ev.Device, Serial: ev.Serial,
-		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.setBy, Visibility: vis}
+		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis}
 }
 
 // learnStoreID finds the row of a runtime that has none yet, at its
@@ -425,7 +425,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 			continue
 		}
 		ev.ID, ev.Source, ev.Level, ev.By, ev.EffectiveUser, ev.RealUser = rows[i].ID, rows[i].Source, store.LevelName(rows[i].Level), nil, nil, nil
-		ev.Command = rows[i].CommandID
+		ev.Command, ev.SetBy = rows[i].CommandID, rows[i].SetBy
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}

@@ -1,4 +1,4 @@
-# AP HouseSettings v1.10: Programmes and settings of all rooms
+# AP HouseSettings v1.11: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -384,6 +384,9 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
    and a second abort writes it too;
    an abort whose commit fails stops the run in memory and answers an error.
 3. **Start:**
+   - The starter's real user is kept (`real_user_id`), so a resumed run's
+     setpoint changes are still said to be theirs; a restore of the server
+     empties it, and they are then a user's, none named.
    - The store is looked at until read once per Cube, so no new run is taken up;
      `GET` and `DELETE` look too and answer its error.
    - A row's `id` is `AUTOINCREMENT`: a run set live again keeps its uuid,
@@ -801,19 +804,17 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A stored settings run keeps newer values after a restart
+    merge(HouseSettings/Block-3): Block 2's branch with main and who asked into the stored run
 
-    AP HouseSettings v1.10, Block 3. A second review found that two of the first one's fixes could overwrite a newer day or leave half a day, and three more gaps.
+    AP HouseSettings v1.11, Block 3. A stored run keeps its starter's real user, so that a resumed run's setpoint changes are still said to be that user's; a restore of the server's store forgets it.
 
     Key changes:
-    - A half day is the run's only where the rest of it is too, the plan's own old day on its way does not stop a resend, and a single value is never taken for half sent.
-    - Away for a day is judged again after the read that follows the wait, by a fresh greeting.
-    - A run's row identifier is never given out twice, so a late write does not reach a run set live again.
-    - A stored run that could not be read is an error to GET and DELETE, not "none".
+    - Migration 0301 has the real user; a restore of the server empties it.
+    - A resumed run asks its radio lines as its starter.
 
     Tested against the fake Cube only, not on hardware.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.10::2026-12-25::Block 3, Change History::Block 3 after its second review
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.11::2026-12-25::Block 3, Change History::who asked for a stored run is kept
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -845,3 +846,4 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   after the wait, the integration's user, `force`, and what Block 4 uses.
 - **v1.9** (2026-12-25): from Block 3 on into main.
 - **v1.10** (2026-12-25): Block 3 after its second review.
+- **v1.11** (2026-12-25): a stored run keeps who asked for it.

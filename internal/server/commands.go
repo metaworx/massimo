@@ -54,6 +54,9 @@ func commandOf(ctx context.Context) string {
 // context's command.
 func (rt *runtime) enqueue(ctx context.Context, cmd engine.Command) *engine.Ticket {
 	cmd.ID = commandOf(ctx)
+	if cmd.Asked == nil {
+		cmd.Asked = askedOf(ctx)
+	}
 	return rt.queue.Enqueue(cmd)
 }
 
@@ -92,7 +95,7 @@ func (rt *runtime) sendWrite(ctx context.Context, cmd engine.Command, reread ...
 // context's command.
 func (rt *runtime) writerOf(ctx context.Context) cubeio.Writer {
 	w := rt.writer()
-	w.ID = commandOf(ctx)
+	w.ID, w.Asked = commandOf(ctx), askedOf(ctx)
 	return w
 }
 
