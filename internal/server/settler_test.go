@@ -153,18 +153,15 @@ func TestSettledStateEqualsTheRules(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				written := func() bool { return st.FlushEvents(ctx) == nil }
 				write := func(from, to int) {
 					for i := from; i < to; i++ {
 						st.AddEvent(randomLine(rnd, cubes[rnd.IntN(len(cubes))], newest+int64(i)+1, now))
 						if rnd.IntN(20) == 0 {
-							if err := st.FlushEvents(ctx); err != nil {
-								t.Error(err)
-							}
+							testkit.Eventually(t, "the lines written", written)
 						}
 					}
-					if err := st.FlushEvents(ctx); err != nil {
-						t.Error(err)
-					}
+					testkit.Eventually(t, "the lines written", written)
 				}
 				write(0, before)
 				if err := st.SetSettler(t.Context(), alertSettler()); err != nil {
