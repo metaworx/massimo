@@ -9,6 +9,7 @@ tested and put on a phone.
 | Directory | What |
 |---|---|
 | `android/` | the Gradle project of the Android app, the module `app` |
+| `core/` | the server as a library, a Go package the apps carry, bound by `make app-core-android` and `make app-core-ios` (`docs/app.md`, "The core") |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
 | `android/signing/` | the public certificates of the app's signing keys and of the two F-Droid repositories' keys (below, "The signing keys") |
 
@@ -64,7 +65,7 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | Class | What it does |
 |---|---|
 | `MainActivity` | an `AppCompatActivity` with the one WebView: the connect page from `https://appassets.androidplatform.net/ui/connect.html` (`WebViewAssetLoader`), then the server's page; at a start, the server marked Open at start in place of the list, where it answers (`Addresses`); the server's certificate, under its CA or pinned, in `onReceivedSslError`; the notice of a server's new key; links to another origin open in the browser; for a server whose login is asked at each return, the cover while the app is hidden and no picture in Recents (`setRecentsScreenshotEnabled`, before Android 13 `FLAG_SECURE`); the app's appearance as AppCompat's night mode, set before the theme is applied |
-| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 12, which rises with every app release that changes what the app asks of a server or what a page of it needs, not for bridge changes alone: the server's `/healthz` names the lowest one its page works with, `app_contract.min`, and the app and the page say "Update the app" below it): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
+| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 13, which rises with every app release that changes what the app asks of a server or what a page of it needs, not for bridge changes alone: the server's `/healthz` names the lowest one its page works with, `app_contract.min`, and the app and the page say "Update the app" below it): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
 | `ServerStore` | the servers, in a JSON file of the app's own, each with when its fingerprint is asked (`ask`), whether it opens at start (`start`, one at most, the first added until the user chooses), when its fingerprint was trusted (`trusted_at`) and the keys and the sessions of the phone's left valid there (`unrevoked`, `unended`, user and id, no secret); version 1's switch is reset once, its session forgotten |
 | `TokenStore`, `KeystoreSealer` | a session per server, sealed with AES-256-GCM under a key of the Android Keystore, the server's id bound into the seal |
 | `SessionKeeper` | where a server's session is kept: in memory alone for a kept login asked at each return or start, else in `TokenStore` |
@@ -262,7 +263,9 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   pointing there and its `cmdline-tools/latest/bin` and `platform-tools`
   on the `PATH` (in `~/.profile`); then
   `sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools`.
-  The NDK comes with Block 1's `make app-core-android`, not before.
+  The NDK is for the core, `make app-core-android` (`docs/app.md`, "The core"),
+  not for Gradle: `sdkmanager "ndk;27.2.12479018"`; the target takes the newest
+  one under `ANDROID_HOME/ndk/`, or the one `ANDROID_NDK_HOME` names.
 - Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
   Gradle runs the web UI's bundler with it (above, `makeUi`).
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its

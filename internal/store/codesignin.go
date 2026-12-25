@@ -43,6 +43,10 @@ type CodeSignIn struct {
 	// one of the two, and any other neither.
 	Password  *NewPassword
 	KeepCodes bool
+	// Expect, where not nil, is the state of the user's password the
+	// sign-in was begun with, none for one by a code in its place: nothing
+	// is written once it is another (ErrPasswordChanged).
+	Expect *PasswordState
 	// Label, Expires and Passed are the session's, Passed the mark that it
 	// has given a second factor.
 	Label   string
@@ -59,11 +63,15 @@ type CodeSignedIn struct {
 	// Code is the next one-time code, "" where none was made.
 	Code string
 	Next SetupCode
+	// Password is the state of the user's password as the step left it: the
+	// new one, where the step stored one.
+	Password PasswordState
 }
 
 // FinishCodeSignIn writes the last step of a sign-in in one transaction:
-// ErrCodeSpent where the code no longer serves, ErrHasFactor where the
-// user has a factor by now, and either way nothing is written.
+// ErrCodeSpent where the code no longer serves, ErrPasswordChanged where
+// the password is not the one of in.Expect, ErrHasFactor where the user has
+// a factor by now, and in each case nothing is written.
 func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSignedIn, error) {
 	if err := s.writable(); err != nil {
 		return CodeSignedIn{}, err
@@ -100,6 +108,19 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 		return CodeSignedIn{}, ErrCodeSpent
 	case in.Code != "" && (!had || old.UUID != in.Code || !old.Good(s.now())):
 		return CodeSignedIn{}, ErrCodeSpent
+	}
+	// The session is made while the password the sign-in was begun with is
+	// still the user's, so that a change has ended it or ends its session.
+	if in.Expect != nil {
+		stands, err := passwordStands(ctx, tx, "id = ?", in.UserID, *in.Expect)
+		if err != nil {
+			return failed(err)
+		}
+		if !stands {
+			return CodeSignedIn{}, fmt.Errorf("%w: user %d", ErrPasswordChanged, in.UserID)
+		}
+	}
+	switch {
 	case in.Password != nil && in.KeepCodes, old.ReplacesPassword != (in.Password != nil || in.KeepCodes):
 		return failed(errors.New("a code in place of the password takes a password or the next code, and no other code either"))
 	}
@@ -131,6 +152,9 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 	id, err := s.insertToken(ctx, tx, lifeRule{}, in.UserID, TokenSession, HashToken(secret), revokeHashOf(secret), in.Expires,
 		KeyOptions{Label: in.Label, Factor: in.Passed}, false)
 	if err != nil {
+		return failed(err)
+	}
+	if out.Password, _, err = readPasswordState(ctx, tx, "id = ?", in.UserID); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {

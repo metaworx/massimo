@@ -5,7 +5,10 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -247,5 +250,85 @@ func TestServerRestoreAfterNewKey(t *testing.T) {
 	}
 	if err := o.Store.CheckPassword(ctx, "anna", "anna's secret"); err == nil {
 		t.Error("the old password signs in")
+	}
+}
+
+// A restore of TLS files that no restart follows has the server check its
+// own certificate before it answers, also where a restart was to come and
+// did not start; not where one started, where the restore took no TLS
+// files, or where it took the backup's keys, whose certificate the server
+// cannot sign until it has restarted (found in the review of AP AppPages
+// v2.2, Block 31).
+func TestServerRestoreChecksTheCertificate(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name    string
+		restart func() error // nil: the server cannot restart itself
+		scopes  []string
+		tls     bool
+		checks  int32
+	}{
+		{"no restart", nil, []string{}, true, 1},
+		{"settings and TLS", nil, []string{"settings"}, true, 1},
+		{"no TLS files", nil, []string{"settings"}, false, 0},
+		{"a restart started", func() error { return nil }, []string{}, true, 0},
+		{"a restart that failed", func() error { return errors.New("no") }, []string{}, true, 1},
+		{"users, a restart that failed", func() error { return errors.New("no") }, []string{"users"}, true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			cert, key := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+			for _, p := range []string{cert, key} {
+				if err := os.WriteFile(p, []byte("as backed up"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clock := testkit.NewClock(at)
+			o := storeOptions(t, t.TempDir(), "secret")
+			o.serverBackupClock, o.serverBackupZone = kitClock{clock}, time.UTC
+			if c.restart != nil {
+				o.Restart = RestartOptions{By: "systemd", Restart: c.restart}
+			}
+			o.BackupTLSFiles = func() []serverbackup.TLSFile {
+				return []serverbackup.TLSFile{{Role: serverbackup.RoleTLSCert, Path: cert}, {Role: serverbackup.RoleTLSKey, Path: key}}
+			}
+			o.RestoreTLSPlace = func() serverbackup.TLSPlace { return serverbackup.TLSPlace{Cert: cert, Key: key} }
+			var checks atomic.Int32
+			o.CheckBoxCert = func() { checks.Add(1) }
+			k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := o.Store.AddServerBackupKey(t.Context(), store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line,
+				Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+				t.Fatal(err)
+			}
+			r := startServer(t, withOptions(o))
+			code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+			if code != 201 {
+				t.Fatalf("a backup: %d %s", code, text)
+			}
+			var made struct {
+				Backup struct {
+					UUID string `json:"uuid"`
+				} `json:"backup"`
+			}
+			if err := json.Unmarshal([]byte(text), &made); err != nil {
+				t.Fatal(err)
+			}
+			body, err := json.Marshal(map[string]any{"key_file": string(k.File(at)), "scopes": c.scopes, "tls": c.tls})
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret", string(body))
+			if code != 200 {
+				t.Fatalf("the restore: %d %s", code, text)
+			}
+			if got := checks.Load(); got != c.checks {
+				t.Errorf("%d checks of the certificate, want %d: %s", got, c.checks, text)
+			}
+		})
 	}
 }

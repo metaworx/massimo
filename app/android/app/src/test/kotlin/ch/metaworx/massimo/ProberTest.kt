@@ -223,6 +223,14 @@ class ProberTest {
         }
     }
 
+    // AP ServerTrust, the owner's finding 2: a name that cannot be looked up, as without internet, is one plain sentence.
+    @Test
+    fun aNameThatCannotBeLookedUpIsSaidPlainly() {
+        val got = prober.probe(listOf("https://nowhere.invalid/"), null).single()
+        assertEquals(texts.get(R.string.probe_no_name), got.error)
+        assertTrue(got.unreached)
+    }
+
     @Test
     fun aServerThatDoesNotAnswerTimesOut() {
         // the server's answer held back until the probe has ended, so that

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 12). The Android shell injects this script at the document's
+// version 13). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server". The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
@@ -74,7 +74,7 @@
     });
   }
 
-  const api = { version: 12 };
+  const api = { version: 13 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -120,6 +120,11 @@
     api.remoteOffer = (id, url) => call("remoteOffer", id, url);
     // whether the signed answer at a link's address carries the CA key the link names (within version 12, AP ServerTrust)
     api.linkKey = (url, node, ca) => call("linkKey", String(url), String(node), String(ca));
+    // the sign-in at a server not trusted yet, by which the password confirms its CA (version 13, AP AppPages)
+    api.signInStart = (url, user, ke1, node, ca) => call("signInStart", String(url), String(user), String(ke1), node || "", ca || "");
+    api.signInFinish = (handle, ke3, name, addresses) => call("signInFinish", String(handle), String(ke3), name || "", addresses || []);
+    api.signInDrop = (handle) => call("signInDrop", String(handle));
+    api.signInSecond = (id, url, pending, code) => call("signInSecond", id, url, pending, code);
     api.remoteAnswer = (id, address, yes, url) => call("remoteAnswer", id, address, yes === true, url === undefined ? "" : url);
   } else {
     api.token = () => call("token");

@@ -525,7 +525,8 @@ func TestMeScopeIsReadOnce(t *testing.T) {
 	if err != nil || me2.Scope != nil || me2.HasStays || me2.ScopeUntil != nil || me2.TimeZone != "" || slices.Contains(me2.Capabilities, "rename") {
 		t.Errorf("a sign-in's me: %+v %v", me2, err)
 	}
-	// a key's sign-in reuses the request's scope: one read
+	// a key's sign-in reuses the request's scope: a read at the admission and
+	// one as the caller is asked again once the body is read, none for the answer
 	r.mu.Lock()
 	r.nows = nil
 	r.mu.Unlock()
@@ -535,7 +536,7 @@ func TestMeScopeIsReadOnce(t *testing.T) {
 	r.mu.Lock()
 	reads = len(r.nows)
 	r.mu.Unlock()
-	if reads != 1 {
+	if reads != 2 {
 		t.Errorf("a sign-in by key read the scope %d times", reads)
 	}
 	// a scope that cannot be read refuses me and me/stays

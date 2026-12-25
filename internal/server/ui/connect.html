@@ -7,7 +7,7 @@
      Info, the server's version and id and its certificate, the password
      asked again for Store login, the app's own settings,
      and the server on the
-     phone, through the app's bridge window.massimo (connect.js). The
+     phone, through the app's bridge window.massimo (src/connect/). The
      server serves it at ui/connect.html, the app its own copy of ui/;
      <base> makes its URLs resolve as the page at / resolves them, and
      the policy is in a meta element for the app's copy, which is served
@@ -55,16 +55,16 @@
   <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
   <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17h.01"/></symbol>
   <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-  <!-- a server's row ⋯ (src/serverhead.tsx; AP AppPages v1.2, Block 12): Open as's fingerprint and user, Stored logins' id, as index.html's; icon-trash is Massimo's own, held by this page alone -->
+  <!-- a server's row ⋯ (src/connect/serverhead.tsx; AP AppPages v1.2, Block 12): Open as's fingerprint and user, Stored logins' id, as index.html's; icon-trash is Massimo's own, held by this page alone -->
   <symbol id="icon-fingerprint" viewBox="0 0 24 24"><path d="M4 15.5V11A8 8 0 0 1 7.07 4.70"/><path d="M10.34 3.17A8 8 0 0 1 16.93 4.70"/><path d="M19.19 7.49A8 8 0 0 1 20 11v2"/><path d="M7.8 19.5V11a4.2 4.2 0 0 1 8.4 0v4"/><path d="M12 11v4.5a12 12 0 0 0 .9 4.5"/></symbol>
   <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
   <symbol id="icon-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.2a3.3 3.3 0 0 1 6.4 0"/><path d="M14.5 10h4M14.5 13.5h3"/></symbol>
   <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/></symbol>
-  <!-- the server's pages in a row's ⋯ (src/serverhead.tsx; AP AppPages v1.4, Block 20): the log, Cube settings and Maintenance, as index.html's; the other three are above -->
+  <!-- the server's pages in a row's ⋯ (src/connect/serverhead.tsx; AP AppPages v1.4, Block 20): the log, Cube settings and Maintenance, as index.html's; the other three are above -->
   <symbol id="icon-log" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5"/></symbol>
   <symbol id="icon-cube3d" viewBox="0 0 24 24"><path d="M3.5 8.5h12v12h-12z"/><path d="M3.5 8.5l4.5-4.5h12l-4.5 4.5"/><path d="M15.5 20.5l4.5-4.5v-12"/></symbol>
   <symbol id="icon-tool" viewBox="0 0 24 24"><path d="M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5"/></symbol>
-  <!-- the list's page links' Servers (src/shared/pagelinks.tsx), as index.html's, and each server row's icon (src/serverhead.tsx) -->
+  <!-- the list's page links' Servers (src/shared/pagelinks.tsx), as index.html's, and each server row's icon (src/connect/serverhead.tsx) -->
   <symbol id="icon-servers" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M8 7.25h.01M8 16.75h.01"/></symbol>
   <!-- the scroll arrows of the open pile of the messages (ui/src/shared/toasts.tsx) -->
   <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
@@ -87,8 +87,8 @@
 <header class="top connect-top">
   <div class="brand"><h1 class="brand-name" data-brand><span class="brand-word"><span class="brand-initial">M</span><span class="brand-rest">assimo</span></span></h1></div>
   <!-- the list's ☰ at the logo's right, where a server's page has its ☰:
-       the shared menu (src/listmenu.tsx, MassimoParts.menu), drawn by
-       connect.js initMenu and renderMenu into this slot: the app's version
+       the shared menu (src/connect/listmenu.tsx, MassimoParts.menu), drawn by
+       src/connect/app.ts initMenu and list.ts renderMenu into this slot: the app's version
        where the bridge gives it (about), a rule, Sign out of all where
        there is a server, Forget all stored credentials where a login is
        kept, Exit where the app has it, and no button where it holds
@@ -101,13 +101,14 @@
 
   <section id="servers" class="tile section-card hidden" aria-labelledby="servers-h">
     <header class="tile-head">
-      <!-- the page links in the title's place: Servers, Add server and Settings (connect.js renderPages, src/connect.tsx), the page shown below; the title stays for a screen reader, and for the order of the headings -->
+      <!-- the page links in the title's place: Servers, Add server and Settings (src/connect/pages.ts renderPages, src/connect.tsx), the page shown below; the title stays for a screen reader, and for the order of the headings -->
       <h2 id="servers-h" class="page-links-title" data-i18n="connect.servers">Servers</h2>
       <div id="page-links" class="page-links"></div>
-      <!-- ↻ with Servers alone; pulling the list down in the app does what it does (connect.js onBridgeEvent, refresh) -->
+      <!-- ↻ with Servers alone; pulling the list down in the app does what it does (src/connect/start.ts onBridgeEvent, refresh) -->
       <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" data-tip="Check every server again" aria-description="Check every server again" data-i18n-attr="aria-label:connect.probeAgain data-tip:connect.probeAgainTitle aria-description:connect.probeAgainTitle">↻</button>
     </header>
     <div id="servers-body" class="section-body">
+      <!-- empty: the list of servers is a part drawn into it (src/connect/serverlist.tsx, AP AppPages v2.1, Block 28); a server's row: a tap on its button opens the server, the app asking for the fingerprint first where a login is kept, a long press or the row's ⋯ (MassimoParts.serverHead, src/connect/serverhead.tsx) opens its menu, its badges say what the probe found and who the app is signed in as there -->
       <ul id="server-list" class="server-list"></ul>
       <p id="servers-empty" class="muted hidden" data-i18n="connect.none">No server yet: add one under Add server.</p>
     </div>
@@ -115,107 +116,44 @@
 
   <!-- the page of the Add server link: the first page while the list is
        empty, else shown until a server is added or another page is chosen;
-       its address field takes no focus, so that a phone's keyboard stays
-       closed (connect.js showPage) -->
-  <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd">
-    <div class="section-body">
-      <h3 class="connect-sub" data-i18n="connect.found">On this network</h3>
-      <ul id="found-list" class="found-servers"></ul>
-      <p class="found-line"><span id="found-state" class="muted small" role="status"></span> <button type="button" id="search-btn" class="small" data-i18n="connect.searchAgain">Search again</button></p>
-      <form id="add-form" class="add-form">
-        <div class="field wide">
-          <label for="add-address" data-i18n="connect.address">Address</label>
-          <input type="text" id="add-address" class="field-control" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.1.20:8099" required>
-          <p class="muted small field-hint" data-i18n="connect.addressHint">A name or an address, with its port where it is not the usual one, the whole URL, or the link of your Massimo.</p>
-          <p id="add-warn" class="small field-hint warn-text hidden" data-i18n="connect.plainHttp">Not encrypted: outside the home network, anyone on the way can read the sign-in and change the page.</p>
-        </div>
-        <p id="add-msg" class="small cubes-msg hidden" role="status"></p>
-        <div class="actions"><span class="actions-right"><button type="submit" class="primary" data-i18n="connect.addButton">Add</button></span></div>
-      </form>
-    </div>
-  </section>
+       drawn into the empty section by a part (src/connect/addcard.tsx, AP
+       AppPages v2.1, Block 29): the servers found on this network and the
+       Add form, whose address field takes no focus, so that a phone's
+       keyboard stays closed (src/connect/pages.ts showPage) -->
+  <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd"></section>
 
-  <!-- the page of the Settings link, the app's own settings (connect.js
+  <!-- the page of the Settings link, the app's own settings (src/connect/pages.ts
        showPage): the appearance of the list and of every server's page
-       set to "as the system" -->
-  <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp">
-    <div class="section-body">
-      <div class="field wide">
-        <label for="app-appearance" data-i18n="appearance.title">Appearance</label>
-        <select id="app-appearance" class="field-control" disabled>
-          <option value="system" data-i18n="appearance.modeSystem">as the system</option>
-          <option value="light" data-i18n="appearance.modeLight">light</option>
-          <option value="dark" data-i18n="appearance.modeDark">dark</option>
-        </select>
-        <p class="muted small field-hint" data-i18n="connect.appearanceHint">For this list and for every server's page whose appearance is “as the system”.</p>
-      </div>
-      <p id="app-msg" class="small cubes-msg hidden" role="status"></p>
-    </div>
-  </section>
+       set to "as the system"; drawn into the empty section by a part
+       (src/connect/appcard.tsx) -->
+  <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp"></section>
 
-  <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h">
-    <header class="tile-head"><h3 id="core-h" data-i18n="connect.core">Run the server on this phone</h3></header>
-    <div class="section-body">
-      <p class="muted small" data-i18n="connect.coreText">The phone then talks to the Cube itself. A Cube takes one connection at a time: while the phone holds it, nothing else reaches that Cube directly.</p>
-      <p id="core-status" role="status"></p>
-      <div class="actions"><span class="actions-right"><button type="button" id="core-stop" data-i18n="connect.coreStop">Stop</button><button type="button" id="core-start" class="primary" data-i18n="connect.coreStart">Start</button></span></div>
-    </div>
-  </section>
+  <!-- the server on this phone, shown where the app has it built in
+       (src/connect/core.ts initCore); drawn into the empty section by a part
+       (src/connect/corecard.tsx) -->
+  <section id="core-card" class="tile section-card hidden" aria-labelledby="core-h"></section>
 </main>
 
 </div>
 
 <!-- The messages at the page's foot (components.js showToast), the markup
      of partials/toast.html, which only the page at / is assembled from:
-     what an action on the list or the add form came to (connect.js say).
+     what an action on the list or the add form came to (src/connect/state.ts say).
      Outside #page-root, as there: they stay above the page and its dialogs. -->
 <div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 
-<!-- The fingerprint sheet: a self-signed certificate seen for the first
-     time, or one that is not the one trusted before. Of the three sheets
-     one is open at a time; the others that are asked wait in a queue
-     (connect.js, sheets), and the open one shows a frame for each and a
-     line that says how many, in its .sheet-waiting
-     (MassimoParts.sheetWaiting; AP AppPages v2.2, Block 33). -->
-<dialog id="fp-dialog" aria-labelledby="fp-title">
-  <div class="sheet-card">
-    <h3 id="fp-title"></h3>
-    <p id="fp-text"></p>
-    <div id="fp-old-row" class="fp-row"><span class="muted small" data-i18n="connect.fpOld">Trusted until now</span><span class="copy-pair"><span id="fp-old" class="mono tls-fp"></span></span></div>
-    <div class="fp-row"><span id="fp-new-label" class="muted small"><span id="fp-new-cert" data-i18n="connect.fpNew">The server's certificate</span><span id="fp-new-ca" class="hidden" data-i18n="connect.fpCA">The server's CA key</span></span><span class="copy-pair"><span id="fp-new" class="mono tls-fp"></span></span></div>
-    <p id="fp-compare" class="muted small">Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.</p>
-    <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
-    <div id="fp-wait" class="sheet-waiting"></div>
-  </div>
-</dialog>
-
-<!-- The move sheet (connect.js askMove, H7-move: A): a saved server found
-     at another LAN address, which its pinned certificate does not prove
-     its own, takes it only at Use it. -->
-<dialog id="move-dialog" aria-labelledby="move-title">
-  <div class="sheet-card">
-    <h3 id="move-title"></h3>
-    <p id="move-text"></p>
-    <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
-    <div id="move-wait" class="sheet-waiting"></div>
-  </div>
-</dialog>
-
-<!-- The question before a server is added by a link (connect.js askLink, AP
-     ServerTrust, "The link and its code"): a link comes from anyone, so
-     the app always asks, with the name and the addresses as the link gives
-     them. -->
-<dialog id="link-dialog" aria-labelledby="link-title" aria-describedby="link-text">
-  <div class="sheet-card">
-    <h3 id="link-title" data-i18n="connect.link.title">Add this server?</h3>
-    <p id="link-name" class="link-name"></p>
-    <p class="muted small" data-i18n="connect.link.addresses">Its addresses, as the link gives them:</p>
-    <ul id="link-addresses" class="mono small link-addresses"></ul>
-    <p id="link-text" data-i18n="connect.link.text">Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.</p>
-    <div class="actions"><button type="button" id="link-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="link-add" class="primary" data-i18n="connect.link.add">Add</button></div>
-    <div id="link-wait" class="sheet-waiting"></div>
-  </div>
-</dialog>
+<!-- The sheets (src/connect/sheets.tsx, AP AppPages v2.1, Block 25), drawn
+     here by parts, each a modal dialog: the fingerprint sheet of a
+     self-signed certificate seen for the first time or not the one trusted
+     before (#fp-dialog, askTrust), the move sheet of a saved server found
+     at another LAN address, which its pinned certificate does not prove its
+     own (#move-dialog, askMove, H7-move: A), and the question before a
+     server is added by a link (#link-dialog, askLink, AP ServerTrust, "The
+     link and its code"). Of the three one is open at a time; the others that
+     are asked wait in a queue (src/connect/queue.ts), and the open one shows
+     a frame for each and a line that says how many, in its .sheet-waiting
+     (AP AppPages v2.2, Block 33). -->
+<div id="sheets"></div>
 
 <!-- The password asked again (AP MobileApp, D162-A; AP AppPages v1.1, Block 5):
      Store login that the server refused 403 password_needed asks in the
@@ -226,32 +164,13 @@
      factor for a user who has one; the one-time code of a user without a
      password; a sign-in through a provider, which the app cannot make, to
      sign out and in again; or who can give the user a password. Cancel,
-     Close, Escape and Back keep nothing (connect.js askPassword). It is
+     Close, Escape and Back keep nothing (src/connect/password.ts askPassword). It is
      modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
 
-<!-- A saved server in the list: a tap opens it, the app asking for the
-     fingerprint first where a login is kept, a long press or the row's ⋯
-     (.server-head, drawn by MassimoParts.serverHead, src/serverhead.tsx)
-     opens its menu: the server opened or signed in at its card, Sign out,
-     Forget login, its settings at a tab, Remove (connect.js serverRow);
-     its badges say what the probe found and who the app is signed in as
-     there. -->
-<template id="tpl-server">
-  <li class="server-row">
-    <div class="server-head"></div>
-  </li>
-</template>
-
-<!-- A server discovery found that is not in the list (connect.js foundRow). -->
-<template id="tpl-found">
-  <li class="found-server"><span class="found-name"></span><span class="found-where mono muted small"></span><button type="button" class="found-add" data-i18n="connect.addButton">Add</button></li>
-</template>
-
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>
-<!-- the shared floating box and its confirmation, MassimoParts.confirm (src/connect.tsx), which make ui bundles -->
+<!-- the page itself, src/connect.tsx and src/connect/, with the shared parts it draws with (MassimoParts.confirm and the rest), which make ui bundles; it starts as the document is read -->
 <script src="ui/connect-parts.js"></script>
-<script src="ui/connect.js"></script>
 </body>
 </html>

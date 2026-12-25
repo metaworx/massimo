@@ -22,6 +22,10 @@ type fakeRoutes struct {
 	// paths are the arms of a case on "<method> <path>": what a path
 	// answers, and what a write does. A call that no arm takes is a 404.
 	paths string
+	// commands are the arms of a case on the arguments of a gh command that
+	// is not api, each ending in "exit 0 ;;"; any other such command is
+	// refused.
+	commands string
 }
 
 // fakeGHHead is the fake gh up to a test's routes: gh api with the flags it
@@ -30,13 +34,14 @@ const fakeGHHead = `#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || { echo "fake gh: no command but api: $1" >&2; exit 2; }
 shift
-method=GET jqx=. path="" body="" paginate=false
+method=GET jqx=. path="" body="" paginate=false accept=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-X) method="$2"; shift 2 ;;
 	--jq) jqx="$2"; shift 2 ;;
 	--paginate) paginate=true; shift ;;
 	-F) body="${2#body=@}"; shift 2 ;;
+	-H) accept="$2"; shift 2 ;;
 	-*) echo "fake gh: unknown flag $1" >&2; exit 2 ;;
 	*) path="$1"; shift ;;
 	esac
@@ -78,7 +83,8 @@ answer_pages() {
 // $FAKE_GH, the directory of the test's answers and of the calls it logs.
 func writeFakeGH(t *testing.T, bin string, routes fakeRoutes) {
 	t.Helper()
-	script := fakeGHHead + routes.each + "\ncase \"$method $path\" in\n" + routes.paths + "\n*) not_found ;;\nesac\n"
+	head := strings.Replace(fakeGHHead, `[ "$1" = api ] ||`, "case \"$*\" in\n"+routes.commands+"\nesac\n[ \"$1\" = api ] ||", 1)
+	script := head + routes.each + "\ncase \"$method $path\" in\n" + routes.paths + "\n*) not_found ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

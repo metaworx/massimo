@@ -9,17 +9,19 @@ package store
 // a restart and reaches back further than the 500 events the server
 // held in memory. AddEvent never blocks: it hands the event to one
 // goroutine, RunEvents, which writes a batch in one transaction at 100
-// events or a second after the first, before every read of the log
-// (FlushEvents) and at its stop, so that a burst after a reconnect is
-// one write to the SD card rather than hundreds. The same goroutine
-// prunes the events older than log.keep_days, and the audit's rows
-// older than audit.keep_days, at its start, daily and when a setting
-// changes, and the finished commands older than commands.keep_days when
-// that changes (PruneCommandsSoon), in chunks, so that the one
-// connection is never held for long. The server never runs VACUUM: the pages freed are reused by the
-// next days' events, and store backup writes a compact copy.
+// events or a second after the first, before every read of the log and
+// every server backup (FlushEvents) and at its stop, so that a burst
+// after a reconnect is one write to the SD card rather than hundreds.
+// The same goroutine prunes the events older than log.keep_days, and the
+// audit's rows older than audit.keep_days, at its start, daily and when a
+// setting changes, and the finished commands older than
+// commands.keep_days when that changes (PruneCommandsSoon), in chunks, so
+// that the one connection is never held for long. The server never runs
+// VACUUM: the pages freed are reused by the next days' events, and store
+// backup writes a compact copy.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -255,23 +257,40 @@ func (s *Store) EventStats() (written, dropped, flushes int64) {
 	return s.ev.written.Load(), s.ev.dropped.Load(), s.ev.flushes.Load()
 }
 
-// RunEvents is the writer: it writes the events AddEvent hands over and
-// prunes them, until ctx ends, then writes what is pending and returns.
-// One runs at a time; a store opened read-only has none.
-func (s *Store) RunEvents(ctx context.Context) {
+// StartEvents starts the writer, which writes the events AddEvent hands
+// over and prunes them, until ctx ends, then writes what is pending. It
+// returns the channel that is closed once the writer has stopped, and the
+// writer is registered before it returns: from then on FlushEvents waits
+// for it, where it returned at once while the writer's goroutine had not
+// run yet. One runs at a time, and a store opened read-only has none; in
+// either case (the second is logged) the channel it returns is closed.
+func (s *Store) StartEvents(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
 	if s.readOnly {
-		return
+		close(done)
+		return done
 	}
 	w := &s.ev
-	done := make(chan struct{})
 	w.mu.Lock()
 	if w.done != nil {
 		w.mu.Unlock()
 		s.log.Error("store: an events writer runs already")
-		return
+		close(done)
+		return done
 	}
 	w.done = done
 	w.mu.Unlock()
+	go s.runEvents(ctx, done)
+	return done
+}
+
+// RunEvents is StartEvents that returns once the writer has stopped.
+func (s *Store) RunEvents(ctx context.Context) { <-s.StartEvents(ctx) }
+
+// runEvents is the writer, registered as w.done by StartEvents; it closes
+// done as it stops.
+func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
+	w := &s.ev
 	defer func() {
 		w.mu.Lock()
 		w.done = nil
@@ -290,7 +309,8 @@ func (s *Store) RunEvents(ctx context.Context) {
 		if len(batch) == 0 {
 			return nil
 		}
-		err := s.writeEvents(context.WithoutCancel(ctx), batch)
+		// a row refused is dropped and logged: the others are readable
+		_, err := s.insertEvents(context.WithoutCancel(ctx), batch)
 		batch = batch[:0]
 		return err
 	}
@@ -375,10 +395,26 @@ func (s *Store) RunEvents(ctx context.Context) {
 	}
 }
 
-// writeEvents writes a batch in one transaction; a failure drops the
-// batch, and is logged once a minute.
+// writeEvents writes a batch in one transaction (insertEvents); the
+// error is the batch's, or the first row's the store refused.
 func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
-	err := func() error {
+	refused, err := s.insertEvents(ctx, batch)
+	return cmp.Or(err, refused)
+}
+
+// insertEvents writes a batch in one transaction. A row that names a
+// command, a user, a room or a device a restore removed while it waited
+// is kept without that reference (clearGone; AP Apartments v1.5, D68-B).
+// A row the store still refuses for what it holds (refusedRow), such as
+// one of a removed Cube, is dropped alone, as AddEvent drops one without
+// JSON: refused is the first such row's error, and the rest of the batch
+// is written. Any other failure, err, drops the batch. Either drop is
+// counted and logged once a minute.
+func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
+	var bad Event // the first row refused
+	n := 0        // the rows refused
+	kept := 0     // the rows kept without a reference
+	err = func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -390,21 +426,43 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 			return err
 		}
 		defer stmt.Close()
+		insert := func(e Event) error {
+			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID))
+			return err
+		}
 		for _, e := range batch {
-			at := e.Time
-			if at.IsZero() {
-				at = s.now()
+			if e.Time.IsZero() {
+				e.Time = s.now()
 			}
-			vis := e.Visibility
-			if vis == "" {
-				vis = VisibilityRead
+			if e.Visibility == "" {
+				e.Visibility = VisibilityRead
 			}
-			realID := e.RealUserID
-			if realID == 0 {
-				realID = e.EffectiveUserID
+			if e.RealUserID == 0 {
+				e.RealUserID = e.EffectiveUserID
 			}
-			if _, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis, nullID(e.RoomID), nullID(e.DeviceID)); err != nil {
+			given := e
+			err := insert(e)
+			cleared := false
+			if foreignKeyFailed(err) {
+				var lookErr error
+				if cleared, lookErr = clearGone(ctx, tx, &e); lookErr != nil {
+					return lookErr
+				}
+				if cleared {
+					err = insert(e)
+				}
+			}
+			switch {
+			case err == nil:
+				if cleared {
+					kept++
+				}
+			case refusedRow(err):
+				if n++; refused == nil {
+					bad, refused = given, fmt.Errorf("store: events: %w", err)
+				}
+			default:
 				return err
 			}
 		}
@@ -415,12 +473,90 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 		if s.warn("write") {
 			s.log.Error("store: events not written", "events", len(batch), "error", err)
 		}
-		return fmt.Errorf("store: events: %w", err)
+		return nil, fmt.Errorf("store: events: %w", err)
 	}
-	s.ev.written.Add(int64(len(batch)))
+	if kept > 0 {
+		s.log.Info("store: events kept without a reference to a removed row", "events", kept)
+	}
+	if n > 0 {
+		s.ev.dropped.Add(int64(n))
+		if s.warn("refused") {
+			s.log.Warn("store: events dropped, the store refused their rows", "events", n, "kind", bad.Kind, "cube_id", bad.CubeID,
+				"user_id", bad.EffectiveUserID, "command_id", bad.CommandID, "error", refused)
+		}
+	}
+	s.ev.written.Add(int64(len(batch) - n))
 	s.ev.flushes.Add(1)
-	return nil
+	return refused, nil
 }
+
+// clearGone clears the references of e, a row a foreign key refused, to
+// rows the store no longer holds, and reports whether the row is to be
+// inserted again. The command, the room and the device are cleared each
+// alone. The users are cleared both where one of them is gone, and the
+// row's data says "user_lost": a NULL real user reads as the effective
+// one (server.rowUsers), so clearing one alone would name the other as
+// who did it, and no user at all reads as the server's own act. A row
+// whose data is no object to mark is not inserted again. The Cube is never
+// cleared: a row of a removed Cube is refused again and dropped, as that
+// Cube's written lines went with it.
+func clearGone(ctx context.Context, tx *sql.Tx, e *Event) (bool, error) {
+	var effective, byReal, command, room, device bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		?1 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?1),
+		?2 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?2),
+		?3 = 0 OR EXISTS (SELECT 1 FROM commands WHERE id = ?3),
+		?4 = 0 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?4),
+		?5 = 0 OR EXISTS (SELECT 1 FROM devices WHERE id = ?5)`,
+		e.EffectiveUserID, e.RealUserID, e.CommandID, e.RoomID, e.DeviceID).
+		Scan(&effective, &byReal, &command, &room, &device)
+	if err != nil || effective && byReal && command && room && device {
+		return false, err
+	}
+	if !effective || !byReal {
+		var data map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &data) != nil || data == nil {
+			return false, nil
+		}
+		data["user_lost"] = json.RawMessage("true")
+		if e.Data, err = json.Marshal(data); err != nil {
+			return false, err
+		}
+		e.EffectiveUserID, e.RealUserID = 0, 0
+	}
+	if !command {
+		e.CommandID = 0
+	}
+	if !room {
+		e.RoomID = 0
+	}
+	if !device {
+		e.DeviceID = 0
+	}
+	return true, nil
+}
+
+// refusedRow reports whether err is a constraint of the log that a row
+// broke, a reference to a row the store no longer holds among them:
+// SQLite then undoes that insert alone, and the transaction goes on.
+func refusedRow(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code()&0xff == sqliteConstraint
+}
+
+// foreignKeyFailed reports whether err is a row refused for a reference
+// to a row the store does not hold.
+func foreignKeyFailed(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code() == sqliteConstraintForeignKey
+}
+
+// SQLite's result codes SQLITE_CONSTRAINT, the primary one, and
+// SQLITE_CONSTRAINT_FOREIGNKEY, an extended one.
+const (
+	sqliteConstraint           = 19
+	sqliteConstraintForeignKey = 787
+)
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

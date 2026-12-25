@@ -50,7 +50,10 @@ func TestMigratesReleasedStores(t *testing.T) {
 			before, version := loadDump(t, dump, Path(dir))
 			valuesBefore := dumpValues(t, Path(dir))
 			pairsBefore := capabilityPairs(t, Path(dir))
-			putKey(t, dir) // a dump holds users, whose key file is not part of it
+			// A dump holds users, whose key file is not part of it, and from
+			// 0.19 the record of the box's keys, which a new file does not match.
+			dropRecord(t, dir)
+			putKey(t, dir)
 			// A tag's own dump, which make release commits before the
 			// release commit, is at the binary's schema: opened as it is.
 			if version > SchemaVersion() {

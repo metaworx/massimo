@@ -26,7 +26,7 @@ internal class LinkKey(private val key: (url: String, node: String) -> String, p
     fun ask(url: String, node: String, ca: String): Boolean {
         val found = key(url, node)
         val match = CaTrust.fingerprintOf(found) == ca
-        if (match) proven.linked(node, ca, found)
+        if (match) proven.linked(node, ca, found, url)
         return match
     }
 

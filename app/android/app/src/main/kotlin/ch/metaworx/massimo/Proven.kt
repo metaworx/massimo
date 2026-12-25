@@ -52,6 +52,7 @@ class Proven {
     private val firstProofs = ConcurrentHashMap<Triple<String, String, String>, Lazy<String?>>()
     private val learnedCas = ConcurrentHashMap<Pair<String, String>, String>()
     private val linkedCas = ConcurrentHashMap<Pair<String, String>, String>()
+    private val linkedUrls = ConcurrentHashMap.newKeySet<Triple<String, String, String>>()
 
     /**
      * firstProof runs [ask] for [pin]'s server at [base] once while the app
@@ -78,10 +79,16 @@ class Proven {
     /**
      * linked keeps that the signed answer of the server of [node] carried the CA key [ca], whose fingerprint is [fingerprint], the
      * one a link named: what the app proved itself, which a save of that link's server takes (D37-A, the link's `ca`).
+     * [url] is the address that proved it, the one a sign-in's first contact may go to ([linkedAt]).
      */
-    fun linked(node: String, fingerprint: String, ca: String) {
+    fun linked(node: String, fingerprint: String, ca: String, url: String) {
         linkedCas[node to fingerprint] = ca
+        linkedUrls.add(Triple(node, fingerprint, url))
     }
+
+    /** linkedAt is [linkedKey] where the address [url] itself proved it, else null. */
+    fun linkedAt(node: String, fingerprint: String, url: String): String? =
+        if (Triple(node, fingerprint, url) in linkedUrls) linkedKey(node, fingerprint) else null
 
     /** linkedKey is the CA key [linked] kept for [node] and [fingerprint], null for none. */
     fun linkedKey(node: String, fingerprint: String): String? = linkedCas[node to fingerprint]
@@ -89,6 +96,7 @@ class Proven {
     /** unlink drops what [linked] kept for [node] and [fingerprint], once the server it was proved for is saved. */
     fun unlink(node: String, fingerprint: String) {
         linkedCas.remove(node to fingerprint)
+        linkedUrls.removeAll { it.first == node && it.second == fingerprint }
     }
 
     /** pass is what proved [origin] for [pin], null for nothing yet. */
@@ -344,13 +352,16 @@ class Asker(
 
     // fetch asks [path] of [base]. At the reverse proxy's address at home the system's check for the name is made in
     // the handshake, so that nothing at all is sent to a host that does not pass it.
-    private fun fetch(base: String, path: String, body: JSONObject?, via: String?): Fetched {
+    private fun fetch(base: String, path: String, body: JSONObject?, via: String?, accept: ((Array<X509Certificate>) -> Unit)? = null): Fetched {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
         val url = URL(target)
         val dialled = dialer.open(url, via)
         val conn = dialled.connection as? HttpsURLConnection ?: throw Unproven("plain")
         val host = url.host.removePrefix("[").removeSuffix("]")
-        val recorder = LeafRecorder(if (dialled.publicOnly) { chain, authType -> systemTrust.check(chain, authType, host) } else null)
+        val recorder = LeafRecorder { chain, authType ->
+            if (dialled.publicOnly) systemTrust.check(chain, authType, host)
+            accept?.invoke(chain)
+        }
         // the platform calls the verifier where the name is not its own to decide: it says whether the name holds
         var named = true
         conn.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(recorder), null) }.socketFactory
@@ -365,6 +376,18 @@ class Asker(
         conn.setRequestProperty("User-Agent", userAgent)
         conn.setRequestProperty("Accept", "application/json")
         return within(conn) { exchange(conn, body, recorder) { named } }
+    }
+
+    /**
+     * first is the request a sign-in makes of an `https://` address the app
+     * trusts nothing of yet (AP AppPages v2.2, Block 31, D55-A): [accept]
+     * judges the certificate in the handshake and throws to refuse it, so
+     * that not a byte of [body] is sent. It answers the status, the text of a
+     * 200 and the chain of the handshake that [accept] passed.
+     */
+    fun first(base: String, path: String, body: JSONObject, accept: (Array<X509Certificate>) -> Unit): Triple<Int, String, Array<X509Certificate>> {
+        val got = fetch(base, path, body, dialer.via(base), accept)
+        return Triple(got.code, got.text, got.recorder.chain)
     }
 
     // within runs [work] over [conn] for [deadlineMs] at most: each read's own time-out starts anew with every byte.

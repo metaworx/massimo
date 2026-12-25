@@ -13,10 +13,10 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-// asking sends a request with an Accept-Language header (lang, "" for
+// askInLang sends a request with an Accept-Language header (lang, "" for
 // none) and the token ("" for an open server), and returns the status and
 // the body.
-func asking(t *testing.T, r *rig, method, path, token, lang, body string) (int, string) {
+func askInLang(t *testing.T, r *rig, method, path, token, lang, body string) (int, string) {
 	t.Helper()
 	opts := []testkit.RequestOption{testkit.WithoutEmptyToken(), testkit.WithoutContentType()}
 	headers := map[string]string{}
@@ -86,7 +86,7 @@ func TestResolverOrder(t *testing.T) {
 	// step 4: the text of the key in the UI's files, in the caller's
 	// language, English for none
 	for _, lang := range []string{"de", "en", "", "fr", "es"} {
-		_, text := asking(t, r, "GET", "/api/v1/roles", "", lang, "")
+		_, text := askInLang(t, r, "GET", "/api/v1/roles", "", lang, "")
 		var out struct{ Roles []roleView }
 		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			t.Fatal(err)
@@ -105,11 +105,11 @@ func TestResolverOrder(t *testing.T) {
 		t.Errorf("the texts: de %q, en %q, es %q", builtinRoleText("de", "manager"), builtinRoleText("en", "manager"), builtinRoleText("es", "manager"))
 	}
 	// step 3: a stored name beats the built-in text
-	if code, text := asking(t, r, "PUT", "/api/v1/roles/manager", "", "", `{"name": "Boss"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", "/api/v1/roles/manager", "", "", `{"name": "Boss"}`); code != 200 {
 		t.Fatalf("rename: %d %s", code, text)
 	}
 	roleName := func(lang string) string {
-		_, text := asking(t, r, "GET", "/api/v1/roles", "", lang, "")
+		_, text := askInLang(t, r, "GET", "/api/v1/roles", "", lang, "")
 		var out struct{ Roles []roleView }
 		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			t.Fatal(err)
@@ -129,14 +129,14 @@ func TestResolverOrder(t *testing.T) {
 		t.Errorf("step 3: %q", got)
 	}
 	// step 2: the label for no language beats the stored name
-	if code, text := asking(t, r, "PUT", "/api/v1/roles/manager/labels/default", "", "", `{"label": "Chef"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", "/api/v1/roles/manager/labels/default", "", "", `{"label": "Chef"}`); code != 200 {
 		t.Fatalf("default label: %d %s", code, text)
 	}
 	if got := roleName("de"); got != "Chef" {
 		t.Errorf("step 2: %q", got)
 	}
 	// step 1: the label in the caller's language beats both
-	if code, text := asking(t, r, "PUT", "/api/v1/roles/manager/labels/de", "", "", `{"label": "Leiter"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", "/api/v1/roles/manager/labels/de", "", "", `{"label": "Leiter"}`); code != 200 {
 		t.Fatalf("de label: %d %s", code, text)
 	}
 	for lang, want := range map[string]string{"de": "Leiter", "de-CH, en;q=0.5": "Leiter", "en": "Chef", "": "Chef", "es": "Chef"} {
@@ -145,7 +145,7 @@ func TestResolverOrder(t *testing.T) {
 		}
 	}
 	// the label gone, the order falls back
-	if code, _ := asking(t, r, "DELETE", "/api/v1/roles/manager/labels/de", "", "", ""); code != 200 {
+	if code, _ := askInLang(t, r, "DELETE", "/api/v1/roles/manager/labels/de", "", "", ""); code != 200 {
 		t.Fatalf("delete: %d", code)
 	}
 	if got := roleName("de"); got != "Chef" {
@@ -160,31 +160,31 @@ func TestRoomLabels(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
 	const base = confirmBase + "/rooms/1"
-	if code, text := asking(t, r, "GET", base+"/labels", "", "", ""); code != 200 || strings.TrimSpace(strings.Join(strings.Fields(text), "")) != `{"labels":{}}` {
+	if code, text := askInLang(t, r, "GET", base+"/labels", "", "", ""); code != 200 || strings.TrimSpace(strings.Join(strings.Fields(text), "")) != `{"labels":{}}` {
 		t.Fatalf("no labels: %d %s", code, text)
 	}
-	_, text := asking(t, r, "GET", confirmBase+"/rooms", "", "de", "")
+	_, text := askInLang(t, r, "GET", confirmBase+"/rooms", "", "de", "")
 	if got := nameOf(t, text, true, float64(1)); got != "Wohnen" {
 		t.Fatalf("the Cube's name: %q", got)
 	}
-	code, text := asking(t, r, "PUT", base+"/labels/de", "", "", `{"label": "  Wohnzimmer  "}`)
+	code, text := askInLang(t, r, "PUT", base+"/labels/de", "", "", `{"label": "  Wohnzimmer  "}`)
 	if code != 200 || !strings.Contains(text, `"language": "de"`) || !strings.Contains(text, `"label": "Wohnzimmer"`) {
 		t.Fatalf("put: %d %s", code, text)
 	}
-	if code, _ := asking(t, r, "PUT", base+"/labels/default", "", "", `{"label": "Salon"}`); code != 200 {
+	if code, _ := askInLang(t, r, "PUT", base+"/labels/default", "", "", `{"label": "Salon"}`); code != 200 {
 		t.Fatalf("put default: %d", code)
 	}
-	if code, _ := asking(t, r, "PUT", base+"/labels/FR", "", "", `{"label": "Salle"}`); code != 200 {
+	if code, _ := askInLang(t, r, "PUT", base+"/labels/FR", "", "", `{"label": "Salle"}`); code != 200 {
 		t.Fatalf("put fr, in capitals: %d", code)
 	}
-	_, text = asking(t, r, "GET", base+"/labels", "", "", "")
+	_, text = askInLang(t, r, "GET", base+"/labels", "", "", "")
 	var got struct{ Labels map[string]string }
 	if err := json.Unmarshal([]byte(text), &got); err != nil || len(got.Labels) != 3 || got.Labels["default"] != "Salon" || got.Labels["de"] != "Wohnzimmer" || got.Labels["fr"] != "Salle" {
 		t.Fatalf("labels %s %v", text, err)
 	}
 	// in the views, in the caller's language, the room's devices' too
 	for lang, want := range map[string]string{"de": "Wohnzimmer", "fr-CH": "Salle", "en": "Salon", "": "Salon"} {
-		_, text := asking(t, r, "GET", confirmBase+"/rooms", "", lang, "")
+		_, text := askInLang(t, r, "GET", confirmBase+"/rooms", "", lang, "")
 		if got := nameOf(t, text, true, float64(1)); got != want {
 			t.Errorf("rooms, %q: %q, want %q", lang, got, want)
 		}
@@ -192,7 +192,7 @@ func TestRoomLabels(t *testing.T) {
 	var cubeView struct {
 		Rooms []view.Room `json:"room_list"`
 	}
-	_, text = asking(t, r, "GET", confirmBase, "", "de", "")
+	_, text = askInLang(t, r, "GET", confirmBase, "", "de", "")
 	if err := json.Unmarshal([]byte(text), &cubeView); err != nil {
 		t.Fatal(err)
 	}
@@ -209,26 +209,26 @@ func TestRoomLabels(t *testing.T) {
 		if c.lang == "" {
 			path = base + "/labels/%20"
 		}
-		if code, text := asking(t, r, "PUT", path, "", "", c.body); code != 400 || answerCode(text) != c.code {
+		if code, text := askInLang(t, r, "PUT", path, "", "", c.body); code != 400 || answerCode(text) != c.code {
 			t.Errorf("PUT %s %s: %d %s", path, c.body, code, text)
 		}
 	}
-	if code, text := asking(t, r, "PUT", base+"/labels/de", "", "", `{}`); code != 400 {
+	if code, text := askInLang(t, r, "PUT", base+"/labels/de", "", "", `{}`); code != 400 {
 		t.Errorf("no label: %d %s", code, text)
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/rooms/99/labels/de", "", "", `{"label": "x"}`); code != 404 || answerCode(text) != "room_unknown" {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/rooms/99/labels/de", "", "", `{"label": "x"}`); code != 404 || answerCode(text) != "room_unknown" {
 		t.Errorf("no room: %d %s", code, text)
 	}
-	if code, text := asking(t, r, "GET", "/api/v1/cubes/KEQ0000999/rooms/1/labels", "", "", ""); code != 404 {
+	if code, text := askInLang(t, r, "GET", "/api/v1/cubes/KEQ0000999/rooms/1/labels", "", "", ""); code != 404 {
 		t.Errorf("no Cube: %d %s", code, text)
 	}
 	// removed; a label that was not set is no error
 	for range 2 {
-		if code, text := asking(t, r, "DELETE", base+"/labels/de", "", "", ""); code != 200 || !strings.Contains(text, `"ok": true`) {
+		if code, text := askInLang(t, r, "DELETE", base+"/labels/de", "", "", ""); code != 200 || !strings.Contains(text, `"ok": true`) {
 			t.Errorf("delete: %d %s", code, text)
 		}
 	}
-	_, text = asking(t, r, "GET", confirmBase+"/rooms", "", "de", "")
+	_, text = askInLang(t, r, "GET", confirmBase+"/rooms", "", "de", "")
 	if got := nameOf(t, text, true, float64(1)); got != "Salon" {
 		t.Errorf("after the delete: %q", got)
 	}
@@ -252,27 +252,27 @@ func TestDeviceLabels(t *testing.T) {
 	r := startServer(t, rooms(), stored())
 	const rf = "0a0202"
 	base := confirmBase + "/devices/" + rf
-	if code, text := asking(t, r, "PUT", base+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", base+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
 		t.Fatalf("put: %d %s", code, text)
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/devices/"+strings.ToLower("MEQ0000202")+"/labels/en", "", "", `{"label": "Window radiator"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/devices/"+strings.ToLower("MEQ0000202")+"/labels/en", "", "", `{"label": "Window radiator"}`); code != 200 {
 		t.Fatalf("put by serial: %d %s", code, text)
 	}
-	if _, text := asking(t, r, "GET", base+"/labels", "", "", ""); !strings.Contains(text, "Fensterheizung") || !strings.Contains(text, "Window radiator") {
+	if _, text := askInLang(t, r, "GET", base+"/labels", "", "", ""); !strings.Contains(text, "Fensterheizung") || !strings.Contains(text, "Window radiator") {
 		t.Fatalf("labels: %s", text)
 	}
 	for lang, want := range map[string]string{"de": "Fensterheizung", "en-GB": "Window radiator", "it": "Heizung Wohnen Fenster"} {
-		_, text := asking(t, r, "GET", confirmBase+"/devices", "", lang, "")
+		_, text := askInLang(t, r, "GET", confirmBase+"/devices", "", lang, "")
 		if got := nameOf(t, text, false, rf); got != want {
 			t.Errorf("devices, %q: %q, want %q", lang, got, want)
 		}
-		_, text = asking(t, r, "GET", base, "", lang, "")
+		_, text = askInLang(t, r, "GET", base, "", lang, "")
 		var one struct{ Name string }
 		if err := json.Unmarshal([]byte(text), &one); err != nil || one.Name != want {
 			t.Errorf("device, %q: %q, want %q (%v)", lang, one.Name, want, err)
 		}
 		// the room list carries the device too
-		_, text = asking(t, r, "GET", confirmBase+"/rooms", "", lang, "")
+		_, text = askInLang(t, r, "GET", confirmBase+"/rooms", "", lang, "")
 		var list []view.Room
 		if err := json.Unmarshal([]byte(text), &list); err != nil {
 			t.Fatal(err)
@@ -296,18 +296,18 @@ func TestDeviceLabels(t *testing.T) {
 			if m != "GET" {
 				path += "/de"
 			}
-			if code, text := asking(t, r, m, path, "", "", `{"label": "x"}`); code != 404 {
+			if code, text := askInLang(t, r, m, path, "", "", `{"label": "x"}`); code != 404 {
 				t.Errorf("%s %s: %d %s", m, path, code, text)
 			}
 		}
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/devices/0a0fff/labels/de", "", "", `{"label": "x"}`); code != 404 || answerCode(text) != "device_unknown" {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/devices/0a0fff/labels/de", "", "", `{"label": "x"}`); code != 404 || answerCode(text) != "device_unknown" {
 		t.Errorf("no device: %d %s", code, text)
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/rooms/2/labels/de", "", "", `{"label": "Schlafzimmer"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/rooms/2/labels/de", "", "", `{"label": "Schlafzimmer"}`); code != 200 {
 		t.Fatalf("room label: %d %s", code, text)
 	}
-	_, text := asking(t, r, "GET", confirmBase+"/devices/room-2", "", "de", "")
+	_, text := askInLang(t, r, "GET", confirmBase+"/devices/room-2", "", "de", "")
 	var vd struct {
 		Name    string
 		Virtual bool
@@ -315,7 +315,7 @@ func TestDeviceLabels(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &vd); err != nil || !vd.Virtual || vd.Name != "Schlafzimmer" {
 		t.Errorf("the virtual wall thermostat: %s", text)
 	}
-	if code, _ := asking(t, r, "DELETE", base+"/labels/de", "", "", ""); code != 200 {
+	if code, _ := askInLang(t, r, "DELETE", base+"/labels/de", "", "", ""); code != 200 {
 		t.Errorf("delete")
 	}
 }
@@ -463,7 +463,7 @@ func TestStreamResolvesNames(t *testing.T) {
 	_, afterDe := burstOf(t, de, 0, 9)
 	_, afterPlain := burstOf(t, plain, 0, 9)
 	// a label set after the streams opened, then the device's next event
-	if code, text := asking(t, r, "PUT", confirmBase+"/devices/"+rf+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/devices/"+rf+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
 		t.Fatalf("label: %d %s", code, text)
 	}
 	devs := r.s.devicesOf(r.rt, view.KindAll)
@@ -520,10 +520,10 @@ func TestLogDataResolvesNames(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
 	const rf = "0a0202"
-	if code, text := asking(t, r, "PUT", confirmBase+"/devices/"+rf+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/devices/"+rf+"/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
 		t.Fatalf("label: %d %s", code, text)
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/rooms/1/labels/de", "", "", `{"label": "Wohnzimmer"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/rooms/1/labels/de", "", "", `{"label": "Wohnzimmer"}`); code != 200 {
 		t.Fatalf("label: %d %s", code, text)
 	}
 	var dev view.Device
@@ -542,7 +542,7 @@ func TestLogDataResolvesNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := func(lang, query string) []map[string]any {
-		_, text := asking(t, r, "GET", confirmBase+"/log?limit=100&"+query, "", lang, "")
+		_, text := askInLang(t, r, "GET", confirmBase+"/log?limit=100&"+query, "", lang, "")
 		var rows []map[string]any
 		if err := json.Unmarshal([]byte(text), &rows); err != nil {
 			t.Fatalf("%v: %s", err, text)
@@ -587,11 +587,11 @@ func TestLabelsNeedTheStore(t *testing.T) {
 		if m != "GET" {
 			path += "/de"
 		}
-		if code, text := asking(t, r, m, path, "", "de", `{"label": "x"}`); code != 503 || answerCode(text) != "labels_no_store" {
+		if code, text := askInLang(t, r, m, path, "", "de", `{"label": "x"}`); code != 503 || answerCode(text) != "labels_no_store" {
 			t.Errorf("%s: %d %s", m, code, text)
 		}
 	}
-	_, text := asking(t, r, "GET", confirmBase+"/rooms", "", "de", "")
+	_, text := askInLang(t, r, "GET", confirmBase+"/rooms", "", "de", "")
 	if got := nameOf(t, text, true, float64(1)); got != "Wohnen" {
 		t.Errorf("the Cube's name: %q", got)
 	}
@@ -602,13 +602,13 @@ func TestLabelsNeedTheStore(t *testing.T) {
 func TestStoredNames(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
-	if code, text := asking(t, r, "PUT", confirmBase+"/rooms/1/labels/de", "", "", `{"label": "Wohnzimmer"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/rooms/1/labels/de", "", "", `{"label": "Wohnzimmer"}`); code != 200 {
 		t.Fatalf("%d %s", code, text)
 	}
-	if code, text := asking(t, r, "PUT", confirmBase+"/devices/0a0202/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
+	if code, text := askInLang(t, r, "PUT", confirmBase+"/devices/0a0202/labels/de", "", "", `{"label": "Fensterheizung"}`); code != 200 {
 		t.Fatalf("%d %s", code, text)
 	}
-	_, text := asking(t, r, "GET", confirmBase+"/rooms", "", "de", "")
+	_, text := askInLang(t, r, "GET", confirmBase+"/rooms", "", "de", "")
 	var list []view.Room
 	if err := json.Unmarshal([]byte(text), &list); err != nil {
 		t.Fatal(err)
@@ -624,7 +624,7 @@ func TestStoredNames(t *testing.T) {
 			t.Errorf("virtual wall thermostat: %q, %q", d.Name, d.StoredName)
 		}
 	}
-	_, text = asking(t, r, "GET", confirmBase+"/devices/0a0202", "", "de", "")
+	_, text = askInLang(t, r, "GET", confirmBase+"/devices/0a0202", "", "de", "")
 	var d view.Device
 	if err := json.Unmarshal([]byte(text), &d); err != nil || d.Name != "Fensterheizung" || d.StoredName != "Heizung Wohnen Fenster" {
 		t.Errorf("device: %+v %v", d, err)
@@ -644,7 +644,7 @@ func TestStoredNames(t *testing.T) {
 func TestDeleteUnsetLabelAudits(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
-	if code, text := asking(t, r, "DELETE", confirmBase+"/rooms/1/labels/fr", "", "", ""); code != 200 {
+	if code, text := askInLang(t, r, "DELETE", confirmBase+"/rooms/1/labels/fr", "", "", ""); code != 200 {
 		t.Fatalf("%d %s", code, text)
 	}
 	for _, row := range auditRows(t, r.ts, "", "?limit=1000") {

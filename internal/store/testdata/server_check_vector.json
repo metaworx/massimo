@@ -1,0 +1,9 @@
+{
+  "note": "FAKE TEST VALUES, NOT A SECRET OF ANY BOX: the known answer of the server check of a sign-in's start (docs/api-v1.md, \"The sign-in by OPAQUE\"): HMAC-SHA-256 keyed with the 64 bytes of KE3 over the label, node_id and ca_key, each a line with its newline; check is it in base64url without padding. key_hex and ke3 are the same 64 bytes, ke3 as a client sends them. ca_key is the fake CA key of identity_key_vector.json (SubjectPublicKeyInfo DER in standard base64) and node_id the node of internal/server/testdata/server_proof_vector.json.",
+  "label": "massimo server check v1",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "ke3": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+  "node_id": "01a27716-ecd7-7466-b31d-8704cb19a1d5",
+  "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA==",
+  "check": "PQZn_D7vzIMjW6N1ToT1X9Xk_tHPirEj6n9H35kA9qs"
+}

@@ -115,10 +115,10 @@ export function scopeOf(m: Me | null = me.value): ScopeApartment[] | null {
  * cubelessOf says whether the page reads no Cube route for who is in (AP
  * Apartments v1.5, Block 10, part 10a): where a stay or a maker bounds the user
  * (me.scope is not null), the page asks for nothing under /api/v1/cubes, nor
- * for /api/v1/system and /api/v1/app-link, opens no Cube's event stream and
- * shows no System info; the apartment's view, its stream and /api/v1/log are
- * what it has. The rule's one home on the parts' side: app.js' cubeless() is
- * its plain twin, and each read of a Cube route asks one of them first.
+ * for /api/v1/system, opens no Cube's event stream and shows no System info;
+ * the apartment's view, its stream and /api/v1/log are what it has. The rule's
+ * one home on the parts' side: app.js' cubeless() is its plain twin, and each
+ * read of a Cube route asks one of them first.
  */
 export function cubelessOf(m: Me | null = me.value): boolean {
   return scopeOf(m) !== null;

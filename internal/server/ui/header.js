@@ -193,7 +193,7 @@ function serverReached(ok, cannotSign = "") {
 // while it is gone. Nothing behind the sign-in card or the first owner's,
 // as no read of the page's is made there.
 async function loadHomeAddress() {
-  if (appBridge() || loginPromise || !state.me || !hasCap("read") || cubeless()) return; // loginPromise: login.js, the card open; cubeless: a bounded user reads no app-link, so it is offered no home address (app.js cubeless)
+  if (appBridge() || loginPromise || !state.me || !hasCap("read")) return; // loginPromise: login.js, the card open
   let link;
   try {
     link = await apiRequest("GET", "api/v1/app-link");

@@ -45,14 +45,20 @@ func TestUIServed(t *testing.T) {
 	// The apps' connect page is a page of its own, with the server's
 	// policy and its own for the app's copy (docs/app.md).
 	code, ct, connect := get("/ui/connect.html")
-	if code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(connect, `<script src="ui/connect.js">`) ||
+	if code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(connect, `<script src="ui/connect-parts.js">`) ||
 		!strings.Contains(connect, `<base href="../">`) || !strings.Contains(connect, `http-equiv="Content-Security-Policy"`) {
 		t.Fatalf("GET /ui/connect.html: %d %s %q", code, ct, connect[:min(80, len(connect))])
 	}
-	// It loads its bundle before its script, which calls it, and holds the
-	// symbols a confirmation draws its marks with (ui/src/connect.tsx).
-	if at, script := strings.Index(connect, `<script src="ui/connect-parts.js">`), strings.Index(connect, `<script src="ui/connect.js">`); at < 0 || at > script {
-		t.Errorf("ui/connect.html does not load ui/connect-parts.js before ui/connect.js")
+	// Its page is its bundle (ui/src/connect.tsx and ui/src/connect/), loaded
+	// after the two plain scripts it calls, i18n.js and components.js, and
+	// with no script of the web page, and it holds the symbols a confirmation
+	// draws its marks with.
+	var loaded []string
+	for _, m := range regexp.MustCompile(`<script src="(ui/[^"]+\.js)"`).FindAllStringSubmatch(connect, -1) {
+		loaded = append(loaded, m[1])
+	}
+	if want := []string{"ui/i18n.js", "ui/components.js", "ui/connect-parts.js"}; !slices.Equal(loaded, want) {
+		t.Errorf("ui/connect.html loads %v, want %v", loaded, want)
 	}
 	for _, symbol := range []string{"mark-warn", "mark-x"} {
 		if !strings.Contains(connect, `<symbol id="`+symbol+`"`) {
@@ -207,7 +213,6 @@ func TestUIServed(t *testing.T) {
 // uiScriptsOffPage are the scripts embedded that the page at / does not
 // load, each with where it is loaded instead.
 var uiScriptsOffPage = map[string]string{
-	"ui/connect.js":       "the apps' connect page, ui/connect.html",
 	"ui/connect-parts.js": "the apps' connect page, ui/connect.html",
 	"ui/sw.js":            "the service worker, served at /sw.js",
 }
@@ -233,8 +238,9 @@ func assembledPage(t *testing.T) []byte {
 
 // uiPageScripts are the pages of the UI other than the one at /, each
 // with the script that alone looks up its ids; every other script looks
-// up the ids of the page at /.
-var uiPageScripts = map[string]string{"ui/connect.html": "ui/connect.js"}
+// up the ids of the page at /. The connect page's is its bundle, which the
+// test reads in its sources, the bundle being minified.
+var uiPageScripts = map[string]string{"ui/connect.html": "ui/connect-parts.js"}
 
 // pageIDs are the ids of a page, each there once.
 func pageIDs(t *testing.T, name, page string) map[string]bool {
@@ -301,8 +307,7 @@ func TestUIBrand(t *testing.T) {
 // The page is assembled from index.html and the partials: every file of
 // ui/partials/ is listed in uiPartials exactly once and every listed one
 // exists, no marker is left, the page is served at / as assembled, and
-// every id the scripts look up ($("…")) and every template they clone
-// (fromTemplate("…")) is in it, or, for the
+// every id the scripts look up ($("…")) is in it, or, for the
 // script of another page (uiPageScripts), in that page.
 func TestUIPage(t *testing.T) {
 	t.Parallel()
@@ -345,7 +350,7 @@ func TestUIPage(t *testing.T) {
 			t.Errorf("%s does not load %s", name, script)
 		}
 	}
-	lookup := regexp.MustCompile(`(?:\$|fromTemplate)\("([^"]+)"\)`)
+	lookup := regexp.MustCompile(`\$(?:<\w+>)?\("([^"]+)"\)`)
 	scripts, _ := fs.Glob(uiFiles, "ui/*.js")
 	n := 0
 	for _, f := range scripts {
@@ -364,8 +369,50 @@ func TestUIPage(t *testing.T) {
 			}
 		}
 	}
-	if n < 50 {
+	// The connect page's bundle is minified, so what it looks up is read in its
+	// sources (src/connect.tsx and src/connect/, AP AppPages v2.1, Block 23):
+	// every id and template there is in connect.html.
+	sources, err := filepath.Glob("ui/src/connect/*.ts*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) == 0 {
+		t.Fatal("ui/src/connect/*.ts* matches no file: the page's modules are not read")
+	}
+	// A part the page draws is mounted into an element of connect.html by
+	// mounter("<id>", …), which the lookups' pattern does not see: a missing
+	// element draws nothing, so each id there is held to the page too.
+	mount := regexp.MustCompile(`mounter\("([^"]+)"`)
+	fromSources, mounts := 0, 0
+	for _, f := range append(sources, "ui/src/connect.tsx") {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range lookup.FindAllStringSubmatch(string(b), -1) {
+			n++
+			fromSources++
+			if !idsOf[uiPageScripts["ui/connect.html"]][m[1]] {
+				t.Errorf("%s looks up %q, which is not an id of ui/connect.html", f, m[1])
+			}
+		}
+		for _, m := range mount.FindAllStringSubmatch(string(b), -1) {
+			mounts++
+			fromSources++
+			if !idsOf[uiPageScripts["ui/connect.html"]][m[1]] {
+				t.Errorf("%s mounts into %q, which is not an id of ui/connect.html", f, m[1])
+			}
+		}
+	}
+	if mounts < 5 {
+		t.Fatalf("only %d mounts found in the page's modules: the sheets' (#sheets), the list's (#server-list) and the cards' (#add, #app-card, #core-card) are five", mounts)
+	}
+	if n < 30 {
 		t.Fatalf("only %d lookups found in the scripts", n)
+	}
+	// 18 lookups and 5 mounts at the last count (#sheets, #server-list, #add, #app-card, #core-card).
+	if fromSources < 20 {
+		t.Fatalf("only %d lookups and mounts found in the page's modules, which are most of what it looks up", fromSources)
 	}
 	// A plain script reaches what a part draws only through MassimoParts:
 	// it looks up by selector in the whole page only what every element of
@@ -377,8 +424,8 @@ func TestUIPage(t *testing.T) {
 		`"[data-help]"`: "the help slots of the cards' heads, the skeleton's (app.js initHelpSlots)",
 	}
 	for _, f := range scripts {
-		if uiBundles[f] || f == "ui/connect.js" {
-			continue // a bundle, and the connect page's script, whose page has no region of the parts
+		if uiBundles[f] {
+			continue // a bundle: the connect page's page has no region of the parts
 		}
 		for i, line := range jsCode(fileLines(t, f)) {
 			for _, m := range wholePage.FindAllStringSubmatch(line, -1) {
@@ -820,6 +867,38 @@ func TestUIScriptGlobals(t *testing.T) {
 				t.Errorf("%s: %s is declared in %s", page, id, strings.Join(files, ", "))
 			}
 		}
+		if page != "ui/connect.html" {
+			continue
+		}
+		// The connect page's modules are bundled (AP AppPages v2.1, Block 23), so that their own names clash with nothing, but
+		// the names they put on window, which the tests read by name, are globals of the page: a plain script's top-level name
+		// the same would be replaced by the window's, or hide it.
+		sources, err := filepath.Glob("ui/src/connect/*.ts*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		onWindow := regexp.MustCompile(`Object\.assign\(window, \{([^}]*)\}\)`)
+		names := 0
+		for _, f := range sources {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range onWindow.FindAllSubmatch(b, -1) {
+				for _, id := range strings.Split(string(m[1]), ",") {
+					if id = strings.TrimSpace(id); id == "" {
+						continue
+					}
+					names++
+					if files := where[id]; len(files) > 0 {
+						t.Errorf("%s: %s, put on window by %s, is declared in %s", page, id, f, strings.Join(files, ", "))
+					}
+				}
+			}
+		}
+		if names < 40 {
+			t.Errorf("only %d names put on window by the connect page's modules in %d files", names, len(sources))
+		}
 	}
 }
 
@@ -959,29 +1038,42 @@ func alsoText(also []string) string {
 }
 
 // wholeFields are the fields of the page's data that are signals
-// underneath (ui/src/shared/data.ts, AP UiParts D123-A): a write tells
-// the parts only as an assignment of the field, so none of them is
-// written in place.
+// underneath: the server page's state and the rest of
+// ui/src/shared/data.ts (AP UiParts D123-A) and the connect page's model
+// conn (ui/src/connect/state.ts, adopt of ui/src/shared/adopt.ts; AP
+// AppPages v2.1, Block 24). A write tells the parts only as an assignment
+// of the field, so none of them is written in place.
 var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.rooms", "state.unlisted", "state.roomsOf", "state.device", "state.me",
-	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels"}
+	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels",
+	"conn.servers", "conn.probes", "conn.probeSeq", "conn.seen", "conn.heard", "conn.found", "conn.app", "conn.panels"}
 
 // roomDevicesInPlace is a write in place to a room's devices, by any
 // name of the room: a room's fields are signals, its devices written whole.
 var roomDevicesInPlace = regexp.MustCompile(`\.devices\[[^\]]*\](?:\.[\w$]+)*\s*=[^=]|\.devices\.length\s*=[^=]|\.devices\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\(`)
 
+// brackets is what a bracket may hold: text, and brackets in it up to
+// three deep (conn.probes[conn.servers[ids[0]].id]).
+const brackets = `\[[^\[\]]*(?:\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\][^\[\]]*)*\]`
+
+// assignOp is an assignment of any kind: =, a compound one (+=, ||=, ??=, <<=
+// and the others), not a comparison.
+const assignOp = `(?:=[^=]|[-+*/%&|^]=|\*\*=|\|\|=|&&=|\?\?=|<<=|>>>?=)`
+
 // writtenInPlace finds a write in place to a field of wholeFields on a
-// line: an item assigned by its index, an array's method that changes
-// it (a map's or a set's too), delete, Object.assign into it, or a
-// property of it assigned; and a
-// write in place to a room's devices.
+// line: an item assigned by its index (any assignment, a compound one or
+// ++ and -- either side too; the index may hold brackets), a property of
+// it assigned, an array's method that changes it (a map's or a set's
+// too), delete, Object.assign into it; the field may be named through
+// window; and a write in place to a room's devices.
 func writtenInPlace(line string) bool {
 	if roomDevicesInPlace.MatchString(line) {
 		return true
 	}
 	for _, f := range wholeFields {
-		q := regexp.QuoteMeta(f)
-		re := regexp.MustCompile(`(?:^|[^\w.$])` + q + `(?:\[[^\]]*\]|\.[\w$]+)+\s*=[^=]|(?:^|[^\w.$])` + q +
-			`\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin|set|delete|clear|add)\(|delete\s+` + q + `\b|Object\.assign\(\s*` + q + `\b`)
+		q := `(?:^|[^\w.$])(?:window\.)?` + regexp.QuoteMeta(f)
+		acc := `(?:` + brackets + `|\.[\w$]+)+`
+		re := regexp.MustCompile(q + acc + `\s*(?:` + assignOp + `|\+\+|--)|(?:\+\+|--)\s*(?:^|[^\w.$])?(?:window\.)?` + regexp.QuoteMeta(f) + acc +
+			`|` + q + `\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin|set|delete|clear|add)\(|delete\s+(?:window\.)?` + regexp.QuoteMeta(f) + `\b|Object\.assign\(\s*(?:window\.)?` + regexp.QuoteMeta(f) + `\b`)
 		if re.MatchString(line) {
 			return true
 		}
@@ -1061,6 +1153,36 @@ func TestWrittenInPlace(t *testing.T) {
 		{"r.devices.length = 0;", true},
 		{"state.me.role = r;", true},
 		{"r.devices = r.devices.map((x, k) => (k === i ? d : x));", false},
+		{"conn.probes[s.id] = p;", true},
+		{"conn.found.push(f);", true},
+		{"delete conn.probes[id];", true},
+		{"conn.app.appearance = \"system\";", true},
+		{"conn.probes = { ...conn.probes, [s.id]: p };", false},
+		{"conn.panels = [...conn.panels, name];", false},
+		{"conn.probeSeq[s.id] += 1;", true},
+		{"conn.probeSeq[s.id]++;", true},
+		{"++conn.probeSeq[s.id];", true},
+		{"conn.probeSeq[s.id]--;", true},
+		{"conn.probes[id] ??= {};", true},
+		{"conn.probes[id] ||= {};", true},
+		{"conn.probes[id] &&= p;", true},
+		{"conn.found.length -= 1;", true},
+		{"conn.probes[ids[0]] = p;", true},
+		{"conn.probes[conn.servers[0].id] = p;", true},
+		{"window.conn.probes[id] = p;", true},
+		{"window.state.rooms[i] = r;", true},
+		{"state.cubes[i].name += x;", true},
+		{"conn.probeSeq = { ...conn.probeSeq, [s.id]: (conn.probeSeq[s.id] || 0) + 1 };", false},
+		{"const seq = (conn.probeSeq[s.id] || 0) + 1;", false},
+		{"if (conn.probeSeq[id] !== seq) return;", false},
+		{"if (conn.probeSeq[id] >= seq) return;", false},
+		{"if (conn.probes[id] == null) return;", false},
+		{"const n = conn.found.length - 1;", false},
+		{"for (let i = 0; i < conn.found.length; i++) use(i);", false},
+		{"const probes = {}; probes[id] = p; probes.x += 1;", false},
+		{"other.conn.probes[id] = p;", false},
+		{"myconn.probes[id] = p;", false},
+		{"const found = []; found[0] = f; found.length -= 1;", false},
 	} {
 		if got := writtenInPlace(c.line); got != c.want {
 			t.Errorf("writtenInPlace(%q) = %v, want %v", c.line, got, c.want)

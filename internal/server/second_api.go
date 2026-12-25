@@ -99,6 +99,10 @@ type pendingSecond struct {
 	// user is the user whose password matched, and version its row then:
 	// one changed since, a password set anew say, ends the step.
 	user, version int64
+	// state is that of the password the sign-in matched, or none for one by
+	// a code in its place; nil for a provider's. The session is made only
+	// while the user's password is still it.
+	state *store.PasswordState
 	// label names the session to be made.
 	label string
 	// upgrade has the session come with a proof to upgrade a user of
@@ -208,6 +212,7 @@ func (s *Server) askSetup(w http.ResponseWriter, r *http.Request, u store.User, 
 func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User, in signIn) (string, error) {
 	p.login, p.user, p.version, p.label, p.upgrade = *in.attempt, u.ID, u.Version, in.label, in.upgrade
 	p.provider, p.extra = in.by == byProvider, in.extra
+	p.state = in.password
 	if !in.counted {
 		p.login.locked = s.countFailure(ctx, p.login.userKey, p.login.addrKey, p.login.ip)
 	}
@@ -337,7 +342,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	p, u := passed.p, passed.u
-	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
+	in := signIn{by: bySecondFactor, password: p.state, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
 	if passed.made != nil {
 		in.extra = map[string]any{}
@@ -502,17 +507,10 @@ func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, end
 			}
 		}
 	}
-	answer := map[string]any{}
 	if endOthers {
-		ended, err := st.RevokeOtherTokens(ctx, u.ID, keep)
-		if err != nil {
-			s.log.Error("api: the other sessions and keys not ended", "user", u.Name, "error", err)
-			answer["end_failed"] = true
-		} else {
-			answer["ended"] = append([]int64{}, ended...)
-		}
+		return s.endOthers(ctx, u, keep)
 	}
-	return answer
+	return map[string]any{}
 }
 
 // judgeFactor judges a code, or else a recovery code, against the factor
@@ -738,6 +736,9 @@ type pendingEnrolment struct {
 	// entered on the session.
 	code  string
 	fresh bool
+	// password is the state of the password the secret was asked with, nil
+	// where none was asked (asksEnrolment).
+	password *store.PasswordState
 }
 
 // secondFactorView is the answer of GET /api/v1/users/{name}/second-factor;
@@ -824,7 +825,7 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "the body, where there is one, has \"code\"")
 	}
-	uuid, err := s.setupCodeFor(w, r, u, req.Code)
+	uuid, password, err := s.setupCodeFor(w, r, u, req.Code)
 	if err != nil {
 		return err
 	}
@@ -832,7 +833,7 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL), code: uuid, fresh: s.codeFresh(r)}
+	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL), code: uuid, fresh: s.codeFresh(r), password: password}
 	s.factorMu.Lock()
 	if s.enrolments == nil {
 		s.enrolments = map[int64]pendingEnrolment{}
@@ -874,7 +875,9 @@ type enrolRequest struct {
 // marked as having passed it; a key used directly is not, being no
 // session. Every proof of the user's password given before is dropped, and
 // every other session forgets that a password was entered on it, since
-// neither came with a code (D86-A).
+// neither came with a code (D86-A). Where the user's password is another
+// than the one the secret was asked with, the current one is asked first
+// (asksEnrolment).
 func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) error {
 	st, u, err := s.ownSecondFactor(r)
 	if err != nil {
@@ -887,6 +890,9 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 		return fail(http.StatusBadRequest, "body must have \"code\", and may have \"end_others\"")
 	}
 	p := principalOf(r)
+	if err := s.asksEnrolment(r, st, u.ID); err != nil {
+		return err
+	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	now := s.askNow()
@@ -948,6 +954,43 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	s.tellFactor(u.ID, factorOn, nil)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+// asksEnrolment asks for the password where the user has another than the
+// one the waiting secret of the caller's token was asked with: a change of
+// the password ends what a mark or a proof of the old one started. The
+// secret waits meanwhile, for the request sent again with a proof. Called
+// without factorMu, which the ask does not take.
+func (s *Server) asksEnrolment(r *http.Request, st *store.Store, user int64) error {
+	s.factorMu.Lock()
+	e, ok := s.enrolments[user]
+	s.factorMu.Unlock()
+	if !ok || e.password == nil || e.token != principalOf(r).token.ID || !s.askNow().Before(e.expires) {
+		return nil // nothing waits for this caller: refused below
+	}
+	stands, err := st.PasswordStands(r.Context(), user, *e.password)
+	if err != nil {
+		return userFail(err)
+	}
+	if stands {
+		return nil
+	}
+	return s.asks(r, askGive)
+}
+
+// passwordUpgraded takes what was asked with the password of the state
+// from to that of to, the same password with its stored record upgraded:
+// every session's mark and every waiting enrolment.
+func (s *Server) passwordUpgraded(from, to store.PasswordState) {
+	s.marks.followAll(from, to)
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
+	for id, e := range s.enrolments {
+		if e.password != nil && *e.password == from {
+			e.password = &to
+			s.enrolments[id] = e
+		}
+	}
 }
 
 // ownChange is what a change of one's own factor takes (D90-C): a

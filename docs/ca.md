@@ -39,6 +39,15 @@ The limit holds every private address range, not only your home's,
 so this is true in any network the device joins.
 The browser's exception for the one certificate does not have this cost.
 
+The name limit is for browsers.
+The Android app keeps the CA's key, not its name limit:
+it takes any certificate this CA's key signed, whatever its name
+(it compares signature and dates, never a name),
+so that the limit protects nothing inside the app,
+and a holder of the key file poses to an app that pinned the CA
+as any host, the public name included
+([docs/app.md](app.md), "The server's CA").
+
 And it is not the browser alone.
 On Windows, macOS and iOS the steps below, but Firefox's own import,
 put the CA into the system,
@@ -102,17 +111,55 @@ eight hex digits.
 ## Windows
 
 **Chrome and Edge** use Windows' store.
-Double-click `ca.crt`, **Install Certificate**, **Current User**,
-**Place all certificates in the following store**,
-**Trusted Root Certification Authorities**, and confirm the warning.
-Do not let the wizard choose the store: it picks one that trusts nothing.
-Restart the browser.
-The thumbprint Windows' dialogs show is SHA-1,
-so check the file with the PowerShell command above, before this.
+
+> **The certificate must end up under
+> Trusted Root Certification Authorities.**
+> The import wizard's automatic choice puts it under
+> **Intermediate Certification Authorities**,
+> and there the browser **still warns**.
+
+Check the file first ("Get the certificate, and check it"):
+the thumbprint Windows' dialogs show is SHA-1, not the number to compare.
+Then, in PowerShell, as yourself and in the folder of the file:
+
+```powershell
+Import-Certificate -FilePath .\ca.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+Windows warns that you are about to install a certification authority's
+certificate; answer **Yes**.
+
+**Or by the dialogs:**
+
+1. Double-click `ca.crt`, **Install Certificate**, **Current User**, **Next**.
+2. **Do not keep "Automatically select the certificate store".**
+   Choose **Place all certificates in the following store**, **Browse**,
+   **Trusted Root Certification Authorities**, **OK**.
+3. **Next**, **Finish**, and confirm the warning with **Yes**.
+
+**Check where it is:**
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\Root |
+  Where-Object Subject -like '*Massimo box CA*' |
+  ForEach-Object { $_.Subject; $_.GetCertHashString('SHA256') }
+```
+
+It prints the certificate's name, and under it the fingerprint of `box CA:`
+without the colons.
+If it prints nothing, the certificate is not where it counts.
+The same in `certmgr.msc`: the `Massimo box CA` entry stands under
+**Trusted Root Certification Authorities** → **Certificates**.
+One that stands under
+**Intermediate Certification Authorities** → **Certificates** only
+is in the wrong place: delete it there, and import it as above.
+
+Then restart the browser.
 
 To remove it: run `certmgr.msc`,
 open **Trusted Root Certification Authorities** → **Certificates**,
-and delete the `Massimo box CA` entry.
+and delete the `Massimo box CA` entry;
+delete one under **Intermediate Certification Authorities** too.
 
 **Firefox** does not use Windows' store and imports the CA itself.
 Following the download link, it does not save a file
