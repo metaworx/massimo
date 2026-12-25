@@ -102,6 +102,11 @@ type settleRule struct {
 	// device says that match asks for the alert's own device, whose rows
 	// alone the store then reads.
 	device bool
+	// byAge has the log's prune take it by its age though it is open: of a
+	// kind that a person settles and that whoever reaches the server or its
+	// proxy can have written, any number of times (D9-A). The prune spares
+	// the others a person settles.
+	byAge bool
 }
 
 // settleRules are the kinds the server writes at warn or error, with
@@ -147,8 +152,8 @@ var settleRules = map[string]settleRule{
 	"proxy_refused": {by: []string{"connected", "proxy_connected"}},
 	// the proxy saw the original software's pairing go wrong
 	"proxy_warning":        {by: []string{"pairing_ended", "pairing_started", "proxy_pairing"}, match: pairingSettles},
-	"proxy_discarded":      {},
-	"proxy_delete_refused": {},
+	"proxy_discarded":      {byAge: true},
+	"proxy_delete_refused": {byAge: true},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
@@ -166,10 +171,11 @@ var settleRules = map[string]settleRule{
 	// a failed sign-in: a person's settle alone, of who may settle it
 	// (signInRights), and no later sign-in of the name (AP FailedSignIns
 	// v1.0, D1-C)
-	"login_failed": {},
+	"login_failed": {byAge: true},
 	// a reset of a user's second factor: a person's settle, of a holder of
 	// audit (factorResetSettles; AP SecondFactor v1.20, Block 32); the
-	// user's setting a factor up settles nothing
+	// user's setting a factor up settles nothing; however old, it stays
+	// till then
 	"second_factor_reset": {},
 	// the server's own: an update failed or rolled back, the log's file
 	// not rotated, an address locked out, a restart, a reboot or an
@@ -652,13 +658,16 @@ func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReade
 // namedLines are the newest lines of a kind of namedKinds at or after
 // since (the zero time for any), with open those that nobody has settled
 // alone, at most a page, newest first, and whether that cut them: lines of
-// the server's and of the audit.
+// the server's and of the audit. since is held against the page read: the
+// store would look through all of the server's lines from it on.
 func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Time, kind string, open bool) (lines []event, more bool, err error) {
-	rows, err := s.storedRows(ctx, st, nil, logQuery{kind: kind, since: since, open: open, minLevel: store.LevelWarn, audit: true, limit: maxAlertPage})
+	rows, err := s.storedRows(ctx, st, nil, logQuery{kind: kind, open: open, minLevel: store.LevelWarn, audit: true, limit: maxAlertPage})
 	if err != nil {
 		return nil, false, err
 	}
-	return s.eventsOf(ctx, st, nil, rows), len(rows) == maxAlertPage, nil
+	n := len(rows)
+	rows = slices.DeleteFunc(rows, func(row store.Event) bool { return row.Time.Before(since) })
+	return s.eventsOf(ctx, st, nil, rows), n == maxAlertPage && len(rows) == n, nil
 }
 
 // signInName is the name a line of namedKinds has in its user, as the

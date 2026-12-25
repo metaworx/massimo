@@ -4673,7 +4673,10 @@ paths:
         wall_reset's counterpart is its room's members agreeing again (a
         disagree of its room, outcome agree). A failed sign-in
         (login_failed) is settled by a person's settle alone, of who may
-        settle it, which a later sign-in of the name does not do. A reset
+        settle it, which a later sign-in of the name does not do. An open
+        alert that a person settles stays in the log past log.keep_days,
+        but a login_failed, a proxy_discarded and a proxy_delete_refused,
+        which leave it by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the

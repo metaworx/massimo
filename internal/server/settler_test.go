@@ -266,7 +266,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "a7b1c06d5d54bb94"
+	const version, sum = 1, "09ea37419743dda6"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -342,6 +342,44 @@ func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
 		if err != nil || !slices.Equal(what.Kinds, c.want) || len(c.want) > 0 && what.SameDevice != c.device {
 			t.Errorf("%s at %s, %s %q: alerts of %v, of its device alone %v (%v); want %v, %v", c.kind, c.level, c.key, c.value, what.Kinds, what.SameDevice, err, c.want, c.device)
 		}
+	}
+}
+
+// An open alert that whoever reaches the server can have caused goes from
+// the log by its age, and so from the list; any other that a person
+// settles stays until then, a reset of a second factor among them.
+func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	anna := userToken(t, r.st, "anna", store.RoleOwner)
+	old := time.Now().AddDate(0, 0, -store.DefaultLogKeepDays-1)
+	var stay []string
+	for kind := range settleRules {
+		if !bySettle(kind) {
+			continue
+		}
+		insertLine(t, r.st, 0, event{Kind: kind, Source: "server", Level: "warn", Time: old, audit: ofName(kind), Summary: map[string]any{"user": "gast"}})
+		if !slices.Contains([]string{"login_failed", "proxy_discarded", "proxy_delete_refused"}, kind) {
+			stay = append(stay, kind)
+		}
+	}
+	insertLine(t, r.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", audit: true, Summary: map[string]any{"user": "gast"}})
+	if got, _ := alertsOf(t, r.ts, anna, ""); len(got) != len(stay)+4 {
+		t.Fatalf("%d alerts, want %d", len(got), len(stay)+4)
+	}
+	if _, err := r.st.PruneEvents(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	stay = append(stay, "login_failed") // today's
+	var got []string
+	alerts, _ := alertsOf(t, r.ts, anna, "")
+	for _, a := range alerts {
+		got = append(got, a.Kind)
+	}
+	slices.Sort(got)
+	slices.Sort(stay)
+	if !slices.Equal(got, stay) || !slices.Contains(got, kindFactorReset) {
+		t.Errorf("the alerts after the prune: %v, want %v", got, stay)
 	}
 }
 
@@ -482,6 +520,12 @@ func TestAlertsOfAGuestsHolderInAFlood(t *testing.T) {
 	}
 	if code := getJSON(t, r.ts, manager, "/api/v1/me", &me); code != 200 || len(me.FailedSignIns) != 0 || !me.FailedSignInsMore {
 		t.Errorf("GET /api/v1/me: %d %+v, want none found and more said", code, me)
+	}
+	// Of an account made after all of them none can be left unread.
+	late := userToken(t, r.st, "late", store.RoleViewer)
+	me.FailedSignInsMore = false
+	if code := getJSON(t, r.ts, late, "/api/v1/me", &me); code != 200 || len(me.FailedSignIns) != 0 || me.FailedSignInsMore {
+		t.Errorf("GET /api/v1/me of a later account: %d %+v, want none and no more", code, me)
 	}
 	// Beyond the pages a request reads: nothing is listed, yet more is
 	// said, and the level is not none; the next page has it.

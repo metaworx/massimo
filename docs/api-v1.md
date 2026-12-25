@@ -7572,7 +7572,7 @@ of the same Cube, or of the server for the server's own:
 | `proxy_warning`, a pairing not stopped or not started | `pairing_ended`; `pairing_started` or `proxy_pairing` |
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
-| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
+| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below); it leaves the log after `log.keep_days` all the same |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
@@ -7595,7 +7595,12 @@ a write other than a room's setpoint is not sent again,
 a re-send may never come,
 and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
-A failed sign-in stays open until someone who may settles it:
+An open alert that a person settles stays in the log past `log.keep_days`,
+until somebody settles it, except
+`login_failed`, `proxy_discarded` and `proxy_delete_refused`:
+whoever reaches the server or its proxy can cause any number of them,
+so that they leave the log by their age, settled or not.
+Within that time a failed sign-in stays open until someone who may settles it:
 a later sign-in of the same name does not,
 since whoever signs in need not be who failed.
 Who may settle it goes by the name in the line's `user`:

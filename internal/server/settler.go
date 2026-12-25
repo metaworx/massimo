@@ -71,11 +71,14 @@ func alertSettler() store.Settler {
 		}
 		if !bySettle(kind) {
 			by.NotByHand = append(by.NotByHand, kind)
+		} else if rule.byAge {
+			by.ByAge = append(by.ByAge, kind)
 		}
 	}
 	slices.Sort(by.Kinds)
 	by.Kinds = slices.Compact(by.Kinds)
 	slices.Sort(by.NotByHand)
+	slices.Sort(by.ByAge)
 	by.Ends = func(alert store.Event) (time.Time, error) {
 		a, err := rowEvent(alert)
 		if err != nil {
