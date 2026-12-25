@@ -1,4 +1,4 @@
-# AP AlertsStored v1.4: Open alerts kept on the row
+# AP AlertsStored v1.5: Open alerts kept on the row
 
 ## TL;DR
 
@@ -18,14 +18,11 @@ and the list reads only the open rows.
   alert stay as they are
 - a migration with a down part, `min_reader` raised;
   a backfill runs the current rules once, in the background after the start
-- release 0.21, pull requests into `feat/0.21`; the migration: built as 0300,
-  renumbered into 04xx before the pull request (D5-B, D6-B,
-  the renumbering gate)
+- release 0.21, pull requests into `feat/0.21`, merged once green
+- the migration: 0300, the first of 0.21's block (03xx),
+  or the next number if another plan's is merged first (D5-B)
 - during the backfill the list answers `pending` (D7-A);
   pruning keeps open alerts a person must settle (D8-A)
-- `PLAN++`:
-  built and committed locally;
-  no push and no pull request before the owner's word
 - open: nothing
 
 ### Blocks
@@ -57,8 +54,9 @@ not how; the options below are the plan's.
 | D5-B | The migration takes the next free number of its release's block. | 2026-12-20 |
 | Release | 0.21, on the branch `feat/0.21`; it replaces 0.20. | 2026-12-25 |
 | Process | Plan and plan review by Fable, build and code review by Opus. | 2026-12-25 |
-| Run | `PLAN++`: the blocks are built and committed locally, nothing is pushed. | 2026-12-25 |
-| D6-B | Block 1 builds with a provisional 0300, renumbered into 04xx before the pull request. | 2026-12-25 |
+| Run | `PLAN++`; each block's pull request goes into `feat/0.21` and is merged once green. | 2026-12-25 |
+| Blocks | 0.21's migrations are 03xx; 0.20 has none; Apartments (0.22) takes 04xx. The numbering rule stays. | 2026-12-25 |
+| D6 | Settled by that: 0300 is this plan's number where it merges first. D6-B's renumbering into 04xx is gone. | 2026-12-25 |
 | D7-A | During the backfill the alert list answers `pending`, and the ☰ sign stays. | 2026-12-25 |
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
 
@@ -75,13 +73,28 @@ The owner, 2026-12-20:
 "just say the next open numbers of the release it will be built for".
 The migration takes the next free number of its release's block,
 read when Block 1 is built and again before its pull request.
-The blocks are one per release line: 01xx for 0.18, 02xx for 0.19,
-03xx for 0.20, 04xx for 0.21; Apartments (0.22) moves from 03xx to 05xx.
-This plan's migration is therefore one of 04xx,
-written below as `<N>`: in the pull request the next free number of 04xx,
-0401 where AP SetpointHistory's Block 2, which has 0400, is merged first
-("whoever adds a migration second takes the next number", its text);
-in the local build 0300 (D6-B).
+
+**The blocks** (the owner, 2026-12-25, through the release session,
+and recorded as D11-D of AP SetpointHistory v1.2,
+read on `origin/claude/setpointhistory-b2-store`;
+that revision is not on `origin/feat/0.21` yet, whose copy is v1.1):
+01xx is 0.18's, 02xx 0.19's, **03xx 0.21's**,
+04xx Apartments' (0.22). 0.20 has no migration,
+and one it still gets before its cut takes no 03xx number.
+The numbering rule stays (`nextVersion`: the last plus 1,
+or the next multiple of 100); AP SetpointHistory's D11-A is dropped.
+It replaces the blocks v1.2 to v1.4 named (03xx 0.20, 04xx 0.21).
+
+This plan's migration, `<N>` below, is therefore **0300**, `min_reader` 300,
+if it is merged into `feat/0.21` before any other 03xx.
+Where another plan's migration is there first
+(AP SetpointHistory's Block 2 is built as 0300 too),
+it takes the next free number, 0301, before its pull request.
+The pull request may go in first;
+the coordinating session then tells the sessions "Setpoint change history"
+and "Programme and settings overview page",
+whose migrations take the numbers after it
+and declare `min_reader` 300 or more ("D3-A in 0.21").
 D5-A, a fixed 0400, is not taken.
 
 **The process.**
@@ -91,61 +104,36 @@ each block is built by an Opus sub-agent and its code reviewed by another.
 It replaces "built by Sonnet, reviewed by Opus" of v1.1.
 
 **The run.**
-The owner said `PLAN++`: once this revision is reviewed,
-Blocks 1 to 3 are built in order and committed locally, signed,
+The owner said `PLAN++`: Blocks 1 to 3 are built in order, signed,
 each on its branch.
-No branch is pushed and no pull request is opened until the owner says so;
-the plan's retirement is not part of the run.
+The owner, 2026-12-25, as the coordinating session passed it on:
+"continue merging you blocks once green and remember to also sporadically
+merge main into your target branch, if applicable."
+So each block's pull request goes into `feat/0.21` and is merged once its
+checks are green, and `main` is merged into `feat/0.21` from time to time.
+It replaces "no push and no pull request before the owner's word" of v1.2 to
+v1.4.
+The plan's retirement is not part of the run.
 
 ### Asked at v1.3, taken at v1.4
 
-The owner, 2026-12-25: D6-B, D7-A and D8-A.
-D6-B is not the option v1.3 recommended.
+The owner, 2026-12-25: D7-A and D8-A.
 
 - **D6.
-  Which number does Block 1 build with, while `feat/0.21` cannot load 04xx?**
-  `nextVersion` (`internal/store/migrate.go`) takes the last number plus 1
-  or the next multiple of 100 above it (`nextBlock`).
-  `origin/feat/0.21` and `origin/main` end at 0204, and 0.20 has no migration:
-  0300 loads, 0400 and 0401 are refused.
-  AP SetpointHistory's D11-A (taken) lifts that, in its Block 2,
-  whose branch (`claude/setpointhistory-b2-store`,
-  local and not pushed on 2026-12-25) holds the rule
-  and `0400_log_setpoints.sql`.
-  No branch but Apartments' (0.22, to be renumbered) holds a 03xx.
-  - A, recommended at v1.3 and not taken.
-    Block 1's branch merges the head of that branch and takes 0401.
-    A forgotten number would collide and be refused,
-    at the price of building on another session's unpushed branch.
-  - **B (taken).**
-    Block 1 builds with a **provisional 0300**, `min_reader` 300,
-    which today's rule loads, on `feat/0.21` as it is.
-    AP SetpointHistory's branch is not merged,
-    and this plan does not change `nextVersion`.
-    Before the pull request the migration is renumbered into 04xx:
-    **the renumbering gate** (Implementation Plan).
-    - **The risk, stated:**
-      nothing refuses a 0300 that is left in.
-      It loads today, and it still loads beside a 0400 once the rule changes
-      (0204, 0300, 0400 is a valid order).
-      A forgotten 0300 would ship in 0.21,
-      and a store that took it keeps that number for good.
-    - **0300 is also 0.20's next number:**
-      `make freeze` names it as `main`'s next migration.
-      A migration that 0.20 adds before its freeze is 0300 too;
-      it reaches `feat/0.21` with the next merge of `main`,
-      and the loader then refuses the two ("both are version 300").
-      That is a collision in the build, not in a shipped file,
-      and the renumbering ends it; until then Block 1's branch
-      merges `main` only through `feat/0.21`.
-    - It is safe while nothing is pushed, released or deployed:
-      only the builder's test stores ever hold 0300.
-      No store other than a test's is opened with a build of these branches
-      before the gate is passed.
-  - C, not taken.
-    Block 1 waits until AP SetpointHistory's Block 2 is merged into `feat/0.21`.
-  - D, not taken.
-    This plan changes `nextVersion` itself, in Block 1.
+  Which number does Block 1 build with?**
+  Asked at v1.3 while 0.21's block was taken to be 04xx,
+  which `nextVersion` refuses after 0204.
+  The owner took B at v1.4, a provisional 0300 renumbered into 04xx before the
+  pull request, and not the recommended A, a merge of AP SetpointHistory's
+  branch for its rule change.
+  The owner's later word on the blocks ("The blocks", above) settles it:
+  0.21's block is 03xx, the rule stays, and 0300 is no provisional number
+  but this plan's own where it merges first.
+  D6-B's renumbering gate and its stated risks (a 0300 left in,
+  0300 as 0.20's next number) fall away with the 04xx target;
+  what is left is one check before the pull request (Implementation Plan,
+  "The number check").
+  Options A, C and D are not taken; git keeps their text.
 - **D7.
   What does the alert list show while the backfill runs?**
   The server answers requests while it starts
@@ -361,10 +349,11 @@ the next free number as B and another block as C; B is taken, above.
   so every migration numbered after this one declares at least `<N>`,
   AP HouseSettings' among them where it comes later;
   its "`min_reader` unchanged" then means `<N>`, not 202.
-  AP SetpointHistory's 0400 comes before the renumbered one and keeps 202.
-  Its header says that a raise "would keep nothing out", of its own columns;
-  this plan's header says why its migration raises all the same,
-  and that a binary for 400 is refused with it.
+  That holds for AP SetpointHistory's too where this plan merges first:
+  its migration then takes 0301 and declares 300, not 202.
+  Where it merges first, its 0300 keeps 202 and this plan's is 0301 with 301;
+  its header says that a raise "would keep nothing out", of its own columns,
+  and this plan's header says why its migration raises all the same.
   A binary of 0.20 refuses a file of 0.21 and names `massimo store downgrade`,
   as D3-A meant for 0.20.
 
@@ -522,8 +511,8 @@ the fifth of 0.19's block (02xx). 0202 is the last that raised `min_reader` (to
 The rules of the next migration are `docs/store.md`, "Migrations": a migration
 that only adds keeps `min_reader`, one that changes a meaning raises it, and
 every migration above 201 has a down part.
-Its number is one of 04xx (D5-B), which the loader takes only with
-AP SetpointHistory's rule; until then Block 1 builds with 0300 (D6-B).
+Its number is one of 03xx, 0.21's block (D5-B, "The blocks"):
+0300 follows 0204 by the rule as it is.
 
 The design, which Block 1 builds:
 
@@ -664,7 +653,8 @@ kinds in place of `settlingLines`; `factorResetsOf` keeps `namedLines`.
 The owner said `PLAN++` (Discussion, "The run"):
 after the review of this revision the blocks are built in order and committed
 locally.
-Nothing is pushed and no pull request is opened before the owner's word.
+Each block's branch is pushed, its pull request into `feat/0.21` opened,
+and merged once its checks are green (the owner, 2026-12-25).
 
 - **Who.**
   Each block is built by an Opus sub-agent in a worktree and on a branch of its
@@ -673,8 +663,11 @@ Nothing is pushed and no pull request is opened before the owner's word.
   this plan is reviewed by a Fable sub-agent first.
   No agent writes into another session's worktree.
 - **Where.**
-  Each block is one pull request into `feat/0.21`, once the owner says so;
-  `origin/feat/0.21` is merged in before it, never a rebase.
+  Each block is one pull request into `feat/0.21`, merged once green,
+  the next block's branch starting from the merged one;
+  `origin/feat/0.21` is merged in before it, never a rebase,
+  and `main` is merged into `feat/0.21` from time to time,
+  by a `merge:` commit on a branch of its own and a pull request.
   The plan's own commits are on `claude/alertsstored-021`,
   cut from `origin/feat/0.21`, and Block 1's branch starts there,
   so that they reach `feat/0.21` with Block 1.
@@ -689,40 +682,25 @@ Nothing is pushed and no pull request is opened before the owner's word.
   `go test ./tools/helpers/...` and `GUIDELINES/shared/tools/check`;
   for Block 2's UI change `make ui-check` and its one touched UI test file.
   The whole Go suite, the race run, the UI suite and the cross builds are CI's,
-  by a draft pull request or a manual run once the owner allows a push:
-  a push to `feat/0.21` runs none.
+  by the block's pull request: a push to `feat/0.21` runs none.
 - **CHANGELOG.**
   A shipped-code commit carries its fragment,
   `CHANGELOG.d/0.21/<Heading>/<slug>.md`,
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
   `packaging/line` on `feat/0.21` says 0.21 since #906 was merged.
-- **The migration's number** is `<N>` below:
-  0300 in the build (D6-B), `min_reader` 300,
-  and the next free number of 04xx after the renumbering gate (D5-B).
-  The builder writes the number in as few places as the code allows,
-  and lists them in Block 1's last commit message, for the gate.
-- **The renumbering gate**,
-  before Block 1's pull request and before any push of a block's branch for
-  others to run.
-  It is passed when:
-  1. AP SetpointHistory's Block 2 is an ancestor of `origin/feat/0.21`
-     (`git merge-base --is-ancestor`), so that 04xx loads there;
-     if the owner wants the pull request earlier, the gate stops and asks.
-  2. `origin/feat/0.21` is merged into Block 1's branch, and Blocks 2 and 3
-     take Block 1's.
-  3. The migration is renamed to the next free number of 04xx,
-     with its down part, `-- min_reader`, its header, `store.sql`,
-     `docs/store.md`, the tests, the fixture script and the fragment,
-     in one commit:
-     `fix(store): The log's settled column takes its number in 0.21's block`.
-  4. No 03xx is left:
-     `ls internal/store/migrations | grep '^03'` prints nothing,
-     and `git grep -nE '\b0?300\b'` over the files of Block 1 finds no
-     number of the migration.
-  5. The store's tests, the released stores' and the downgrade's run again.
-  6. The coordinating session confirms the gate in its message before the
-     pull request is opened; the pull request's text names the final number.
+- **The migration's number** is `<N>` below: 0300, `min_reader` 300.
+- **The number check**, before Block 1's pull request and again before its
+  merge:
+  `git ls-tree origin/feat/0.21 internal/store/migrations/` after a fetch.
+  Where it holds no 03xx, 0300 stays.
+  Where it holds one, `origin/feat/0.21` is merged and the migration takes
+  the next free number, with its down part, `-- min_reader`, its header,
+  `store.sql`, `docs/store.md`, the tests, the fixture script and the fragment,
+  in one commit, and the store's tests run again;
+  the loader refuses two files of one number, so it cannot be missed.
+  Once Block 1 is merged, the coordinating session tells the sessions
+  "Setpoint change history" and "Programme and settings overview page".
 
 ### Block 1: Store
 
@@ -730,13 +708,12 @@ Nothing is pushed and no pull request is opened before the owner's word.
   written in the transaction of the line that settles it,
   and existing rows are brought to the same state (D1-A, D3).
 - **Store** (`internal/store/`):
-  - The base: `claude/alertsstored-021` with `origin/feat/0.21` merged,
-    and nothing of AP SetpointHistory's branch (D6-B).
+  - The base: `claude/alertsstored-021` with `origin/feat/0.21` merged.
     This plan does not change `nextVersion`.
   - `migrations/<N>_log_settled.sql`:
     `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
     the two settings rows deleted, `-- min_reader: <N>` (D3-A),
-    and a header that says why it raises (after the gate: where 0400 did not);
+    and a header that says why it raises;
     `<N>_log_settled.down.sql` drops the index and the column and deletes the
     two settings rows, and its header names what it loses;
     `migrations/store.sql` follows (`TestStoreSQL`, `-update`).
@@ -807,7 +784,7 @@ Nothing is pushed and no pull request is opened before the owner's word.
   (Analysis, "Measured in Block 1"), with their pass mark;
   the figures in `docs/store.md` and in the pull request.
 - **Before the pull request:**
-  the renumbering gate, above (D6-B).
+  the number check, above.
 - **Documents:**
   `docs/store.md` (section 5's `log` table,
   "Migrations" for <N> with its `min_reader` and its down part,
@@ -912,31 +889,33 @@ Nothing is pushed and no pull request is opened before the owner's word.
 
 | Order | Block | Base |
 |---|---|---|
-| 1 | 1 | `claude/alertsstored-021` with `origin/feat/0.21` (D6-B) |
-| 2 | 2 | Block 1's branch |
-| 3 | 3 | Block 2's branch |
+| 1 | 1 | `claude/alertsstored-021` with `origin/feat/0.21` |
+| 2 | 2 | `origin/feat/0.21` with Block 1 merged |
+| 3 | 3 | `origin/feat/0.21` with Block 2 merged |
 
 No release is cut between Blocks 1 and 2 without the owner's word: Block 1
 raises `min_reader` (D3-A) and nothing reads the state until Block 2.
-This plan merges into `feat/0.21` after AP SetpointHistory's Block 2
-(the renumbering gate).
+Block 2 follows Block 1 without a pause for that reason.
+This plan's Block 1 may merge into `feat/0.21` before AP SetpointHistory's
+Block 2 or after it (the number check).
 
 ### Neighbouring plans on `feat/0.21`
 
 | Plan | Shares | What follows |
 |------|--------|--------------|
-| AP SetpointHistory, Block 2 | `store/events.go` (the `INSERT`, `Event`, `EventQuery`, `eventsQuery`), `store.sql`, `server/log.go`, `docs/store.md`, 04xx; its D11-A and D12-A | whoever merges second merges `feat/0.21` and takes the next number; its migration after this one declares `min_reader` `<N>` |
-| AP HouseSettings, Block 3 | `store/restore.go`, `store.sql`, `server/log.go`, 04xx | the same |
+| AP SetpointHistory, Block 2 | `store/events.go` (the `INSERT`, `Event`, `EventQuery`, `eventsQuery`), `store.sql`, `server/log.go`, `docs/store.md`, 03xx; its D11-D and D12-A | whoever merges second merges `feat/0.21` and takes the next number; its migration after this one declares `min_reader` `<N>` |
+| AP HouseSettings, Block 3 | `store/restore.go`, `store.sql`, `server/log.go`, 03xx | the same |
 | The home page of all Cubes | the header's log count, perhaps | none known; read again before Block 2's pull request |
 | AP Apartments (0.22) | `log.room_id`, and which log lines a scoped user or a guest sees | the open read takes the reader's visibility as `Events` gives it; Apartments' merge of `feat/0.21` applies its scopes to the alert list |
 
 ### Open points
 
 - No decision is open.
-- The renumbering gate stands between the build and Block 1's pull request.
+- The number check stands before Block 1's pull request and its merge.
+- `make freeze` on `main` still prints 0300 as `main`'s next migration;
+  that 0.20 takes no 03xx is the release session's to hold.
 - D7-A's two details that the owner was not asked (`/me` without its alerts,
   a settle's 503) are the plan's own.
-- The owner's word for the first push and the pull requests.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
   the roadmap is the coordinating session's.
 - The settings rows' names and the name of the migration are
@@ -944,14 +923,14 @@ This plan merges into `feat/0.21` after AP SetpointHistory's Block 2
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.4`
+The plan: `chore(aps): +AlertsStored v1.5`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.4, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.5, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
@@ -1005,3 +984,10 @@ Assisted-by: claude-code:claude-opus-5-6
   D7-A: `pending` during the backfill;
   `/me` and the settle's 503 are marked as the plan's own.
   D8-A: pruning keeps the open alerts a person has to settle.
+- v1.5 (2026-12-25): the owner's word on the blocks,
+  through the release session: 0.21's migrations are 03xx, 0.20 has none,
+  Apartments takes 04xx,
+  the numbering rule stays. 0300 is this plan's number where it merges first,
+  else the next; D6-B's renumbering gate shrinks to that check.
+  Block pull requests go into `feat/0.21` and are merged once green,
+  in place of "no push before the owner's word".
