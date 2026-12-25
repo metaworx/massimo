@@ -6941,19 +6941,26 @@ is sent again once
 any other is `skipped`.
 It ends by itself where it has sent nothing for two hours, with its Cube,
 and where the user who started it, or the API key, may no longer send it
-(gone, disabled, or without `configure`, or `lock` for key locks).
+(gone, disabled, or without `configure`, or `lock` for key locks);
+of a call through an integration, the integration's own user, its link,
+its installation and its approval are needed too.
+The two hours leave out the wait after a start.
 
 A run of a Cube with a row in a writable store is kept there
 and goes on after the server stops or is killed;
 elsewhere it is held in memory and ends with the server.
 After a start it waits (`why` `restart`)
 until seven minutes after the Cube's first greeting,
-reads the Cube again, and judges what was on its way:
+reads the Cube again, waits for no member that is silent then,
+and judges what was on its way (a day of two radiograms half by half):
 a value the device shows is `confirmed`,
 an old one is sent again, once after a restart at most
 (then `unconfirmed`), any other is `skipped` `changed`.
 It is not resumed where the server was away for more than a day,
-or the clocks read more than ten minutes before the run's last time.
+or where both clocks still read more than ten minutes before the run's last time
+once that wait is over.
+A value sent in part is left (`skipped` `changed`)
+where another value is on its way or set since.
 
 While an automatic update is due, no room begins (`why` `update`)
 for two minutes at a time, fifteen at most in one update window,
@@ -7002,6 +7009,9 @@ The answer comes before the run has ended: it may still say `running` or `waitin
 `404 config_run_none` where no run is running or waiting.
 The abort is stored before it is answered,
 so that a restart does not take the run up again.
+Where the store does not take it, the answer is an error:
+the run sends nothing more, its end is written again until it is stored,
+and a second `DELETE` writes it too.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 

@@ -794,17 +794,10 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    test(api): A resumed run is held at the end of its wait, and Block 3 goes to main
+    docs(api): The run routes say how a stored run ends and is resumed
 
-    AP HouseSettings v1.9, Block 3. Two tests of what happens during the wait after a restart raced its length on a loaded host; the run is now held at its end until the test has acted.
+    AP HouseSettings v1.9, Block 3. The API's text follows the review's changes: an integration's user, the wait after a start, a clock ahead, a half day and an abort the store does not take.
 
-    Key changes:
-    - A resumed run's end of wait is a point where the tests hold it.
-    - The plan and the pull request text name main as this block's target.
-
-    Tested against the fake Cube only, not on hardware.
-
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.9::2026-12-25::TL;DR, Block 3, Change History::Block 3 goes into main
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
