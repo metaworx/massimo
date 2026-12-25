@@ -150,7 +150,7 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract the bridge's `version` for both kinds, 13 by default (the number
+//   contract the bridge's `version` for both kinds, 14 by default (the number
 //            the app has now, so that a real app_contract.min is no notice on
 //            every page; a test sets a lower one for an app older than a
 //            server needs); for kind "connect", 6
@@ -370,7 +370,7 @@
 
   if (cfg.kind === "server") {
     const api = {
-      version: cfg.contract || 13,
+      version: cfg.contract || 14,
       token() {
         call("token");
         return later(rec.token, 20);
@@ -543,12 +543,12 @@
   // one, else at an address that answers, as the app looks for one.
   const reached = (s, url) => !!url || !!((cfg.answers || {})[s.lan] || (cfg.answers || {})[s.remote]);
   // opens reports whether open may load url for s: its lan or remote,
-  // alone or with My profile's fragment that marks a key, or a page of ☰.
+  // alone or with My profile's fragment that marks a key, a page of ☰ or an invitation's (ServerStore.opening).
   const opens = (s, url) => {
     const at = url.indexOf("#");
     const base = at < 0 ? url : url.slice(0, at);
     if (!base || (base !== s.lan && base !== s.remote)) return false;
-    return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
+    return at < 0 || /^((invite=([a-z2-7]{5}-[a-z2-7]{5})?&)?user=[a-z0-9]([a-z0-9._'-]|%40|%2B){0,253}|profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
   // declined are the public addresses the user declined for the server id, kept in the tab's session storage; [add] notes one more
   const declined = (id, add) => {
@@ -617,7 +617,7 @@
     });
   };
   window.massimo = {
-    version: cfg.contract || 13,
+    version: cfg.contract || 14,
     signInStart(url, user, ke1, node, ca) {
       call("signInStart", url, user, node, ca);
       const code = (signIn.error || {}).start;
@@ -789,9 +789,14 @@
       else call("open", id, url);
       const target = server(id);
       if (!target || !opens(target, url)) return answerOf("error:That address is not one of the server's.", 20);
+      // the app's Server.otherCa: the link's CA key against the one confirmed or learned (cfg.learned, by id, never the page's)
+      const held = target.ca_fingerprint || (cfg.learned || {})[id];
+      if (opts && opts.ca && held && opts.ca !== held) return refused("That address is not one of the server's.", "ca_other", null, 20);
       const no = (cfg.fails || {}).open;
       if (no) return refused(no.error, no.code, null, 20);
       if (opts && opts.signIn) return later(true); // the sign-in card, no prompt
+      // a tap's rule: no opts, or an invitation's {ca} alone
+      if (opts && opts.ca) opts = undefined;
       if (!target.login || (opts && !opts.login)) return later(true);
       const a = cfg.openLogin === undefined ? true : cfg.openLogin;
       if (typeof a === "string") target.login = ""; // a key the server refused is forgotten

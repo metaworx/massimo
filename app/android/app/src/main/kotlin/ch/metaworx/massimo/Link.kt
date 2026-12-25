@@ -3,6 +3,8 @@
 
 package ch.metaworx.massimo
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
@@ -56,12 +58,66 @@ object Link {
     private val hashes = Regex("""[A-Za-z0-9_-]{43}""")
     private val digits = Regex("""[0-9]+""")
 
+    // an invitation's two values (AP Apartments v1.6, Block 16): the one-time code as the server writes it, and a login
+    // name by the server's rule, which Block 14 widens to 254 characters with + and '
+    private val codes = Regex("""[a-z2-7]{5}-[a-z2-7]{5}""")
+    private val users = Regex("""[a-z0-9][a-z0-9._@+'-]{0,253}""")
+
+    // the fragment the connect page opens a server at for an invitation: the two values, percent-encoded as
+    // encodeURIComponent writes them, and nothing else
+    private val invited = Regex("""(invite=([a-z2-7]{5}-[a-z2-7]{5})?&)?user=[a-z0-9](?:[a-z0-9._'-]|%40|%2B){0,253}""")
+
+    // an invitation's code in a link's data, wherever the link holds it
+    private val coded = Regex("""[#?&]invite=""")
+
+    /** holdsCode reports whether [text], a link, is an invitation's by its form, whose data the activity drops. */
+    fun holdsCode(text: String): Boolean = coded.containsMatchIn(text)
+
+    /** atInvitation reports whether [url], a page of the WebView's history, still has an invitation's fragment. */
+    fun atInvitation(url: String?): Boolean = url.orEmpty().substringAfter('#', "").startsWith("invite=")
+
+    /**
+     * toJson is what the connect page gets of a link: the server it names,
+     * with `user` for an invitation and `invite` where the link has it, the
+     * code or "" (contract version 14), the code the page's alone; `{error}` for one it cannot add from; null for a
+     * text that is none.
+     */
+    fun toJson(read: Read): JSONObject? = when (read) {
+        is Read.Of -> JSONObject()
+            .put("node", read.server.node)
+            .put("ca", read.server.ca)
+            .put("name", read.server.name)
+            .put("addresses", JSONArray(read.server.addresses))
+            // put leaves a null invite out: an absent and an empty one stay two things
+            .apply { if (read.server.user.isNotEmpty()) put("user", read.server.user).put("invite", read.server.invite) }
+        Read.Newer -> JSONObject().put("error", "newer")
+        Read.Bad -> JSONObject().put("error", "bad")
+        Read.Empty -> JSONObject().put("error", "empty")
+        Read.Plain, Read.None -> null
+    }
+
+    /** opensInvitation reports whether [fragment], without its `#`, is an invitation's, which `open` may load. */
+    fun opensInvitation(fragment: String): Boolean = invited.matches(fragment)
+
     /**
      * Server is what a link says of a server: its node id, the fingerprint of
      * its CA's key as the app writes one (`SHA256:` and base64), "" for none,
-     * the name it gives, "" for none, and its `https://` addresses.
+     * the name it gives, "" for none, and its `https://` addresses. An invitation (AP Apartments v1.6, Block 16) names
+     * the guest's login name too, [user], "" for a link that is none, and [invite]: the one-time code; "" where the code
+     * comes another way; null for a guest who signs in already, the link naming the user alone. The code is in no text
+     * of this object: a log or a crash that prints it says only that there is one.
      */
-    data class Server(val node: String, val ca: String, val name: String, val addresses: List<String>)
+    data class Server(
+        val node: String,
+        val ca: String,
+        val name: String,
+        val addresses: List<String>,
+        val invite: String? = null,
+        val user: String = "",
+    ) {
+        override fun toString(): String =
+            "Server(node=$node, ca=$ca, name=$name, addresses=$addresses, invite=${if (invite.isNullOrEmpty()) invite else "set"}, user=$user)"
+    }
 
     /** Read is what a text is. */
     sealed class Read {
@@ -107,6 +163,8 @@ object Link {
         var node = ""
         var ca = ""
         var name = ""
+        var invite: String? = null
+        var user: String? = null
         val addresses = LinkedHashSet<String>()
         for ((key, raw) in pairs) {
             val value = decode(raw) ?: return Read.Bad
@@ -115,11 +173,18 @@ object Link {
                 "ca" -> if (ca.isEmpty()) ca = fingerprint(value) ?: return Read.Bad
                 "name" -> if (name.isEmpty()) name = shown(value)
                 "a" -> if (addresses.size < MAX_ADDRESSES) address(value)?.let(addresses::add)
+                "invite" -> if (invite == null) invite = value
+                "user" -> if (user == null) user = value
                 // a key this app does not know says nothing to it
             }
         }
         if (!nodes.matches(node) || addresses.isEmpty()) return Read.Bad
-        return Read.Of(Server(node, ca, name, addresses.toList()))
+        // either key makes the link an invitation, which needs a name; a value of another form refuses the link whole
+        if (invite != null || user != null) {
+            if (user == null || !users.matches(user)) return Read.Bad
+            if (!invite.isNullOrEmpty() && !codes.matches(invite)) return Read.Bad
+        }
+        return Read.Of(Server(node, ca, name, addresses.toList(), invite, user.orEmpty()))
     }
 
     // decode takes the percent escapes of a value; a + is itself

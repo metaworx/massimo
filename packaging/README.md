@@ -1484,7 +1484,8 @@ a link of a newer form or with no data as a message,
 and a button on Android that opens the app by an `intent:` link naming the
 release's package, `ch.metaworx.massimo`, and the scheme `massimo:`,
 with the data shown as its query, so that no other app takes it.
-Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`),
+Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`,
+and an invitation's `invite` and `user`),
 never an unknown one or a later `otp`,
 and a character outside the data's own alphabet is escaped there,
 so that nothing of a link can add a setting to the intent.
@@ -1497,6 +1498,17 @@ The nightly app has another package: it is in `assetlinks.json`,
 so that a link can be tried before a release,
 and the button, which names the release's package, does not reach it.
 The page points to the home for how to install the app.
+An invitation's link (docs/app.md, "An invitation's link") holds a login name
+besides, and a one-time code for a guest who has none yet:
+the page names who is invited, shows a malformed value nowhere,
+gives the code to the app in the `intent:` alone, never in a bare `massimo:`
+address, with all the data in that address's fragment in place of its query,
+which Android writes into the system's log,
+and has **Open in the browser**, naming the host it goes to,
+to the link's first public address with the invitation's fragment,
+or, with addresses of the home network alone, to the first of them,
+saying that the server is reached there only
+and that the browser will warn about its certificate.
 
 **`assetlinks.json`** names each package with the certificates it is signed with:
 

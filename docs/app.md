@@ -760,7 +760,7 @@ the page sees only what follows.
   where an address did not answer its check (within version 11).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `12`.
+- **`massimo.version`** is the contract's version, the number `14`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -863,6 +863,10 @@ the page sees only what follows.
   Version 13 (AP AppPages v2.2, Block 31) adds on the connect page
   `signInStart`, `signInFinish`, `signInDrop` and `signInSecond`
   ("The password confirms the server").
+  Version 14 (AP Apartments v1.6, Block 16) adds no call:
+  `readLink`, `followLink` and `takeLink` answer `invite` and `user`
+  for an invitation's link, and `open` takes a server's address with
+  the fragment `#invite=…&user=…` or `#user=…` ("An invitation's link").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -910,7 +914,7 @@ the page sees only what follows.
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
 | `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes, and a new record with the `node` of one: the record for it is that server, which Remove and a new Add replace |
-| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"); another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
+| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"), or with an invitation's fragment `#invite=<code>&user=<name>`, `#invite=&user=<name>` or `#user=<name>` (version 14, "An invitation's link"), the code `xxxxx-xxxxx` of `a`–`z` and `2`–`7` or empty, the name percent-encoded, at an `https://` address alone; with it, `opts` `{ca}` (version 14) is the CA key's fingerprint the link named, and the app refuses with the `code` `ca_other` where it holds another key of the server, confirmed or learned; another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
 | `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, or it is another user's (a `403`, or a `404`, as a server answers a user limited to an apartment: a `404` counts as revoked already only for a session of the login's own user), asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
@@ -995,7 +999,7 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 
 | Call | Resolves to | What the adapter does |
 |---|---|---|
-| `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
+| `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`, and for an invitation (version 14) `user` too, with `invite` where the link has it: the code, or `""`; both are absent from any other link; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
 | `linkKey(url, node, ca)` | `{match}` or `null` | within version 12 (AP ServerTrust, the link's `ca`): asks the `https://` address `url` of a link for its signed answer, as for a key to learn ("From a public address"), for the server of `node`, kept nowhere, and says whether the CA key it carries has the fingerprint `ca` (the link's, `SHA256:` and base64); a key that matches is kept by the app for the `save` of that link's server. `null` for an address that is not asked (plain, written as a number, or with no `node`); rejected where the address proves nothing or is not reached, a public address that gives no signed answer (a proxy that blocks `POST /api/v1/server-proof`, say) included, which refuses the add of a link that carries a `ca` |
@@ -1162,6 +1166,11 @@ An unknown `type` is ignored by the page.
   `packaging/app-host/` (packaging/README.md, "The app's host"):
   the page shows the link's name and addresses as text, sends nothing,
   and has a button that opens the release app with the link's data.
+  For an invitation it says who is invited, hands its values on in
+  that button's `intent:` alone, which names the app's package,
+  and offers **Open in the browser**, to the link's first public address
+  with the invitation's fragment;
+  with addresses of the home network alone it says so and offers the first.
   They are published by a workflow of the host's own repository,
   `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
   and Google Play's signing fingerprint is given;
@@ -1174,6 +1183,58 @@ An unknown `type` is ignored by the page.
   the same way; the app requests no other host for an intent.
   All of a following takes 15 seconds at most,
   whatever each answer does.
+- **An invitation's link** (AP Apartments v1.6, Block 16, D70-A;
+  version 14): a link with `user` (docs/api-v1.md, "The link"), in one of
+  three forms: `invite=<code>&user=<name>`, with the code;
+  `invite=&user=<name>`, the code coming another way;
+  and `user=<name>` alone, for a guest who signs in already.
+  `user` is read by the rule of a login name, 254 characters at most,
+  `invite` as a code of the server's form or empty;
+  any other value, and `invite` without `user`,
+  refuses the link whole, and is shown nowhere.
+  An app before version 14 drops the two keys and adds the server.
+  All three go the way below, and are handed on in the form they came.
+  - The server is proven as for any link, and the question of the link is
+    asked as for any.
+    The question of the link names who is invited (`connect.invite.text`).
+    With `invite`, the code or empty, no password sheet follows,
+    the guest having no password yet:
+    only the last question follows, with words of its own
+    (`connect.invite.linkOnly`);
+    at **Add** the server is saved and opened at the invitation's fragment.
+    A link whose server is barred for the day is refused.
+  - The name alone is a guest's who signs in already, and has a password
+    that a stranger's page must not be opened to ask for:
+    at a new server the password sheet follows as for any link,
+    the name filled in ("The sign-in at a new server"),
+    and "I sign in another way" asks the link's warning
+    (`connect.signin.linkOnly`),
+    after which the server is saved and opened at `#user=…`.
+  - A server the app has already is never opened without a tap:
+    **Open {name} and sign in as {user} with this invitation?**
+    asks first, and **Cancel** forgets the code;
+    at **Open** that entry is opened at the fragment, at its own address.
+  - The code never goes over plain HTTP ("Over plain HTTP"):
+    a server with plain addresses alone is refused before anything;
+    one whose plain address answers first is opened at its `https://`
+    address where that one answers too, and refused in place of the opening
+    where it does not (`connect.invite.plain`, which names the next step);
+    `open` itself takes the fragment at an `https://` address alone.
+  - A link that names another CA key than the one the app holds of the entry
+    is refused: a confirmed one by the page, a learned one, whose fingerprint
+    the page is not given, by the app (`open`'s `ca`, `ca_other`).
+  - The code is kept in the app's memory until the page takes the link,
+    and in the page's until the server is opened:
+    never saved by the app, never logged,
+    in no text of the app's own objects;
+    the data of an invitation's intent is dropped once taken,
+    and a WebView history that still holds the fragment is not saved
+    in the activity's state.
+    Android itself keeps the intent that started the app.
+  - The host page's `intent:` has an invitation's data in the fragment
+    of the `massimo:` address, not in its query:
+    Android 8 to 12 write an intent's address into the system's log,
+    the query with it and the fragment not.
 - **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
   "The password confirms the server", `ui/src/connect/signin.tsx`).
   A server not in the list that shows a box CA the phone does not trust,

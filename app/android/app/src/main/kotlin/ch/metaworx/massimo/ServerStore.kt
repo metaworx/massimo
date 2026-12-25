@@ -179,6 +179,9 @@ data class Server(
     fun otherKey(now: Server?): Boolean =
         ca.isNotEmpty() && now?.ca != ca || learnedCa.isNotEmpty() && !now?.ca.isNullOrEmpty() && now?.ca != learnedCa
 
+    /** otherCa reports whether [fingerprint], a link's CA key, "" for none, is another than the one the app holds of the server, confirmed or learned. */
+    fun otherCa(fingerprint: String): Boolean = fingerprint.isNotEmpty() && pin.signer.isNotEmpty() && CaTrust.fingerprintOf(pin.signer) != fingerprint
+
     /**
      * toJson is the server as the connect page sees it, with the user whose
      * login is kept, [login], or "", the user of the session the app holds
@@ -258,13 +261,19 @@ data class Server(
      * load [url]: one of its addresses ([has]), alone or with My profile's
      * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
      * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
-     * AppPages v1.4, Block 20); null for any other URL.
+     * AppPages v1.4, Block 20), or with an invitation's fragment
+     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address
+     * alone; null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
         val base = if (at < 0) url else url.substring(0, at)
         if (!has(base)) return null
-        return if (at < 0 || PROFILE_KEY.matches(url.substring(at + 1)) || url.substring(at + 1) in PAGES) base else null
+        if (at < 0) return base
+        val fragment = url.substring(at + 1)
+        // an invitation's code never goes over plain HTTP
+        if (Link.opensInvitation(fragment)) return if (Origins.plain(base)) null else base
+        return if (PROFILE_KEY.matches(fragment) || fragment in PAGES) base else null
     }
 
     companion object {

@@ -151,7 +151,9 @@ export interface Probe {
 
 /**
  * A link that adds a server (readLink, followLink, takeLink): its data, or an error ("newer", "bad", "empty") with none of
- * it, which addLink answers before it reads the addresses; null for none.
+ * it, which addLink answers before it reads the addresses; null for none. An invitation (contract version 14) has the
+ * guest's login name, user, and invite: the one-time code; "" where the code comes another way; absent for a guest who
+ * signs in already. A link that is none has neither.
  */
 export interface LinkData {
   error?: string;
@@ -159,6 +161,8 @@ export interface LinkData {
   ca?: string;
   name?: string;
   addresses: string[];
+  invite?: string;
+  user?: string;
 }
 
 /** What readLink, followLink and takeLink answer: the link, or null for none. */
@@ -260,7 +264,7 @@ export interface Bridge {
   discover(ms: number): Promise<null>;
   probe(urls: string[], fp: string, id?: string): Promise<ProbeResult[] | null>;
   trust(id: string, fp: string, added?: boolean): Promise<null>;
-  open(id: string, url: string, opts?: { signIn?: boolean }): Promise<boolean>;
+  open(id: string, url: string, opts?: { signIn?: boolean; ca?: string }): Promise<boolean>;
   forget(id: string, url: string): Promise<ForgetAnswer>;
   forgetAll(): Promise<ForgetAllAnswer>;
   session(id: string, url: string): Promise<string | null>;

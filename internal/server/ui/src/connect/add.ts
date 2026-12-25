@@ -213,6 +213,8 @@ export async function addAddress() {
   const text = input.value.trim();
   // a pasted link, read by its form alone, which sends nothing
   const link = conn.bridge!.readLink ? await conn.bridge!.readLink(text).catch(() => null) : null;
+  // an invitation's link holds a one-time code: the field keeps it in no case
+  const invited = !!link?.user;
   let add;
   if (link) add = () => addLink(link);
   else {
@@ -225,7 +227,7 @@ export async function addAddress() {
     add = () => addServer(urls, { follow: /^https:\/\//i.test(text) ? text : "", typed: /^http:\/\//i.test(text) });
   }
   showResult(msg, "", false);
-  if (await whileBusy(button, add)) {
+  if ((await whileBusy(button, add)) || invited) {
     input.value = "";
     warnPlain();
   }
