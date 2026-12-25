@@ -20,6 +20,8 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/agessh"
 	"golang.org/x/crypto/ssh"
+
+	"go.metaworx.ch/massimo/internal/units"
 )
 
 // KeyKind is the kind of a recipient (Kind is a kind of target).
@@ -114,7 +116,7 @@ func ParseRecipient(line string) (Recipient, error) {
 // a fingerprint among them, SHA256:… or MD5:… as ssh-keygen -l writes
 // one, or hex pairs joined by colons (d6:e5:…:2f) as older tools do;
 // joined by one space, a character CheckLabel refuses left out (an
-// escape, a bidirectional override: labelRefuses), and cut to MaxLabel
+// escape, a bidirectional override: units.RefusedInLabel), and cut to MaxLabel
 // characters, so that CheckLabel takes it; "" where nothing is left.
 func CommentLabel(comment string) string {
 	var words []string
@@ -124,7 +126,7 @@ func CommentLabel(comment string) string {
 		}
 	}
 	label := strings.Map(func(r rune) rune {
-		if labelRefuses(r) {
+		if units.RefusedInLabel(r) {
 			return -1
 		}
 		return r

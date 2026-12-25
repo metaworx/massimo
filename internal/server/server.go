@@ -491,6 +491,10 @@ type Options struct {
 	// the tests: one that fails shows that a scope that cannot be read
 	// refuses, and one that notes its time, that it is read at the call's.
 	scopeRead func(context.Context, store.User, time.Time) (*store.Scope, error)
+	// unitIntegrationRead replaces the store's read of an integration by
+	// the units' visibility (units_api.go), for the tests: one that counts
+	// bounds the reads of a list.
+	unitIntegrationRead func(context.Context, int64) (store.Integration, bool, error)
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), and of the second factor's pending steps and
 	// codes (second_api.go), for the tests; nil is the real one.
@@ -1939,7 +1943,7 @@ func (s *Server) routes() {
 				// beginAudit has read an audited one; a streamed one is
 				// read by its handler, which asks again itself.
 				if au == nil && !streamedBodies[pattern] {
-					s.readAhead(r)
+					s.readAhead(r, pattern)
 				}
 				again, ok := s.authorize(w, r, capability, mode)
 				if again != nil && au != nil {

@@ -39,32 +39,73 @@ const (
 func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
 	api("GET /api/v1/units", "units.read", s.getUnits)
 	api("GET /api/v1/units/{id}", "units.read", s.getUnit)
-	api("PUT /api/v1/units/{source_key}", capAny, s.putUnit)
+	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
 }
 
-// callerIntegration is the integration p comes through: the one whose key
-// it is, also where it acts for a user, else the one that made its user;
-// nil for none. One that cannot be read is an error, never none.
-func (s *Server) callerIntegration(ctx context.Context, p *principal) (*store.Integration, error) {
-	if p.integration != nil {
-		return p.integration, nil
-	}
-	if !p.named() || p.user.IntegrationID == 0 {
-		return nil, nil
-	}
-	i, ok, err := s.opts.Store.IntegrationByID(ctx, p.user.IntegrationID)
-	if err != nil {
-		return nil, fmt.Errorf("integration %d: %w", p.user.IntegrationID, err)
-	}
-	if !ok {
-		return nil, fmt.Errorf("integration %d of user %s is gone", p.user.IntegrationID, p.user.Name)
-	}
-	return &i, nil
+// unitViewer is what unitVisible and unitItemAllowed keep for one
+// request: its caller, and what they have read and decided of it, so that
+// a list reads the caller's integration and each source once, and decides
+// each unit once, however many controls it asks about. It lives no longer
+// than the decision it is made for: a later stream makes one per event.
+type unitViewer struct {
+	p       *principal
+	read    func(context.Context, int64) (store.Integration, bool, error) // an integration by its id
+	caller  *store.Integration                                            // of p, once known
+	known   bool                                                          // caller is read
+	sources map[int64]store.Integration                                   // by id
+	visible map[int64]bool                                                // by unit id
 }
 
-// unitVisible says whether p sees the unit u (AP HeatSource v1.3, "Who sees
-// a unit"), in this order:
+func (s *Server) newUnitViewer(p *principal) *unitViewer {
+	v := &unitViewer{p: p, read: s.opts.unitIntegrationRead, sources: map[int64]store.Integration{}, visible: map[int64]bool{}}
+	if v.read == nil {
+		v.read = func(ctx context.Context, id int64) (store.Integration, bool, error) {
+			return s.opts.Store.IntegrationByID(ctx, id)
+		}
+	}
+	return v
+}
+
+// callerIntegration is the integration the caller comes through: the one
+// whose key it is, also where it acts for a user, else the one that made
+// its user; nil for none. One that cannot be read is an error, never none.
+func (v *unitViewer) callerIntegration(ctx context.Context) (*store.Integration, error) {
+	if v.known {
+		return v.caller, nil
+	}
+	switch p := v.p; {
+	case p.integration != nil:
+		v.caller = p.integration
+	case p.named() && p.user.IntegrationID != 0:
+		i, ok, err := v.read(ctx, p.user.IntegrationID)
+		if err != nil {
+			return nil, fmt.Errorf("integration %d: %w", p.user.IntegrationID, err)
+		}
+		if !ok {
+			return nil, fmt.Errorf("integration %d of user %s is gone", p.user.IntegrationID, p.user.Name)
+		}
+		v.caller = &i
+	}
+	v.known = true
+	return v.caller, nil
+}
+
+// source is the integration that provides u.
+func (v *unitViewer) source(ctx context.Context, u store.Unit) (store.Integration, error) {
+	if i, ok := v.sources[u.IntegrationID]; ok {
+		return i, nil
+	}
+	i, ok, err := v.read(ctx, u.IntegrationID)
+	if err != nil || !ok {
+		return store.Integration{}, fmt.Errorf("unit %s: its integration is not read: %w", u.UUID, errors.Join(err, store.ErrNoIntegration))
+	}
+	v.sources[u.IntegrationID] = i
+	return i, nil
+}
+
+// unitVisible says whether v's caller p sees the unit u (AP HeatSource
+// v1.3, "Who sees a unit"), in this order:
 //
 //  1. p holds units.read;
 //  2. p does not come through the unit's own source: neither its
@@ -75,38 +116,40 @@ func (s *Server) callerIntegration(ctx context.Context, p *principal) (*store.In
 //     in apartments (the plan's Block 9), and so neither does a user
 //     bounded by its maker (D13-A), which is scoped: it is to see a unit
 //     only through an apartment that also shares a room with the maker.
-func (s *Server) unitVisible(ctx context.Context, p *principal, u store.Unit) (bool, error) {
+func (s *Server) unitVisible(ctx context.Context, v *unitViewer, u store.Unit) (bool, error) {
+	if visible, ok := v.visible[u.ID]; ok {
+		return visible, nil
+	}
+	p := v.p
 	if p == nil || !p.has("units.read") {
 		return false, nil
 	}
-	caller, err := s.callerIntegration(ctx, p)
+	caller, err := v.callerIntegration(ctx)
 	if err != nil {
 		return false, err
 	}
+	visible := !p.scoped()
 	if caller != nil {
-		source, ok, err := s.opts.Store.IntegrationByID(ctx, u.IntegrationID)
-		if err != nil || !ok {
-			return false, fmt.Errorf("unit %s: its integration is not read: %w", u.UUID, errors.Join(err, store.ErrNoIntegration))
+		source, err := v.source(ctx, u)
+		if err != nil {
+			return false, err
 		}
-		if caller.ID == source.ID || caller.InstanceID != "" && caller.InstanceID == source.InstanceID {
-			return false, nil
-		}
-		if !source.UnitsToIntegrations {
-			return false, nil
-		}
+		self := caller.ID == source.ID || caller.InstanceID != "" && caller.InstanceID == source.InstanceID
+		visible = visible && !self && source.UnitsToIntegrations
 	}
-	return !p.scoped(), nil
+	v.visible[u.ID] = visible
+	return visible, nil
 }
 
-// unitItemAllowed says whether p may control an item of the unit u:
-// "field:<key>" of a writable field, or "action:<key>". It asks
+// unitItemAllowed says whether v's caller may control an item of the unit
+// u: "field:<key>" of a writable field, or "action:<key>". It asks
 // units.control and unitVisible; a later filter of single controls (D4-A)
 // is a change here alone.
-func (s *Server) unitItemAllowed(ctx context.Context, p *principal, u store.Unit, item string) (bool, error) {
-	if p == nil || !p.has("units.control") {
+func (s *Server) unitItemAllowed(ctx context.Context, v *unitViewer, u store.Unit, item string) (bool, error) {
+	if v.p == nil || !v.p.has("units.control") {
 		return false, nil
 	}
-	if visible, err := s.unitVisible(ctx, p, u); !visible || err != nil {
+	if visible, err := s.unitVisible(ctx, v, u); !visible || err != nil {
 		return false, err
 	}
 	if key, ok := strings.CutPrefix(item, unitFieldItem); ok {
@@ -180,7 +223,7 @@ type unitView struct {
 }
 
 // viewUnit is u as the caller of the request is told it.
-func (s *Server) viewUnit(ctx context.Context, p *principal, u store.Unit) (unitView, error) {
+func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit) (unitView, error) {
 	d, names := u.Description, labelsOf(ctx)
 	name := func(l units.Labels, raw string) string { return names.source(l, d.Lang, raw) }
 	value := func(v units.Value) unitValueView {
@@ -199,14 +242,14 @@ func (s *Server) viewUnit(ctx context.Context, p *principal, u store.Unit) (unit
 		out.Groups = append(out.Groups, unitGroupView{Key: g.Key, Label: name(g.Labels, g.Key)})
 	}
 	for _, f := range d.Fields {
-		control, err := s.unitItemAllowed(ctx, p, u, unitFieldItem+f.Key)
+		control, err := s.unitItemAllowed(ctx, viewer, u, unitFieldItem+f.Key)
 		if err != nil {
 			return unitView{}, err
 		}
 		out.Fields = append(out.Fields, unitFieldView{unitValueView: value(f.Value), Role: f.Role, Group: f.Group, Writable: f.Writable, Control: control})
 	}
 	for _, a := range d.Actions {
-		control, err := s.unitItemAllowed(ctx, p, u, unitActionItem+a.Key)
+		control, err := s.unitItemAllowed(ctx, viewer, u, unitActionItem+a.Key)
 		if err != nil {
 			return unitView{}, err
 		}
@@ -229,17 +272,17 @@ func (s *Server) getUnits(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	p := principalOf(r)
+	viewer := s.newUnitViewer(principalOf(r))
 	out := []unitView{}
 	for _, u := range list {
-		visible, err := s.unitVisible(r.Context(), p, u)
+		visible, err := s.unitVisible(r.Context(), viewer, u)
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
 		if !visible {
 			continue
 		}
-		v, err := s.viewUnit(r.Context(), p, u)
+		v, err := s.viewUnit(r.Context(), viewer, u)
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
@@ -256,20 +299,20 @@ func (s *Server) getUnit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	id, p := r.PathValue("id"), principalOf(r)
+	id, viewer := r.PathValue("id"), s.newUnitViewer(principalOf(r))
 	u, ok, err := st.UnitByUUID(r.Context(), id)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if ok {
-		if ok, err = s.unitVisible(r.Context(), p, u); err != nil {
+		if ok, err = s.unitVisible(r.Context(), viewer, u); err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if !ok {
 		return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
 	}
-	v, err := s.viewUnit(r.Context(), p, u)
+	v, err := s.viewUnit(r.Context(), viewer, u)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -328,7 +371,7 @@ type unitWritten struct {
 	Available bool   `json:"available"`
 }
 
-// putUnit handles PUT /api/v1/units/{source key}: the whole description of
+// putUnit handles PUT /api/v1/units/{source key}, the {id} of its route: the whole description of
 // the source's unit, a new one or the change of the one it has under that
 // key.
 func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
@@ -344,7 +387,7 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	key := r.PathValue("source_key")
+	key := r.PathValue("id")
 	u, err := st.PutUnit(r.Context(), p.integration.ID, key, body, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))

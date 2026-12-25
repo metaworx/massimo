@@ -4,10 +4,15 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
@@ -106,6 +111,8 @@ func TestUnitProviderRoutes(t *testing.T) {
 	for _, c := range [][3]string{
 		{"PUT", "/api/v1/units/" + long, unitDesc},
 		{"PUT", "/api/v1/units/Boiler", unitDesc},
+		{"PUT", "/api/v1/units/%2e", unitDesc},
+		{"PUT", "/api/v1/units/%2e%2e", unitDesc},
 		{"PUT", unitPath, big},
 		{"PUT", unitPath, `{"kind":"heat_source"}`},
 		{"PATCH", "/api/v1/units/" + long + "/state", `{}`},
@@ -311,5 +318,142 @@ func TestUnitsOfAnEndedIntegration(t *testing.T) {
 				t.Errorf("one of a removed integration: %d %s", code, text)
 			}
 		})
+	}
+}
+
+// A list reads the caller's integration and each source once, however many
+// units and controls it shows.
+func TestUnitListReadsEachIntegrationOnce(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	var reads atomic.Int64
+	st := opts.Store
+	opts.unitIntegrationRead = func(ctx context.Context, id int64) (store.Integration, bool, error) {
+		reads.Add(1)
+		return st.IntegrationByID(ctx, id)
+	}
+	r := startServer(t, withOptions(opts), quiet())
+	i, key := registerHA(t, r.st, integrationCeiling)
+	j, second := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	writtenUnit(t, r, "PUT", unitPath, key, unitDesc)
+	writtenUnit(t, r, "PUT", unitPath+"2", key, unitDesc)
+	writtenUnit(t, r, "PUT", unitPath, second, unitDesc)
+	for _, integration := range []store.Integration{i, j} {
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/integrations/"+integration.UUID, "secret", `{"units_to_integrations":true}`); code != 200 {
+			t.Fatalf("the flag: %d %s", code, text)
+		}
+	}
+	made := userToken(t, r.st, "made", store.RoleOwner)
+	_, third := registerHAAt(t, r.st, strings.Repeat("8", 32), integrationCeiling)
+	k, _ := registerHAAt(t, r.st, strings.Repeat("7", 32), integrationCeiling)
+	asAnIntegrations(t, r.st, "made", k)
+	for _, c := range []struct {
+		who, key string
+		want     int64
+	}{
+		{"an integration's key", third, 2},        // the two sources
+		{"a made user's key", made, 3},            // and the maker
+		{"a user of no integration", "secret", 0}, // no source is asked
+	} {
+		reads.Store(0)
+		if got := unitsOf(t, r, c.key, nil); len(got) != 3 || reads.Load() != c.want {
+			t.Errorf("%s: %d units, %d reads, want %d", c.who, len(got), reads.Load(), c.want)
+		}
+	}
+}
+
+// A refused description leaves no text of its body in the audit: the row
+// keeps the status and the error's code.
+func TestRefusedUnitDescriptionAudit(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), quiet())
+	_, key := registerHA(t, r.st, integrationCeiling)
+	body := `{"kind":"heat_source","lang":"de","fields":[{"key":"secretkey","type":"enum","options":[{"value":"GeheimerWert"},{"value":"GeheimerWert"}]}]}`
+	if code, text := callAPI(t, r.ts, "PUT", unitPath, key, body); code != 400 || !strings.Contains(text, "GeheimerWert") {
+		t.Fatalf("the refused put: %d %s", code, text)
+	}
+	rows := auditRows(t, r.ts, "secret", "?limit=1000")
+	if len(rows) != 1 || rows[0].Result != store.ResultFailed || rows[0].Target != "unit:boiler" {
+		t.Fatalf("the row: %+v", rows)
+	}
+	if d := string(rows[0].Detail); strings.Contains(d, "Geheim") || strings.Contains(d, "secretkey") || detailOf(t, rows[0])["status"] != float64(400) {
+		t.Errorf("the row's detail: %s", d)
+	}
+}
+
+// A description's language is taken by its primary subtag for the label a
+// caller's language lacks.
+func TestUnitLabelOfARegionalDescription(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), quiet())
+	_, key := registerHA(t, r.st, integrationCeiling)
+	writtenUnit(t, r, "PUT", unitPath, key, `{"kind":"heat_source","lang":"de-CH","labels":{"de":"Pelletsheizung"}}`)
+	viewer := userToken(t, r.st, "vera", store.RoleViewer)
+	if got := unitsOf(t, r, viewer, map[string]string{"Accept-Language": "fr"}); len(got) != 1 || got[0].Label != "Pelletsheizung" {
+		t.Errorf("the label: %+v", got)
+	}
+}
+
+// A user bounded by its maker sees no unit; a scoped caller finds no
+// provider route, and a session is refused on both; a change of the
+// integration that says nothing of the flag keeps it; and a hidden unit's
+// answer is an unknown one's in status, headers and body.
+func TestUnitCallersAndTheHiddenAnswer(t *testing.T) {
+	t.Parallel()
+	r, i, _, u := unitRig(t)
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	guest := userToken(t, r.st, "gina", store.RoleGuest)
+	bounded := userToken(t, r.st, "vera", store.RoleViewer)
+	if _, err := storekit.Raw(t, r.st).ExecContext(t.Context(), `UPDATE users SET bound_by_maker = 1,
+		invited_by = (SELECT id FROM users WHERE name = 'gina') WHERE name = 'vera'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/units", "/api/v1/units/" + u.ID} {
+		if code, text := callAPI(t, r.ts, "GET", path, bounded, ""); code != 404 {
+			t.Errorf("a maker-bounded user: %s: %d %s", path, code, text)
+		}
+	}
+	boss, ok, err := r.st.User(t.Context(), "boss")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	_, session, err := r.st.AddSession(t.Context(), boss.ID, "browser", time.Now().Add(SessionLifetime), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range [][3]string{{"PUT", unitPath, unitDesc}, {"PATCH", unitPath + "/state", `{}`}} {
+		if code, text := callAPI(t, r.ts, req[0], req[1], guest, req[2]); code != 404 || answerCode(text) != "" {
+			t.Errorf("a scoped caller: %s: %d %s", req[0], code, text)
+		}
+		if code, text := callAPI(t, r.ts, req[0], req[1], session, req[2]); code != 403 || answerCode(text) != "unit_source_only" {
+			t.Errorf("a session: %s: %d %s", req[0], code, text)
+		}
+	}
+
+	flag := "/api/v1/integrations/" + i.UUID
+	for _, body := range []string{`{"units_to_integrations":true}`, `{"name":"Casa Nuova"}`} {
+		if code, text := callAPI(t, r.ts, "PUT", flag, "secret", body); code != 200 || !strings.Contains(text, `"units_to_integrations": true`) {
+			t.Errorf("%s: %d %s", body, code, text)
+		}
+	}
+	if code, text := callAPI(t, r.ts, "PUT", flag, "secret", `{"units_to_integrations":false}`); code != 200 {
+		t.Fatalf("the flag off: %d %s", code, text)
+	}
+
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	unknown := "01a28c24-0000-7000-8000-000000000000"
+	read := func(id string) (int, http.Header, string) {
+		resp, text := callWith(t, r.ts, "GET", "/api/v1/units/"+id, other, "", nil)
+		h := resp.Header.Clone()
+		h.Del("Date")
+		return resp.StatusCode, h, strings.ReplaceAll(text, id, "<id>")
+	}
+	hc, hh, hb := read(u.ID)
+	uc, uh, ub := read(unknown)
+	if hc != 404 || hc != uc || hb != ub || !maps.EqualFunc(hh, uh, slices.Equal[[]string]) {
+		t.Errorf("hidden %d %v %s, unknown %d %v %s", hc, hh, hb, uc, uh, ub)
+	}
+	if code, _ := callAPI(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, ""); code != 200 {
+		t.Errorf("the owner: %d", code)
 	}
 }

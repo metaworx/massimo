@@ -5980,15 +5980,17 @@ a key of a user the integration made and every other key
 get `403` `unit_source_only`,
 and so does every request on an open server, which looks at no key.
 A unit belongs to the integration under the source's own key of it,
-`{source_key}`, so that one integration never writes another's:
+which the writing routes name, so that one integration never writes another's:
 the same source key of another integration is another unit.
 
-- `PUT /api/v1/units/{source_key}` puts the whole description,
+- `PUT /api/v1/units/{id}`, `{id}` the source's key, puts the whole description,
   as a new unit, available and with no values,
   or as the change of the one there is,
   which keeps its availability and the values that still fit.
   The same description again changes nothing.
-  It is an audit row (`unit.describe`), without the request's body;
+  It is an audit row (`unit.describe`), without the request's body,
+  and of a refused one with the error's `code` alone as its `error`,
+  never its message;
   it writes no command and no line of the log.
 - `PATCH /api/v1/units/{source_key}/state` takes
   `{"values": {"mode": "Standby"}, "available": true}`,
@@ -6021,7 +6023,9 @@ Both answer `{"id": "<uuid>", "source_key": "boiler", "available": true}`.
 - **Bounds**, each a `400`:
   a body of 64 KiB at most;
   the source key and every key 1 to 128 bytes of `a`–`z`, `0`–`9`,
-  `_`, `.`, `:` and `-`;
+  `_`, `.`, `:` and `-`, but not `.` or `..`;
+  no control or format character (but the zero-width joiner)
+  in a label, a unit of measure or an option's value;
   200 fields, 50 options per field or parameter, 20 actions,
   10 parameters per action;
   256 bytes per label, unit of measure, option's value and text value.
@@ -6046,7 +6050,7 @@ Both answer `{"id": "<uuid>", "source_key": "boiler", "available": true}`.
 
 Every `label` is the source's in the caller's language
 (the `ui` preference, else `Accept-Language`),
-else in the description's `lang`,
+else in the description's `lang` (its primary subtag, `de` of `de-CH`),
 else the raw key or value (the source key, for the unit itself).
 `control` says that the caller may set the field, or run the action:
 it holds `units.control`, and the field is `writable`.

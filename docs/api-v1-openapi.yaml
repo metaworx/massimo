@@ -1091,7 +1091,6 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
-  /api/v1/units/{source_key}:
     put:
       summary: Put a unit's description
       x-capability: any
@@ -1101,7 +1100,7 @@ paths:
         new unit, available with no values, or the change of the one the
         integration has under this key, which keeps its availability and
         the values that still fit.
-      parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
+      parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128, pattern: "^[a-z0-9_.:-]+$"}}]
       requestBody:
         required: true
         description: At most 65536 bytes; a larger body is 400.

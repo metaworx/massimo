@@ -220,3 +220,31 @@ func TestRefusalCutsWhatItRepeats(t *testing.T) {
 		t.Errorf("cut %q", got)
 	}
 }
+
+// "." and ".." are no keys; a label, a unit of measure and an option's
+// value hold no control or bidi-control character.
+func TestRefusedKeysAndCharacters(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{".", ".."} {
+		if ValidKey(key) {
+			t.Errorf("%q is a key", key)
+		}
+	}
+	if !ValidKey("a.b") || !ValidKey("...") {
+		t.Error("a dot within a key is refused")
+	}
+	for _, c := range []string{"\u0007", "\u009b", "\u202e", "\u2066", "\u200b"} {
+		for _, d := range []string{
+			`{"kind":"a","lang":"de","labels":{"de":"x` + c + `"}}`,
+			`{"kind":"a","lang":"de","fields":[{"key":"f","type":"text","unit":"x` + c + `"}]}`,
+			`{"kind":"a","lang":"de","fields":[{"key":"f","type":"enum","options":[{"value":"x` + c + `"}]}]}`,
+		} {
+			if _, err := Parse([]byte(d), []string{"de"}); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s: %v", d, err)
+			}
+		}
+	}
+	if _, err := Parse([]byte(`{"kind":"a","lang":"de","labels":{"de":"\ud83d\udc69\u200d\ud83d\udcbb"}}`), []string{"de"}); err != nil {
+		t.Errorf("a joined emoji: %v", err)
+	}
+}
