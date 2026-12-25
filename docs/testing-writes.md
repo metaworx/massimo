@@ -3,9 +3,11 @@
 For an agent or a person at the Cube.
 The configuration API and the UI panels (temperatures, device settings, offsets,
 names, moves,
-week programmes) were written and tested against the fake Cube only;
-the bytes match the protocol builders that `restore` already used on real thermostats,
-but the new endpoints themselves have not touched a device yet.
+week programmes) were written and tested against the fake Cube;
+the bytes match the protocol builders that `restore` already used on real thermostats.
+Steps 1 to 7 were run against the API on real hardware on 2026-11-05
+and passed (docs/reports/write-test-2026-11-05.md);
+that run sent its writes with `curl`, not from the UI panels.
 This is the test plan.
 Stop at the first discard or at any value that does not come back as sent,
 and record what happened.

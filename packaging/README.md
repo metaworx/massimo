@@ -138,8 +138,10 @@ It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
 or a copy of `-settings <.env>`), writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
-and enables them.
+the update helper `massimo-update.path` and `.service`,
+and enables them;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
 An account `massimo` that an older release made,
 with the home `/var/lib/massimo`, is renamed `_massimo` in place:
 it keeps its ID, so its files and a running service follow.
@@ -453,7 +455,7 @@ It installs the release binary as `/usr/bin/massimo`,
 the unit as `/usr/lib/systemd/system/massimo.service` (the embedded one with that path),
 the update helper's `massimo-update.path` and the package's own `massimo-update.service`,
 enabled (see "Updates through apt" below),
-the log rotation and the marker `/usr/share/massimo/packaged`,
+the marker `/usr/share/massimo/packaged`,
 the DNS-01 hooks `/usr/share/massimo/acme-dns-hooks/infomaniak.sh`
 and `cloudflare.sh` (see `-acme-dns-hook` above;
 it suggests their `curl` and `jq`),
@@ -624,7 +626,7 @@ changelog is `CHANGELOG.md` on GitHub).
 
 The packages of the newest ten releases of every update channel are also in an
 apt repository on the project's site,
-<https://massimo.metaworx.ch/apt/>, one suite per channel (`alpha`;
+`https://massimo.metaworx.ch/apt/`, one suite per channel (`alpha`;
 later `beta` and `stable`; the rolling `devel` and `nightly` below),
 each holding its own channel's packages and those of every more stable one
 (`devel` < `nightly` < `alpha` < `beta` < `rc` < `stable`),

@@ -2588,8 +2588,9 @@ A restore that takes the backup's settings file keeps this box's line
 `MASSIMO_KEY_IN_BACKUPS`, the backup's own is dropped.
 The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
-The web page of a new box that restores from a backup has no field for the key file yet:
-a backup without one is restored by the command or the API.
+The web page of a new box that restores from a backup asks for the key file
+(`identity.key`, pasted or read from a file)
+where the backup holds none, or the plan says it is needed or wrong.
 
 ### A new key
 

@@ -287,7 +287,9 @@ creates the system user `_massimo`,
 copies the `.env` to `/etc/massimo/env` (without `-settings` the commented template,
 which is all a first start needs),
 writes `massimo.service`,
-the update helper `massimo-update.path` and `.service` and the log rotation,
+the update helper `massimo-update.path` and `.service`,
+removes the logrotate file an older install wrote
+(`serve` rotates its log itself),
 enables them and starts the service,
 which listens on `:8099` on every interface.
 On the template's settings it only restarts a service that runs:
@@ -344,7 +346,7 @@ and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
 `apt purge massimo` removes everything.
-The project's apt repository, <https://massimo.metaworx.ch/apt/>,
+The project's apt repository, `https://massimo.metaworx.ch/apt/`,
 makes that an `apt upgrade`:
 one suite per flavour, `devel` and `nightly` signed with a key of their own,
 the snippet in [The apt repository](packaging/README.md#the-apt-repository),
@@ -1147,6 +1149,10 @@ and announces itself once one does.
 `-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
 turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
+The log then warns at each start,
+and System info says that common passwords are accepted.
+The list is checked under `GODEBUG=fips140=only` too
+(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
 
 The key file, `identity.key` in the data directory, is the one file that opens
 the users' passwords and the sealed secrets of the store,
@@ -1164,10 +1170,6 @@ again (`massimo store restore -identity-key <file>`), and the server warns,
 as a log line and an alert that a holder of `backup.server` settles,
 until a copy is kept elsewhere or the option is on (`docs/store.md`,
 "The key file").
-The log then warns at each start,
-and System info says that common passwords are accepted.
-The list is checked under `GODEBUG=fips140=only` too
-(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
 
 ### SHA-1 under `fips140=only`
 

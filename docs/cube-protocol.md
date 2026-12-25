@@ -131,9 +131,13 @@ its decompiled code or public analyses, and says so.
   `N` the addresses in use, `C` writes (status 1 applied at once, 2 restarting),
   from a capture of the original software; see the Cube UDP protocol section.
 
+Verified with Massimo on hardware since: the configuration writes of the API
+(2026-11-05, docs/reports/write-test-2026-11-05.md)
+and a pairing (2026-11-16, the log of repairs and moves below).
 Not yet verified with Massimo on hardware:
-the configuration endpoints of the API and the UI panels on them (test plan in
-docs/testing-writes.md), and pairing.
+the UI panels on those writes (test plan in docs/testing-writes.md),
+and of pairing the points marked *unverified*
+in "Pairing a device, as the original software does it".
 
 ## Transport
 
