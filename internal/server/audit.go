@@ -285,6 +285,9 @@ type auditInfo struct {
 	commandID   int64
 	commandUUID string
 	skip        bool
+	// room is the room of the device the path names, as the request
+	// found it, for the log's room_id of one removed by it.
+	room uint8
 	// sn is the Cube the path names; changes and subject what a handler
 	// tells the log's change line (auditChange, auditSubject).
 	sn      string
@@ -453,6 +456,7 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
+		a.room = s.deviceRoomOf(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
 		a.body = s.readAhead(r)
@@ -715,6 +719,14 @@ func (s *Server) logChange(a *auditInfo) {
 	if dev, ok := strings.CutPrefix(a.target, "device:"); ok && deviceSerial.MatchString(dev) {
 		ev.Serial = strings.ToUpper(dev)
 	}
+	// A room's own change (a room setpoint, rename, config, programme,
+	// delete or repair) carries its room, for the log's room_id (C4).
+	if room, ok := strings.CutPrefix(a.target, "room:"); ok {
+		if n, err := strconv.Atoi(room); err == nil && n >= 1 && n <= 255 {
+			ev.room = uint8(n)
+			ev.deletion = a.action == "room.delete"
+		}
+	}
 	sn := a.sn
 	if c, ok := strings.CutPrefix(a.target, "cube:"); ok && sn == "" {
 		sn = c
@@ -723,6 +735,13 @@ func (s *Server) logChange(a *auditInfo) {
 	rt := s.cubes[strings.ToLower(sn)]
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
+		if ev.Serial != "" {
+			// A device's own change line names it by its serial alone.
+			ev.room = rt.serialRoom(ev.Serial)
+			if ev.room == 0 {
+				ev.room = a.room // it has left the list since
+			}
+		}
 		s.emitBy(rt, ev)
 		return
 	}
