@@ -220,6 +220,7 @@ and SHM files inherit the database's mode.
 Nothing in the store is a secret in version 1 except the token hashes and the
 password hashes, but the log and the audit hold device names,
 temperatures and who did what, which are personal data (design.md section 6).
+Since then it holds sealed secrets too (section 4).
 
 Settings of the engine: `journal_mode=WAL` (readers do not block the writer,
 and the `user` commands can run beside the server),

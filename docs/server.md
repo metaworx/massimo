@@ -53,9 +53,13 @@ an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
 The Cube's own memory and the radio are eQ-3's and out of reach.
 
-Of this, the store's secrets alone are sealed so far,
-with a key derived from the key file, `identity.key`, which lies beside the store
-(docs/store.md section 6); the rest of the store is not encrypted.
+Of this, two things are encrypted so far:
+the store's secrets,
+sealed with a key derived from the key file, `identity.key`,
+which lies beside the store (docs/store.md section 6),
+and the server's own backups,
+encrypted for the owner's keys (docs/store.md, "Server backups").
+The rest of the store and the log file are not.
 
 - **On a standalone box or an edge** what is protected is a copy:
   the SD card out of a stolen Pi,
