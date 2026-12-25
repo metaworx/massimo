@@ -76,7 +76,7 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
 To build instead, pick the target for the board (all need a 32-bit or 64-bit
 Linux to match):
 
@@ -126,14 +126,15 @@ On the box, with the binary for it (from a release, or built and copied over),
 as root:
 
 ```bash
-curl -fLO https://github.com/metaworx/massimo/releases/latest/download/massimo-linux-armv6
+curl -fLO https://github.com/metaworx/massimo/releases/download/<tag>/massimo-linux-armv6
 chmod +x massimo-linux-armv6
 sudo ./massimo-linux-armv6 install -dry-run
 sudo ./massimo-linux-armv6 install
 ```
 
-(`releases/latest` skips pre-releases; while there are only alphas,
-take the URL from the releases page.)
+(`<tag>` is the release's tag, from the releases page;
+a `releases/latest/download/…` address skips pre-releases,
+so it finds nothing while there are only alphas.)
 It installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`, its state directory `/var/lib/massimo`
 and `/etc/massimo/env` (the commented template,
@@ -656,8 +657,31 @@ sudo apt update && sudo apt install massimo
 ```
 <!-- END GENERATED PARTIAL docs/fragments/_apt-sources.md -->
 
-`apt upgrade` then installs each release as it is published,
-and `apt install massimo=0.6.0~alpha.1` goes back to one still in the pool.
+`apt upgrade` then installs each release as it is published.
+`apt list -a massimo` lists the versions still in the pool,
+and `sudo apt install massimo=<version>` goes back to one of them.
+apt changes the program, not the store.
+An older release opens the store a newer one left,
+unless a migration of the newer one changed what the file means
+(raised its `min_reader`).
+Then the older one refuses to start, and `journalctl -u massimo` says why:
+`<N>` below is the version in "this one is for version N",
+the older release's own, not the one the file needs.
+Install the newer release again, take the file back with it,
+and go back once more:
+
+```bash
+sudo apt install massimo
+sudo systemctl stop massimo
+sudo -u _massimo massimo store downgrade -to <N>
+sudo apt install massimo=<version>
+sudo systemctl start massimo
+```
+
+What the newer schema added is lost;
+the file as it was stays as `massimo.db.before-downgrade-<version>`
+("The store").
+
 `unattended-upgrades` upgrades Debian's own origins only;
 `"origin=Massimo";` in its `Unattended-Upgrade::Origins-Pattern` adds this repository.
 The package `massimo-archive-keyring` carries the key as
@@ -1606,7 +1630,8 @@ From the build machine (here for a Pi 1 at `pi.local`, user `pi`):
 
 ```bash
 make linux-armv6
-scp dist/massimo-linux-armv6 packaging/systemd/massimo.service pi@pi.local:
+scp dist/massimo-linux-armv6 packaging/systemd/massimo.service \
+    packaging/systemd/massimo-update.path packaging/systemd/massimo-update.service pi@pi.local:
 ```
 
 On the Pi:
@@ -1617,8 +1642,12 @@ massimo version
 sudo useradd --system --user-group --home-dir /var/lib/massimo --no-create-home --shell /usr/sbin/nologin _massimo
 sudo install -d -m 0750 -o _massimo -g _massimo /etc/massimo
 sudo install -d -o _massimo -g adm /var/log/massimo && sudo chmod 2750 /var/log/massimo
-sudo install -m 0644 massimo.service /etc/systemd/system/massimo.service
+sudo install -m 0644 massimo.service massimo-update.path massimo-update.service /etc/systemd/system/
 ```
+
+`massimo-update.path` and `.service` are the update helper,
+which installs a release when the web UI asks;
+`massimo.service` expects it (`-update-request`).
 
 Then write `/etc/massimo/env` (same format as the `.env` described in the
 main README) and make it readable only by the service:
@@ -1666,12 +1695,14 @@ Start it and follow the log:
 
 ```bash
 sudo systemctl daemon-reload
+sudo systemctl enable --now massimo-update.path
 sudo systemctl enable --now massimo
 journalctl -u massimo -f
 ```
 
 From another machine, with the box's CA certificate
-(`massimo tls ca massimo-ca.crt` on the box, then copy the file):
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt` on the box,
+then copy the file):
 
 ```bash
 curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
@@ -2041,17 +2072,19 @@ needs someone at it: there is no rollback for a reboot.
 ## Windows
 
 From a command prompt opened with "Run as administrator", in the folder
-holding `massimo-windows-amd64.exe` from a release and your settings (a
-`.env` as described in the main README):
+holding `massimo-windows-amd64.exe` from a release:
 
 ```bat
-massimo-windows-amd64.exe install -dry-run -settings .env
-massimo-windows-amd64.exe install -settings .env
+massimo-windows-amd64.exe install -dry-run
+massimo-windows-amd64.exe install
 ```
 
+With your own settings (a `.env` as described in the main README),
+add `-settings .env` to both lines.
+
 It installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings`,
-the template) with the log `serve.log` next to them,
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+or a copy of `-settings <.env>`) with the log `serve.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 since the settings hold the Cube keys.
 It creates the service `massimo` (Massimo in the Services console):
@@ -2072,7 +2105,7 @@ the helper's `-health` URL follows (`https://`).
 A restart from the API starts `massimo restart -service massimo` detached,
 which stops and starts the service through the service manager;
 `massimo restart` from an administrator prompt does the same.
-`sc start massimo`, `sc stop massimo` and `sc query massimo` control it;
+`sc.exe start massimo`, `sc.exe stop massimo` and `sc.exe query massimo` control it;
 `install -remove` deletes the service, the rule and the program folder,
 `-purge` also the whole data folder `C:\ProgramData\Massimo`:
 the settings, the store, the key file, the logs
@@ -2116,14 +2149,15 @@ the service stays stopped: `sc.exe start massimo` brings it back.
 
 ## macOS
 
-On a Mac (macOS on Apple silicon or Intel),
-with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release and your
-settings in the current folder:
+On a Mac (macOS 12 Monterey or newer, on Apple silicon or Intel),
+with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release
+(with your own settings, a `.env` in the current folder,
+add `-settings .env` to both `install` lines):
 
 ```sh
 chmod +x massimo-darwin-arm64
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
 
 The `arm64` release binary is ad-hoc signed (which Apple silicon requires),
@@ -2144,11 +2178,13 @@ and in the update helper are the same everywhere:
 - the hidden system user and group `_massimo` (made with `dscl`,
   the first free ID from 400; it has no shell and no login),
   which runs the server;
-- the settings `/etc/massimo/env` (without `-settings`, the template),
+- the settings `/etc/massimo/env` (the template, or a copy of `-settings`),
   mode 0600, owned by `_massimo`;
   the service starts by the rule of "Install with `massimo install`",
   the owner made first with
-  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`;
+  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+  then started with
+  `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 - the state `/var/lib/massimo` and the helper's status
   `/var/lib/massimo-update/status.json`;
 - the log `/var/log/massimo/serve.log`:

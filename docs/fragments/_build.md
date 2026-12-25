@@ -34,7 +34,8 @@ as it does the other modules;
 `go build ./cmd/massimo` alone stops at the missing
 `internal/server/ui/parts.js` until `make ui` has made it.
 The binary goes in as a release's does,
-`sudo ./massimo install -dry-run -settings .env`, then without `-dry-run`.
+`sudo ./massimo install -dry-run`, then without `-dry-run`
+(`-settings .env` on both copies your `.env` as the settings).
 It follows the tag's flavour, `alpha` for an `-alpha.N` tag,
 so the web UI and `massimo update` say when a release is out,
 and they install the project's binary, checked against its signed manifest;
