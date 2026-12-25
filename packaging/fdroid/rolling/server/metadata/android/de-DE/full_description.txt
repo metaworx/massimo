@@ -1,0 +1,13 @@
+Massimo Server nightly ist die Erweiterung zu Massimo nightly, der aus dem neuesten Code des Projekts gebauten Massimo-App zum Testen. Sie führt den Massimo-Server auf dem Telefon selbst aus. Sie ist eine eigene App neben der Release-Erweiterung, mit dem Nightly-Schlüssel signiert, und arbeitet nur mit Massimo nightly.
+
+Massimo ist quelloffene, selbst betriebene Software für eQ-3 MAX!-Heizungen, gemacht für die Zeit nach dem Ende der Herstellerunterstützung. Allein tut die Erweiterung nichts: Installiere auch Massimo nightly. Sie ist für Telefone mit 64-Bit-ARM-Prozessor.
+
+In Massimo nightly wählst du, wann der Server läuft: gar nicht, solange die App offen ist, oder immer im Hintergrund, mit einer Benachrichtigung. Ein MAX!-Cube nimmt nur einen Client zur Zeit: Solange der Server auf dem Telefon ihn hält, kann ihn nichts anderes nutzen.
+
+Andere Geräte können den Server nutzen, wo du es erlaubst. Auch andere Apps auf dem Telefon erreichen ihn und können versuchen, sich anzumelden; der Server läuft erst, wenn er einen Eigentümer hat, den du in der App anlegst. Der Server behält seine Daten auf dem Telefon, und die Android-Sicherungen lassen sie aus: Mit dem Telefon oder mit der Erweiterung gehen sie verloren.
+
+Dieser Build verspricht keine Stabilität. Er stammt aus der Hauptlinie des Projekts vor einem Release, also kann etwas darin noch nicht funktionieren. Verlass dich für die tägliche Heizung nicht darauf. Gibt es einen neueren Build als den nächtlichen, bietet F-Droid ihn als Beta-Version an, denen, die Beta-Versionen eingeschaltet haben.
+
+Die Erweiterung enthält keine Analyse, keine Werbung und kein Tracking.
+
+Massimo ist freie Software unter der GNU Affero General Public License, Version 3 oder später. Website: https://massimo.metaworx.ch. Quellcode, Dokumente und Issues: https://github.com/metaworx/massimo

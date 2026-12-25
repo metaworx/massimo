@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
 
-import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
@@ -10,22 +9,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// The version is the server's: app/version.json, which make release writes
-// with the tag's version and its versionCode (packaging/app-version.sh);
-// a checkout without the file is 0.0.0-dev. A nightly build gives its own,
-// packaging/version.sh's name for the commit, as -Pmassimo.version and
-// -Pmassimo.versionCode (.github/workflows/build.yml).
-val versionFile = rootProject.file("../version.json")
-val fileVersion: Pair<String, Int> =
-    if (versionFile.isFile) {
-        val v = JsonSlurper().parse(versionFile) as Map<*, *>
-        (v["version"] as String) to (v["versionCode"] as Number).toInt()
-    } else {
-        "0.0.0-dev" to 1
-    }
-val appVersion: Pair<String, Int> =
-    (providers.gradleProperty("massimo.version").orNull ?: fileVersion.first) to
-        (providers.gradleProperty("massimo.versionCode").orNull?.toInt() ?: fileVersion.second)
+// The add-on "Massimo Server", the server on the phone, is :server, an app of
+// its own (docs/app.md, "The server on the phone"); this one is the client, and
+// speaks to it over the link of :link. The core is the add-on's: there is none
+// of it here. The version is the add-on's too (the root build.gradle.kts).
 
 android {
     namespace = "ch.metaworx.massimo"
@@ -36,8 +23,8 @@ android {
         applicationId = "ch.metaworx.massimo"
         minSdk = 26
         targetSdk = 36
-        versionName = appVersion.first
-        versionCode = appVersion.second
+        versionName = rootProject.extra["massimoVersionName"] as String
+        versionCode = rootProject.extra["massimoVersionCode"] as Int
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each instrumented test starts as the app installed anew: the
         // orchestrator (testOptions) clears the app's data, its Keystore
@@ -60,17 +47,26 @@ android {
     }
 
     // foss is the F-Droid build, play the Google Play build; they differ
-    // from Block 11 on, where play carries the FCM distributor. nightly is
+    // from Block 11 on, where play carries the FCM distributor, and in the
+    // page the add-on is got from (ADDON_PAGE), which play has none of. nightly is
     // foss as the nightly build publishes it on GitHub alone: an app of
     // its own beside the release, "Massimo nightly", with its own icon
     // (src/nightly/res) and key (AP MobileApp, D18-A).
     flavorDimensions += "store"
     productFlavors {
-        create("foss") { dimension = "store" }
-        create("play") { dimension = "store" }
+        create("foss") {
+            dimension = "store"
+            buildConfigField("String", "ADDON_PAGE", "\"https://massimo.metaworx.ch/fdroid/repo/\"")
+        }
+        create("play") {
+            dimension = "store"
+            // Google Play may not send its users to another place for an app
+            buildConfigField("String", "ADDON_PAGE", "\"\"")
+        }
         create("nightly") {
             dimension = "store"
             applicationIdSuffix = ".nightly"
+            buildConfigField("String", "ADDON_PAGE", "\"https://massimo.metaworx.ch/fdroid/rolling/repo/\"")
         }
     }
 
@@ -99,8 +95,10 @@ android {
         getByName("main") {
             res.directories.add("src/main/res-brand")
         }
-        // The kit the JVM tests and the emulator tests share: the made certificates.
+        // The kit: the helpers the two modules' JVM tests share (app/android/testing), and what the JVM tests and the
+        // emulator tests share, the made certificates (src/sharedTest).
         getByName("test") {
+            kotlin.directories.add("../testing/kotlin")
             kotlin.directories.add("src/sharedTest/kotlin")
         }
         getByName("androidTest") {
@@ -122,6 +120,8 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
+        // :link has no lint step of its own.
+        checkDependencies = true
         // Versions move by a decision, not by the day lint runs.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
@@ -281,11 +281,13 @@ androidComponents {
 }
 
 dependencies {
+    implementation(project(":link"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.core)
     implementation(libs.androidx.fragment)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.webkit)
 

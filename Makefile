@@ -494,12 +494,13 @@ app-emulator-test: ui
 # The server as a library for the apps, app/core, bound by gomobile
 # (golang.org/x/mobile, a tool of go.mod; AP MobileApp v2.0, Block 1;
 # docs/app.md, "The core"): app-core-android makes the .aar for Android
-# (the four ABIs, API 26), app-core-ios the XCFramework for iOS (device and
-# simulator). Both depend on ui, since the server embeds the web UI's
-# bundle, and both stop first, naming what is missing, where the machine
-# lacks the toolchain: the NDK, an SDK platform and a JDK for Android; macOS
-# and Xcode for iOS. gomobile and gobind are built from the module's own
-# version into $(APP_CORE_TOOLS), which gomobile finds on the PATH.
+# (API 26, the four ABIs unless APP_CORE_ANDROID_TARGETS names fewer),
+# app-core-ios the XCFramework for iOS (device and simulator). Both depend
+# on ui, since the server embeds the web UI's bundle, and both stop first,
+# naming what is missing, where the machine lacks the toolchain: the NDK,
+# an SDK platform and a JDK for Android; macOS and Xcode for iOS. gomobile
+# and gobind are built from the module's own version into $(APP_CORE_TOOLS),
+# which gomobile finds on the PATH.
 # -trimpath, -buildvcs=false and an empty build id, with the build
 # information left out below, make the .aar the same bytes at any path
 # (the job App core compares two); -s -w leave out the symbols as the
@@ -507,20 +508,54 @@ app-emulator-test: ui
 # which replaces the main module and the two directories of go.mod's
 # replace by their absolute paths, and the build information would carry
 # them into the library: -X=runtime.modinfo= leaves the build information
-# out, so that debug.ReadBuildInfo reports none inside the core and the
-# server's credits show no module versions (Block 7 settles that). That
-# holds for the .aar alone: the iOS XCFramework is not reproducible yet.
+# out, so that debug.ReadBuildInfo reports none inside the core. The
+# server's credits page (internal/credits) takes the modules' versions
+# from it, and so a -X of internal/credits.coreModules hands them over
+# instead: path@version pairs, which go list -deps finds for the core and
+# for the package of gomobile's that its binding imports (bind/java for
+# Android, bind/objc for iOS), the same wherever the library is built.
+# That holds for the .aar alone: the iOS XCFramework is not reproducible yet.
 # Measured on a Mac, no path is in it, but gomobile writes the framework's
 # CFBundleVersion as 0.0.<build time> and the modification time of an ar
 # member inside the Mach-O differs by two bytes between builds; Block 9
 # has to give both a fixed time. The recipes use no feature of GNU Make 4
 # and no GNU-only tool, since the iOS one runs on macOS's make 3.81 and sh.
-# Nothing in the apps uses an output yet (Block 7 does).
+# The add-on "Massimo Server" (app/android/server, :server) carries the
+# .aar when it is there, the app itself not (AP MobileApp v2.0, Block 7,
+# docs/app.md, "The server on the phone"); the iOS app does not use the
+# XCFramework yet.
+# Android 15 maps a native library in 16 KB pages, and lint's Aligned16KB
+# refuses an app that targets it with a library of 4 KB segments, which
+# the NDK's linker makes unless it is told: -extldflags passes
+# -z max-page-size=16384 to it, for the Android build alone (an iOS
+# framework has no use of the flag).
+# APP_CORE_ANDROID_TARGETS are the ABIs the Android bind builds, gomobile's
+# -target: android, the default, is the four ABIs, which is the .aar an APK
+# ships (44 MB); android/amd64 is the one an x86-64 emulator runs (11 MB,
+# about two thirds of the time on a warm cache); a comma lists several
+# (android/arm64,android/amd64). Set in the environment or on the command
+# line: make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android.
 APP_CORE_PKG   = ./app/core
 APP_CORE_TOOLS = $(OUT)/app-core-tools
 APP_CORE_AAR   = app/android/core/core.aar
 APP_CORE_XCF   = app/ios/Frameworks/Core.xcframework
-APP_CORE_BIND  = -trimpath -ldflags="-s -w -buildid= -X=runtime.modinfo="
+APP_CORE_ANDROID_TARGETS ?= android
+APP_CORE_LDFLAGS = -s -w -buildid= -X=runtime.modinfo=
+# A module's version as go list -deps gives it for the credits: the one of
+# the module that replaces it where go.mod's replace names a release, else
+# the one go.mod requires (a replace by a directory has none of its own).
+APP_CORE_MODULE = {{with .Module}}{{if not .Main}}{{.Path}}@{{if .Replace}}{{if .Replace.Version}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}{{else}}{{.Version}}{{end}}{{end}}{{end}}
+APP_CORE_MODULES = go list -deps -f '$(APP_CORE_MODULE)' $(APP_CORE_PKG)
+# A go list that fails leaves no list: a pipeline's status is its last
+# command's, so go list's own is taken in an assignment first and only a
+# go list that succeeded goes on (one that failed part-way would hand over a
+# part of the modules without a word; make 3.81, macOS's, has no
+# .SHELLSTATUS). The empty result is what the bind's $(error) catches.
+APP_CORE_MODULES_ANDROID = $(shell m=$$(GOOS=android GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/java) && printf '%s\n' "$$m" | grep . | LC_ALL=C sort -u | tr '\n' ',')
+APP_CORE_MODULES_IOS = $(shell m=$$(GOOS=ios GOARCH=arm64 CGO_ENABLED=1 $(APP_CORE_MODULES) golang.org/x/mobile/bind/objc) && printf '%s\n' "$$m" | grep . | LC_ALL=C sort -u | tr '\n' ',')
+APP_CORE_CREDITS = -X=go.metaworx.ch/massimo/internal/credits.coreModules=
+APP_CORE_BIND  = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_IOS),$(error app-core-ios: go list failed or found no module of the core))"
+APP_CORE_ANDROID_BIND = -trimpath -ldflags="$(APP_CORE_LDFLAGS) $(APP_CORE_CREDITS)$(or $(APP_CORE_MODULES_ANDROID),$(error app-core-android: go list failed or found no module of the core)) -extldflags=-Wl,-z,max-page-size=16384"
 APP_CORE_BUILD_TOOLS = GOOS= GOARCH= GOARM= go build -o $(APP_CORE_TOOLS)/ golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 # The Android SDK as gomobile finds it (internal/sdkpath in x/mobile):
 # ANDROID_HOME, else the default of the system, which is
@@ -546,7 +581,7 @@ app-core-android: ui
 	$(APP_CORE_BUILD_TOOLS)
 	@$(APP_CORE_SDK); \
 	ANDROID_HOME="$$sdk" PATH="$${JAVA_HOME:+$$JAVA_HOME/bin:}$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
-		$(APP_CORE_TOOLS)/gomobile bind -target android -androidapi 26 $(APP_CORE_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
+		$(APP_CORE_TOOLS)/gomobile bind -target $(APP_CORE_ANDROID_TARGETS) -androidapi 26 $(APP_CORE_ANDROID_BIND) -o $(APP_CORE_AAR) $(APP_CORE_PKG)
 
 app-core-ios: ui
 	@if [ "$$(uname -s)" != Darwin ]; then \
@@ -736,4 +771,4 @@ clean-tests:
 # (tools/ui-test/README.md), or what every checkout shares: Go's caches,
 # npm's and Docker's images (AP CleanRuns, D5-A).
 distclean: clean clean-tests
-	rm -rf GUIDELINES/temp/ui-check tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
+	rm -rf GUIDELINES/temp/ui-check tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/link/build app/android/server/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks

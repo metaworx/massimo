@@ -167,6 +167,40 @@ func TestNames(t *testing.T) {
 	}
 }
 
+// The LAN's addresses are those of the interfaces that are up and take
+// broadcasts, without loopback and link-local ones: not those of a mobile
+// network or a VPN, which are new at each connection.
+func TestLANAddresses(t *testing.T) {
+	t.Parallel()
+	const lan = net.FlagUp | net.FlagBroadcast
+	ifaces := []net.Interface{
+		{Index: 1, Name: "lo", Flags: net.FlagUp | net.FlagLoopback},
+		{Index: 2, Name: "wlan0", Flags: lan | net.FlagMulticast | net.FlagRunning},
+		{Index: 3, Name: "rmnet0", Flags: net.FlagUp | net.FlagRunning},
+		{Index: 4, Name: "tun0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Index: 5, Name: "eth0", Flags: net.FlagBroadcast},
+		{Index: 6, Name: "ap0", Flags: lan},
+	}
+	of := map[int][]string{
+		1: {"127.0.0.1", "::1"},
+		2: {"192.168.7.5", "fe80::1", "169.254.3.4", "fd00::5"},
+		3: {"10.1.2.3"},
+		4: {"10.8.0.2"},
+		5: {"192.168.8.1"},
+		6: {"192.168.49.1"},
+	}
+	got := lanAddressesOf(ifaces, func(ifc net.Interface) ([]net.Addr, error) {
+		var out []net.Addr
+		for _, a := range of[ifc.Index] {
+			out = append(out, &net.IPNet{IP: net.ParseIP(a)})
+		}
+		return out, nil
+	})
+	if want := []string{"192.168.7.5", "fd00::5", "192.168.49.1"}; !slices.Equal(got, want) {
+		t.Errorf("LAN addresses %v, want %v", got, want)
+	}
+}
+
 // The renewal keeps the names of the certificate it renews: a name added
 // by hand (massimo tls self-signed -names) that the running server took
 // up stays in the next certificate.

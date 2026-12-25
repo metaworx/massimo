@@ -2,6 +2,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (C) 2026 The Massimo Authors -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The add-on, which StrangerActivity binds: a package sees another only where it is named (Android 11 on). -->
+    <queries>
+        <package android:name="ch.metaworx.massimo.server" />
+    </queries>
+
     <application>
         <!-- A stand-in for an authenticator app, so that an otpauth: link the app hands to Android shows on an emulator
              with no handler of its own (AddLinkTest, AP AppPages v1.4, Block 19). -->
@@ -15,5 +20,11 @@
                 <data android:scheme="otpauth" />
             </intent-filter>
         </activity>
+
+        <!-- Another app than the add-on's own, which binds it and is refused (LocalAddonTest): started by the shell, so
+             exported. -->
+        <activity
+            android:name="ch.metaworx.massimo.StrangerActivity"
+            android:exported="true" />
     </application>
 </manifest>

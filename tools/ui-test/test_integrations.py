@@ -275,6 +275,25 @@ def test_why_not_where_the_variable_decides(page, case, reads):
         reads.clear("**/api/v1/integrations/found*")
 
 
+def test_why_not_where_the_app_decides(page, case, reads):
+    """Where the app that carries the server decides, Seen on the LAN says
+    which switch of the app's turns it on, in the page's language."""
+
+    def fixed(body):
+        body["announce"] = {"value": "auto", "in_effect": "off", "fixed_by": "the app", "why": "fixed"}
+        return body
+
+    reads.change("**/api/v1/integrations/found*", fixed)
+    try:
+        box = found_box(page)
+        want = page.evaluate("t('integrations.foundFixedApp')")
+        assert box.locator("p").first.inner_text() == want and "=off" not in want, "the app's sentence"
+        assert page.locator("#integrations-open-maint").count() == 0, "no link where Maintenance cannot change it"
+    finally:
+        show_view(page, "tiles")
+        reads.clear("**/api/v1/integrations/found*")
+
+
 def test_why_not_without_settings(page, case, reads):
     """A user with integrations but without settings (/me stubbed) reads
     why, without the link to a choice the user may not make."""

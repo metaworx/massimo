@@ -8,6 +8,13 @@
     <!-- Discovery of _massimo._tcp keeps multicast on the Wi-Fi while it searches. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
+    <!-- The server on the phone (AP MobileApp v2.0, Block 7; docs/app.md, "The server on the phone") is the add-on
+         "Massimo Server", an app of its own (app/android/server): the app sees that package alone and binds its
+         service. -->
+    <queries>
+        <package android:name="${applicationId}.server" />
+    </queries>
+
     <!-- Nothing is backed up or moved to another phone: the tokens are
          sealed by a key that stays in this phone's Keystore. -->
     <!-- MassimoApp holds the servers and the sessions for the process. -->

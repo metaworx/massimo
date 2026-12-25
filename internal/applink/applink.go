@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/netif"
 )
 
 const (
@@ -249,14 +250,14 @@ type Interface struct {
 // Interfaces reads this computer's network interfaces; none where they
 // cannot be read.
 func Interfaces() []Interface {
-	ifs, err := net.Interfaces()
+	ifs, err := netif.Interfaces()
 	if err != nil {
 		return nil
 	}
 	out := make([]Interface, 0, len(ifs))
 	for _, ifc := range ifs {
 		i := Interface{Name: ifc.Name, Up: ifc.Flags&net.FlagUp != 0, Loopback: ifc.Flags&net.FlagLoopback != 0}
-		addrs, _ := ifc.Addrs()
+		addrs, _ := netif.Addrs(ifc)
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
 				i.IPs = append(i.IPs, n.IP)

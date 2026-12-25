@@ -1121,10 +1121,8 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		want  string
 	}{
 		{[]string{"app/android/app/build.gradle.kts"}, "true"},
-		// the core's sources are the job App core's alone, beside a file of the app's they are no matter
-		{[]string{"app/core/core.go"}, "false"},
-		{[]string{"app/core/options.go", "app/core/core_test.go"}, "false"},
-		{[]string{"app/core/core.go", "app/android/app/build.gradle.kts"}, "true"},
+		// The API the add-on's Kotlin calls, which App core cannot check.
+		{[]string{"app/core/core.go"}, "true"},
 		{[]string{"packaging/app-sign.sh"}, "true"},
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},
@@ -1265,7 +1263,9 @@ func TestCICoreGateHoldsTheCoreSources(t *testing.T) {
 
 // TestCICoreJobWiring: the job App core is gated by What to test's answer
 // core as Backup targets is by target (not for code that passed before,
-// the Tested record having no room for a word), has the time limit, the
+// the Tested record having no room for a word), and also by the Android
+// jobs' own gate, app and not app_done, which need its .aar
+// (TestCIAppCoreRunsWhereTheAndroidJobsDo); it has the time limit, the
 // image's JDK and no Gradle, no emulator and no cache; All tests passed
 // waits for it; a manual run has the word core, which turns the answer
 // false; the Android jobs' gate holds none of its files; and what the job
@@ -1274,8 +1274,9 @@ func TestCICoreJobWiring(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	cond := ciJobIf(t, "appcore")
 	wants(t, "App core's condition", cond, "!cancelled()", "needs.changes.outputs.suite != 'false'", "needs.changes.outputs.code != 'false'",
-		"needs.changes.outputs.core != 'false'", "needs.changes.outputs.tested != 'true'")
-	lacks(t, "App core's condition", cond, "outputs.app", "outputs.target")
+		"needs.changes.outputs.core != 'false'", "needs.changes.outputs.tested != 'true'",
+		"needs.changes.outputs.app != 'false'", "needs.changes.outputs.app_done != 'true'")
+	lacks(t, "App core's condition", cond, "outputs.target")
 	job := workflowJob(t, ci, "appcore")
 	if !strings.HasPrefix(job, "    name: App core\n    needs: changes\n") {
 		t.Errorf("the job App core does not open with its name and its need of What to test:\n%.200s", job)
