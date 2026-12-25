@@ -154,7 +154,7 @@
   "err.backup_target_no_copy": "questa destinazione non ha più una copia di questo backup",
   "err.backup_target_not_found": "la destinazione non c'è, oppure è disattivata",
   "err.backup_target_secret_again": "queste impostazioni dicono dove va il segreto della destinazione: inserisci di nuovo il segreto con la modifica",
-  "err.backup_target_secret_lost": "il segreto della destinazione {target} non si apre, perché opaque.key è cambiato: inseriscilo di nuovo",
+  "err.backup_target_secret_lost": "il segreto della destinazione {target} non si apre, perché identity.key è cambiato: inseriscilo di nuovo",
   "err.backup_target_settings_bad": "le impostazioni della destinazione non sono accettate: {reason}",
   "err.backup_target_unknown": "non c'è alcuna destinazione {target}: forse è stata rimossa nel frattempo",
   "err.backup_unknown": "il Cube {cube} non ha alcun backup {backup}: forse è stato eliminato nel frattempo",
@@ -2230,7 +2230,7 @@
 
   "providers.secretNone": "Ancora nessuno.",
 
-  "providers.secretLost": "Impostato, ma non si apre più: opaque.key accanto all'archivio manca o è un altro. Inserisci di nuovo il segreto.",
+  "providers.secretLost": "Impostato, ma non si apre più: identity.key accanto all'archivio manca o è un altro. Inserisci di nuovo il segreto.",
 
   "providers.scopes": "Scope",
 

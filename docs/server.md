@@ -53,6 +53,14 @@ an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
 The Cube's own memory and the radio are eQ-3's and out of reach.
 
+Of this, two things are encrypted so far:
+the store's secrets,
+sealed with a key derived from the key file, `identity.key`,
+which lies beside the store (docs/store.md section 6),
+and the server's own backups,
+encrypted for the owner's keys (docs/store.md, "Server backups").
+The rest of the store and the log file are not.
+
 - **On a standalone box or an edge** what is protected is a copy:
   the SD card out of a stolen Pi,
   a `massimo.db` or a backup carried to another computer, an old disk.
@@ -610,11 +618,14 @@ They are small; together they are a day in stages (a) and (b) of docs/store.md.
    Pays now: the UI's "pending" count survives a restart and says what is pending;
    a retried `PUT` does not send twice.
    Saves: the relay's queue later.
-8. **Secrets stay out of the store** (open decision 2 of docs/store.md as recommended):
+8. **Secrets in the store are sealed.**
+   What the server keeps secret there (the push key,
+   a provider's client secret, a user's second factor, setup codes,
+   a backup target's secret) is sealed with a key derived from `identity.key`,
+   which lies beside the store,
+   so a copy of `massimo.db` alone does not hold it.
    Cube keys and IVs and the bootstrap token remain in the env file.
-   With end to end they move into the store encrypted;
-   until then the file is the only secret-bearing thing on disk,
-   which is simpler to reason about.
+   With end to end they move into the store encrypted.
 9. **No API field for freshness** now: `received`, `last_seen`, `stale`,
    `updated` and `started_at` exist; the server mode passes them through.
    Cost: none.

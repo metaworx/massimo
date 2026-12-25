@@ -417,6 +417,10 @@ for a year otherwise.
 `massimo install -remove` stops and removes the service,
 its units and the binary; `-purge` also removes the settings, the state,
 the logs and the user.
+The state, `/var/lib/massimo`,
+holds the store, the key file and the server's local backups:
+copy the backups you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 ## Debian package
 
@@ -521,7 +525,9 @@ enabled or disabled,
 then a restart, by the rule of "Install with `massimo install`".
 `massimo install -remove` points at `apt remove massimo`;
 `apt purge massimo` takes the settings, the store, the logs and the user too,
-as `-remove -purge` does.
+as `-remove -purge` does,
+the key file and the server's local backups in `/var/lib/massimo` included;
+a local backup target in another directory is left alone.
 A box set up with `massimo install` keeps its own updater:
 the package refuses to install over it until `sudo massimo install -remove` has run,
 which keeps the settings and the store;
@@ -1782,7 +1788,9 @@ sudo -u _massimo /usr/local/bin/massimo.failed store downgrade -to <N>
 sudo systemctl start massimo.service
 ```
 
-`install -remove` keeps the data directory, `-purge` removes it with the store.
+`install -remove` keeps the data directory, `-purge` removes it
+with the store, the key file and the server's local backups in it;
+a local backup target in another directory is left alone.
 
 ## Moving to another network
 
@@ -1913,7 +1921,9 @@ The request carries nothing but the channel name,
 the helper reads nothing else the `_massimo` user can write (in particular
 not `/etc/massimo/env`),
 and the release must verify against the compiled-in key,
-so a compromised server can at most install the newest signed release.
+so a compromised server can at most install the newest signed release
+of any channel: the helper follows the channel the request names,
+`devel` and `nightly` included.
 Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
 ```bash
@@ -1940,7 +1950,9 @@ The rolling key signs the `devel` and `nightly` builds:
 which only `main` can use;
 its public half is `internal/update/rolling-key.pem`,
 and a binary accepts it for those two flavours alone,
-so that a key `main` can reach signs nothing a box on `alpha` or above takes.
+so that a box that follows `alpha` or above takes nothing signed with it,
+unless it is switched to `devel` or `nightly`,
+which a request to the update helper can do ("From the web UI").
 `RELEASE_BRANCH_DEPLOY_KEY`, in `signing` too,
 is the private half of a deploy key with write access,
 with which the release fast-forwards `release/<flavour>`;
@@ -2062,7 +2074,10 @@ which stops and starts the service through the service manager;
 `massimo restart` from an administrator prompt does the same.
 `sc start massimo`, `sc stop massimo` and `sc query massimo` control it;
 `install -remove` deletes the service, the rule and the program folder,
-`-purge` the settings and the log too.
+`-purge` also the whole data folder `C:\ProgramData\Massimo`:
+the settings, the store, the key file, the logs
+and the server's local backups in it.
+A local backup target in another directory is left alone.
 
 Updates from an administrator prompt:
 
@@ -2111,8 +2126,8 @@ sudo ./massimo-darwin-arm64 install -dry-run -settings .env
 sudo ./massimo-darwin-arm64 install -settings .env
 ```
 
-The release binaries are ad-hoc signed (which Apple silicon requires),
-not notarized.
+The `arm64` release binary is ad-hoc signed (which Apple silicon requires),
+the `amd64` one is not signed, and neither is notarized.
 A download with `curl` runs as it is;
 one through a browser carries the quarantine attribute,
 and Gatekeeper refuses to start it until that is removed:
@@ -2179,7 +2194,10 @@ launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist   # 
 Running `install` again replaces the binary and the property lists and restarts
 the server.
 `install -remove` unloads both LaunchDaemons and removes them and the binary;
-`-purge` also the settings, the state, the logs and the user.
+`-purge` also the settings, the logs, the user
+and the state directory with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 Updates by hand:
 
 ```sh

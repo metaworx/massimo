@@ -298,7 +298,7 @@ and removes it where an earlier install put it,
 `-no-start` only enables.
 With several Cubes each needs its own `MASSIMO_CUBE_<SERIAL>_PROXY` address on the box,
 see [Install by hand](packaging/README.md#install-by-hand).
-Afterwards the settings are in `/etc/massimo/env` (readable by `massimo` only),
+Afterwards the settings are in `/etc/massimo/env` (readable by `_massimo` only),
 the state in `/var/lib/massimo`, the log in `/var/log/massimo/serve.log` (JSON,
 rotated by `serve` itself, readable by the group `adm`) and in the journal:
 
@@ -308,8 +308,13 @@ sudo systemctl stop massimo
 sudo systemctl status massimo
 journalctl -u massimo -f                  # or: tail -f /var/log/massimo/serve.log
 sudo massimo update -restart massimo.service -health http://127.0.0.1:8099/healthz
-sudo massimo install -remove              # -purge: the settings, state, logs and user too
+sudo massimo install -remove              # -purge: settings, data, logs and user too
 ```
+
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
+copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 `update` installs the newest signed release the box's update channel takes
 ([Versions](#versions)) and puts the old
@@ -337,7 +342,10 @@ creates the user and `/etc/massimo/env` to fill in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
-`apt purge massimo` removes everything.
+`apt purge massimo` removes it all,
+`/var/lib/massimo` with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 The project's apt repository, <https://massimo.metaworx.ch/apt/>,
 makes that an `apt upgrade`:
 one suite per flavour, `devel` and `nightly` signed with a key of their own,
@@ -404,8 +412,14 @@ sc.exe start massimo
 sc.exe stop massimo
 sc.exe query massimo
 Get-Content C:\ProgramData\Massimo\serve.log -Tail 20
-.\massimo-windows-amd64.exe install -remove          # -purge: the settings and logs too
+.\massimo-windows-amd64.exe install -remove          # -purge: the whole data folder too
 ```
+
+`-purge` deletes `C:\ProgramData\Massimo` whole:
+the settings, the store, the key file, the logs
+and the server's local backups in it,
+so copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 Details: [Windows](packaging/README.md#windows), and the test on a real
 PC in [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md).
@@ -480,7 +494,8 @@ chmod +x massimo-darwin-arm64
 
 The two hashes must match.
 With the `.env` from above in the same folder, open http://127.0.0.1:8099/.
-The binaries are ad-hoc signed, not notarized:
+The `arm64` binary is ad-hoc signed, the `amd64` one not signed,
+and neither is notarized:
 a download with `curl` runs as it is,
 one through a browser carries the quarantine attribute and Gatekeeper refuses it
 until `xattr -d com.apple.quarantine massimo-darwin-arm64`.
@@ -517,8 +532,13 @@ launchctl bootout system/ch.metaworx.massimo                                 # s
 launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist  # start again
 tail -f /var/log/massimo/serve.log
 massimo update -restart ch.metaworx.massimo -health http://127.0.0.1:8099/healthz
-massimo install -remove                                                      # -purge: the settings, state, logs and user too
+massimo install -remove                                                      # -purge: settings, data, logs and user too
 ```
+
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
+copy those you want to keep off the Mac first.
+A local backup target in another directory is left alone.
 
 The button under System settings → Software in the web UI works as on Linux,
 through the helper (its log is `/var/log/massimo-update.log`).
