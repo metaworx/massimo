@@ -288,10 +288,10 @@ copies the `.env` to `/etc/massimo/env` (without `-settings` the commented templ
 which is all a first start needs),
 writes `massimo.service`,
 the update helper `massimo-update.path` and `.service`,
-removes the logrotate file an older install wrote
-(`serve` rotates its log itself),
 enables them and starts the service,
-which listens on `:8099` on every interface.
+which listens on `:8099` on every interface;
+it removes the logrotate file an older install wrote,
+since `serve` rotates its log itself.
 On the template's settings it only restarts a service that runs:
 a server without users answers every device on the local network (see "Server"),
 so the first start is the owner's,
