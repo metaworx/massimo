@@ -1887,7 +1887,7 @@ also checks that every route has a capability;
 the OpenAPI file documents the capability per operation.
 The two routes whose capability depends on the body (`PUT …/devices/{rf}`:
 `name` is `rename`,
-`room_id` is `structure`) are checked in the handler after decoding,
+`room_id` or `room_name` is `structure`) are checked in the handler after decoding,
 and the table of docs/api-v1.md names the route in both rows.
 The list of capabilities is Go code, not a table,
 because a capability is a line in the route table;
@@ -2739,6 +2739,11 @@ of the settings now and those added by hand,
 never those of the certificate before.
 A start issues it again where the settings gave it a name
 that they give no more; a changed host name or address alone does not.
+On a phone, where no command makes a certificate,
+the server there also issues it again, at a start and while it runs,
+for an IPv4 address on the LAN that it lacks,
+where it listens for other devices ([docs/app.md](app.md), "The core").
+Where that certificate is not written, the old one is served.
 A name that moved to the names of `-tls acme` stays listed
 until Let's Encrypt's certificate for it is loaded.
 

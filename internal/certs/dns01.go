@@ -18,7 +18,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -119,12 +118,16 @@ func OpenDNS01(dataDir string, names []string, email, directory, hook string, lo
 }
 
 // CheckDNS01 is what OpenDNS01 refuses before it makes its directory:
-// no names, an address or a name without a dot among them (a wildcard
-// this challenge allows), no hook, and a hook that is missing or,
-// outside Windows, not executable. It reads the hook's mode and writes
+// a system that runs no hook (Android: hook_android.go), no names, an
+// address or a name without a dot among them (a wildcard this challenge
+// allows), no hook, and a hook that is missing or, outside Windows, not
+// executable. It reads the hook's mode and writes
 // nothing, so that serve can ask at a reload what its next start would
 // refuse.
 func CheckDNS01(names []string, hook string) error {
+	if err := hookRunnable(); err != nil {
+		return err
+	}
 	if len(names) == 0 {
 		return ErrNoNames
 	}
@@ -382,28 +385,6 @@ func (d *DNS01) waitTXT(ctx context.Context, record, txt string) error {
 		case <-time.After(d.dnsEvery):
 		}
 	}
-}
-
-// runHook runs the hook with the verb, the record and the value, with
-// the server's environment less its MASSIMO_ variables (the keys and the
-// token are none of the hook's business) and a timeout, after which the
-// hook and, on unix, its children are ended and its output is waited
-// for hookWaitDelay at most; its output goes to the log.
-func (d *DNS01) runHook(ctx context.Context, verb, record, txt string) error {
-	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, d.hook, verb, record, txt)
-	cmd.Env = hookEnv(os.Environ())
-	cmd.WaitDelay = hookWaitDelay
-	ownGroup(cmd)
-	out, err := cmd.CombinedOutput()
-	if s := strings.TrimSpace(string(out)); s != "" {
-		d.log.Info("tls: dns hook", "verb", verb, "record", record, "output", s)
-	}
-	if err != nil {
-		return fmt.Errorf("hook %s %s: %w", verb, record, err)
-	}
-	return nil
 }
 
 // hookEnv is the environment without the MASSIMO_ variables.

@@ -2518,7 +2518,7 @@ paths:
                     properties:
                       value: {type: string, enum: [auto, "on", "off"], description: "The setting announce stored, or auto"}
                       in_effect: {type: string, enum: ["off"]}
-                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides"}
+                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides; 'the app' where an app carries the server and decides"}
                       why: {type: string, enum: [fixed, restart, "off", loopback]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -3143,11 +3143,17 @@ paths:
         A move unlinks the device from its old room's partners and relinks
         it with the new room's, as the original software does, then writes
         the metadata. room_id 0 is refused. A device in no room yet
-        (unlisted, for example just paired) needs room_id and is linked
+        (unlisted, for example just paired) needs room_id or room_name and is linked
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. The metadata of a move or an add
+        without either it answers 409. room_name, in place of room_id (400
+        with both), makes a room of that name and moves or adds the device
+        into it: the id is the lowest from 1 to 254 that no listed room,
+        hidden ones included, no listed device and no C line names (409
+        room_ids_full where none is left), nothing is copied, and the
+        answer names it as room_id. It needs structure, as room_id does.
+        The metadata of a move or an add
         sets the master of the room left and of the room entered: a master
         still a radiator or wall thermostat of the room stays, else the
         room's wall thermostat, else its first radiator thermostat, never
@@ -3184,6 +3190,10 @@ paths:
               properties:
                 name: {type: string, maxLength: 32}
                 room_id: {type: integer, minimum: 1, maximum: 255}
+                room_name:
+                  type: string
+                  maxLength: 32
+                  description: In place of room_id, a new room's name.
                 copy:
                   type: boolean
                   default: true
@@ -3197,6 +3207,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  room_id:
+                    type: integer
+                    description: With room_name, the id of the room made.
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -3233,7 +3246,7 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The device is paired but not assigned to a room
+          description: The device is paired but not assigned to a room, or no room id is free for room_name (room_ids_full)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -8549,7 +8562,7 @@ components:
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
         read_only: {type: boolean}
-        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce or MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals)"}
+        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce, MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals)"}
     FileDifference:
       type: object
       required: [field, variable, file, store]
@@ -8979,6 +8992,7 @@ components:
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
             next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
             cube_now: {type: string, example: "2026-12-24 16:12:40", description: "Read-only. A room's programme alone, as next_switch: the Cube's clock as the answer was made, from its greeting, which gives it to the minute, so up to a minute behind the Cube's own; next_switch and a holiday's end are told against it, whatever the client's clock and time zone. Omitted where unknown"}
+            differing_days: {type: array, items: {type: string}, description: "Read only. A room's alone: the days on which the thermostats the Cube holds a valid state for, by their C lines, have different programmes, a written one counted as written; empty where none differ"}
     DeviceDetail:
       allOf:
         - {$ref: "#/components/schemas/Device"}

@@ -1,25 +1,31 @@
-# AP ConfigWrites v1.1: Lost and late configuration writes
+# AP ConfigWrites v1.3: Lost and late configuration writes
 
 ## TL;DR
 
 A write answered as timed out is never sent afterwards,
 and a second configuration write no longer puts the first one's values back,
-nor does the copy of a room's settings or the repair of a configuration.
+nor does the copy of a room's settings, the repair of a configuration
+or the restore of a backup.
 
 - late send: withdrawn at its time limit, held commands too (D1-A)
 - closed page: the write still goes, within its time, and is confirmed (D2-A)
 - lost change: one configuration write at a time per Cube,
   merged over the values still on their way (D3-A)
 - copy and repair: built over the values on their way,
-  what they send remembered, not reported (D4-A, D5-A)
+  what they send remembered, not reported (D4-A, D5-A);
+  an older write ends once the device shows theirs
+- restore: compared with the values on their way too, one step at a time,
+  what it sent remembered (D6-A)
 - line: `maint/0.17`, then merged upward;
-  Blocks 1 and 2 are on 0.17, 0.18 and `main`, which all need Block 3
+  Blocks 1 to 4 are on 0.17, 0.18, 0.19 and `main`, which all need Block 5
 
 ### Blocks
 
 1. The late send (merged)
 2. The lost change (merged)
-3. The copy and the repair
+3. The copy and the repair (merged)
+4. The write a copy or a repair replaces (merged)
+5. The restore
 
 ## Analysis
 
@@ -42,7 +48,7 @@ nor does the copy of a room's settings or the repair of a configuration.
 - The open writes of `confirms` hold the values on their way,
   with those of the LAN proxy's clients.
 
-### Decisions (owner, 2026-12-24)
+### Decisions (owner, 2026-12-24 and 2026-12-25)
 
 - **D1-A.** A write not begun by its time limit is withdrawn,
   and the budget is read again after the hold it was in.
@@ -50,13 +56,16 @@ nor does the copy of a room's settings or the repair of a configuration.
 - **D2-A.** A client that goes away does not end its write.
 - **D3-A.** A write reported not confirmed no longer counts as on its way:
   the next one starts from what the device shows.
-
 - **D4-A.** The copy of a room's settings and the repair that re-sends
   a configuration are looked into here, as Block 3.
 - **D5-A.** What a copy or that repair sent is remembered for the next write
   and not reported as a write:
   the room checks pause while a room has a write not confirmed,
   so that one silent new device would end the protection of its room's setpoint.
+- **D6-A.** A restore keeps the other configuration writes waiting
+  for one step at a time, not from its start to its end:
+  a user's change goes between two steps,
+  and a later step that sets the same values wins.
 
 ### The copy and the repair (Block 3)
 
@@ -68,11 +77,41 @@ and what they sent was not recorded as on its way:
 - the re-sent configuration did so to its device;
 - a write made soon after either put back part of what it had sent.
 
+### The write a copy or a repair replaces (Block 4)
+
+Block 3 remembered what a copy or a repair sent
+beside the older writes to the device, and ended none of them
+(found by the session of AP SetpointModes):
+
+- a pending change of another value came back with the next write
+  once the device showed the repair's;
+- a change not confirmed stayed reported after a repair the device took,
+  and the room checks stayed paused;
+- the second part of a long day stayed open after a shorter day replaced it,
+  by any write.
+
+An older write ends when the device **shows** the value that replaced it,
+not when that is sent:
+where the device takes neither, "not confirmed" stays true,
+and a copy that only repeats a pending change leaves it reported.
+
+### The restore (Block 5)
+
+A restore compared the backup with what the Cube shows alone,
+and took no part in the order of the configuration writes:
+
+- a setting the device still shows as in the backup was left out,
+  and the change on its way to it came through after the restore;
+- a write soon after the restore put back the values from before it;
+- a step could be sent beside a configuration write.
+
+A device is planned where its C line **or** what was written differs,
+so a plan made right after a restore still lists its steps, as before.
+
 ### Not in this plan
 
-- A restore compares its backup with what the Cube shows,
-  and may leave out a value that a pending write is about to change:
-  read in the code, not tested.
+- `massimo restore` on the command line speaks to the Cube itself
+  and knows no write the server has on its way.
 - The room checks pause for a configuration write not confirmed
   until a later write clears it, as before this plan.
 
@@ -111,7 +150,29 @@ and what they sent was not recorded as on its way:
   `TestConfigWriteKeepsTheResent`, `TestConfigWriteReplacesTheResent`,
   `TestProgramWaitsItsTurn`; `TestCopyKeepsTheRoomsManualSetpoint` stays green
 
-A pull request into `maint/0.17` for Blocks 1 and 2, and one for Block 3;
+### Block 4: The write a copy or a repair replaces
+
+- `settleLocked`, before a C line is judged (`judgeConfig`)
+  and before a write is merged (`writtenConfig`)
+- `sets`: a day's first part replaces its second too
+- `docs/api-v1.md`, "Writes confirmed by the devices"
+- **Verification:** `TestRepairReplacesThePendingConfig`,
+  `TestRepairEndsTheUnconfirmedOnceTaken`,
+  `TestCopyLeavesTheSameChangeReported`, `TestShortDayReplacesALongOne`
+
+### Block 5: The restore
+
+- `backup.Current.Written`: the planner compares it beside the C line,
+  for RTs and WTs, the settings and the week programme
+- `restoreSender`: a step with radiograms takes `lockConfig`
+  and is held by `noteSent`
+- `docs/api-v1.md`: the plan, the restore's steps, "Writes confirmed by the devices"
+- **Verification:** `TestRestoreReplacesThePendingConfig`,
+  `TestConfigWriteKeepsTheRestored`, `TestRestoreWaitsItsTurn`,
+  `TestPlanComparesWhatIsWritten`
+
+A pull request into `maint/0.17` for Blocks 1 and 2,
+and one each for Blocks 3, 4 and 5;
 the full suite is CI's.
 
 ## Proposed commit messages
@@ -119,9 +180,13 @@ the full suite is CI's.
 - `fix(api): A write answered as timed out is not sent afterwards`
 - `fix(api): A configuration write keeps the one still on its way`
 - `fix(api): A copy or repair of settings keeps the changes still on their way`
+- `fix(api): A repair or copy the device took ends the older write it replaced`
+- `fix(api): A restore counts the changes still on their way, and the next write keeps it`
 
 ## Change History
 
+- v1.3 (2026-12-25): Block 5 added with D6-A; Block 4 merged.
+- v1.2 (2026-12-25): Block 4 added; Block 3 merged.
 - v1.1 (2026-12-24): Block 3 added with D4-A and D5-A;
   Blocks 1 and 2 merged.
 - v1.0 (2026-12-24): first revision.

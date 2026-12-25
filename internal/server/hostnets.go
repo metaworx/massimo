@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/netif"
 )
 
 // hostNetsFor is how long the host's networks are kept before they are
@@ -24,7 +26,7 @@ type hostNets struct {
 // interfaceNets are the networks of this host's interface addresses,
 // loopback among them.
 func interfaceNets() []*net.IPNet {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := netif.InterfaceAddrs()
 	if err != nil {
 		return nil
 	}
@@ -51,7 +53,7 @@ func (s *Server) homeNetworks() []*net.IPNet {
 	if s.opts.hostNets != nil {
 		return s.opts.hostNets()
 	}
-	ifs, err := net.Interfaces()
+	ifs, err := netif.Interfaces()
 	if err != nil {
 		return nil
 	}
@@ -60,7 +62,7 @@ func (s *Server) homeNetworks() []*net.IPNet {
 		if !homeInterface(ifc.Flags) {
 			continue
 		}
-		addrs, _ := ifc.Addrs()
+		addrs, _ := netif.Addrs(ifc)
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
 				out = append(out, n)

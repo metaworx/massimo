@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/safefile"
 )
 
@@ -263,7 +264,7 @@ func writeAtomic(path string, b []byte) error {
 func Names(listenHost string, extra []string) []string {
 	host, _ := os.Hostname()
 	var addrs []net.IP
-	if ifaces, err := net.InterfaceAddrs(); err == nil {
+	if ifaces, err := netif.InterfaceAddrs(); err == nil {
 		for _, a := range ifaces {
 			if n, ok := a.(*net.IPNet); ok {
 				addrs = append(addrs, n.IP)
@@ -304,6 +305,43 @@ func namesWith(hostname string, addrs []net.IP, listenHost string, extra []strin
 		add(n)
 	}
 	return names
+}
+
+// LANAddresses are the addresses others on the LAN reach this host at:
+// the unicast addresses, neither loopback nor link-local, of the
+// interfaces that are up and broadcast-capable (Wi-Fi, a hotspot,
+// Ethernet). A phone's mobile network and a VPN are no broadcast
+// interfaces, so their addresses, new at each connection, are not among
+// them. BoxOptions.RenewFor takes the function, and renews for the IPv4
+// addresses it lists alone.
+func LANAddresses() []string {
+	ifaces, err := netif.Interfaces()
+	if err != nil {
+		return nil
+	}
+	return lanAddressesOf(ifaces, netif.Addrs)
+}
+
+func lanAddressesOf(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error)) []string {
+	const lan = net.FlagUp | net.FlagBroadcast
+	var out []string
+	for _, ifc := range ifaces {
+		if ifc.Flags&lan != lan {
+			continue
+		}
+		addrs, err := addrsOf(ifc)
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			// Global unicast is every unicast address but the loopback
+			// and the link-local ones, private ones included.
+			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+				out = append(out, n.IP.String())
+			}
+		}
+	}
+	return out
 }
 
 // ParseNames reads -tls-names: names and addresses separated by commas

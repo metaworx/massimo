@@ -5,11 +5,14 @@ package ch.metaworx.massimo
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import ch.metaworx.massimo.link.Link as ServerLink
 
 /**
  * Addresses chooses the address a server is opened at as the connect page
@@ -70,9 +73,25 @@ object Addresses {
     /** unreached is an address that did not answer, which is no failed proof, as the user is told it, with the code [UNREACHED]. */
     fun unreached(e: IOException): BridgeException = when (e) {
         is SocketTimeoutException -> BridgeException(R.string.probe_timeout, code = UNREACHED)
+        is ServerApi.PhoneOff -> BridgeException(R.string.err_core_not_running, code = UNREACHED)
         is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty(), code = UNREACHED)
         is UnknownHostException -> BridgeException(R.string.probe_no_name, code = UNREACHED)
         else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName, code = UNREACHED)
+    }
+
+    /**
+     * phoneServer says whether [url] is where the server on this phone is opened (AP MobileApp v2.0, Block 7): plain HTTP at
+     * the phone itself, at the add-on's port, where nothing proves who answers and any app of the phone may while that server
+     * is off. The app opens it, and sends it a request, only where the add-on says it runs there ([AddonClient.serves]; [ServerApi]).
+     */
+    fun phoneServer(url: String): Boolean {
+        val u = try {
+            URI(url)
+        } catch (e: URISyntaxException) {
+            return false
+        }
+        val host = u.host ?: return false
+        return "http".equals(u.scheme, ignoreCase = true) && u.port == ServerLink.PORT && Link.phoneItself(host)
     }
 
     /**

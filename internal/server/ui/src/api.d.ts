@@ -2681,9 +2681,9 @@ export interface Setting {
   applies?: "now" | "restart";
   read_only?: boolean;
   /**
-   * What decides this run's value instead of the setting: -announce or
-   * MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or
-   * -stale-after (the intervals)
+   * What decides this run's value instead of the setting: -announce,
+   * MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll,
+   * -refresh, -discover-interval or -stale-after (the intervals)
    */
   fixed_by?: string;
 }
@@ -3346,6 +3346,12 @@ export interface ProgramWithTag extends WeekProgram {
    * unknown
    */
   cube_now?: string;
+  /**
+   * Read only. A room's alone: the days on which the thermostats the Cube holds
+   * a valid state for, by their C lines, have different programmes, a written
+   * one counted as written; empty where none differ
+   */
+  differing_days?: string[];
 }
 
 export interface DeviceDetail extends Device {

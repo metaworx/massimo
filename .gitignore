@@ -56,6 +56,11 @@ __pycache__/
 # committed (AP UiParts, D172-A). The second is the apps' connect page's.
 /internal/server/ui/parts.js
 /internal/server/ui/connect-parts.js
+# The apps' core, bound by gomobile (make app-core-android, make
+# app-core-ios; docs/app.md, "The core"): the .aar with its sources jar,
+# and the XCFramework. Built where needed, never committed.
+/app/android/core/
+/app/ios/Frameworks/
 # The type check's TypeScript and Biome (make ui-check), where npm ci
 # installs them into a checkout (tools/ui-check/README.md).
 node_modules/

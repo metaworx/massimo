@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/build"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1049,6 +1050,10 @@ var ciUILines = []string{"uifiles=", `[ -n "$uifiles" ] || ui=false`}
 // UI's files the app bundles, and the answer.
 var ciAppLines = []string{"appfiles=", "bundled=", `[ -n "${appfiles}${bundled}" ] || app=false`}
 
+// ciCoreLines open the lines of ci.yml's What to test that answer core on
+// a pull request: the paths the core is built from, and the answer.
+var ciCoreLines = []string{"corefiles=", `[ -n "$corefiles" ] || core=false`}
+
 // ciUIGate runs ci.yml's UI gate over a pull request's paths, as What to
 // test does, and returns its answer ui.
 func ciUIGate(t *testing.T, paths []string) string {
@@ -1116,6 +1121,8 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		want  string
 	}{
 		{[]string{"app/android/app/build.gradle.kts"}, "true"},
+		// The API the add-on's Kotlin calls, which App core cannot check.
+		{[]string{"app/core/core.go"}, "true"},
 		{[]string{"packaging/app-sign.sh"}, "true"},
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},
@@ -1140,6 +1147,151 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 			t.Errorf("%v: app=%s, want %s", tc.paths, got, tc.want)
 		}
 	}
+}
+
+// TestCICoreGateHoldsTheCore: a pull request that changes the core, the
+// Makefile that binds it, the Go module, a Go file or an embedded file of a
+// package the core imports (the server among them) or the workflow runs the
+// job App core; the tests of those packages, the server's page, the command's
+// code, the documents and the app alone do not (AP MobileApp, Block 1).
+func TestCICoreGateHoldsTheCore(t *testing.T) {
+	for _, tc := range []struct {
+		paths []string
+		want  string
+	}{
+		{[]string{"app/core/core.go"}, "true"},
+		{[]string{"app/core/options.go", "docs/app.md"}, "true"},
+		{[]string{"Makefile"}, "true"},
+		{[]string{"go.mod"}, "true"},
+		{[]string{"go.sum"}, "true"},
+		{[]string{"internal/server/rooms.go"}, "true"},
+		{[]string{"internal/store/migrations/0200_x.sql"}, "true"},
+		{[]string{"internal/serve/serve.go", "docs/ui.md"}, "true"},
+		{[]string{"internal/protocol/cube/message.go"}, "true"},
+		{[]string{"packaging/embed.go"}, "true"},
+		{[]string{"packaging/systemd/massimo.service"}, "true"},
+		{[]string{"third_party/bytemare-ksf/ksf.go"}, "true"},
+		{[]string{".github/workflows/ci.yml"}, "true"},
+		{[]string{"app/core/core_test.go"}, "false"},
+		{[]string{"app/core/testdata/x.json"}, "false"},
+		{[]string{"internal/server/rooms_test.go", "docs/ui.md"}, "false"},
+		{[]string{"internal/server/testdata/greeting.txt"}, "false"},
+		{[]string{"internal/server/ui/src/rooms/tile.tsx", "internal/server/rooms_test.go"}, "false"},
+		{[]string{"internal/server/ui/app.js"}, "false"},
+		{[]string{"internal/cubelan/fakecube/fakecube.go"}, "false"},
+		{[]string{"internal/testkit/request.go"}, "false"},
+		{[]string{"cmd/massimo/serve.go"}, "false"},
+		{[]string{"app/android/app/build.gradle.kts"}, "false"},
+		{[]string{"tools/app-emulator/run.sh"}, "false"},
+		{[]string{"docs/app.md"}, "false"},
+	} {
+		if got := ciGate(t, "core", ciCoreLines, tc.paths); got != tc.want {
+			t.Errorf("%v: core=%s, want %s", tc.paths, got, tc.want)
+		}
+	}
+}
+
+// TestCICoreGateHoldsTheCoreSources: every file of every package of this
+// repository that the core (app/core) is built from, on each system it is
+// bound for, the Go files and what they embed, is one the core gate counts,
+// so that a package the server comes to import cannot drift out of the
+// gate (AP MobileApp, Block 1). The server's page, which the server embeds
+// and no change of makes the .aar differ, is left out of the check.
+func TestCICoreGateHoldsTheCoreSources(t *testing.T) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := map[string]bool{}
+	for _, target := range [][2]string{{"android", "arm64"}, {"ios", "arm64"}, {"linux", "amd64"}} {
+		cmd := exec.Command(goTool, "list", "-deps", "-json", "go.metaworx.ch/massimo/app/core")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=1", "GOFLAGS=")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list -deps for %s/%s: %v", target[0], target[1], err)
+		}
+		dec := json.NewDecoder(strings.NewReader(string(out)))
+		for dec.More() {
+			var p struct {
+				Dir                                   string
+				Standard                              bool
+				GoFiles, CgoFiles, SFiles, EmbedFiles []string
+			}
+			if err := dec.Decode(&p); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := filepath.Rel(root, p.Dir)
+			if p.Standard || err != nil || strings.HasPrefix(dir, "..") {
+				continue // the standard library, or a module of the cache
+			}
+			for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.SFiles, p.EmbedFiles) {
+				path := filepath.ToSlash(filepath.Join(dir, f))
+				if !strings.HasPrefix(path, "internal/server/ui/") {
+					built[path] = true
+				}
+			}
+		}
+	}
+	files := slices.Sorted(maps.Keys(built))
+	migrations := slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "internal/store/migrations/") })
+	if len(files) < 150 || !slices.Contains(files, "internal/serve/serve.go") || !migrations {
+		t.Fatalf("go list found %d files of the repository that the core is built from: the walk found too little", len(files))
+	}
+	bash := scriptShell(t)
+	script := "set -euo pipefail\nchanged=\"$(cat)\"\ncore=true\n" + ciWhatLines(t, ciCoreLines) + "printf '%s\\n' \"$corefiles\"\n"
+	cmd := exec.Command(bash, "-c", script)
+	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	counted, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the core gate: %v\n%s", err, counted)
+	}
+	held := map[string]bool{}
+	for _, f := range strings.Split(string(counted), "\n") {
+		held[f] = true
+	}
+	for _, f := range files {
+		if !held[f] {
+			t.Errorf("%s is built into the core, and the core gate does not count it", f)
+		}
+	}
+}
+
+// TestCICoreJobWiring: the job App core is gated by What to test's answer
+// core as Backup targets is by target (not for code that passed before,
+// the Tested record having no room for a word), and also by the Android
+// jobs' own gate, app and not app_done, which need its .aar
+// (TestCIAppCoreRunsWhereTheAndroidJobsDo); it has the time limit, the
+// image's JDK and no Gradle, no emulator and no cache; All tests passed
+// waits for it; a manual run has the word core, which turns the answer
+// false; the Android jobs' gate holds none of its files; and what the job
+// exports is read from the output of the job that gives it.
+func TestCICoreJobWiring(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	cond := ciJobIf(t, "appcore")
+	wants(t, "App core's condition", cond, "!cancelled()", "needs.changes.outputs.suite != 'false'", "needs.changes.outputs.code != 'false'",
+		"needs.changes.outputs.core != 'false'", "needs.changes.outputs.tested != 'true'",
+		"needs.changes.outputs.app != 'false'", "needs.changes.outputs.app_done != 'true'")
+	lacks(t, "App core's condition", cond, "outputs.target")
+	job := workflowJob(t, ci, "appcore")
+	if !strings.HasPrefix(job, "    name: App core\n    needs: changes\n") {
+		t.Errorf("the job App core does not open with its name and its need of What to test:\n%.200s", job)
+	}
+	wants(t, "the job App core", job, "\n    timeout-minutes: 25\n",
+		"JAVA_HOME_17_X64", "ANDROID_NDK_HOME", "make app-core-android", "git archive HEAD", "cmp -s", "name: app-core-repro")
+	lacks(t, "the job App core", job, "gradlew", "app-gradle-cache", "app-emulator", "actions/cache")
+	wants(t, "All tests passed", workflowJob(t, ci, "tests"), " targets, appcore, android, emulator,")
+	wants(t, "What to test's job", workflowJob(t, ci, "changes"), "\n      core: ${{ steps.what.outputs.core }}\n",
+		`job_row core "$core" "$tested" "App core" core`, "\n                core) core=false ;;\n")
+	// The Android jobs keep their gate without a line of the core's.
+	for _, id := range []string{"android", "emulator"} {
+		lacks(t, id+"'s condition", ciJobIf(t, id), "outputs.core")
+	}
+	lacks(t, "the app gate", ciWhatLines(t, ciAppLines), "corefiles")
 }
 
 // TestCIAppGateHoldsTheConnectBundleSources: every file src/connect.tsx

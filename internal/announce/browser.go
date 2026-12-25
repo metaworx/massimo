@@ -19,6 +19,8 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
+
+	"go.metaworx.ch/massimo/internal/netif"
 )
 
 // Found is a server that announced itself.
@@ -196,7 +198,7 @@ func sendToGroup(pc net.PacketConn, v6 bool, query []byte) {
 	if v6 {
 		group = &net.UDPAddr{IP: groupV6, Port: Port}
 	}
-	ifs, _ := net.Interfaces()
+	ifs, _ := netif.Interfaces()
 	sent := 0
 	for _, ifi := range ifs {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagMulticast == 0 || !hasFamily(ifi, v6) {

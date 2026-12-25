@@ -357,12 +357,18 @@ func TestOpenPollNever(t *testing.T) {
 }
 
 // fakeAnnounce replaces the responder for the test: it records the
-// service, and fails with err where that is set. The look at the LAN for
-// Home Assistant finds one installation, and one without a valid id.
-func fakeAnnounce(t *testing.T, err error) (got chan announce.Service, stopped chan struct{}) {
+// service, fails with err where that is set, and says that an interface
+// has joined at once, or, where the test gives joined, once it closes it.
+// The look at the LAN for Home Assistant finds one installation, and one
+// without a valid id.
+func fakeAnnounce(t *testing.T, err error, joined chan struct{}) (got chan announce.Service, stopped chan struct{}) {
 	t.Helper()
 	testkit.Swapping(t)
 	got, stopped = make(chan announce.Service, 1), make(chan struct{})
+	if joined == nil {
+		joined = make(chan struct{})
+		close(joined)
+	}
 	oldBrowse := browseHomeAssistant
 	browseHomeAssistant = func(context.Context, time.Duration, ...net.IP) ([]announce.HomeAssistant, error) {
 		return []announce.HomeAssistant{
@@ -372,12 +378,12 @@ func fakeAnnounce(t *testing.T, err error) (got chan announce.Service, stopped c
 	}
 	t.Cleanup(func() { browseHomeAssistant = oldBrowse })
 	old := startAnnounce
-	startAnnounce = func(ctx context.Context, svc announce.Service, log *slog.Logger) (func(), error) {
+	startAnnounce = func(ctx context.Context, svc announce.Service, log *slog.Logger) (<-chan struct{}, func(), error) {
 		got <- svc
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return func() { <-ctx.Done(); close(stopped) }, nil
+		return joined, func() { <-ctx.Done(); close(stopped) }, nil
 	}
 	t.Cleanup(func() { startAnnounce = old })
 	return got, stopped
@@ -388,7 +394,7 @@ func fakeAnnounce(t *testing.T, err error) (got chan announce.Service, stopped c
 // it stops.
 func TestRunAnnounces(t *testing.T) {
 	clearCubeEnv(t)
-	got, stopped := fakeAnnounce(t, nil)
+	got, stopped := fakeAnnounce(t, nil, nil)
 	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
 		Announce: Announce{On: true, Name: "box.example.lan", Version: "v0.12.0"}, Logger: logger})
@@ -430,7 +436,7 @@ func TestRunAnnounces(t *testing.T) {
 // unannounced; without a store nothing is announced.
 func TestRunUnannouncedWarns(t *testing.T) {
 	clearCubeEnv(t)
-	got, _ := fakeAnnounce(t, errors.New("no interface joined the mDNS group"))
+	got, _ := fakeAnnounce(t, errors.New("no mDNS socket"), nil)
 	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
 		Announce: Announce{On: true}, Logger: logger})
@@ -444,7 +450,7 @@ func TestRunUnannouncedWarns(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
-	logs.Has(t, 0, "the warning that nothing was announced", testkit.MsgAt(slog.LevelWarn, "not announced on the LAN", "source", "system", "error", "no interface joined the mDNS group"))
+	logs.Has(t, 0, "the warning that nothing was announced", testkit.MsgAt(slog.LevelWarn, "not announced on the LAN", "source", "system", "error", "no mDNS socket"))
 
 	logger, logs = testkit.FailureLog(t, nil)
 	inst, err = Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: "127.0.0.1:1", Proxies: []string{"off"}, DiscoverInterval: &never,
@@ -461,6 +467,64 @@ func TestRunUnannouncedWarns(t *testing.T) {
 	default:
 	}
 	logs.Has(t, 0, "no announcement without a store", testkit.Msg("not announced on the LAN", "source", "system", "reason", "no store (-addr), so no node"))
+}
+
+// A server that starts before an interface takes the announcement, as
+// before the network is up, warns once, and says that it is announced
+// once one does.
+func TestRunAnnouncesLater(t *testing.T) {
+	clearCubeEnv(t)
+	joined := make(chan struct{})
+	got, stopped := fakeAnnounce(t, nil, joined)
+	logger, logs := testkit.FailureLog(t, nil)
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
+		Announce: Announce{On: true, Name: "box.example.lan"}, Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := runInstance(t, inst)
+	<-got
+	warned := testkit.MsgAt(slog.LevelWarn, "not announced on the LAN", "source", "system", "error", announce.ErrNoInterface.Error(), "retry", "until an interface joins")
+	announced := testkit.Msg("announced on the LAN", "source", "system", "name", "box")
+	logs.Await(t, 0, "the warning that nothing is announced yet", warned)
+	logs.HasNot(t, 0, "an announcement before an interface joined", announced)
+	close(joined)
+	logs.Await(t, 0, "the announcement", announced)
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("Run returned before the announcement stopped")
+	}
+	if w, a := logs.Count(0, warned), logs.Count(0, announced); w != 1 || a != 1 {
+		t.Errorf("%d warnings and %d announcements, want one of each", w, a)
+	}
+}
+
+// A server stopped before any interface took the announcement stops it
+// without waiting for one.
+func TestRunStopsUnannounced(t *testing.T) {
+	clearCubeEnv(t)
+	got, stopped := fakeAnnounce(t, nil, make(chan struct{}))
+	logger, logs := testkit.FailureLog(t, nil)
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
+		Announce: Announce{On: true}, Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := runInstance(t, inst)
+	<-got
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("Run returned before the announcement stopped")
+	}
+	logs.HasNot(t, 0, "an announcement with no interface", testkit.Msg("announced on the LAN"))
 }
 
 // postDiscover asks for a search and gives the answer's status and found
@@ -557,7 +621,7 @@ func TestAnnounceSetting(t *testing.T) {
 // setting says on, and the settings show it in effect.
 func TestRunAnnouncesBySetting(t *testing.T) {
 	clearCubeEnv(t)
-	got, _ := fakeAnnounce(t, nil)
+	got, _ := fakeAnnounce(t, nil, nil)
 	dir := t.TempDir()
 	st := storekit.Open(t, dir)
 	if err := st.SetSetting(context.Background(), store.AnnounceKey, "on"); err != nil {

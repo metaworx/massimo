@@ -20,7 +20,10 @@
 # could serve the repository again; the site's build (packaging/site/build.sh)
 # from the repository and from the asset, and what it refuses; and that the
 # certificate of the repository is committed together with the QR code of its
-# page. No key of the project's is used.
+# page. The releases of sections 6 to 12 carry the app alone, so the repository
+# and the site are held to what they were before there was an add-on; section 13
+# adds the add-on, Massimo Server, a second package of the repository. No key of
+# the project's is used.
 #
 # Needs a JDK 17 or later (keytool, jarsigner, jar; JAVA_HOME's, else the
 # PATH's), the Android SDK's build-tools 36.0.0 (aapt2, apksigner, as
@@ -1134,14 +1137,15 @@ if [ "$proto" != =https ] || [ "$redir" != =https ]; then
 fi
 prefix=https://github.com/metaworx/massimo/releases/download/
 case "$url" in
-"$prefix"*/massimo-android.apk) ;;
+"$prefix"*/massimo-android.apk) asset=massimo-android.apk ;;
+"$prefix"*/massimo-server-android.apk) asset=massimo-server-android.apk ;;
 *)
 	echo "curl stub: $url is no asset of a release of metaworx/massimo" >&2
 	exit 3
 	;;
 esac
 src=${url#"$prefix"}
-src=$STUB_DIR/releases/${src%/massimo-android.apk}/massimo-android.apk
+src=$STUB_DIR/releases/${src%"/$asset"}/$asset
 [ -f "$src" ] || { echo "curl stub: (22) the requested URL returned error: 404" >&2; exit 22; }
 cp "$src" "$out"
 CURL
@@ -1287,6 +1291,17 @@ with open(out, "wb") as f:
     f.write(jar[:-2] + struct.pack("<H", len(rest)) + rest)
 PY
 }
+# What the site keeps of packaging/site/fdroid-repo.html: the whole of it where
+# the repository holds the add-on (ADDON=1), and without the add-on's blocks
+# where it does not.
+ADDON=0
+repo_template() { # prints what the page at the repository's address is to be
+	if [ "$ADDON" = 1 ]; then
+		cat "$root/packaging/site/fdroid-repo.html"
+	else
+		sed '/<!-- BEGIN ADDON /,/<!-- END ADDON /d' "$root/packaging/site/fdroid-repo.html"
+	fi
+}
 # repo_page_ok <site>: the page at the repository's address, fdroid/repo/index.html, which a browser that
 # opens the address finds in place of a 404: English and German, the address, a link to /fdroid/ in each
 # language, and no fingerprint (/fdroid/ is the one place of it), no placeholder; the committed template
@@ -1305,7 +1320,7 @@ repo_page_ok() {
 	! grep -qE '[0-9A-Fa-f]{64}|([0-9A-Fa-f]{2}:){7}[0-9A-Fa-f]{2}' "$page" ||
 		fail "the page at the repository's address shows a fingerprint: /fdroid/ is its one place"
 	! grep -qF '{{' "$page" || fail "the page at the repository's address keeps a placeholder"
-	cmp -s "$root/packaging/site/fdroid-repo.html" "$page" || fail "the page at the repository's address is not packaging/site/fdroid-repo.html"
+	cmp -s <(repo_template) "$page" || fail "the page at the repository's address is not packaging/site/fdroid-repo.html, with the add-on's part where the repository has it"
 	for t in fdroid.html fdroid-repo.html; do
 		[ ! -e "$site/$t" ] || fail "the template $t is a page at the root of $site"
 	done
@@ -1318,9 +1333,12 @@ repo_is() {
 	[ ! -e "$1/index.html" ] || fail "the signed repository holds an index.html: the test says nothing"
 	rm -rf "$rest"
 	cp -R "$2/fdroid/repo" "$rest"
-	cmp -s "$root/packaging/site/fdroid-repo.html" "$rest/index.html" || fail "$2 has no page at the repository's address, or not the committed one"
+	cmp -s <(repo_template) "$rest/index.html" || fail "$2 has no page at the repository's address, or not the committed one"
 	rm "$rest/index.html"
 	diff -r "$1" "$rest" >/dev/null || fail "$3"
+}
+shown() { # <page>: the page without its comments, which a reader does not see
+	python3 -I -c 'import re, sys; sys.stdout.write(re.sub(r"<!--.*?-->", "", open(sys.argv[1], encoding="utf-8").read(), flags=re.S))' "$1"
 }
 page_ok() { # <site>: the page, its link, its QR code and the home's link, the links checked
 	local site=$1 page=$1/fdroid/index.html
@@ -1334,6 +1352,19 @@ page_ok() { # <site>: the page, its link, its QR code and the home's link, the l
 	grep -q 'id="en"' "$page" || fail "the page has no English"
 	grep -q 'id="de"' "$page" || fail "the page has no German"
 	! grep -qF '{{' "$page" || fail "the page keeps a placeholder"
+	# The add-on's parts, in both languages, where the repository holds it and
+	# nowhere else: how to install it, and its signer's line.
+	if [ "$ADDON" = 1 ]; then
+		[ "$(grep -c '<h3>Massimo Server, ' "$page")" = 2 ] || fail "the page does not have the add-on's part in each language"
+		[ "$(grep -cF 'massimo-server-android.apk' "$page")" = 4 ] || fail "the page does not say how to get and check the add-on in each language"
+		[ "$(grep -cF 'massimo-server-android.apk' "$site/fdroid/repo/index.html")" = 2 ] ||
+			fail "the page at the repository's address does not say how to get the add-on in each language"
+	else
+		for t in "$page" "$site/fdroid/repo/index.html"; do
+			! shown "$t" | grep -qE 'Massimo Server|massimo-server' ||
+				fail "a site whose repository has no add-on names it on $t"
+		done
+	fi
 	cmp -s "$qr" "$site/fdroid/fdroid-qr.svg" || fail "the page's QR code is not the committed file"
 	grep -qF 'href="https://massimo.metaworx.ch/fdroid/"' "$site/index.html" || fail "the home does not link the page"
 	repo_page_ok "$site"
@@ -1825,3 +1856,314 @@ JAVA_TOOL_OPTIONS='-Duser.language=de -Duser.country=DE' build_site "$work/site-
 }
 repo_is "$signed/fdroid/repo" "$work/site-de" "the repository built where the JDK's tools speak German is not the signed one"
 echo "fdroid test: what the site's build refuses: ok"
+
+# 13. The add-on, Massimo Server (ch.metaworx.massimo.server): a second package,
+# from the releases that carry it beside the app. The releases of the sections
+# above carry none, so what they held is what a repository without an add-on
+# holds. Here v0.18.0 and v0.19.0-alpha.1 carry the add-on and v0.17.0 and
+# v0.18.1 do not: D176-E is run on each package's own releases, so that the
+# app's suggested version is v0.18.1's and the add-on's is v0.18.0's, the newest
+# stable release that carries it.
+addon_pkg=ch.metaworx.massimo.server
+addon_apk() { # <tag> [<signer> [icon]]: the add-on's APK, with the release's versionCode
+	mkapk "$addon_pkg" "$(code_of "$1")" "${1#v}" "${2:-app}" 0 "${3:-}"
+}
+add_addon() { # <stub> <tag> <apk> [<the sum SHA256SUMS names>]: the add-on beside the release's app
+	local d=$1/releases/${2//\//_}
+	cp "$3" "$d/massimo-server-android.apk"
+	printf '%s  massimo-server-android.apk\n' "${4:-$(sha256sum "$3" | cut -d' ' -f1)}" >>"$d/SHA256SUMS"
+	resign "$d"
+}
+two=$(new_stub two)
+for t in v0.17.0 v0.18.0-alpha.1 v0.18.0 v0.18.1 v0.19.0-alpha.1; do
+	add_release "$two" "$t" "$(app_apk "$t")"
+done
+for t in v0.18.0-alpha.1 v0.18.0 v0.19.0-alpha.1; do
+	add_addon "$two" "$t" "$(addon_apk "$t" app icon)"
+done
+# A release with the add-on and no app is passed over: the add-on goes with its app.
+add_release "$two" v0.20.0-alpha.1
+add_addon "$two" v0.20.0-alpha.1 "$(addon_apk v0.20.0-alpha.1)"
+
+c170=$(code_of v0.17.0)
+c180=$(code_of v0.18.0)
+c181=$(code_of v0.18.1)
+c19=$(code_of v0.19.0-alpha.1)
+pub_two=$work/pub-two
+: >"$STUB_LOG"
+STUB_DIR=$two publish "$pub_two" >"$work/publish-two.out"
+cat "$work/publish-two.out"
+grep -q "suggested version v0\.18\.1; the add-on's v0\.18\.0\$" "$work/publish-two.out" || fail "publish.sh does not say the two suggested versions"
+want_two=$(printf '%s\n' "ch.metaworx.massimo_$c19.apk" "ch.metaworx.massimo_$c181.apk" "ch.metaworx.massimo_$c170.apk" \
+	"${addon_pkg}_$c19.apk" "${addon_pkg}_$c180.apk" | sort)
+[ "$(cut -f1 "$pub_two/apks.tsv" | sort)" = "$want_two" ] || fail "apks.tsv lists $(cut -f1 "$pub_two/apks.tsv" | tr '\n' ' ')not $want_two"
+# The app of v0.18.0, which the app's rule leaves out, is not fetched, and the
+# add-on of v0.18.0 is; a release with no app, and a release the rule leaves
+# out of both, give nothing.
+grep -q '^release download v0\.18\.0 .*--pattern massimo-server-android\.apk' "$STUB_LOG" || fail "publish.sh did not fetch the add-on of v0.18.0"
+! grep -q '^release download v0\.18\.0 .*--pattern massimo-android\.apk' "$STUB_LOG" || fail "publish.sh fetched the app of v0.18.0, which the rule leaves out"
+! grep -qE '^release download (v0\.20\.0-alpha\.1|v0\.18\.0-alpha\.1) ' "$STUB_LOG" || fail "publish.sh fetched of a release that gives nothing"
+while IFS=$'\t' read -r path sum url; do
+	[ "$(sha256sum "$pub_two/repo/$path" | cut -d' ' -f1)" = "$sum" ] || fail "apks.tsv: $path is not the file with the sum $sum"
+	case "$path" in "$addon_pkg"_*) asset=massimo-server-android.apk ;; *) asset=massimo-android.apk ;; esac
+	[ "${url##*/}" = "$asset" ] || fail "apks.tsv: $path comes from $url, not the release's $asset"
+done <"$pub_two/apks.tsv"
+python3 -I - "$pub_two/repo" "$c170" "$c180" "$c181" "$c19" "$root/app/android/server/fastlane/metadata/android" <<'PY' || fail "the index of two packages is not the one the releases give (above)"
+import json
+import os
+import sys
+
+repo, c170, c180, c181, c19, texts = sys.argv[1], *map(int, sys.argv[2:6]), sys.argv[6]
+app, addon = "ch.metaworx.massimo", "ch.metaworx.massimo.server"
+entry = json.load(open(repo + "/entry.json"))
+assert entry["index"]["numPackages"] == 2, entry
+v2 = json.load(open(repo + "/index-v2.json"))
+assert sorted(v2["packages"]) == [app, addon], sorted(v2["packages"])
+
+
+def versions(package):
+    return {v["manifest"]["versionCode"]: v for v in v2["packages"][package]["versions"].values()}
+
+
+assert sorted(versions(app)) == sorted([c170, c181, c19]), sorted(versions(app))
+assert sorted(versions(addon)) == sorted([c180, c19]), sorted(versions(addon))
+# Beta is what is above each package's own suggested version.
+for package, suggested in ((app, c181), (addon, c180)):
+    for code, v in versions(package).items():
+        assert v.get("releaseChannels") == (["Beta"] if code > suggested else None), (package, code, v.get("releaseChannels"))
+        assert v["manifest"]["signer"]["sha256"] == [os.environ["APP_SUM"]], v["manifest"]
+meta = v2["packages"][addon]["metadata"]
+assert meta["license"] == "AGPL-3.0-or-later", meta
+
+
+def text(locale, name):
+    return open("%s/%s/%s.txt" % (texts, locale, name), encoding="utf-8").read()
+
+
+for locale in ("en-US", "de-DE"):
+    assert meta["name"][locale] == text(locale, "title").strip() == "Massimo Server", (locale, meta["name"])
+    assert meta["summary"][locale] == text(locale, "short_description").strip(), (locale, meta["summary"])
+    assert meta["description"][locale] == text(locale, "full_description"), (locale, "description")
+v1 = json.load(open(repo + "/index-v1.json"))
+apps = {a["packageName"]: a for a in v1["apps"]}
+assert sorted(apps) == [app, addon], v1["apps"]
+assert apps[app]["suggestedVersionCode"] == str(c181) and apps[app]["suggestedVersionName"] == "0.18.1", apps[app]
+assert apps[addon]["suggestedVersionCode"] == str(c180) and apps[addon]["suggestedVersionName"] == "0.18.0", apps[addon]
+assert sorted(p["versionCode"] for p in v1["packages"][addon]) == sorted([c180, c19])
+PY
+echo "fdroid test: the repository of the app and the add-on: ok"
+
+# What publish.sh refuses of an add-on, each for its own reason, and nothing
+# left behind.
+addon_bad() { # <stub name> <add-on apk> [<sum>]: a release v0.18.0 with the app and this as its add-on
+	local stub
+	stub=$(new_stub "$1")
+	add_release "$stub" v0.18.0 "$(app_apk v0.18.0)"
+	add_addon "$stub" v0.18.0 "$2" "${3:-}"
+	echo "$stub"
+}
+bad=$(addon_bad asigner "$(addon_apk v0.18.0 other)")
+STUB_DIR=$bad refuses "an add-on of another signer" "is signed by the certificate" publish "$work/a1"
+nothing "$work/a1"
+bad=$(addon_bad apackage "$(app_apk v0.18.0)")
+STUB_DIR=$bad refuses "the app's APK as the add-on" "is the package ch.metaworx.massimo, not $addon_pkg" publish "$work/a2"
+nothing "$work/a2"
+bad=$(addon_bad asum "$(addon_apk v0.18.0)" "$(printf 'another file' | sha256sum | cut -d' ' -f1)")
+STUB_DIR=$bad refuses "an add-on that SHA256SUMS does not name by its sum" "SHA256SUMS names" publish "$work/a3"
+nothing "$work/a3"
+bad=$(addon_bad anever "$(addon_apk v0.18.0)")
+sed -i '/massimo-server-android\.apk$/d' "$bad/releases/v0.18.0/SHA256SUMS"
+resign "$bad/releases/v0.18.0"
+STUB_DIR=$bad refuses "a SHA256SUMS that does not name the add-on" "exactly once" publish "$work/a4"
+nothing "$work/a4"
+bad=$(addon_bad acode "$(mkapk "$addon_pkg" "$((c180 + 1))" 0.18.0 app)")
+STUB_DIR=$bad refuses "an add-on of another versionCode than its app's" "the add-on has the versionCode" publish "$work/a5"
+nothing "$work/a5"
+bad=$(new_stub abare)
+add_release "$bad" v0.18.0
+add_addon "$bad" v0.18.0 "$(addon_apk v0.18.0)"
+STUB_DIR=$bad refuses "an add-on with no app in any release" "carries massimo-android.apk" publish "$work/a6"
+nothing "$work/a6"
+# The add-on counts towards the size limit, the two together.
+bad=$(new_stub abig)
+add_release "$bad" v0.18.0 "$(app_apk v0.18.0 700)"
+add_addon "$bad" v0.18.0 "$(mkapk "$addon_pkg" "$c180" 0.18.0 app 700)"
+STUB_DIR=$bad publish "$work/a7" --max-size-mb 2 >/dev/null || fail "publish.sh refused an app and an add-on of 1.4 MiB under a limit of 2 MiB"
+STUB_DIR=$bad refuses "an app and an add-on above the size limit" "above the limit of 1 MiB" publish "$work/a8" --max-size-mb 1
+nothing "$work/a8"
+# Its texts are held to F-Droid's limits, and missing texts are said.
+long_addon=$work/long-addon-texts
+cp -R "$root/app/android/server/fastlane/metadata/android" "$long_addon"
+head -c 90 /dev/zero | tr '\0' 'x' >"$long_addon/de-DE/short_description.txt"
+STUB_DIR=$two refuses "an add-on text beyond F-Droid's limit" "limit is 80" publish "$work/a9" --addon-metadata "$long_addon"
+STUB_DIR=$two refuses "an add-on without texts" "the texts of $addon_pkg" publish "$work/a10" --addon-metadata "$work/no-texts"
+# A repository with no add-on release reads none: the add-on's texts are no matter to it.
+publish "$work/a11" --addon-metadata "$work/no-texts" >/dev/null || fail "publish.sh asked for add-on texts where no release carries the add-on"
+echo "fdroid test: what publish.sh refuses of an add-on: ok"
+
+# Signing: the job with the key lists the releases of both packages itself.
+signed_two=$work/signed-two
+asset_two=$work/two-index.tar.gz
+STUB_DIR=$two sign "$pub_two" "$signed_two" --index-asset "$asset_two" >"$work/sign-two.out"
+for f in "ch.metaworx.massimo_$c181.apk" "${addon_pkg}_$c180.apk" "${addon_pkg}_$c19.apk" "icons/${addon_pkg}.$c19.png" \
+	"icons-160/${addon_pkg}.$c19.png" entry.jar index-v1.jar; do
+	[ -s "$signed_two/fdroid/repo/$f" ] || fail "the signed repository of two packages has no $f"
+done
+[ "$(tar -tzf "$asset_two" | grep -c '\.apk$' || true)" = 0 ] || fail "the index asset of two packages holds APKs"
+two_sign_refused() { # <what> <message> <in> [<sign.sh options>]
+	STUB_DIR=$two sign_refused "$@"
+}
+two_copy() { copy_from "$pub_two"; }
+two_copy
+sed -i "/^${addon_pkg}_$c180\\.apk/d" "$work/in/apks.tsv"
+rm "$work/in/repo/${addon_pkg}_$c180.apk"
+two_sign_refused "a list that leaves an add-on release out" "and the rule keeps" "$work/in"
+two_copy
+sed -i "/^${addon_pkg}/d" "$work/in/apks.tsv"
+rm "$work"/in/repo/"$addon_pkg"_*.apk
+two_sign_refused "a list that leaves the add-on out" "and the rule keeps" "$work/in"
+two_copy
+sed -i "/^ch\\.metaworx\\.massimo_$c181/s#massimo-android\\.apk\$#massimo-server-android.apk#" "$work/in/apks.tsv"
+two_sign_refused "an app whose URL is the add-on's asset" "is not the asset of the release" "$work/in"
+two_copy
+sed -i "/^${addon_pkg}_$c180/s#massimo-server-android\\.apk\$#massimo-android.apk#" "$work/in/apks.tsv"
+two_sign_refused "an add-on whose URL is the app's asset" "is not the asset of the release" "$work/in"
+two_copy
+sed -i "1s#^[^\\t]*#ch.metaworx.massimo.other_1.apk#" "$work/in/apks.tsv"
+two_sign_refused "a list that names another package" "no APK of the repository" "$work/in"
+two_copy
+mv "$work/in/repo/${addon_pkg}_$c19.apk" "$work/in/repo/${addon_pkg}_$((c19 + 5)).apk"
+sed -i "s/^${addon_pkg}_$c19\\.apk/${addon_pkg}_$((c19 + 5)).apk/" "$work/in/apks.tsv"
+two_sign_refused "an add-on under the name of another versionCode" "is not the name of its versionCode" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg C19=$c19 PATCH='a = [x for x in v1["apps"] if x["packageName"] == os.environ["ADDON_PKG"]][0]; a["suggestedVersionCode"] = os.environ["C19"]; a["suggestedVersionName"] = "0.19.0-alpha.1"' patch_index "$work/in"
+two_sign_refused "an index-v1 that suggests the add-on's alpha" "index-v1.json suggests the versionCode .* of $addon_pkg" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='for v in v2["packages"][os.environ["ADDON_PKG"]]["versions"].values(): v["manifest"]["signer"]["sha256"] = ["0" * 64]' patch_index "$work/in"
+two_sign_refused "an index-v2 that names another signer for the add-on" "not signed by the one certificate" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='del v2["packages"][os.environ["ADDON_PKG"]]' patch_index "$work/in"
+two_sign_refused "an index-v2 without the add-on" "not ch.metaworx.massimo and $addon_pkg" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='v1["apps"] = [a for a in v1["apps"] if a["packageName"] != os.environ["ADDON_PKG"]]' patch_index "$work/in"
+two_sign_refused "an index-v1 without the add-on's app" "has apps other than" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='del v1["packages"][os.environ["ADDON_PKG"]]' patch_index "$work/in"
+two_sign_refused "an index-v1 without the add-on's packages" "holds packages other than" "$work/in"
+# An add-on that the release's SHA256SUMS name, of another signer, or with
+# another versionCode than its app's: sign.sh looks at the APK itself.
+odd=$work/stub-odd
+rm -rf "$odd"
+cp -R "$two" "$odd"
+foreign=$(addon_apk v0.18.0 other)
+sed -i '/massimo-server-android\.apk$/d' "$odd/releases/v0.18.0/SHA256SUMS"
+add_addon "$odd" v0.18.0 "$foreign"
+two_copy
+cp "$foreign" "$work/in/repo/${addon_pkg}_$c180.apk"
+sed -i "/^${addon_pkg}_$c180/s#\\t[0-9a-f]\\{64\\}\\t#\\t$(sha256sum "$foreign" | cut -d' ' -f1)\\t#" "$work/in/apks.tsv"
+STUB_DIR=$odd sign_refused "an add-on of another signer that SHA256SUMS name" "is signed by the certificate" "$work/in"
+rm -rf "$odd"
+cp -R "$two" "$odd"
+# v0.19.0-alpha.1, whose app the repository holds too: the two of one release are compared.
+later=$(mkapk "$addon_pkg" "$((c19 + 1))" 0.19.0-alpha.1 app)
+sed -i '/massimo-server-android\.apk$/d' "$odd/releases/v0.19.0-alpha.1/SHA256SUMS"
+add_addon "$odd" v0.19.0-alpha.1 "$later"
+two_copy
+rm "$work/in/repo/${addon_pkg}_$c19.apk"
+cp "$later" "$work/in/repo/${addon_pkg}_$((c19 + 1)).apk"
+sed -i "/^${addon_pkg}_$c19\\./{s#_$c19\\.apk#_$((c19 + 1)).apk#;s#\\t[0-9a-f]\\{64\\}\\t#\\t$(sha256sum "$later" | cut -d' ' -f1)\\t#}" "$work/in/apks.tsv"
+STUB_DIR=$odd sign_refused "an add-on of another versionCode than its app's, which SHA256SUMS name" "a release's two have one" "$work/in"
+echo "fdroid test: what sign.sh refuses of an add-on: ok"
+
+# check-index.py alone: what it takes for the add-on.
+versions_two=$work/versions-two.tsv
+versions_of "$pub_two" >"$versions_two"
+check_two() { # <in dir> [<check-index.py options>]
+	local in=$1
+	shift
+	python3 -I "$here/check-index.py" --repo "$in/repo" --apks "$in/apks.tsv" --versions "$versions_two" \
+		--suggested "$c181" --suggested-addon "$c180" --signer "$app_sum" --address https://massimo.metaworx.ch/fdroid/repo "$@"
+}
+check_two "$pub_two" || fail "check-index.py refuses the index of two packages publish.sh made"
+refuses "a suggested version of the add-on where the list has none" "a suggested versionCode of $addon_pkg is given" \
+	check_index "$pub" --suggested-addon "$code_stable"
+refuses "no suggested version of the add-on where it has one" "has the release channels" check_two "$pub_two" --suggested-addon none
+two_copy
+sed -i "/^ch\\.metaworx\\.massimo_/d" "$work/in/apks.tsv"
+refuses "a list of the add-on alone" "apks.tsv lists no APK of ch.metaworx.massimo\$" check_two "$work/in"
+two_copy
+sed -i "1s#^[^\\t]*#ch.example.other_1.apk#" "$work/in/apks.tsv"
+refuses "a list with an APK of neither package" "is no APK of the repository's packages" check_two "$work/in"
+two_copy
+PATCH='v2["packages"]["ch.metaworx.massimo"]["versions"].update(v2["packages"][os.environ["ADDON_PKG"]]["versions"])' ADDON_PKG=$addon_pkg patch_index "$work/in"
+refuses "an index-v2 that lists the add-on's APKs under the app too" "is not an APK of the list" check_two "$work/in"
+refuses "a suggested version of the add-on that is no number" "--suggested-addon is no versionCode" check_two "$pub_two" --suggested-addon x
+echo "fdroid test: what check-index.py takes of the add-on: ok"
+
+# The site: the two packages, from the directory and from the index alone, and
+# the add-on's part of the pages; and what it refuses of an index of two.
+ADDON=1
+site_two=$work/stub-site-two
+rm -rf "$site_two"
+cp -R "$two" "$site_two"
+STUB_DIR=$site_two build_site "$work/site-two" --fdroid "$signed_two/fdroid/repo" >"$work/site-two.out" 2>&1 || {
+	cat "$work/site-two.out" >&2
+	fail "the site of a repository of two packages was refused"
+}
+repo_is "$signed_two/fdroid/repo" "$work/site-two" "the site's repository of two packages is not the signed one"
+page_ok "$work/site-two"
+STUB_DIR=$site_two build_site "$work/site-two-b" --fdroid-index "$asset_two" >"$work/site-two-b.out" 2>&1 || {
+	cat "$work/site-two-b.out" >&2
+	fail "the site from the index alone of two packages was refused"
+}
+repo_is "$signed_two/fdroid/repo" "$work/site-two-b" "the repository of two packages built from the index alone is not the signed one"
+page_ok "$work/site-two-b"
+two_repo() { rm -rf "${1:?}"; mkdir -p "$1"; cp -R "$signed_two/fdroid/repo/." "$1/"; }
+two_patched() { # <python>: the signed repository of two, patched and signed again
+	two_repo "$work/patched/repo"
+	PATCH=$1 ADDON_PKG=$addon_pkg patch_index "$work/patched"
+	sign_jar "$work/patched/repo" entry fdroid
+	sign_jar "$work/patched/repo" index-v1 fdroid
+}
+two_site_refused() { # <what> <message> <build.sh options>
+	STUB_DIR=$site_two site_refused "$@"
+}
+two_patched 'v1["apps"] = [a for a in v1["apps"] if a["packageName"] != os.environ["ADDON_PKG"]]'
+two_site_refused "an index-v1 without the add-on's app, beside an index-v2 with it" "does not list the packages ch.metaworx.massimo and $addon_pkg" --fdroid "$work/patched/repo"
+two_patched 'del v1["packages"][os.environ["ADDON_PKG"]]'
+two_site_refused "an index-v1 without the add-on's packages, beside an index-v2 with them" "does not list the packages ch.metaworx.massimo and $addon_pkg" --fdroid "$work/patched/repo"
+two_patched 'v1["packages"]["ch.example.evil"] = v1["packages"][os.environ["ADDON_PKG"]]'
+two_site_refused "an index-v1 with a third package's versions, beside an index-v2 of two" "does not list the packages ch.metaworx.massimo and $addon_pkg" --fdroid "$work/patched/repo"
+two_patched 'v1["apps"].append(dict(v1["apps"][0], packageName="ch.example.evil"))'
+two_site_refused "an index-v1 with a third app, beside an index-v2 of two" "does not list the packages ch.metaworx.massimo and $addon_pkg" --fdroid "$work/patched/repo"
+two_patched 'v2["packages"]["ch.example.evil"] = v2["packages"][os.environ["ADDON_PKG"]]'
+two_site_refused "an index with a third package" "not ch.metaworx.massimo alone or with $addon_pkg" --fdroid "$work/patched/repo"
+two_patched 'del v2["packages"]["ch.metaworx.massimo"]'
+two_site_refused "an index of the add-on alone" "not ch.metaworx.massimo alone or with $addon_pkg" --fdroid "$work/patched/repo"
+two_repo "$work/two-images"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/two-images/icons-160/${addon_pkg}.$c181.png"
+two_site_refused "an icon of the add-on with a versionCode only the app has" "is an image that the signed index does not name" --fdroid "$work/two-images"
+two_repo "$work/two-images"
+mkdir -p "$work/two-images/$addon_pkg/en-US"
+cp "$root/internal/server/ui/brand/tile-512.png" "$work/two-images/$addon_pkg/en-US/featureGraphic.png"
+two_site_refused "an image of the add-on's directory that is no copy of one the index names" "is an image that the signed index does not name" --fdroid "$work/two-images"
+two_repo "$work/two-images"
+rm "$work/two-images/${addon_pkg}_$c180.apk"
+two_site_refused "an add-on the index lists that the directory lacks" "which the F-Droid repository does not hold" --fdroid "$work/two-images"
+edit_asset "$asset_two" "$work/two-url.tar.gz" "sed -i '/^${addon_pkg}_$c180/s#massimo-server-android\\.apk\$#massimo-android.apk#' fdroid/apks.tsv"
+two_site_refused "an apks.tsv that gives the add-on the app's asset" "not the massimo-server-android.apk of a numbered release of metaworx/massimo" --fdroid-index "$work/two-url.tar.gz"
+ADDON=0
+# The add-on's images are passed through sign.sh into its own directory and served, as the app's are.
+addon_meta=$work/addon-meta-images
+cp -R "$root/app/android/server/fastlane/metadata/android" "$addon_meta"
+mkdir -p "$addon_meta/en-US/images"
+cp "$root/internal/server/ui/brand/tile-512.png" "$addon_meta/en-US/images/featureGraphic.png"
+STUB_DIR=$two publish "$work/pub-two-images" --addon-metadata "$addon_meta" >/dev/null
+STUB_DIR=$two sign "$work/pub-two-images" "$work/signed-two-images" >/dev/null
+[ -s "$work/signed-two-images/fdroid/repo/$addon_pkg/en-US/featureGraphic.png" ] || fail "sign.sh did not pass on the add-on's image"
+STUB_DIR=$site_two build_site "$work/site-two-images" --fdroid "$work/signed-two-images/fdroid/repo" >"$work/site-two-images.out" 2>&1 || {
+	cat "$work/site-two-images.out" >&2
+	fail "the site of a repository with an image of the add-on was refused"
+}
+[ -s "$work/site-two-images/fdroid/repo/$addon_pkg/en-US/featureGraphic.png" ] || fail "the site does not serve the add-on's image"
+echo "fdroid test: the site with the add-on: ok"
