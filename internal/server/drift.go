@@ -12,9 +12,10 @@ package server
 // of it is open (its thermostats then hold their own window-open
 // temperature), while a structure change of Massimo's concerns it
 // (structure.go), while a command to it waits or runs in the queue and
-// while a write to it is open or not confirmed (confirm.go: Block 8's
-// re-send, D199-A); a disagreement not yet reported starts again after
-// that.
+// while a write to it is open or a setpoint to it is not confirmed
+// (roomConfirming: Block 8's re-send, D199-A; another write not confirmed
+// does not keep it out, AP ConfigWrites v1.4, D8-A); a disagreement not
+// yet reported starts again after that.
 //
 // Disagreement: the members differ in mode, setpoint or until, the rule
 // of the virtual wall thermostat's Consistent (view.SameSetting), two
@@ -694,7 +695,7 @@ const (
 	leftOutWindow                         // a window contact of the room is open
 	leftOutWatched                        // a structure change of Massimo's that concerns it is read back (structureRooms)
 	leftOutQueued                         // a command to it waits or runs in the queue (toRoom)
-	leftOutConfirming                     // a write to it is open or not confirmed (roomConfirmation)
+	leftOutConfirming                     // a write to it is open or a setpoint to it not confirmed (roomConfirming)
 )
 
 // leftOutNames name the reasons, in the order of their bits.
@@ -758,7 +759,7 @@ func (rt *runtime) roomLeftOut(room uint8, sc roomScan, busy bool, watched map[u
 	if rt.queue.Pending(toRoom(room, sc.all)) {
 		why |= leftOutQueued
 	}
-	if rt.roomConfirmation(room) != nil {
+	if rt.roomConfirming(room) {
 		why |= leftOutConfirming
 	}
 	return why
