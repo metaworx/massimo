@@ -3144,11 +3144,17 @@ paths:
         A move unlinks the device from its old room's partners and relinks
         it with the new room's, as the original software does, then writes
         the metadata. room_id 0 is refused. A device in no room yet
-        (unlisted, for example just paired) needs room_id and is linked
+        (unlisted, for example just paired) needs room_id or room_name and is linked
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. The metadata of a move or an add
+        without either it answers 409. room_name, in place of room_id (400
+        with both), makes a room of that name and moves or adds the device
+        into it: the id is the lowest from 1 to 254 that no listed room,
+        hidden ones included, no listed device and no C line names (409
+        room_ids_full where none is left), nothing is copied, and the
+        answer names it as room_id. It needs structure, as room_id does.
+        The metadata of a move or an add
         sets the master of the room left and of the room entered: a master
         still a radiator or wall thermostat of the room stays, else the
         room's wall thermostat, else its first radiator thermostat, never
@@ -3185,6 +3191,10 @@ paths:
               properties:
                 name: {type: string, maxLength: 32}
                 room_id: {type: integer, minimum: 1, maximum: 255}
+                room_name:
+                  type: string
+                  maxLength: 32
+                  description: In place of room_id, a new room's name.
                 copy:
                   type: boolean
                   default: true
@@ -3198,6 +3208,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  room_id:
+                    type: integer
+                    description: With room_name, the id of the room made.
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -3234,7 +3247,7 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The device is paired but not assigned to a room
+          description: The device is paired but not assigned to a room, or no room id is free for room_name (room_ids_full)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -3461,6 +3474,30 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config:
+    get:
+      summary: The settings and week programmes of all rooms
+      x-capability: read
+      description: >-
+        One answer for the whole Cube: each room's value and each
+        thermostat's own settings and programme. A value on its way shows
+        the new value and is named in pending; an unconfirmed one shows
+        what the device shows. A room's value agrees with GET
+        …/rooms/{id}/config and …/program where nothing is on its way.
+        Read live, no atomic snapshot (docs/api-v1.md). Hidden devices and
+        rooms are left out.
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The budget and the rooms
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/NotReady"}
   /api/v1/cubes/{sn}/rooms/{id}/config:
     get:
@@ -4584,6 +4621,7 @@ paths:
                           serial: {type: string}
                     changes: {type: object, description: "A state event's or a config event's differences, by name: {from, to}"}
                     while_disconnected: {type: boolean, description: What a connection's greeting found changed while the Cube was disconnected or the server down}
+                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
                     command: {type: integer, description: "The command the event belongs to (GET /api/v1/commands/{id}); absent for none, and once the command is pruned"}
                     by:
                       type: object
@@ -4647,6 +4685,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
+                    set_by: {type: string, enum: [user, proxy, server], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (named in by), a client of the LAN proxy (summary.remote) or the server's own room check; summary.via says restore, placement, link, programme or preset. Absent where nothing explains the change"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -8730,6 +8769,7 @@ components:
         unlisted: {type: boolean, description: Paired but not assigned to a room}
         reported: {type: boolean, description: The Cube holds state for the device (it transmitted since the Cube restarted)}
         state: {$ref: "#/components/schemas/State"}
+        mode_before_boost: {type: string, enum: [auto, manual, vacation], description: "Read-only. A radiator or wall thermostat in a boost: the mode it had when the boost began. A device out of date right before the boost counts with its last report's mode. Present only where state.mode is boost and the server saw the boost begin; absent for a boost it saw first at a connect or after a held connection resumed, or with no state right before it, and for a virtual wall thermostat"}
         out_of_date: {type: boolean, description: "The Cube marks the device's entry out of date, as after some minutes of silence: reported is false and state absent, last_known holds its last report. Present when true"}
         last_known: {$ref: "#/components/schemas/State"}
         received:
@@ -8873,6 +8913,78 @@ components:
               name: {type: string}
               temp_offset: {type: number}
               display_actual: {type: boolean}
+    ConfigOverview:
+      type: object
+      required: [budget, rooms]
+      properties:
+        budget: {$ref: "#/components/schemas/Budget"}
+        rooms:
+          type: array
+          items: {$ref: "#/components/schemas/OverviewRoom"}
+    OverviewRoom:
+      type: object
+      required: [id, name, devices]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        program_etag: {type: string, description: "The tag to send as If-Match with a write of the room's programme; absent for a room without a thermostat"}
+        value: {$ref: "#/components/schemas/OverviewValue"}
+        devices:
+          type: array
+          description: "The room's thermostats, radiator thermostats first"
+          items: {$ref: "#/components/schemas/OverviewDevice"}
+    OverviewValue:
+      type: object
+      description: "A room's value: the fields of GET …/rooms/{id}/config and the days of …/program, over the values written; absent for a room without a thermostat. A room without a radiator thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, window_open_temp, boost_minutes, boost_valve_pct, program]
+      properties:
+        source: {type: string}
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+    OverviewDevice:
+      type: object
+      required: [rf_address, name, type, silent, out_of_date, config, program, pending, unconfirmed]
+      properties:
+        rf_address: {type: string}
+        name: {type: string}
+        type: {$ref: "#/components/schemas/DeviceType"}
+        silent: {type: boolean, description: "The Cube holds no valid state for it: not reported since its restart, or out of date"}
+        out_of_date: {type: boolean, description: "The Cube has not heard it for some minutes; silent is then true too"}
+        config: {$ref: "#/components/schemas/OverviewConfig"}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+        pending: {type: array, items: {type: string}, description: "Fields of config and program.<day> on their way, whose new value is shown"}
+        unconfirmed: {type: array, items: {type: string}, description: "Fields past their write's deadline, shown as the device has them"}
+    OverviewConfig:
+      type: object
+      description: "A thermostat's own settings, those on their way counted; a wall thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, temp_offset, window_open_temp, boost_minutes, boost_valve_pct]
+      properties:
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        temp_offset: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        display_actual: {type: boolean, description: "A wall thermostat's; absent without a valid state and no write bringing one"}
+        locked: {type: boolean, description: "The key lock; absent without a valid state and no write bringing one"}
     SwitchPoint:
       type: object
       properties:
@@ -9000,6 +9112,7 @@ components:
             etag: {type: string, description: "The tag over every thermostat of the room's programme, as If-Match takes it"}
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
+            differing_days: {type: array, items: {type: string}, description: "Read only. A room's alone: the days on which the thermostats the Cube holds a valid state for, by their C lines, have different programmes, a written one counted as written; empty where none differ"}
     DeviceDetail:
       allOf:
         - {$ref: "#/components/schemas/Device"}

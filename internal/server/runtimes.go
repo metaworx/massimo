@@ -137,6 +137,23 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 		// the hold's event first, which a test may wait for
 		qopts.OnHold = func(h engine.Hold) { rt.held(h); gate(h) }
 	}
+	// The record of who asked for what (asked.go), made as each line is
+	// sent.
+	rt.asked.now = s.checkNow
+	if next := qopts.OnRadio; next != nil { // a test's own, beside it
+		qopts.OnRadio = func(cmd engine.Command, l cube.Message) func(*cube.SendResult, error) {
+			done, theirs := rt.onRadio(cmd, l), next(cmd, l)
+			return func(r *cube.SendResult, err error) {
+				for _, f := range []func(*cube.SendResult, error){done, theirs} {
+					if f != nil {
+						f(r, err)
+					}
+				}
+			}
+		}
+	} else {
+		qopts.OnRadio = rt.onRadio
+	}
 	// The queue's lines went to slog.Default() before: serve gave it no
 	// logger of its own.
 	if qopts.Logger == nil {

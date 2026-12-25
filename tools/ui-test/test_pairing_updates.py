@@ -14,10 +14,13 @@ asked for again."""
 import json
 from datetime import datetime, timedelta, timezone
 
-from helpers import (OPERATOR_PASSWORD, choose_dots, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
+from helpers import (CUBES, OPERATOR_PASSWORD, choose_dots, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
                      wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken)
 
 SERIAL = "KEQ0000100"
+# A second Cube, stubbed: one the page does not show, whose rooms the
+# pairing reads itself.
+OTHER = "KEQ0000101"
 PANEL = ".cube-panel[data-serial='%s']" % SERIAL
 PAIRING = "**/api/v1/cubes/%s/pairing" % SERIAL
 # Two devices that join, as GET …/pairing and a paired event give them.
@@ -135,6 +138,54 @@ def test_a_late_pairing_read_keeps_the_joined_device(page, case, reads):
         assert name.input_value() == "Hall window", "with the name typed"
     finally:
         page.unroute(PAIRING, routed)
+    show_view(page, "tiles")
+
+
+def test_a_failed_rooms_read_is_no_cube_without_rooms(page, case, reads, watch):
+    """The rooms of a Cube the page does not show, read by its pairing: a
+    read that fails offers nothing, "New room…" not either, with a line
+    saying why and the button held; one that fails after a good one leaves
+    the list read before."""
+    until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    failing = [True]
+
+    def other(route):
+        url = route.request.url
+        if "/rooms" in url and failing[0]:
+            route.fulfill(status=500, content_type="application/json", body='{"error": "internal"}')
+            return
+        answer = [{"id": 1, "name": "Attic", "devices": []}] if "/rooms" in url else running(until)(None) if "/pairing" in url else []
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    watch.expected.append(("/cubes/%s/rooms?devices=real" % OTHER, 500))
+    pattern = "**/api/v1/cubes/%s/**" % OTHER
+    routed = safe_route(page, pattern, other)
+    rooms = lambda r: OTHER + "/rooms" in r.url  # noqa: E731 - the predicate of two waits
+    try:
+        reads.change(CUBES, lambda cubes: [*cubes, dict(cubes[0], serial=OTHER, name="Other Cube")])
+        page.evaluate("loadCubes()")
+        show_view(page, "system")
+        panel = page.locator("#cubes-list .cube-panel[data-serial='%s']" % OTHER)
+        with page.expect_response(rooms):
+            panel.locator(":scope > summary .cube-head-who").click()
+        form = panel.locator(".pair-device[data-rf='%s'] form" % JOINED["rf_address"])
+        form.wait_for(state="visible")
+        options = form.locator("select[name=room] option")
+        line = page.evaluate("t('put.roomsUnread')")
+        assert form.locator(".pair-result").inner_text() == line, "why nothing is offered"
+        assert options.count() == 0 and form.locator("input[name=room_name]").count() == 0, "no new room offered"
+        assert form.locator("button[type=submit]").is_disabled(), "the button held"
+        for fails, what in ((False, "the rooms read"), (True, "the list read before stays")):
+            failing[0] = fails
+            show_view(page, "tiles")
+            with page.expect_response(rooms):
+                show_view(page, "system")
+            assert wait_until(page, "document.querySelectorAll(%s).length === 2"
+                              % json.dumps("#cubes-list .cube-panel[data-serial='%s'] select[name=room] option" % OTHER), 5), what
+            frames(page)
+            assert options.all_inner_texts()[0] == "Attic" and form.locator(".pair-result").is_hidden(), what
+    finally:
+        page.unroute(pattern, routed)
     show_view(page, "tiles")
 
 

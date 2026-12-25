@@ -15,6 +15,12 @@
 <link rel="apple-touch-icon" href="ui/brand/apple-touch-180.png">
 <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
+<!-- the check of the browser: the probe's flag says whether it parses the
+     parts' syntax, then the check, in old JavaScript, tests for what the page
+     needs and shows #browser-warning (browser-check.js); first, so that
+     nothing has to run before them -->
+<script src="ui/browser-probe.js"></script>
+<script src="ui/browser-check.js"></script>
 <!-- the stored Light or Dark choice on the root element before the first paint, and
      the loading state's error after 15 s (boot.js); a file of its own, since
      the page's Content-Security-Policy refuses an inline script -->
@@ -24,6 +30,14 @@
      shows before the sign-in; loading until then, which shows #boot, the mark
      alone, in place of the page (style.css) -->
 <body class="signed-out loading">
+<!-- a browser too old for the page: hidden until browser-check.js finds
+     something missing, then at the top of the window, in the loading state too -->
+<div id="browser-warning" role="alert" hidden>
+  <p class="browser-title" data-i18n="browser.old">This browser is too old for Massimo</p>
+  <p data-i18n="browser.hint">Parts of the page may not work. Update the browser; on Android, update the app "Android System WebView".</p>
+  <p><span data-i18n="browser.missing">Missing:</span> <span id="browser-missing"></span></p>
+  <button type="button" id="browser-close" data-i18n="browser.close">Close</button>
+</div>
 <!-- the loading state (boot.js, login.js endLoading): Massimo's mark in the
      middle of the window, drawn from the sprite as components.js brandMarks
      draws it, so that no script is needed for the first paint; the error

@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_colour, assert_error_x, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, boxes, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_colour, assert_error_x, assert_login_card_centred, assert_over_rooms, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, sign_out_asked, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -724,7 +724,7 @@ def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, g
         says(page, notice + " .factor-reset-by", "factorReset.by", {"name": "owner"})
         says(page, notice + " .factor-reset-hint", "factorReset.hint")
         says(page, notice + " li button", "factorReset.dismiss")
-        assert page.locator(notice).bounding_box()["y"] < page.locator(".room").first.bounding_box()["y"], "over the rooms"
+        assert_over_rooms(page, notice)
         named_buttons(page, "the notice of a reset")
         for lang in ("en", "de", "fr", "it", "nl", "pl"):
             page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)
@@ -1357,10 +1357,11 @@ def badge_says(page, kind=None, text=None):
 def badge_beside_the_title(page, case):
     """The badge stands inside the summary, right of the chevron and the
     title, which it neither covers nor pushes out of the window."""
-    box = page.locator("#me-factor-title").bounding_box()
-    badge = page.locator("#me-factor-title .flag").bounding_box()
-    assert box["x"] < badge["x"] and badge["x"] + badge["width"] <= box["x"] + box["width"] + 1, f"inside the summary: {badge} in {box}"
-    assert box["y"] <= badge["y"] and badge["y"] + badge["height"] <= box["y"] + box["height"] + 1, f"inside the summary: {badge} in {box}"
+    ok, got = settled(page, lambda: boxes(page, "#me-factor-title", "#me-factor-title .flag"),
+                      lambda g: g[0]["x"] < g[1]["x"] and g[1]["x"] + g[1]["width"] <= g[0]["x"] + g[0]["width"] + 1
+                      and g[0]["y"] <= g[1]["y"] and g[1]["y"] + g[1]["height"] <= g[0]["y"] + g[0]["height"] + 1)
+    assert ok, f"inside the summary (its box, the badge's): {got}"
+    badge = got[1]
     title = page.evaluate("""() => { const r = document.createRange(), s = document.getElementById('me-factor-title');
         r.selectNodeContents(s.firstChild); const b = r.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; }""")
     assert title["right"] <= badge["x"] or title["bottom"] <= badge["y"], f"the title {title} and the badge {badge} do not overlap"
@@ -1542,7 +1543,7 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         page.reload()
         wait_rooms(page)
         led_to_it(page)
-        assert page.locator(MISSING).bounding_box()["y"] < page.locator(".room").first.bounding_box()["y"], "over the rooms"
+        assert_over_rooms(page, MISSING)
         named_buttons(page, "the notice of a missing factor")
         for lang in ("en", "de", "fr", "it", "nl", "pl"):
             page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)

@@ -46,13 +46,17 @@ def test_a_stepper_value_stays_with_save_turning(page, case):
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
+        mode = page.evaluate("""(s) => {
+          const id = Number(document.querySelector(s).dataset.id);
+          return roomState(state.rooms.find((r) => r.id === id)).mode === "auto" ? "auto" : "manual";
+        }""", sel)
         tile.locator(".step-plus").click()
         tile.locator(".pending-save").click()
         assert wait_held(page, held), "the setpoint PUT is sent"
         assert_busy(page, sel + " .pending-save", "Save")
         assert tile.locator(".pending-row").is_visible(), "the value waits, shown, until the answer"
         assert tile.locator(".pending-cancel").is_disabled() and tile.locator(".step-minus").is_disabled(), "Cancel and the stepper are off"
-        assert sent[0]["mode"] == "manual", f"the stepper sends manual: {sent}"
+        assert sent[0]["mode"] == mode, f"the stepper keeps the room's mode, {mode}: {sent}"
         answer_all(held)
         assert wait_until(page, "document.querySelector(%r).classList.contains('hidden')" % (sel + " .pending-row"), 5), \
             "the value goes once answered"
