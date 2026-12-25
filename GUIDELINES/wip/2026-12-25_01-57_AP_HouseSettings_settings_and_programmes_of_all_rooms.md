@@ -1,4 +1,4 @@
-# AP HouseSettings v1.0: Programmes and settings of all rooms
+# AP HouseSettings v1.1: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -9,22 +9,25 @@ and send what was chosen in one run on the server per Cube.
 - choose → review with radio cost → send differences only
 - Copy in the browser → a server run that waits for radio budget
 - run: at most 70 % of the hour's budget (estimated), abort, retry, undo
+- run stored: resumes after a restart; an update gets its turn
+- a run ends by itself: 2 h without sending, over 24 h away, starter gone
 - the Cube being sent to: its settings locked; temperature and mode free
 
-Blocks 1 to 7 are for 0.21, after the all-Cubes page; Block 8 is for 0.22.
+Built on `feat/0.21`, after the all-Cubes page; Block 9 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
-Open: D9 (server restart), D10 (the Copy tab).
+No open decision.
 
 ### Blocks
 
 1. Read all rooms' values of a Cube; roadmap
 2. The run: plan, ceiling, send, confirm, abort
-3. Lock, retry, undo; hardware trial on the owner's go
-4. Shared page parts, and the Copy tab on the run
-5. Page Week programmes
-6. Page Settings
-7. Menu, Cube ⋯ links, app, documents, languages
-8. Apartments (0.22)
+3. The run stored: table, resume, update, safety limits
+4. Lock, retry, undo; hardware trial on the owner's go
+5. Shared page parts, and the Copy tab on the run
+6. Page Week programmes
+7. Page Settings
+8. Menu, Cube ⋯ links, app, documents, languages
+9. Apartments (0.22)
 
 ## Discussion
 
@@ -40,6 +43,8 @@ Open: D9 (server restart), D10 (the Copy tab).
 | D6-A | A run locks the settings of the Cubes it is still sending to, for everyone, on the server too. |
 | D7-A | Temperature and mode stay usable during a run. |
 | D8-A | Each Cube has its own run, side by side, with its own abort, retry, undo. |
+| D9-B | A run is stored and resumes by itself after a restart: an automatic update might otherwise prevent a change run over night on purpose. So an update does not end a run, and a run does not hold up the update for a night. |
+| D10-A | The Copy tab stays; its button opens the review and starts a run. |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -56,54 +61,36 @@ Settled by default:
 
 - The backup before a run has the reason `before_restore` and the note "settings run":
   no migration.
-- A run that has sent nothing for 2 hours ends as interrupted and unlocks;
+- A run that has sent nothing for 2 hours of server time ends as interrupted and unlocks;
   steady setpoints of others can cause this too.
+- A run whose server was away for more than 24 hours does not resume:
+  the values may no longer be wanted.
+- A server restore leaves a run going;
+  a copied data directory or snapshot cannot be recognised (`node.id` travels),
+  so only the 24 hours and the C lines protect there.
+- A run acts in its user's name: it ends as interrupted where that user,
+  or the API key that started it, is gone, disabled or without `configure`
+  (`lock` for key locks).
+- Without a writable store, or for a Cube without a row in it,
+  a run is held in memory and ends with the server.
 - The LAN proxy refuses settings radiograms to a locked Cube, as D6-A asks;
   the original software reports "Command discarded".
-
-### Open decisions
-
-- **D9: A server restart during a run**
-  - **A (recommended).**
-    The run ends as *interrupted* and is logged with the rooms not sent (at a stop;
-    after a crash, at the next start, from the run's start event).
-    No table, no migration.
-    **Retry and Undo are gone after a restart.**
-    The way back is the backup: restoring it needs the capability `restore`
-    and takes back later changes too.
-    A server without a store has neither.
-  - **B.**
-    Stored and resumed by itself: a table and a migration,
-    and the server writes to the house unattended after a reboot.
-  - **C.**
-    Stored, shown, resumed only at a press: B's migration,
-    nothing sent unattended.
-- **D10: The room page's Copy tab**
-  - **A (recommended).**
-    The tab stays as it is used;
-    its button opens the shared review and starts a run.
-    One implementation, with cost, waiting and undo; no habit changes.
-  - **B.**
-    The tab goes; the room links to the pages' "Copy to…".
-    Less code;
-    temperatures and radiator settings can then be copied one setting at a time,
-    on the Settings page.
 
 ## Analysis
 
 The evaluation and the radio figures are in
 `2026-12-24_19-58_ANALYSIS_HouseSettings_programmes_and_settings_of_the_whole_house.md`.
-The plan stands without the mockups, which are not committed.
 
 ### The code the run builds on (`internal/server`, `internal/engine`)
 
-`lockStructure` then `lockConfig`; `sendWrite` (withdraws a command not begun
-when its context ends); `written`, `configLines`, `programLines`;
-`configConfirm`, `afterWrite`, `programs.note`; `takeBackup`;
-`Command.Wanted`, `Command.Reconnect`, `Queue.Holding`.
-Not there today: no read of a whole Cube's values,
-no cross-check of minimum and maximum,
-no lock against writes during a restore or a copy, no stream of all Cubes.
+`lockStructure`, `lockConfig`, `sendWrite`, `written`, `configLines`,
+`programLines`, `configConfirm`, `afterWrite`, `programs.note`, `takeBackup`,
+`Command.Wanted` and `.Reconnect`, `Queue.Holding`, `radioBusy`, `nightTick`.
+AP ConfigWrites v1.2 (on `maint/0.17`:
+a pending change ends once the device shows a repair's or copy's value) must be
+merged up into `feat/0.21` before Block 2.
+Missing today: a read of a whole Cube, the minimum-maximum check,
+a lock against writes during a restore or copy, a stream of all Cubes.
 
 ### Cost, ceiling and slots
 
@@ -145,8 +132,8 @@ no lock against writes during a restore or a copy, no stream of all Cubes.
 ### Hard cases
 
 - **Page closed, another user:**
-  the run goes on; anyone sees it and who started it,
-  and may abort, retry, undo with `configure`.
+  the run goes on; anyone with `configure` may abort, retry, undo,
+  and sees who started it.
 - **Cube gone:**
   the run waits; a room cut off in flight is *unknown*.
 - **Cube restart:**
@@ -159,8 +146,6 @@ no lock against writes during a restore or a copy, no stream of all Cubes.
 - **A line discarded after others:**
   room *partial*.
 - **Undo aborted** before a room never confirmed: it stays *state unknown*.
-- **Automatic update:**
-  a run, waiting too, keeps the radio busy (`radioBusy`).
 - **Automatic backup** may catch a half-written Cube.
 - **Room checks** pause for a room with a write not confirmed, as today,
   until its C line shows the value or a newer write sets it.
@@ -170,23 +155,27 @@ no lock against writes during a restore or a copy, no stream of all Cubes.
 
 | Plan or work | State on 2026-12-25 | Dependency |
 |--------------|---------------------|------------|
-| All-Cubes page (no plan yet) | evaluated; D10-A: its ⋯ links here | **needed first**: its event stream of all Cubes, and its end of the Cube choice in the header. It assumes Apartments before it: reversed now |
-| Setpoint history (no plan yet) | evaluated | shares `eventKinds` and the log; no order needed. Its Apartments-first assumption and migration number are reversed too |
-| Apartments (`origin/feat/apartments`) | to Block 9 and 10; its text says v0.20 | 0.22 now; Block 8 here; `/cubes` routes are closed to a scoped user (D59-A) |
-| SetpointModes | Block 4 merged; 1–3 go to maint/0.18, 5–6 to main | its Block 3 changes `Config.tsx` and `buildResend`: build Blocks 3 and 4 here after it is merged up |
+| All-Cubes page (no plan yet) | evaluated; its own D10-A: its ⋯ links here | **needed first**: its event stream of all Cubes, and its end of the Cube choice in the header. It assumes Apartments before it: reversed now |
+| Setpoint history (no plan yet) | evaluated | shares `eventKinds`, the log and the `04xx` migration numbers; no order needed. Its Apartments-first assumption and migration number are reversed too |
+| Apartments (`origin/feat/apartments`) | to Block 9 and 10; its text says v0.20 | 0.22 now; Block 9 here; `/cubes` routes are closed to a scoped user (D59-A) |
+| SetpointModes | Block 4 merged; 1–3 go to maint/0.18, 5–6 to main | its Block 3 changes `Config.tsx` and `buildResend`: build Blocks 4 and 5 here after it is merged up |
 
 ## Implementation Plan
 
 For every block:
 
-- After the all-Cubes page's changes, and on main once it says 0.21;
-  built earlier, it stays a draft and its fragment moves to `CHANGELOG.d/0.21/`.
-- A branch and a pull request of its own.
+- After the all-Cubes page's changes, on `feat/0.21` (cut from main;
+  main is merged into it; never rebased or force-pushed;
+  into main after `maint/0.20` is cut).
+  This file and its NOTEs are edited there.
+- A sub-branch and a pull request into `feat/0.21`;
+  CI runs for a draft pull request or a manual run, not for a push to it.
+  Fragments in `CHANGELOG.d/0.21/`.
 - New texts in all six files of `internal/server/ui/i18n/`;
   FR, IT, NL, PL machine-translated.
 - Tests and checks as `docs/testing.md` says; focused locally at `nice -n 10`,
   the suites on CI.
-  Nothing goes to a real Cube, Block 3's trial excepted.
+  Nothing goes to a real Cube, Block 4's trial excepted.
 
 ### Block 1: Read all rooms' values; roadmap
 
@@ -223,6 +212,7 @@ Files: `config_plan.go`, `config_run.go`, `errcodes_settings.go` (new),
 `log.go`, `ui/src/log/kinds.ts`, `audit.go`, `update_auto.go`,
 `restore_api.go`, `internal/cubelan/fakecube` (`SetDuty`, on its control too),
 documents.
+The run is held in memory here; Block 3 stores it.
 
 1. `POST /api/v1/cubes/{sn}/config/plan` (`configure`;
    `locked` needs `lock` too).
@@ -268,10 +258,10 @@ documents.
      and the run waits;
    - results per device from each line's reply; `afterWrite`, re-read,
      `programs.note`, `configConfirm`, lock and display confirmations.
-5. Device states: `waiting`, `sent`, `confirmed`, `unconfirmed`, `partial`,
-   `failed`, `skipped` (`changed`, `gone`), `unsent`, `unknown`.
+5. Device states: `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
+   `partial`, `failed`, `skipped` (`changed`, `gone`), `unsent`, `unknown`.
    Confirmation does not hold the next room; a failed room does not end the run.
-6. `GET …/config/run` (`read`): the Cube's one run held, in memory:
+6. `GET …/config/run` (`read`): the Cube's one run:
    `{"id", "kind": "send|undo", "state": "none|running|waiting|done|aborted|interrupted", "why", "by", "started", "rooms": […], "budget", "ceiling_pct"}`.
 7. **Abort:**
    `DELETE …/config/run` (`configure`): a room not begun is *not sent*,
@@ -280,22 +270,107 @@ documents.
 8. Events `config_run` and `config_run_room` (states, budget),
    each naming its room, in `eventKinds`, `kinds.ts` and the log's texts.
    The command row ends with the run.
-9. D9 as decided; the 2-hour limit.
+9. The 2-hour limit; `radioBusy` names any live run, waiting ones too
+   (Block 3 narrows it).
 
-Tests: `config_plan_test.go`,
-with `TestConfigPlanSilentContact` (a silent window contact makes the week go
-per device) and `TestConfigPlanSilentMember`; `config_run_test.go`,
-with `TestConfigRunStopsAtCeiling` (a reported duty that lags),
-`TestConfigRunSplitsLargeRoom`, `TestConfigRunWantedRefuses`,
-`TestConfigRunUnknownBudget`, `TestConfigRunHeldIsWithdrawn`,
-`TestConfigRunAfterCubeRestart`, `TestConfigRunAndRestore`,
-and abort while held and while sending.
+Tests: `TestConfigPlanSilentContact`, `TestConfigPlanSilentMember`,
+`TestConfigRunStopsAtCeiling` (a reported duty that lags),
+`…SplitsLargeRoom`, `…WantedRefuses`, `…UnknownBudget`, `…HeldIsWithdrawn`,
+`…AfterCubeRestart`, `…AndRestore`, abort while held and while sending.
 
 **Verification:**
 on the fake Cube three rooms go in order with only the differing days,
 and with its duty at 65 a 7 % room waits.
 
-### Block 3: Lock, retry, undo
+### Block 3: The run stored: resume, update, limits
+
+Files: `internal/store/config_runs.go`, `commands.go`, `restore.go`,
+`migrations/04xx_config_runs.sql` with `.down.sql` (first free number;
+`min_reader` unchanged), `store.sql`; `server.go`, `log.go`, `config_run.go`,
+`update_auto.go`; `docs/store.md`, `docs/api-v1.md`.
+The settings lock itself comes with Block 4.
+
+1. **Tables**, listed in `scopeTables` as never restored:
+   - `config_runs`:
+     id, uuid, `cube_id` (cascade), kind, state, why, `command_id` (set null),
+     `user_id` and `token_id` (plain, as in `commands`; API keys only), started,
+     ended, alive, idle seconds;
+   - `config_run_values`:
+     run (cascade), room (the Cube's number), device, field, old, new, state,
+     attempts.
+   One run per Cube is kept, finished ones too;
+   registering the next (Send or Undo) deletes it in the same transaction.
+2. **Writes**, so that a crash leaves a truth:
+   - run and values before the first radiogram;
+   - a room's rows `sending`, attempts counted up,
+     committed before its command is enqueued (back where nothing was sent);
+   - the replies' result, then the confirmation's;
+   - alive and idle every 10 minutes while live, idle at start and stop too.
+   For ten rooms well under 1 MB on an SD card (an estimate).
+   The store runs `synchronous=NORMAL`,
+   so registration and abort call `Store.Checkpoint`
+   before answering (a `Busy` one once more);
+   an abort whose commit fails stops the run in memory and answers an error.
+3. **Start:**
+   - `New` loads live runs; a Cube configured by address gets its store id
+     only at its connection (`learnStoreID`), and its run is loaded there.
+   - `DropUnfinished` leaves out the commands a live run names.
+   - The run is `waiting`, why `restart`, until **7 minutes after the Cube's
+     first greeting**, then reads the Cube again:
+     values on their way before the restart live only in memory
+     until their follow-up ends (about 6 minutes),
+     and a 0x11 or 0x12 carries all of them.
+   - Rooms left `sending`, `sent` or `unknown` are judged then by the C line:
+     new: `confirmed`; old: sent again; else skipped, changed.
+     Key lock and display need a **valid** L entry, and wait for it.
+     A day of two parts is stored and compared per part;
+     one new and one old sends the day again.
+   - A `waiting` room whose value is already `new` is `confirmed`,
+     so that Undo covers it.
+   - **Crash loop** (systemd restarts a failing server):
+     a room is sent again after a restart once at most,
+     then `unconfirmed` and left to Retry.
+   - The page says "Resumed after a restart";
+     the log has `paused` and `resumed`.
+4. **Stop**, by hand, system or update: no room is begun;
+   the one being sent finishes, or stays `sending`; the run stays live.
+5. **Automatic update:**
+   - `radioBusy` names a run only while a room is being sent.
+     The run's configuration writes do not hold it (`confirms.nextDue` skips `byConfig`);
+     its key lock and display writes do, up to 5 minutes;
+     a waiting run leaves the radio quiet.
+     The check runs once a minute and would miss the gap between two rooms.
+   - So a `nightTick` with an update due and untried sets
+     `yieldUntil = now + 2 min` **before** asking `radioBusy`,
+     and no room begins until then, also during `beginUpdate`.
+     It lapses by itself, counts at most 15 minutes per window,
+     and is not idle time.
+   - No room begins while an update, manual too, is starting or running.
+     Others' setpoints can still keep an update out, as today.
+6. **Limits:**
+   - away: `alive` over 24 hours behind the later of the server's and the Cube's clock,
+     or over 10 minutes ahead of both, ends the run as interrupted;
+     judged after the Cube's greeting, before the first new `alive`;
+   - starter (whoever last started, retried or undid):
+     checked at the start and before each room; `user_id` NULL passes;
+   - the 2 hours are counted in idle seconds.
+7. **Older releases:**
+   the migration is additive: an older binary opens the store,
+   neither resumes nor locks, and within 24 hours the run resumes on return.
+   `massimo store downgrade` past it drops the tables and the run.
+
+Tests: `TestConfigRunCrashWhileSending` (new, old, half a day), `…CrashLoop`,
+`…RestartWhileWaiting`, `…UpdateDuringRun` (two rooms without a wait),
+`…ResumeChangedValue`, `…AwayADay`,
+`…StarterGone` (also after a server restore), `…NoStore`,
+`TestDropUnfinishedKeepsLiveRun`, and the store's migration, downgrade,
+schema and restore-scope tests.
+
+**Verification:**
+a server killed mid-run on the fake Cube and started again finishes it,
+sending no value the device already shows.
+
+### Block 4: Lock, retry, undo
 
 Files: `config_lock.go` (new), `config_api.go`, `vwt.go`, `server.go`,
 `repair_api.go`, `restore_api.go`, `internal/proxy/proxy.go`, `config_run.go`,
@@ -327,13 +402,12 @@ documents.
      only where the device still has the run's value;
      an `unconfirmed`, `partial` or `unknown` device gets the old value
      even where its C line still shows it.
-   - Only Undo and a new Send replace the run held.
+   - Only Undo and a new Send replace the run held; both work after a restart.
 5. Neither touches a newer selection, which is the page's.
 
-Tests: `config_lock_test.go`: a table of the locked routes (a virtual WT,
-an integration's key), setpoint passing, the proxy;
-retry, then undo of both; `TestConfigRunUndoUnconfirmed`,
-`TestConfigRunUndoLeavesLaterChange`.
+Tests: the locked routes as a table (a virtual WT, an integration's key,
+a setpoint passing, the proxy, right after a restart),
+`TestConfigRunUndoUnconfirmed`, `…UndoLeavesLaterChange`, `…UndoAfterRestart`.
 
 **Verification:**
 abort, then undo, restores the C lines;
@@ -348,7 +422,7 @@ what the original software shows at a proxy discard.
 A report in `docs/reports/`; the estimate's figures change in one place,
 the 70 % stays unless the owner says.
 
-### Block 4: Shared page parts, and the Copy tab on the run
+### Block 5: Shared page parts, and the Copy tab on the run
 
 Files: `ui/src/house/` (new): `store.ts`, `selection.ts`, `cost.ts`,
 `filterbar.tsx`, `budget.tsx`, `tray.tsx`, `review.tsx`, `progress.tsx`,
@@ -412,7 +486,7 @@ lock from a second page.
 a week copied to two rooms sends only their differing days, with progress,
 abort and undo.
 
-### Block 5: Page Week programmes
+### Block 6: Page Week programmes
 
 Files: `ui/src/house/Programmes.tsx`; `ui/week-program.js` reused.
 
@@ -436,7 +510,7 @@ Tests: `test_programmes.py`.
 **Verification:**
 the page reads equal after a run and its follow-up.
 
-### Block 6: Page Settings
+### Block 7: Page Settings
 
 Files: `ui/src/house/Settings.tsx`, `badges.tsx`.
 
@@ -479,7 +553,7 @@ lock capability, axe.
 setting comfort for a Cube sends one command per room,
 each device with its own offset.
 
-### Block 7: Menu, links, app, documents, languages
+### Block 8: Menu, links, app, documents, languages
 
 1. `shared/menupages.ts`:
    two ☰ entries with `configure`,
@@ -490,7 +564,7 @@ each device with its own offset.
    An older app's connect page offers its six and is unaffected;
    the server's own ☰ shows the new pages inside it.
    A newer app at an older server lands on its home page.
-3. ⋯ of a Cube's card (all-Cubes page, D10-A): both pages, `?cube=<serial>`.
+3. ⋯ of a Cube's card (all-Cubes page, its D10-A): both pages, `?cube=<serial>`.
 4. `docs/ui.md`, `docs/user-manual.md`, `docs/api-v1.md` (routes, codes, events,
    the lock), `docs/proxy.md`, screenshots, fragments.
 
@@ -499,7 +573,7 @@ Tests: `test_main_menu.py`, the address after a reload.
 **Verification:**
 `TestMenuPagesMatchTheApp` and the language tests pass.
 
-### Block 8: Apartments (0.22)
+### Block 9: Apartments (0.22)
 
 After Apartments is in main; its own pull request.
 
@@ -522,15 +596,17 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): +HouseSettings v1.0, programmes and settings of all rooms
+    chore(aps): HouseSettings v1.1, a run is stored and resumes
 
-    Two pages show every room's week programme and settings, and send what was chosen in one run on the server per Cube, within 70 % of the radio budget.
+    AP HouseSettings v1.1, programmes and settings of all rooms: the owner took D9-B and D10-A, so a run is stored, resumes after a restart and gives an automatic update its turn; Block 3 is new and the later blocks move up one.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.0::2026-12-25::All::Eight blocks, D1-A to D8-A taken, D9 and D10 open
-    File-revision-v1: GUIDELINES/wip/2026-12-24_19-58_ANALYSIS_HouseSettings_programmes_and_settings_of_the_whole_house.md::v1::2026-12-25::All::The evaluation the plan rests on
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.1::2026-12-25::All::D9-B and D10-A; the stored run as Block 3; built on feat/0.21
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
 
 - **v1.0** (2026-12-25): first revision,
   after the two evaluations, the mockups and a review.
+- **v1.1** (2026-12-25): D9-B and D10-A taken;
+  Block 3 stores and resumes the run, later blocks renumbered;
+  built on `feat/0.21`; ConfigWrites v1.2 before Block 2.
