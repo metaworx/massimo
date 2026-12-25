@@ -96,8 +96,8 @@ const configs = liveMap<ConfigState>(() => ({
 }));
 
 /** configOf is what the room's configuration keeps, by its Cube and its id. */
-export function configOf(id: number): ConfigState {
-  return configs.of((state.roomsOf || "") + ":" + id);
+export function configOf(room: PageRoom): ConfigState {
+  return configs.of(roomKey(room));
 }
 
 /** The tab a configuration opens on where none is asked for: the Room tab is a rename, which the role may not do, so the temperatures come first then. */
@@ -115,7 +115,7 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   closeMenu(el);
   const ui = roomUI(room);
   ui.open = false;
-  const cs = configOf(room.id);
+  const cs = configOf(room);
   cs.tab = tab || (cs.tab && (cs.tab !== "room" || can("rename")) ? cs.tab : firstTab());
   cs.loading = true;
   cs.error = "";
@@ -126,8 +126,8 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   ui.config = true;
   try {
     const [cfg, prog] = await Promise.all([
-      api<RoomConfig>("GET", base() + "/rooms/" + room.id + "/config"),
-      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch(() => null),
+      api<RoomConfig>("GET", roomPath(room.cubeSerial, room.id) + "/config"),
+      api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program").catch(() => null),
     ]);
     if (seq !== cs.seq || !stillSession(n)) return; // a later opening's, or an answer after a sign-out
     cs.cfg = cfg;
@@ -153,7 +153,7 @@ export function closeConfig(room: PageRoom): void {
  */
 export function openForm(serial: string, id: number, tab: string, key: string): void {
   openRoom(serial, id, (room) => {
-    if (roomUI(room).config) configOf(room.id).tab = tab;
+    if (roomUI(room).config) configOf(room).tab = tab;
     else void openConfig(room, null, tab);
     focusForm(key);
   });
@@ -165,7 +165,7 @@ export function openForm(serial: string, id: number, tab: string, key: string): 
  * whose click opens it from anywhere (openForm).
  */
 export function useConfigForm(room: PageRoom, form: string, tab: string, name: FormName): Form {
-  const serial = state.roomsOf || "";
+  const serial = room.cubeSerial;
   const key = cfgFormKey(serial, room.id, form);
   return useForm({ key, name, open: () => openForm(serial, room.id, tab, key) });
 }
@@ -289,7 +289,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
   say(cs, t("cfg.renaming"), true);
   const n = session();
   try {
-    await api("PUT", base() + "/rooms/" + room.id, { name });
+    await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
     await loadRooms();
@@ -319,7 +319,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
   const n = session();
   let ok = false;
   try {
-    const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/config", body);
+    const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/config", body);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !!(res && res.ok);
     say(cs, deviceResults(label, res), ok);
@@ -365,7 +365,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   let ok = true;
   try {
     if (Object.keys(cfg).length) {
-      const res = await api<Answer | null>("PUT", devicePath(d) + "/config", cfg);
+      const res = await api<Answer | null>("PUT", devicePath(room.cubeSerial, d) + "/config", cfg);
       if (!stillSession(n)) return false; // an answer after a sign-out: nothing written of it, and no second request
       lines.push(resultText(t("cfg.devSettings", { name: label }), res));
       if (res && res.discarded) ok = false;
@@ -376,7 +376,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
       state.details = {};
     }
     if (Object.keys(meta).length) {
-      const res = await api<Answer | null>("PUT", devicePath(d), meta);
+      const res = await api<Answer | null>("PUT", devicePath(room.cubeSerial, d), meta);
       const done = t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
       lines.push(res && res.budget ? t("cfg.dutySuffix", { text: done, duty: res.budget.duty_cycle_pct ?? "" }) : done);
       if (res && res.confirmation === "pending") lines.push(t("result.structurePending"));
@@ -391,7 +391,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
     await loadRooms();
     if (!stillSession(n)) return false;
     const again = roomOf(room.id);
-    if (again && roomUI(again).config) cs.tab = "devices";
+    if (again?.cubeSerial === room.cubeSerial && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
   return ok;
@@ -406,11 +406,12 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
 export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): Promise<boolean> {
   say(cs, t("device.removing", { device: deviceName(d) }), true);
   const n = session();
-  const res = await removeFromCube(d);
+  const at = tileAt(room);
+  const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
   const again = roomOf(room.id);
-  if (!again || !roomUI(again).config) {
-    showTileResult(room.id, res.text, res.ok);
+  if (again?.cubeSerial !== room.cubeSerial || !roomUI(again).config) {
+    showTileResult(at, res.text, res.ok);
     return res.ok;
   }
   cs.tab = "devices";
@@ -455,7 +456,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
   let ok = false;
   try {
     const tag = edited.etag;
-    const res = await api<Answer | null>("PUT", base() + "/rooms/" + room.id + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
+    const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !(res && res.discarded);
     if (ok) for (const d of Object.keys(body)) p.orig[d] = W.copyPoints(body[d]);
@@ -486,7 +487,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
 export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   try {
-    const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
+    const prog = await api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
     cs.program = programmeOf(prog, true);
     say(cs, t("prog.reloaded"), true);
@@ -505,12 +506,12 @@ export interface CopyChoice {
 }
 
 /**
- * sendCopy writes this room's stored settings to every room chosen, one
- * room after another: the temperatures and the radiator settings in one
+ * sendCopy writes the stored settings of room to every room chosen of its
+ * Cube, one room after another: the temperatures and the radiator settings in one
  * config write, the week programme as loaded as a second write. It
  * resolves to whether every room took all of it.
  */
-export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean> {
+export async function sendCopy(room: PageRoom, cs: ConfigState, k: CopyChoice): Promise<boolean> {
   const ids = k.rooms;
   if (ids.length === 0) {
     say(cs, t("copy.noRoom"), false);
@@ -532,34 +533,48 @@ export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean>
   const days = program ? MassimoWeekProgram.copyDays(program.model.orig) : null;
   const n = session();
   const lines: string[] = [];
+  const failures: string[] = [];
   let allOk = true;
+  // the Cube and its rooms' names taken before the first write: another Cube may be shown by the next
+  const { cube, cubeName: named } = tileAt(room);
+  const names = new Map(state.rooms.map((r) => [r.id, r.name]));
   for (const id of ids) {
     if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
-    const target = state.rooms.find((r) => r.id === id);
-    const name = target ? target.name : String(id);
+    const name = names.get(id) || String(id);
     say(cs, lines.concat([t("copy.sending", { room: name })]).join("\n"), allOk);
     const parts: string[] = [];
+    let ok = true;
     try {
       if (Object.keys(body).length) {
-        const res = await api<Answer | null>("PUT", base() + "/rooms/" + id + "/config", body);
+        const res = await api<Answer | null>("PUT", roomPath(cube, id) + "/config", body);
         if (!stillSession(n)) return false; // an answer after a sign-out: no programme's write after it
         parts.push(t(res && res.ok ? "copy.settingsOk" : "copy.settingsPartial"));
-        if (!(res && res.ok)) allOk = false;
+        if (!(res && res.ok)) ok = false;
       }
       if (days) {
-        const pr = await api<Answer | null>("PUT", base() + "/rooms/" + id + "/program", days);
+        const pr = await api<Answer | null>("PUT", roomPath(cube, id) + "/program", days);
         parts.push(t(pr && pr.discarded ? "copy.programDiscarded" : "copy.programOk"));
-        if (pr && pr.discarded) allOk = false;
+        if (pr && pr.discarded) ok = false;
       }
       lines.push(t("copy.roomResult", { room: name, parts: parts.join(", ") }));
     } catch (e) {
       lines.push(t("copy.roomResult", { room: name, parts: parts.concat([(e as Error).message]).join(", ") }));
+      ok = false;
+    }
+    if (!ok) {
       allOk = false;
+      failures.push(lines[lines.length - 1]);
     }
   }
   if (!stillSession(n)) return false;
   state.details = {};
   say(cs, lines.join("\n"), allOk);
+  // the tile's result is gone with its Cube: the failures, or all of it, go to the message line
+  if (!cubeShown(cube)) {
+    const elsewhere = (line: string) => t("result.elsewhereCube", { cube: named, text: line });
+    if (allOk) sayElsewhere(lines.map(elsewhere).join("\n"), true);
+    else for (const line of failures) sayElsewhere(elsewhere(line), false);
+  }
   loadCubes().catch(() => {});
   return allOk;
 }

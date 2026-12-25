@@ -34,6 +34,19 @@ import { removeFromCube } from "./send";
 const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hidden") ? $("message") : $("unlisted-msg")), fade: RESULT_FADE_MS });
 
 /**
+ * sayOf says how an action on a device of the Cube cube went: by said, or,
+ * where that Cube is not the one shown, on the page's message line with its
+ * name, as it was when the row was drawn.
+ */
+function sayOf(cube: string): (text: string, ok: boolean) => void {
+  const name = cubeName(cube);
+  return (text, ok) => {
+    if (cubeShown(cube)) said.say(text, ok);
+    else sayElsewhere(t("result.elsewhereCube", { cube: name, text }), ok);
+  };
+}
+
+/**
  * Put is the form that puts the device into a room (the shared PutForm)
  * over the chosen Cube's rooms, the focus in its first field when it
  * opens; what is typed is kept while it is open. Its outcome is said
@@ -43,15 +56,18 @@ const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hid
  */
 function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => void }) {
   const [put] = useState(newPut);
+  const cube = state.roomsOf || ""; // the Cube this form is of
+  const say = sayOf(cube);
   return (
-    <PutForm id={"pair-" + (state.roomsOf || "") + "-" + d.rf_address} serial={state.roomsOf || ""} dev={d} rooms={state.rooms} put={put} reload={loadRooms}
+    <PutForm id={"pair-" + cube + "-" + d.rf_address} serial={cube} dev={d} rooms={state.rooms} put={put} reload={loadRooms}
       focus onCancel={cancel}
       onDone={() => {
         done();
-        if (put.result) said.say(put.result.text, true);
+        if (put.result) say(put.result.text, true);
       }}
       onFail={() => {
-        if (!state.unlisted.some((x) => x.rf_address === d.rf_address) && put.result) said.say(put.result.text, false);
+        // the form says its refusal where it is still seen
+        if ((!cubeShown(cube) || !state.unlisted.some((x) => x.rf_address === d.rf_address)) && put.result) say(put.result.text, false);
       }} />
   );
 }
@@ -74,6 +90,8 @@ function UnlistedRow({ d }: { d: Device }) {
     put.current?.focus();
   }, [form]);
   const label = deviceName(d);
+  const cube = state.roomsOf || ""; // the Cube this row is of
+  const say = sayOf(cube);
   const actions = !form && !ask.asking && (
     <>
       <button ref={put} type="button" class="needs-structure put-open" aria-label={t("pairing.putOpenLabel", { device: label })}
@@ -92,9 +110,9 @@ function UnlistedRow({ d }: { d: Device }) {
         <Question text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
             const n = session();
-            const res = await removeFromCube(d);
+            const res = await removeFromCube(cube, d);
             ask.done(false);
-            if (res && stillSession(n)) said.say(res.text, res.ok); // an answer after a sign-out says nothing
+            if (res && stillSession(n)) say(res.text, res.ok); // an answer after a sign-out says nothing
           }} />
       )}
     </DeviceRow>

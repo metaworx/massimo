@@ -1235,6 +1235,8 @@
   "result.ok": "{label}: ok",
   "result.budget": "{text} (Duty Cycle {duty} %, {slots} freie Plätze)",
   "result.structurePending": "Die Geräte des Raums übernehmen es bei ihrem nächsten Aufwachen; das Protokoll zeigt, wann es erledigt ist (innerhalb von etwa 15 Minuten).",
+  "result.elsewhere": "{cube}, {room}: {text}",
+  "result.elsewhereCube": "{cube}: {text}",
   "result.discarded": "{label}: vom Cube verworfen",
   "result.error": "{label}: {error}",
   "result.noState": "Geräte ohne Zustand: {devices}. Fenster öffnen und schließen oder am Rad des Thermostats drehen, dann nochmals versuchen.",

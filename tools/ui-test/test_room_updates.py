@@ -170,7 +170,7 @@ def test_failed_result_stays(page, case):
     """The result line of a write that failed stays through a state event."""
     held(page)
     rid, tile = first_room(page)
-    page.evaluate("(rid) => showTileResult(rid, 'The write failed', false)", rid)
+    page.evaluate("(rid) => showTileResult(tileAt(state.rooms.find((r) => r.id === rid)), 'The write failed', false)", rid)
     state_event(page, rid)
     text = page.evaluate("(s) => { const p = document.querySelector(s); return p.classList.contains('hidden') ? '' : p.textContent; }",
                          tile + " .tile-result")
@@ -324,7 +324,7 @@ def pressed(page, rid, tile, between):
     page.wait_for_timeout(80)
     page.mouse.up()
     page.wait_for_timeout(100)
-    took = page.evaluate("(rid) => state.ui[rid].pending !== null", rid)
+    took = page.evaluate("(rid) => roomUI(state.rooms.find((r) => r.id === rid)).pending !== null", rid)
     if took:
         page.locator(tile + " .pending-cancel").click()
     return took

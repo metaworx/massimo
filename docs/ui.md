@@ -749,6 +749,32 @@ which copies; the rooms the server still has stay under it.
 Without a Cube, it says that none is configured.
 For a role with `cubes` its button opens System settings → Cubes.
 
+**A write goes to the Cube of the tile it was made on**,
+whichever Cube the header has chosen by then:
+a value stepped, a form opened before the choice,
+the House tile's Send and Copy to their last room.
+A room number is one Cube's,
+so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
+Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
+and keeps a value waiting to be sent, a write under way
+and a wait for the thermostats for the Cube they are of.
+Where a tile's setpoint, mode or lock, **Delete room**, **New batteries**,
+a device's **Lock**, **Remove** or **Put into a room** without a room,
+the House tile's Send or Copy
+is answered for a Cube that is not the one shown,
+the page's message line says how it went,
+with the Cube's name and, where there is one, the room's
+(for **New batteries** the device's),
+as they were at the tap.
+The latest five failures stay, a line each, until another message takes the line;
+a success fades and takes no failure away.
+Of the House tile's Send it names the rooms that failed,
+or, where none did, every room.
+A failed read of the rooms is said below them and taken back once a read works.
+A form's **Save** is not said there: the header's problem list names it.
+As the rooms of another Cube are drawn, the House tile's panel closes
+and forgets its temperature and end.
+
 Every room has a tile:
 
 - **The setpoint row** under the room's name holds IS, SET and the chevrons:
@@ -2960,7 +2986,9 @@ each of them:
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js) | the signal `me` of `shared/me.ts` itself |
 | `themeState.custom`, `.draft`, `.base` | `themeState.custom` by theme.js (the schemes taken, saved, imported, forgotten, taken back at a refused push) and the scheme editor's Delete; `.draft` and `.base` by the scheme editor (`prefs/scheme.ts`) | signals |
 
-What stays plain, and why: `state.details` (a cache of a device's detail,
+What stays plain, and why: `state.details` (a cache of a device's detail
+by its path in the API, which names its Cube,
+as two Cubes can give one radio address;
 no part draws from it),
 `state.repliedAt` and `state.lastPoll` (written at every request and poll;
 the header's clock reads them at its tick and at `MassimoParts.header.render`),
@@ -3319,7 +3347,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `DeviceIds` | `device.tsx` | a device's serial and radio address | `serial`, `rf`, `always` |
 | `fmtSetpoint`, `TEMP_OFF` | `setpoint.tsx` | a setpoint as the devices' displays show it, OFF for 4.5 °C without a unit, else as `fmtTemp` gives it, no ON for 30.5 °C, in every text that shows one (a tile's SET, a device row, More, a write's result, the log's "OFF (4.5 °C)"); the number fields keep 4.5; `fmtSetpoint` of `app.js` is the plain scripts' | `v`, `unit` |
 | `presetOf`, `presetMarkLabel`, `PresetMark` | `setpoint.tsx` | a setpoint at a thermostat's presets (a device's `eco_temp` and `comfort_temp`): eco, comfort, or both where the two are the same, null otherwise; its name, in the configuration's words; its mark, the moon, the sun or the two (`icon-eco`, `icon-comfort`, `icon-eco-comfort`), an image named by its label and with it as its tooltip (a tile's SET and its members' line, a device row's Set) | `setpoint`, `eco`, `comfort`; `preset`; `preset`, `cls` (its icon's class: `ti`, `di`) |
-| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
+| `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; the plain code's writes go by `roomPath` and `devicePath` of `app.js`, which name the Cube of the room or the device; `base()` there is the chosen Cube's, for what is of that one, such as the log | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
 | `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks in its place before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |

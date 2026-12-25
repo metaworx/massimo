@@ -1236,6 +1236,8 @@
   "result.ok": "{label}: ok",
   "result.budget": "{text} (duty cycle {duty} %, {slots} vrije plaatsen)",
   "result.structurePending": "De apparaten van de kamer nemen het over bij hun volgende ontwaken; het logboek toont wanneer het klaar is (binnen ongeveer 15 minuten).",
+  "result.elsewhere": "{cube}, {room}: {text}",
+  "result.elsewhereCube": "{cube}: {text}",
   "result.discarded": "{label}: verworpen door de Cube",
   "result.error": "{label}: {error}",
   "result.noState": "Apparaten zonder toestand: {devices}. Open en sluit het raam, of draai aan het instelwiel van de thermostaat, en probeer het dan opnieuw.",
