@@ -71,10 +71,9 @@ type mailPassword struct {
 }
 
 // sameServer reports whether o goes to the server, as the same account and
-// verified the same way, that m does: what a stored password was entered for.
-func (m Mail) sameServer(o Mail) bool {
-	return m.Host == o.Host && m.Port == o.Port && m.Mode == o.Mode && m.User == o.User && m.CA == o.CA
-}
+// verified the same way, that m does: what a stored password was entered for
+// (serverMark).
+func (m Mail) sameServer(o Mail) bool { return m.serverMark() == o.serverMark() }
 
 // MailSecret is what the store holds of the smarthost's password.
 type MailSecret struct {

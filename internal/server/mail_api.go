@@ -264,6 +264,8 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case req.Password != nil && *req.Password != "":
 		password = "set"
+	case secret.Lost:
+		password = "lost"
 	case secret.Set:
 		password = "kept"
 	case before.Set:

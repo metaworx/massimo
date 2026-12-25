@@ -5338,7 +5338,7 @@ and text around the blocks is left out.
 Nothing may follow the JSON object.
 The audit row `mail.update` holds the settings as stored, but for the CA
 certificates, of which it holds the SHA-256 (`ca_sha256`),
-and says of the password `set`, `kept`, `cleared` or `none`.
+and says of the password `set`, `kept`, `lost`, `cleared` or `none`.
 `"on": false` switches mail off and keeps the settings,
 as `massimo mail off` does on the box.
 

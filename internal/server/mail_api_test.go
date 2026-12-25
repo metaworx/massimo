@@ -263,6 +263,12 @@ func TestMailPasswordLost(t *testing.T) {
 	if code != 409 || answerCode(text) != "mail_password_lost" || len(fake.Messages()) != 0 {
 		t.Errorf("test mail: %d %s", code, text)
 	}
+	// a change that leaves the password says it is lost, not kept
+	mailCall(t, r, "PUT", mailRoute, "secret", `{"on":false}`)
+	rows := auditRows(t, r.ts, "secret", "?limit=1")
+	if len(rows) != 1 || !strings.Contains(string(rows[0].Detail), `"password": "lost"`) {
+		t.Errorf("audit: %+v", rows)
+	}
 }
 
 // A smarthost that says nothing ends the send within its deadline, the
