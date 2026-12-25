@@ -699,6 +699,14 @@ nor as the change made it was changed meanwhile, on another device,
 and is superseded: the newer value stays;
 one the server holds already is passed over; the others are sent.
 Of the notification rules only those changed go over the server's.
+A change made while the settings are being read is kept:
+the page sends nothing meanwhile,
+lays the changed setting or colour scheme over what it read,
+and sends it after.
+One that the sign-in card takes while they are read
+stays in this browser,
+and is judged at the sign-in as above;
+where the card is dismissed it goes as any change the card held.
 A notice at the top of every page, edged as the failed sign-ins' is,
 **Some changes from before you signed in were not saved**,
 lists each change dropped or superseded,
