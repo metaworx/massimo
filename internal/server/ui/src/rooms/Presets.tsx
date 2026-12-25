@@ -40,9 +40,10 @@ export type PresetName = "eco" | "comfort";
  * Switch is what a read of the room's programme says of its next switch
  * point: next (next_switch) and now, the Cube's clock at the answer
  * (cube_now), both of that clock and "" where unknown, and read, the
- * browser's Date.now() as the answer came, 0 before one.
+ * browser's Date.now() as the answer came, 0 before one; failed where the
+ * read failed.
  */
-export type Switch = { next: string; now: string; read: number };
+export type Switch = { next: string; now: string; read: number; failed?: boolean };
 
 const UNREAD: Switch = { next: "", now: "", read: 0 };
 
@@ -67,12 +68,15 @@ export function come(time: string, s: Switch): boolean {
  * programme next changes its temperature (GET …/rooms/{id}/program), while
  * open: read as it opens, or as the rooms or the Cube change, then every
  * minute, and sooner where what is said of one changes before: as its switch
- * point or end, the holiday's end ("" for none), comes, and a second after
- * its switch point. A room has none before the first answers; next and now
- * "" where the server does not know them and where its read fails. The
- * second value reads them now and gives what they say.
+ * point or one of ends, the holidays' ends ("" passed over), comes, and a
+ * second after its switch point. A room has none before the first answers;
+ * next and now "" where the server does not know them and where its read
+ * fails. Where the rooms asked for are others, of the same Cube and all read
+ * before, those answers stand until the new ones. The second value reads
+ * them now and gives what they say.
  */
-export function useNextSwitches(rooms: number[], open: boolean, end = ""): [Record<number, Switch>, () => Promise<Record<number, Switch>>] {
+export function useNextSwitches(rooms: number[], open: boolean, ends: string[] = []): [Record<number, Switch>, () => Promise<Record<number, Switch>>] {
+  const until = ends.filter(Boolean).join("|"); // the ends, for the timer below
   const of = open ? base() + " " + rooms.join(",") : "";
   const [seen, setSeen] = useState(NONE);
   const current = useRef(of);
@@ -83,7 +87,7 @@ export function useNextSwitches(rooms: number[], open: boolean, end = ""): [Reco
     const reads = rooms.map((id) =>
       api<ProgramWithTag>("GET", base() + "/rooms/" + id + "/program").then(
         (p): Switch => ({ next: p.next_switch || "", now: p.cube_now || "", read: Date.now() }),
-        (): Switch => ({ ...UNREAD, read: Date.now() }),
+        (): Switch => ({ ...UNREAD, read: Date.now(), failed: true }),
       ),
     );
     return Promise.all(reads).then((all) => {
@@ -104,17 +108,18 @@ export function useNextSwitches(rooms: number[], open: boolean, end = ""): [Reco
       const left = (time: string) => cubeMs(time) - cubeMs(s.now) - (Date.now() - s.read);
       // as it comes (come)
       if (s.next) due.push(left(s.next) > 60_000 ? left(s.next) - 60_000 : left(s.next) + 1000);
-      if (end) due.push(left(end) - 60_000);
+      if (until) due.push(...until.split("|").map((end) => left(end) - 60_000));
     }
     const timer = setTimeout(read, Math.min(...due.filter((ms) => ms > 0)));
     return () => clearTimeout(timer);
-  }, [of, seen, read, end]);
-  return [seen.of === of ? seen.at : NONE.at, read];
+  }, [of, seen, read, until]);
+  const stands = !!of && seen.of.startsWith(base() + " ") && rooms.every((id) => id in seen.at);
+  return [stands ? seen.at : NONE.at, read];
 }
 
 /** useNextSwitch is useNextSwitches of one room: UNREAD before the first answer. */
 export function useNextSwitch(roomId: number, open: boolean, end: string): [Switch, () => Promise<Switch>] {
-  const [seen, read] = useNextSwitches([roomId], open, end);
+  const [seen, read] = useNextSwitches([roomId], open, [end]);
   return [seen[roomId] || UNREAD, () => read().then((at) => at[roomId])];
 }
 
@@ -144,12 +149,14 @@ function untilText(until: string, s: Switch): string {
  * switch point, over what its rooms' reads say: untilText where they name
  * one time, else from the first to the last, each end written by the rule
  * of the next 24 hours (soon), the words by the first; without a time where
- * no room's is known, and where one that is known has come (named), as the
- * others' times alone would not say when that room's ends.
+ * no room's is known, and where one that is known has come (named) or a
+ * room's read failed, as the others' times alone would not say when that
+ * room's ends. A programme that never changes has no switch point, and its
+ * room is passed over.
  */
 export function untilSwitches(seen: Switch[]): string {
   const known = seen.filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next));
-  if (!known.length || !known.every(named)) return t("room.presetUntilSwitch");
+  if (!known.length || !known.every(named) || seen.some((s) => s.failed)) return t("room.presetUntilSwitch");
   const first = known[0];
   const last = known[known.length - 1];
   if (first.next === last.next) return untilText(first.next, first);

@@ -2189,20 +2189,61 @@ a later one with its date,
 and every one with its date where the Cube's time is unknown,
 in the choice and in the result line,
 whatever the browser's clock and time zone are.
-A room whose switch point is unknown is passed over there,
+A room whose programme never changes its temperature
+has no switch point and is passed over there,
 and where none of the ticked rooms has one, the choice reads
 **Until the next switch point (then Auto)**.
 As in MORE, a switch point is no longer named from a minute before it
 by the Cube's clock: where that of a ticked room has come,
-the choice reads so too, until the following one is read,
-rather than name the other rooms' times alone.
+or a ticked room's programme cannot be read,
+the choice reads so too, rather than name the other rooms' times alone.
 It follows the rooms ticked.
-The switch points are read as the form opens,
-every minute while it stays open,
-a minute before each of them and right after it;
-a read that fails leaves that room without a time.
-Each room's line of the result names its own time,
+The week programmes are read while the form is open:
+every room's with ECO or COMFORT chosen,
+for the switch points,
+and with AUTO or MANU those of the ticked rooms on holiday alone,
+as it opens, every minute,
+a minute before a switch point or a holiday's end and right after a switch point.
+Each room's line of the result names its own time as just read,
 or "until the next switch point" where that is unknown or has come.
+A long send can cross a switch point:
+a room reached after it holds the temperature until its next one.
+
+**Send ends a room's holiday** wherever it sends `auto` or `manual`:
+for AUTO, for MANU, ECO and COMFORT permanently
+and until the next switch point.
+With such a choice a line above **Send**
+names each ticked room that is on holiday,
+one thermostat on holiday enough, with the holiday's end,
+and says that sending ends it:
+"Sending ends the holiday in: Kitchen (until 17:00), Office."
+A holiday that counts as over, from a minute before its end
+by the Cube's clock, is not named;
+one whose end is unknown is named without it.
+The Cube's clock comes with a room's week programme:
+where that cannot be read, the room is named all the same,
+and the line adds that it could not check
+whether the holiday is still on there.
+A screen reader is told of the line.
+A choice with an end, **Until** a date or **Holiday**,
+sends a holiday, which takes the place of the room's, and names none.
+
+With a choice that sends `auto` or `manual`,
+**Send** reads the rooms once more,
+and the week programmes it goes by.
+Where other rooms would then be on holiday,
+or the choice until the next switch point, chosen, would read otherwise,
+as after a holiday or a programme changed elsewhere
+or in a tab that slept,
+the panel follows, nothing is sent and the result line says so.
+Where the rooms cannot be read, nothing is sent either.
+A press is dropped where the form closes,
+or the mode, the duration, the Cube or the rooms ticked change,
+while those reads are out,
+and for half a second after that line's rooms,
+or the chosen switch point, change by themselves,
+a press does nothing.
+
 Where another choice does not offer the duration chosen,
 **Permanently** is what it shows and sends,
 and ECO or COMFORT chosen again have their third back.

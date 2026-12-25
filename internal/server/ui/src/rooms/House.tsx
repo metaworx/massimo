@@ -18,7 +18,10 @@
  * 24 hours alone, else with its date, and not from a minute before it by the
  * Cube's clock (AP SetpointModes v1.1, Block 6); and
  * a room with a thermostat each. Send refuses an end that has passed, and
- * else sets one room after another and says how each went. Under the modes,
+ * where it sends auto or manual names the ticked rooms whose holiday it
+ * ends (D19-B), and reads the programmes and the rooms again first, sending
+ * nothing where the panel would then say another thing (useCheckedSend);
+ * else it sets one room after another and says how each went. Under the modes,
  * the house's lowest and highest measured and set
  * temperature, from the rooms' virtual wall thermostats, a stale measured
  * one left out while any is fresh, without a room's name (D9-A, D10-A).
@@ -28,7 +31,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { CubeIcon } from "../model/cube";
-import { ResultLine } from "../shared/badge";
+import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
 import { DateTime, FormFooter, Stepper } from "../shared/field";
 import { hid } from "../shared/cls";
@@ -41,7 +44,7 @@ import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
 import { house } from "./store";
 import { apiUntil } from "../model/room";
-import { named, soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
+import { come, named, soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
 
 /** The modes of the House tile, by their value, with their button's id and their text; Holiday the fifth (D7-A). */
 const MODES: [string, string, string][] = [["eco", "house-eco", "mode.eco"], ["auto", "house-auto", "mode.auto"], ["comfort", "house-comfort", "mode.comfort"],
@@ -224,6 +227,97 @@ function untilNext(temp: string, at: Switch | undefined): string {
   return time ? t("house.tempUntilTime", { temp, time }) : t("house.tempUntil", { temp, until: fmtUntil(next) });
 }
 
+/** endsHolidays says whether Send then sends auto or manual, which ends a room's holiday: every choice but one with an end, which sends a holiday. */
+function endsHolidays(mode: string): boolean {
+  return mode === "auto" || durationOf(mode) !== "until";
+}
+
+/**
+ * Holiday is a room whose holiday Send ends: end the latest of its
+ * holidays, "" where one's is unknown, and at the read of its programme,
+ * undefined before one.
+ */
+type Holiday = { id: number; name: string; end: string; at: Switch | undefined };
+
+/** holidaysEnded are those of rooms with a holiday (holidayEnds) that does not count as over (come) by the read of the room's programme in at (D19-B). */
+function holidaysEnded(rooms: PageRoom[], at: Record<number, Switch>): Holiday[] {
+  return rooms.flatMap((r) => {
+    const read = at[r.id] as Switch | undefined;
+    const ends = holidayEnds(r).filter((end) => !end || !read || !come(end, read)).sort();
+    if (!ends.length) return [];
+    return [{ id: r.id, name: r.name, end: ends.includes("") ? "" : ends[ends.length - 1], at: read }];
+  });
+}
+
+/**
+ * holidayLine says whose holidays Send ends, each end written by the rule of
+ * the next 24 hours (soon), and in which of these rooms, the programme not
+ * read, it could not be checked whether the holiday is still on; "" for
+ * none. A room is named either way: its holiday is the rooms' read's.
+ */
+function holidayLine(ended: Holiday[]): string {
+  const rooms = ended.map(({ name, end, at }) => {
+    if (!end) return name;
+    const time = at ? soon(end, at) : "";
+    return time ? t("house.holidayRoomTime", { room: name, time }) : t("house.holidayRoomDate", { room: name, date: fmtUntil(end) });
+  });
+  if (!rooms.length) return "";
+  const unread = ended.filter((h) => h.at?.failed).map((h) => h.name);
+  const line = t("house.endsHoliday", { rooms: rooms.join(", ") });
+  return unread.length ? line + " " + t("house.holidayUnchecked", { rooms: unread.join(", ") }) : line;
+}
+
+/**
+ * useCheckedSend is the panel's Send where it sends auto or manual: it
+ * reads the programmes (reread) and the rooms again, and sends only where
+ * the panel then says what it was drawn with (changed), each result line by
+ * the fresh answers; else the panel follows, and the result line says that
+ * nothing was sent: a programme or a holiday may have changed elsewhere,
+ * and a tab that slept has read nothing since. Where the rooms cannot be
+ * read, nothing is sent either, and the line says why. The press is dropped
+ * where what it was made for (chosen: the panel open, the mode, the
+ * duration, the Cube and the rooms ticked) changes while the reads are out.
+ * For half a second after the choice until the next switch point (label, ""
+ * where not chosen) or the rooms whose holiday Send ends (holidays) change
+ * by themselves, a press does nothing, as in MORE's boxes (Presets.tsx): it
+ * was aimed at what was there before. The first time the choice names a time
+ * is what it meant before.
+ */
+function useCheckedSend(chosen: string, label: string, holidays: string, reread: () => Promise<Record<number, Switch>>, changed: (at: Record<number, Switch>) => boolean) {
+  const asking = useRef<object | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: chosen is what a press is made for.
+  useLayoutEffect(() => () => {
+    asking.current = null;
+  }, [chosen]);
+  const quiet = useRef(0);
+  const drawn = useRef({ chosen, label, holidays });
+  useLayoutEffect(() => {
+    const was = drawn.current;
+    drawn.current = { chosen, label, holidays };
+    if (was.chosen !== chosen) return;
+    if ((was.label !== label && was.label !== t("room.presetUntilSwitch")) || was.holidays !== holidays) quiet.current = performance.now() + 500;
+  });
+  return async () => {
+    if (performance.now() < quiet.current) return;
+    const mine = {};
+    asking.current = mine;
+    const n = session();
+    house.result = null;
+    let at: Record<number, Switch>;
+    try {
+      const [fresh, rooms] = await Promise.all([reread(), loadRooms()]);
+      if (!rooms) return; // signed out or another Cube chosen meanwhile
+      at = fresh;
+    } catch (e) {
+      if (asking.current === mine) house.result = { text: (e as Error).message, ok: false };
+      return;
+    }
+    if (asking.current !== mine || !stillSession(n)) return;
+    if (!changed(at)) return houseRequests(at);
+    house.result = { text: t("house.changed"), ok: false, state: true };
+  };
+}
+
 /** lowHigh is the lowest and the highest of the values, those undefined passed over; null where none is left. */
 function lowHigh(values: (number | undefined)[]): [number, number] | null {
   const known = values.filter((v): v is number => typeof v === "number");
@@ -295,16 +389,33 @@ export function House() {
   const sending = useBusy();
   const panel = useRef<HTMLFormElement>(null);
   const untilRef = useRef<HTMLInputElement>(null);
-  // the rooms by the list, which it follows; their devices' states draw nothing here, as before
+  // the rooms by the list, which it follows; their devices' states draw nothing here, but for the holidays while Send would end them
   const list = state.rooms;
   const rooms = untracked(() => list.filter((r) => roomThermostat(r)));
   const any = rooms.some((r) => ticked(r.id));
-  // the next switch point of every room, read while the panel is open, and the choice's text over the ticked ones
-  const [seen] = useNextSwitches(rooms.map((r) => r.id), house.open);
-  const ticks = rooms.filter((r) => ticked(r.id));
-  const durationLabel = (d: Duration) => (d === "switch" ? untilSwitches(ticks.flatMap((r) => seen[r.id] || [])) : t("house." + d));
   const res = house.result;
   const mode = house.mode;
+  const ticks = rooms.filter((r) => ticked(r.id));
+  // where Send sends auto or manual, the panel names the ticked rooms whose holiday that ends (D19-B)
+  const ends = endsHolidays(mode);
+  const onHoliday = house.open && ends ? ticks.filter((r) => holidayEnds(r).length) : [];
+  // The programmes, for the next switch points and the Cube's clock: every
+  // room's while the mode offers the next switch point, else of the rooms on
+  // holiday alone, which the clock tells whether their holiday is over.
+  const read = durationsOf(mode).includes("switch") ? rooms : onHoliday;
+  const [seen, reread] = useNextSwitches(read.map((r) => r.id), house.open && read.length > 0, onHoliday.flatMap(holidayEnds));
+  const over = (at: Record<number, Switch>) => untilSwitches(ticks.flatMap((r) => at[r.id] || []));
+  const label = over(seen);
+  const switching = durationOf(mode) === "switch";
+  const ended = holidaysEnded(onHoliday, seen);
+  const idsOf = (list: Holiday[]) => list.map((h) => h.id).join(" ");
+  const holidays = idsOf(ended);
+  // changed says whether the panel would say another thing after the reads (at), the rooms as just read
+  const changed = (at: Record<number, Switch>) =>
+    (switching && over(at) !== label) || idsOf(holidaysEnded(state.rooms.filter((r) => roomThermostat(r) && ticked(r.id)), at)) !== holidays;
+  const chosen = [house.open, mode, durationOf(mode), base(), ...ticks.map((r) => r.id)].join(" ");
+  const sendChecked = useCheckedSend(chosen, switching ? label : "", holidays, reread, changed);
+  const durationLabel = (d: Duration) => (d === "switch" ? label : t("house." + d));
   const dated = mode !== "auto" && durationOf(mode) === "until";
   useLayoutEffect(() => {
     if (!focusNext || !house.open) return;
@@ -351,7 +462,7 @@ export function House() {
           untilRef.current?.focus();
           return;
         }
-        sending.run(() => houseRequests(seen));
+        sending.run(ends ? sendChecked : () => houseRequests(seen));
       }}>
         <div class="panel-row">
           <span class="muted">{t("house.mode")}</span>
@@ -383,6 +494,7 @@ export function House() {
               house.ticks = Object.fromEntries(rooms.map((r) => [r.id, chosen.includes(String(r.id))]));
             }} />
         </div>
+        <StateLine text={holidayLine(ended)} cls="small warn-text house-holidays" role="status" kept />
         <FormFooter cancel={closeHouse} submit={t("action.send")} busy={sending.busy} off={!any} />
         <ResultLine res={res} cls="tile-result" />
       </form>
