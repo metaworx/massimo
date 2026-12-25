@@ -79,6 +79,7 @@
   "nav.logOpen.one": "Log: {n} open alert",
   "nav.logOpen.other": "Log: {n} open alerts",
   "nav.logOpenMore": "Log: more than {n} open alerts",
+  "nav.logOlder": "Log: older alerts may be open",
   "nav.settings": "system settings",
   "nav.settingsTitle": "System settings",
   "nav.userTitle": "Personal settings",

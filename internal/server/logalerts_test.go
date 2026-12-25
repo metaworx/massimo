@@ -48,7 +48,7 @@ func unsettled(lines, settling []event, now time.Time) []logAlert {
 		for j := range settling {
 			l := &settling[j]
 			if byPerson && settledBy(a, l) ||
-				l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.match == nil || rule.match(a, l)) {
+				l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.when == nil || rule.when(l)) && (rule.match == nil || rule.match(a, l)) {
 				settled = true
 				break
 			}

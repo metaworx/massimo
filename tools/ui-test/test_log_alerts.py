@@ -479,6 +479,54 @@ def test_older_open_alerts_come_by_the_page(page):
     show_view(page, "tiles")
 
 
+def test_the_pages_of_open_alerts_are_one_list_by_age(page):
+    """A device's flag is on the first page whatever its age: with the
+    second page read, its line stands below the newer lines of that page,
+    not above them."""
+    cube = page.evaluate("state.serial")
+    alerts = [open_alert(n, "proxy_discarded", cube, settle=True) for n in (6, 5, 4, 3)]
+    flag = open_alert(1, "disconnected", cube)
+    flag["flag"] = "error"
+    ids = [a["id"] for a in alerts]
+    stub = AlertsStub(page, [*alerts, flag], limit=2)
+    try:
+        choose_open(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 3", 5), f"the first page: {drawn_ids(page)}"
+        assert drawn_ids(page) == [*ids[:2], flag["id"]], f"the flag last: {drawn_ids(page)}"
+        page.locator("#log-older").click()
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 5", 5), f"both pages: {drawn_ids(page)}"
+        assert drawn_ids(page) == [*ids, flag["id"]], f"newest first over both: {drawn_ids(page)}"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "info again"
+    show_view(page, "tiles")
+
+
+def test_an_empty_page_with_older_alerts_shows_the_sign(page):
+    """Where the server lists none as far as it read and older ones follow,
+    ☰ and its Log entry show the warning's sign and "0+", said in words;
+    Open alerts offers the older ones and lists them."""
+    a = open_alert(1, "proxy_discarded", page.evaluate("state.serial"), settle=True)
+    stub = AlertsStub(page, [a])
+    stub.unread = True
+    try:
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, SIGN_TONE % "warn", 5), f"the sign: {sign(page, '#menu-log')}"
+        assert menu_counts(page) == {"menu": "0+", "entry": "0+", "aria": page.evaluate("t('nav.logOlder')")}, f"none counted, more to come: {menu_counts(page)}"
+        choose_open(page)
+        page.locator("#log-older").click()
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 1", 5), f"the older one: {drawn_ids(page)}"
+        assert drawn_ids(page) == [a["id"]] and menu_counts(page)["menu"] == "1/1", f"counted: {menu_counts(page)}"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "info again"
+    show_view(page, "tiles")
+
+
 def test_pending_alerts_keep_the_sign(page):
     """While the server works the alerts out, ☰'s sign and count stay as
     they were, and Open alerts says so and keeps its lines; the next

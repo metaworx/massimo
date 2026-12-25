@@ -86,6 +86,7 @@
   "nav.logOpen.many": "Dziennik: {n} otwartych alertów",
   "nav.logOpen.other": "Dziennik: {n} otwartego alertu",
   "nav.logOpenMore": "Dziennik: ponad {n} otwartych alertów",
+  "nav.logOlder": "Dziennik: starsze alerty mogą być otwarte",
   "nav.settings": "ustawienia systemu",
   "nav.settingsTitle": "Ustawienia systemu",
   "nav.userTitle": "Ustawienia osobiste",

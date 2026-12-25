@@ -581,7 +581,7 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 -- migration 0011: the warnings and errors alone, each Cube's in id order
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0301: the open ones among them
-CREATE INDEX log_open ON log (cube_id, id, kind) WHERE level >= 4 AND settled_by_id IS NULL;
+CREATE INDEX log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND settled_by_id IS NULL;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a room's rows by time, for AP Apartments
@@ -1138,7 +1138,9 @@ else rows of their own, as `TestEventsPageQuery` fills them,
 No writer runs, so nothing is pruned,
 and each batch adds its rows to the store the pages read.
 `BenchmarkLogSettled` makes a store of its own of `MASSIMO_STORE_BENCH_ROWS` rows
-and times migration 0301, its backfill and its downgrade on it, once.
+at 204, the version before 0300,
+and times migration 0301's statements, the open that takes 0300 and 0301,
+the backfill and the downgrade to 204 on it, once.
 CI runs each once, to see that it still runs, and compares no time.
 
 On one of the owner's boxes, only with the owner's go:
@@ -1611,16 +1613,20 @@ which a binary for 300 works out at each read,
 and which the backfill works out again after an update.
 Both delete the setting `log.settled`, how far the backfill is,
 so that it reads the rows a binary for 300 wrote meanwhile.
-On a log of 1,000,000 rows, 520 MB, a third of them warnings
+On a log of 1,000,000 rows, 520 MB, at 204, a third of them warnings
+and 1000 of them failed commands that nothing settles
 (`BenchmarkLogSettled`, a busy PC),
-the migration's statements took 2.3 s, and the open with them 16 s,
+the migration's statements took 0.9 s,
+and the open, which takes 0300 too, 4.6 s,
 nearly all of it the copy of the file that a raise makes first;
-the backfill took 83 s in the background,
-and `massimo store downgrade` with its copy 37 s.
+the backfill took 1 min 42 s in the background,
+and `massimo store downgrade` to 204 with its copy 16 s.
 Emulated as a Pi 1 (`qemu-arm`, arm1176) on the same busy PC
-they took 26 s, 106 s, 15 minutes and 3 min 45 s:
+they took 20 s, 89 s, 23 minutes and 1 min 49 s:
 the open of so large a log is close to the 2 minutes
 `massimo update` waits for the server (`-health-timeout`).
+The backfill's time grows with the failed commands left open too,
+which each command acknowledged after them is held against.
 
 Rules:
 
@@ -4434,6 +4440,10 @@ and one whose settling line was pruned stays settled.
   and reads nothing for a line whose kinds have none;
   it reads them again once a day, after a failed batch,
   and once another connection has written to the file (`PRAGMA data_version`).
+  It reads nothing either for a line that can settle no row at all,
+  as a command only sent, which the settler says from the line alone.
+  Of a kind that only its own device's lines settle
+  it reads that device's rows alone, found in `log_open`.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
 - The rows that end by their time, a hold and a lockout,
@@ -4444,7 +4454,8 @@ and one whose settling line was pruned stays settled.
 - `BackfillSettled` brings the rows from before migration 0301,
   and a restored log's, to the same state:
   the same rules, in id order, up to the newest row there was when it began,
-  at most 5000 ids or about 200 ms a transaction,
+  at most 5000 ids, 100 lines that may settle a row or are open,
+  or, those read, about 200 ms a transaction,
   so that the writer and the reads go on between two.
   The setting `log.settled`, which the API neither takes nor gives,
   says how far it is, in the same transaction:

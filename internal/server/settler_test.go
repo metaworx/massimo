@@ -266,9 +266,9 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "b500e3168591e55b"
+	const version, sum = 1, "a7b1c06d5d54bb94"
 	source, names := settleSource(t)
-	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
+	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
 			t.Errorf("the rules' source lacks %s: %v", name, names)
 		}
@@ -296,6 +296,52 @@ func TestLinesThatSettleNothing(t *testing.T) {
 	insertLine(t, r.st, 0, event{Kind: "login_pending", Source: "server", Level: "info", Summary: map[string]any{"user": "anna", "remote": "192.0.2.10"}, audit: true})
 	if got, _ := alertsOf(t, r.ts, anna, ""); !slices.Equal(alertIDs(got), []int64{failed}) {
 		t.Errorf("the alerts %v, want the failed sign-in %d alone", alertIDs(got), failed)
+	}
+}
+
+// Of a line that settles nothing the settler says so without an alert to
+// ask about, so that the store reads none (store's TestSettlingPlans): a
+// command sent, a finding, a flag raised. One that may settle asks for the
+// alerts of its device alone where the rule is of a device.
+func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
+	t.Parallel()
+	by := alertSettler()
+	for _, c := range []struct {
+		kind, level, key, value string
+		want                    []string
+		device                  bool
+	}{
+		{"command", "info", "state", "queued", nil, false},
+		{"command", "info", "state", "sent", nil, false},
+		{"command", "info", "state", "retry", nil, false},
+		{"command", "warn", "state", "failed", nil, false},
+		{"command", "info", "state", "acknowledged", []string{"command"}, true},
+		{"mismatch", "info", "state", "found", nil, false},
+		{"mismatch", "info", "state", "cleared", []string{"mismatch"}, false},
+		{"server_backup", "info", "outcome", "failed", nil, false},
+		{"server_backup", "info", "outcome", "ok", []string{"server_backup"}, false},
+		{"disagree", "info", "outcome", "differ", nil, false},
+		{"disagree", "info", "outcome", "agree", []string{"disagree", "wall_reset"}, false},
+		{"drift", "info", "outcome", "not_following", nil, false},
+		{"drift", "info", "outcome", "follows", []string{"drift"}, true},
+		{"drift", "info", "outcome", "left_auto", []string{"drift"}, true},
+		{"error_watch", "info", "what", watchBack, nil, false},
+		{"error_watch", "info", "what", watchClear, []string{"error_watch"}, true},
+		{"unconfirmed", "info", "outcome", "not_resent", nil, false},
+		{"unconfirmed", "info", "outcome", outcomeResendOK, []string{"unconfirmed"}, false},
+		{"battery", "info", "level", "weak", nil, false},
+		{"battery", "info", "level", "ok", []string{"battery"}, true},
+		{"clock", "warn", "", "", []string{"clock"}, true},
+		{"backup", "warn", "", "", nil, false},
+		{"backup", "info", "", "", []string{"backup"}, false},
+		{"connected", "info", "", "", []string{"disconnected", "proxy_refused"}, false},
+	} {
+		line := storedEvent(1, event{Kind: c.kind, Source: "system", Level: c.level, Device: "0a0101", Time: time.Now(), Summary: map[string]any{c.key: c.value}})
+		what, err := by.Settles(line)
+		slices.Sort(what.Kinds)
+		if err != nil || !slices.Equal(what.Kinds, c.want) || len(c.want) > 0 && what.SameDevice != c.device {
+			t.Errorf("%s at %s, %s %q: alerts of %v, of its device alone %v (%v); want %v, %v", c.kind, c.level, c.key, c.value, what.Kinds, what.SameDevice, err, c.want, c.device)
+		}
 	}
 }
 
@@ -415,7 +461,7 @@ func TestAlertsPages(t *testing.T) {
 
 // A holder of guests has a guest's failed sign-ins among the alerts, past
 // any number of other names', by the pages; the level says them whatever
-// the page.
+// the page, and where a request read no further than the other names'.
 func TestAlertsOfAGuestsHolderInAFlood(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
@@ -436,6 +482,16 @@ func TestAlertsOfAGuestsHolderInAFlood(t *testing.T) {
 	}
 	if code := getJSON(t, r.ts, manager, "/api/v1/me", &me); code != 200 || len(me.FailedSignIns) != 0 || !me.FailedSignInsMore {
 		t.Errorf("GET /api/v1/me: %d %+v, want none found and more said", code, me)
+	}
+	// Beyond the pages a request reads: nothing is listed, yet more is
+	// said, and the level is not none; the next page has it.
+	flood(t, r.st, (alertPageReads-2)*maxAlertPage, event{Kind: "login_failed", Source: "server", Level: "warn", Summary: map[string]any{"user": "nobody"}, audit: true})
+	out = alertPageOf(t, r.ts, manager, "")
+	if len(out.Alerts) != 0 || !out.More || out.Level != "warn" {
+		t.Errorf("past %d pages: %d alerts, more %v, at %q; want none, more, at warn", alertPageReads, len(out.Alerts), out.More, out.Level)
+	}
+	if out = alertPageOf(t, r.ts, manager, "?before="+strconv.FormatInt(out.NextBefore, 10)); len(out.Alerts) != 1 || out.Alerts[0].ID != guest || out.Level != "warn" || out.More {
+		t.Errorf("the page after them: %+v, want the guest's failed sign-in %d", out, guest)
 	}
 }
 

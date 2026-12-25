@@ -7643,6 +7643,14 @@ so that a client draws the open alerts of every Cube from one answer,
 however old their lines are.
 `level` is the worst of all the caller's open alerts, `error`, `warn` or `""`,
 listed in this answer or not, marked seen or not.
+It is never `""` while an alert the caller may see is open:
+a request looks through the newest 10,000 open lines of a kind at most
+for one the caller may see that has not ended,
+and where it found none and older ones follow, `level` is `warn`,
+though none of them may be the caller's.
+That takes more than 10,000 open failed sign-ins,
+of a caller with `guests` and without `audit` or `users`,
+or as many holds or lockouts that have ended.
 
 The answer is a page:
 the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
