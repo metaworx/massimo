@@ -260,12 +260,12 @@ function LinkButtons({ u, list }: { u: User; list: { provider: string; bound: bo
 /**
  * keepsOwn says whether who is in may keep its own API keys from the idle
  * limit, as the server's mayManage finds for its own user (AP KeyLife,
- * D7-A): with users, or with guests where it is a guest itself, the rank
+ * D7-A): with users, or with guests where its own role is a guest role, the rank
  * rule always letting a role act on itself; a user who manages nobody
  * keeps the limit on its keys.
  */
 function keepsOwn(u: User): boolean {
-  return can("users") || (can("guests") && u.role === "guest");
+  return can("users") || (can("guests") && u.guest_role);
 }
 
 /**

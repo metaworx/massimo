@@ -1813,6 +1813,70 @@ def test_restart_held_with_update_or_reboot(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
+def test_guest_role_switch(page, case, after_pages):
+    """A role's Guest role switch turns the capabilities a guest may not
+    hold off; Save asks first where the role has users, naming how many,
+    Cancel sends nothing, and Yes saves the flag with those left out; off
+    again it saves unasked by the page, and the new role's form makes a
+    guest role. The page holds a session of the owner's, its password just
+    entered (fresh_session), so that the server asks nothing."""
+    key, name, made = f"gst{case.width}{case.lang}", f"gsu{case.width}{case.lang}", f"gnw{case.width}{case.lang}"
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read", "configure"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": key})
+    try:
+        show_view(page, "system")
+        sel = f".role-panel[data-key='{key}']"
+        assert wait_until(page, f"!!document.querySelector(\"{sel}\")", 5), "the role is listed"
+        panel = page.locator(sel)
+        panel.locator("> summary").click()
+        open_fold(page, sel + " .role-caps-fold")
+        flag = panel.locator(".role-guest input")
+        configure = panel.locator(".cap-grid .switch[title^='configure'] input")
+        assert not flag.is_checked() and configure.is_checked(), "no guest role, configure on"
+        puts = []
+        page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and r.url.endswith("/api/v1/roles/" + key) else None)
+        panel.locator(".role-guest").click()
+        assert not configure.is_checked() and configure.is_disabled(), "configure off and unchangeable"
+        assert panel.locator(".role-guest-note").inner_text().strip() == page.evaluate("() => t('roles.guestNote')"), "with why"
+        panel.locator("form button[type=submit]").click()
+        question = page.locator(".confirm-box")
+        question.wait_for()
+        assert page.evaluate("(n) => tn('roles.guestAsk', 1, { role: n })", key) in question.inner_text(), f"asked: {question.inner_text()!r}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        question.locator(".confirm-no").click()
+        assert question.count() == 0 and puts == [], f"Cancel sends nothing: {puts}"
+        panel.locator("form button[type=submit]").click()
+        page.locator(".confirm-box .confirm-yes").click()
+        assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the role saved"
+        assert puts == [{"guest": True, "capabilities": ["read"]}], f"sent {puts}"
+        stored = [r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == key][0]
+        assert stored["guest"] and stored["capabilities"] == ["read"], f"stored {stored}"
+        assert wait_until(page, f"document.querySelector(\"{sel} form button[type=submit]\").disabled", 5), "Save off as stored"
+        puts.clear()
+        panel.locator(".role-guest").click()
+        panel.locator("form button[type=submit]").click()
+        assert wait_until(page, f"!document.querySelector(\"{sel} .role-guest input\").checked && document.querySelector(\"{sel} form button[type=submit]\").disabled", 5), "saved off"
+        assert puts == [{"guest": False}] and page.locator(".confirm-box").count() == 0, f"sent unasked {puts}"
+
+        card_dots(page, "sys-roles", "#role-add")
+        form = page.locator("#role-new")
+        form.wait_for()
+        undo(f"the role {made}", lambda: api_call("DELETE", "api/v1/roles/" + made))
+        form.locator("#role-new-key").fill(made)
+        form.locator(".role-guest").click()
+        assert form.locator(".cap-grid .switch[title^='configure'] input").is_disabled(), "a new guest role takes no configure"
+        form.locator("button[type=submit]").click()
+        assert wait_until(page, f"!!document.querySelector(\".role-panel[data-key='{made}']\")", 5), "the role made"
+        assert [r["guest"] for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == made] == [True], "made a guest role"
+    finally:
+        after_pages(lambda: remove_user(name))
+        for role in (key, made):
+            after_pages(lambda role=role: undo(f"the role {role}", lambda: api_call("DELETE", "api/v1/roles/" + role)))
+    show_view(page, "tiles")
+
+
 def name_msg(page, selector):
     """The name check's message under a field: its text, or None while
     hidden."""

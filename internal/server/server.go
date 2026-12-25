@@ -503,7 +503,8 @@ type Options struct {
 	passwordChecked func(name string)
 	signInChecked   func(name string)
 	// writeJudged, for the tests, is called between what a change of a user,
-	// a role, an integration or a key was judged on and its write. nil in
+	// a role, an integration or a key was judged on and its write, a clear of a
+	// user's flags among them. nil in
 	// production.
 	writeJudged func()
 }

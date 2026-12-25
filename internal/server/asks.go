@@ -428,7 +428,7 @@ var errJudgeAgain = errors.New("server: the row has changed since it was judged"
 // judging a change of it rests on: what the caller may manage (mayManage)
 // and whether the change gives access.
 func judgedAlike(a, b store.User) bool {
-	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID &&
+	return a.ID == b.ID && a.Role == b.Role && a.GuestRole == b.GuestRole && a.IntegrationID == b.IntegrationID &&
 		a.Disabled == b.Disabled && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
@@ -495,7 +495,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/providers/{key}", "unless its one field is enabled false", "disabling"},
 	{"DELETE /api/v1/providers/{key}", "–", "always"},
 	{"POST /api/v1/roles", "always", "–"},
-	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
+	{"PUT /api/v1/roles/{key}", "a capability added; the guest flag taken away", "the name; capabilities removed; the guest flag set"},
 	{"DELETE /api/v1/roles/{key}", "–", "always"},
 	{"PUT /api/v1/roles/{key}/labels/{lang}", "–", "always"},
 	{"DELETE /api/v1/roles/{key}/labels/{lang}", "–", "always"},

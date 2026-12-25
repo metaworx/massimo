@@ -275,7 +275,7 @@ func (s *Server) userStore() (*store.Store, error) {
 // access is what a principal may do with users.
 type access struct {
 	all       bool // users: every user
-	guests    bool // guests: users whose role is guest (guestOf)
+	guests    bool // guests: users whose role is a guest role (guestOf)
 	passwords bool // passwords: the password of a user it outranks
 	// integrations: an integration's users, whatever their role but
 	// owner (integrationsOf; AP AccessEnds, D41-A5).
@@ -447,12 +447,13 @@ func (a access) ranks(role string) bool {
 }
 
 // guestOf says whether guests reaches user u (AP AccessEnds, D41-A4): a
-// guest, a regular one where the principal comes through no
+// user whose role carries the guest flag (AP Apartments v1.6, Block 13), a
+// regular one where the principal comes through no
 // integration, one of that integration's where it does, so that a call
 // through an integration manages its own integration's guests alone and
 // no holder of guests of no integration an integration's.
 func (a access) guestOf(u store.User) bool {
-	return a.guests && u.Role == store.RoleGuest && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
+	return a.guests && u.GuestRole && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
 }
 
 // makerOnly says that the principal's guests reaches the users it made alone:
@@ -521,8 +522,8 @@ func (a access) mayAdd() bool {
 
 // mayAssign says whether a principal may give user u the role r, maxCaps
 // the maximum of u's integration: any role it outranks with users (a
-// role beyond the maximum taken, AP AccessEnds, D6-A), guest alone with
-// guests, to a regular user or, through an integration, to one of that
+// role beyond the maximum taken, AP AccessEnds, D6-A), a guest role alone
+// with guests, to a regular user or, through an integration, to one of that
 // integration's (a new user is regular, so a call through an
 // integration makes none), and with integrations, for an integration's
 // user it reaches, a role it outranks within the role integration and
@@ -534,7 +535,7 @@ func (a access) mayAssign(r store.Role, u store.User, maxCaps []string) bool {
 	switch {
 	case r.Key == store.RoleIntegration && u.IntegrationID == 0:
 		return false
-	case a.all || a.guests && r.Key == store.RoleGuest && u.IntegrationID == a.integration:
+	case a.all || a.guests && r.Guest && u.IntegrationID == a.integration:
 		return a.ranks(r.Key)
 	case a.integrationsOf(u) && a.ranks(r.Key):
 		return r.Key == store.RoleIntegration || r.Key != store.RoleOwner && allIn(r.Capabilities, within(maxCaps))
@@ -625,7 +626,7 @@ func (a access) rankRefusal(role string, otherwise error) error {
 // reaching are the capabilities besides users that reach user u.
 func reaching(u store.User) []string {
 	var out []string
-	if u.Role == store.RoleGuest {
+	if u.GuestRole {
 		out = append(out, "guests")
 	}
 	if u.IntegrationID != 0 {
@@ -649,9 +650,9 @@ func throughIntegration() error {
 // rule's or the capability's (rankFail).
 func (a access) manageFail(u store.User, capability string) error {
 	switch {
-	case a.guests && u.Role == store.RoleGuest && a.integration != 0 && u.IntegrationID != a.integration:
+	case a.guests && u.GuestRole && a.integration != 0 && u.IntegrationID != a.integration:
 		return throughIntegration()
-	case a.guests && !a.all && u.Role == store.RoleGuest && u.IntegrationID != a.integration:
+	case a.guests && !a.all && u.GuestRole && u.IntegrationID != a.integration:
 		return refuse(http.StatusForbidden, codeUserIntegrationGuest, u.Name)
 	}
 	return a.rankFail(u.Role, capability, reaching(u)...)
@@ -671,7 +672,7 @@ func (a access) assignFail(r store.Role, u store.User) error {
 		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key))
 	}
 	var instead []string
-	if r.Key == store.RoleGuest {
+	if r.Guest {
 		instead = []string{"guests"}
 	}
 	return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToGive, "users", r.Key), instead...)
@@ -980,9 +981,20 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 // mayNewUser refuses the new user u, its role set, to a principal that may
 // not make it: POST /api/v1/users and POST /api/v1/invitations share it.
 func (s *Server) mayNewUser(ctx context.Context, p *principal, u store.User) error {
-	// A new user is regular: no maximum, and its role's set is asked
-	// of an integration's user alone (mayAssign).
-	if a, r := s.accessOf(ctx, p, ""), (store.Role{Key: u.Role}); !a.mayAssign(r, u, nil) {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	// A new user is regular: no maximum, and its role's set is asked of an
+	// integration's user alone (mayAssign). Its role's guest flag is read for
+	// that, u having none of its own yet; a key that names no role is for the
+	// store to refuse.
+	r, _, err := st.Role(ctx, u.Role)
+	if err != nil {
+		return userFail(err)
+	}
+	r.Key, u.GuestRole = u.Role, r.Guest
+	if a := s.accessOf(ctx, p, ""); !a.mayAssign(r, u, nil) {
 		switch {
 		case !a.mayAdd() && a.guests:
 			return throughIntegration()
@@ -1503,20 +1515,21 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if clears {
 		// A scope widens: the user's own streams, and its makers', look again
 		// at once. Each is one write, and the copy a flag's end makes for the
-		// users it bounds is written with it (store.ClearScoped).
+		// users it bounds is written with it (store.ClearScoped). The write is
+		// held to the row the clear was judged on (clearOn), and the audit
+		// names only what it changed.
 		if req.BoundByMaker != nil && u.BoundByMaker {
-			if u, err = st.ClearBound(ctx, u.Name, by); err != nil {
-				return userFail(err)
+			u, err = s.clearFlag(r, u, a, "bound_by_maker", st.ClearBound, func(c store.User) bool { return c.BoundByMaker }, by)
+			if err != nil {
+				return err
 			}
-			auditChange(r, "bound_by_maker", true, false)
 		}
 		if req.Scoped != nil && u.Scoped {
-			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
-				return userFail(err)
+			u, err = s.clearFlag(r, u, a, "scoped", st.ClearScoped, func(c store.User) bool { return c.Scoped }, by)
+			if err != nil {
+				return err
 			}
-			auditChange(r, "scoped", true, false)
 		}
-		s.streamNudge.nudge()
 	}
 	if setsPassword {
 		switch {
@@ -1604,6 +1617,53 @@ func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
 		return a.rankFail(c.Role, "users")
 	}
 	return nil
+}
+
+// clearFlag clears a flag of the user u, the one field names, by clear
+// (store.ClearBound or ClearScoped), holding the write to the row the caller
+// was judged on; held says whether the row the write reads had the flag, so
+// that the audit names only what changed. The streams look again where it did.
+func (s *Server) clearFlag(r *http.Request, u store.User, a access, field string,
+	clear func(context.Context, string, int64, func(store.User) error) (store.User, error),
+	held func(store.User) bool, by int64) (store.User, error) {
+	may := s.clearOn(u, a)
+	had := false
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
+	out, err := clear(r.Context(), u.Name, by, func(c store.User) error {
+		had = held(c)
+		return may(c)
+	})
+	if err != nil {
+		return u, userFail(err)
+	}
+	if had {
+		auditChange(r, field, true, false)
+		s.streamNudge.nudge()
+	}
+	return out, nil
+}
+
+// clearOn is what a clear of a flag asks of the user, for the closure that the
+// clear's transaction runs on the row it reads (as keyOnlyOn is for Key only):
+// its role is still the one judged, was's, and the principal may manage it
+// still. The closure holds the store's one connection and reads nothing from
+// the store: the roles the rank rule asks of are read before it exists.
+func (s *Server) clearOn(was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		if !a.all || a.p.scoped() || !a.mayManage(c) {
+			return a.manageFail(c, "users")
+		}
+		return nil
+	}
 }
 
 // keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the

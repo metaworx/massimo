@@ -328,7 +328,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
+| `guests` | create, invite, change, disable and remove users whose role is a guest role, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
@@ -501,16 +501,20 @@ a scoped user is told no kind that needs a dropped capability.
 A role with the guest flag (the built-in `guest`) holds only `read`,
 `setpoint`, `lock`, `preferences`, `notifications` and `guests`
 (`guest_capabilities` in `GET /api/v1/roles`;
-a role's `guest` is its flag, read only):
+a role's `guest` is its flag, set by `POST` and `PUT` of the roles):
 a guest reaches its rooms through its apartment's routes alone,
 and `configure` there sets the room's config and week programme,
 which outlive a guest's stay.
-`PUT /api/v1/roles/{key}` refuses any other capability
+`PUT /api/v1/roles/{key}` and `POST /api/v1/roles` refuse any other capability
 on such a role (`400 guest_capability`, naming it),
+and the flag on a role that holds one,
 the server drops it from a guest role's principal whatever the role holds,
 and the upgrade took `configure` from the built-in `guest`.
 A scoped user whose role is no guest role keeps `configure`.
 A scoped holder of `guests` gives only roles it outranks by what it keeps.
+A role with the flag may hold a capability that needs a second factor
+among the six: a user of it is limited at sign-in until it enters a code
+or sets a factor up ("Needing a second factor"), with no code of its own.
 A scoped user's second factor is still asked of its role's whole set,
 since its scope can end;
 a session that needs one is limited in what its scope leaves of the marked capabilities.
@@ -841,7 +845,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
 | `DELETE /api/v1/providers/{key}` | – | always |
 | `POST /api/v1/roles` | always | – |
-| `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
+| `PUT /api/v1/roles/{key}` | a capability added; the guest flag taken away | the name; capabilities removed; the guest flag set |
 | `DELETE /api/v1/roles/{key}` | – | always |
 | `PUT /api/v1/roles/{key}/labels/{lang}` | – | always |
 | `DELETE /api/v1/roles/{key}/labels/{lang}` | – | always |
@@ -1645,6 +1649,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `apartment_unknown` | 404 | `apartment` | no apartment of that key or uid, or it is removed |
 | `apartment_key_taken` | 409 | `key` | another apartment, not removed, has the key |
+| `apartment_key_reserved` | 400 | `key` | the key is `events`, which is reserved; an apartment that has it already keeps it |
 | `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
 | `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
 | `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
@@ -2487,6 +2492,18 @@ For a user of the store `GET /api/v1/me` also says:
   which `scope.apartments` and `GET /api/v1/me/stays` name; this is the
   server's, for what is not a stay's.
 
+A holder of `guests` also has `guest_roles`, the guest roles it may give a
+user, each with its `key` and its `name` in the caller's language
+(AP Apartments v1.6, Block 13):
+
+```json
+{"guest_roles": [{"key": "guest", "name": "Guest"}]}
+```
+
+They are those with the guest flag that it outranks; a disabled role is left
+out. One that may give none has the empty list, and a caller without
+`guests` has no such field. It is not in a sign-in's answer.
+
 The same read cuts the capabilities of a sign-in's answer,
 which carries none of these fields.
 A scope that cannot be read refuses `GET /api/v1/me`
@@ -3294,7 +3311,8 @@ a disabled user enabled and an end moved later or removed ask for the password
 `GET` and `POST /api/v1/users`; `GET`, `PUT` and `DELETE /api/v1/users/{name}`.
 The users of the store (docs/store.md section 6), each with one role.
 The routes need `users`;
-a holder of `guests` reaches them for users whose role is `guest`, regular ones,
+a holder of `guests` reaches them for users whose role is a guest role
+(its flag, `guest_role` in a user), regular ones,
 or for a call through an integration that integration's own;
 a holder of `integrations` for an integration's users,
 whatever their role but `owner`; and a user reaches its own name (see below),
@@ -3309,7 +3327,8 @@ and a holder of `guests` that comes through no integration none of an integratio
 (AP AccessEnds, D41-A4 and A5).
 Every one answers `503` on a server without a store.
 
-`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user;
+`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user
+(`guest_role` says whether its role carries the guest flag);
 a holder of `users` or `passwords` sees every user,
 any other caller the users it may change, as above, and itself (AP AccessEnds,
 D45-A).
@@ -3335,7 +3354,8 @@ The move of a password to `auth_version` 2 at a sign-in ("The sign-in by
 OPAQUE") leaves it, the password being the same.
 `bound_by_maker` says that the user was made by a scoped user,
 whose scope bounds its own (P4),
-and `scoped` that the user has held a stay and stays scoped where none remains (D56-A):
+and `scoped` that the user has held a stay, or that a restore kept a guest
+limited, and stays scoped where no stay remains (D56-A):
 both are always present, `false` for a user that is neither.
 Only an unscoped holder of `users` that outranks the user clears either,
 by `PUT` with `"bound_by_maker": false` and/or `"scoped": false`
@@ -3381,7 +3401,8 @@ those whose `invited_by` is its user (through an integration, the user it acts a
   and reset its second factor (`DELETE …/{name}/second-factor`),
   and to no other user,
   within the rank rule and a session that is not limited, as an unscoped manager does;
-- it makes users through `POST /api/v1/users`, the role `guest` alone;
+- it makes users through `POST /api/v1/users`, guest roles alone
+  (`guest_roles` in `GET /api/v1/me`);
   a user made while it is scoped is bound by it (`bound_by_maker`),
   and the role `owner` is `403 role_owner_only`, the rank rule refusing first;
 - a maker whose own chain of makers is 8 users long makes none:
@@ -4522,6 +4543,8 @@ asks neither the Cubes nor the system.
 `POST` adds one (`key` needed: 1 to 32 of lower-case letters, digits, `_` and `-`,
 starting with a letter, unique among the apartments not removed; `name` up to 100 bytes;
 `time_zone` optional, see "The zone");
+the key `events` is reserved (`400 apartment_key_reserved`, in `POST` and in a
+`PUT` that changes a key to it; an apartment that has it already keeps it);
 `GET …/{id}` answers one with its `stays`, past ones too, by their start;
 `PUT …/{id}` changes `key`, `name` and `time_zone`, a field left out staying;
 `DELETE …/{id}` removes it: a tombstone, its key free again,
@@ -4974,10 +4997,24 @@ and every capability with whether it is disabled, for a roles editor:
 the key is 1 to 32 of letters, digits, `_` and `-`,
 starting with a letter, kept in lower case; `201` with the role,
 `409` for a key in use, `400` for a bad key or an unknown capability.
-`PUT /api/v1/roles/{key}` changes `name` and `capabilities` (the whole set);
-a role's `guest` is its guest flag, read only, and a role that has it holds
-only `guest_capabilities`: any other is `400 guest_capability`, answered
-before the password is asked;
+`POST /api/v1/roles` takes `guest` too, `false` where left out.
+`PUT /api/v1/roles/{key}` changes `name`, `capabilities` (the whole set) and
+`guest`, the guest flag, each left as it is where absent.
+A role that has the flag holds only `guest_capabilities`: any other is
+`400 guest_capability`, naming it, answered before the password is asked;
+the flag and the set of one request are judged together, on the role it
+leaves, so that one request can take a capability away and set the flag, or
+take the flag off and add one.
+`owner` and `integration` take no flag (`403 role_immutable`).
+The flag set only narrows its users, so it asks no password; taken away it
+widens them, so it takes every capability the role holds, as switching a role
+on does, and asks for the password.
+Without the flag a user that has held a stay stays scoped (D56-A), and one
+that has not reaches what the role allows, inside its maker's scope where it
+is bound (P4); the running streams look again at once.
+A restore never takes the limit away either: a user who would lose it because
+the restored role carries no guest flag is flagged `scoped`
+([store](store.md), "The sticky flag").
 `DELETE /api/v1/roles/{key}` removes a created role that no user has
 (`409` while one does, `403` for a default role).
 A role's `name` is the one the caller reads (see "Labels"): its label in the

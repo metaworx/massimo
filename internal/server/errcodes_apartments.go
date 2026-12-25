@@ -9,6 +9,7 @@ package server
 var (
 	codeApartmentUnknown        = errorCode("apartment_unknown", "no apartment %q", "apartment")
 	codeApartmentKeyTaken       = errorCode("apartment_key_taken", "an apartment with the key %q exists already", "key")
+	codeApartmentKeyReserved    = errorCode("apartment_key_reserved", "the key %q is reserved: choose another", "key")
 	codeApartmentRoomUnknown    = errorCode("apartment_room_unknown", "no room %q", "room")
 	codeApartmentRoomAbsent     = errorCode("apartment_room_absent", "the apartment holds no room %q", "room")
 	codeStayUnknown             = errorCode("stay_unknown", "no stay %q of %s in the apartment", "stay", "user")

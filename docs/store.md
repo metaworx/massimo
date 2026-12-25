@@ -1226,7 +1226,8 @@ Notes on the tables:
   `roles.guest` is the guest flag: seeded on the built-in `guest` role,
   which holds no capability `guests` (Q3),
   and refused for `owner` and `integration` by a `CHECK` and by `AddRole`
-  (`ErrGuestFlag`).
+  (`ErrGuestFlag`); `POST` and `PUT` of the roles set it (AP Apartments v1.6,
+  Block 13).
   `users.bound_by_maker` is set by `addUser` where the maker's scope is not nil
   at that moment (the maker is the acting user, `invited_by`;
   a user made by an integration or by a provider's sign-in is never bound).
@@ -3810,6 +3811,17 @@ which is a scope that grants no room.
   and so is every user that holds a stay row; the flag is never lowered,
   and a restore of the users that brings an older flag cannot unscope a user the
   live rows scope.
+  A role's guest flag limits its users without theirs, so a restore of the
+  `users` or the `integrations` that brings an older flag or role would widen
+  them: every user that was of a guest role before and is of none after is
+  flagged too, a user moved to a guest role since the backup among them;
+  so is a user that only the backup had, restored into a role that was a
+  guest role here and is none after.
+  Owners are excepted.
+  A restricted restore flags an account it adds whose role is a guest role in
+  the backup and none here.
+  One line of the log says how many.
+  An administrator clears the flag on purpose (`"scoped": false`).
 - **The log window (AP Apartments v1.5, Block 12).**
   `Store.LogWindows(ctx, user, now, rooms)` answers, for the rooms of a scope
   (by uuid), the windows in which a scoped user may read the log rows of

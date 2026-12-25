@@ -318,8 +318,11 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		// the scope's flags travel with the account (migration 0305): an
 		// account that was scoped is not unscoped by a restricted restore
 		bound, scoped bool
+		// whether its role is a guest role in the backup: where this box's
+		// role is none, the account is flagged scoped (D56-A)
+		guest bool
 	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name, u.bound_by_maker, u.scoped
+	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name, u.bound_by_maker, u.scoped, r.guest
 		FROM bk.users u JOIN bk.roles r ON r.id = u.role_id WHERE u.integration_id IS NULL AND u.deleted_at IS NULL ORDER BY u.name`)
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
@@ -327,7 +330,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 	var all []account
 	for rows.Next() {
 		var a account
-		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.bound, &a.scoped); err != nil {
+		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.bound, &a.scoped, &a.guest); err != nil {
 			rows.Close()
 			return fmt.Errorf("store: restore: %w", err)
 		}
@@ -338,6 +341,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		return fmt.Errorf("store: restore: %w", err)
 	}
 	n := 0
+	var kept int
 	for _, a := range all {
 		here, err := r.liveRow(ctx, "users", "uuid = ? OR name = ?", a.uuid, a.Name)
 		if err != nil {
@@ -351,6 +355,16 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 			return err
 		}
 		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
+		if a.guest && !a.scoped && a.Role != RoleOwner {
+			var still bool
+			if err := r.tx.QueryRowContext(ctx, `SELECT guest FROM main.roles WHERE id = ?`, role.id).Scan(&still); err != nil {
+				return fmt.Errorf("store: restore: role %s: %w", a.Role, err)
+			}
+			if !still {
+				a.scoped = true
+				kept++
+			}
+		}
 		cols, vals := noCredentials()
 		now := r.s.nowText()
 		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin", "bound_by_maker", "scoped")
@@ -363,6 +377,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		n++
 	}
 	r.added(ScopeUsers, "users", n)
+	r.keptGuests(kept)
 	return nil
 }
 

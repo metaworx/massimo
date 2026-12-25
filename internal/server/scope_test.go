@@ -996,7 +996,7 @@ func TestStreamEndsWhenAScopeComesAndGoes(t *testing.T) {
 	if _, err := storekit.Raw(t, st).ExecContext(t.Context(), `DELETE FROM apartment_users WHERE uuid = ?`, now.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ClearScoped(t.Context(), viewer.Name, 0); err != nil {
+	if _, err := st.ClearScoped(t.Context(), viewer.Name, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.keepAlive("vera went from scoped to unscoped", []eventStream{ovs}, []eventStream{as})

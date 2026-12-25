@@ -573,7 +573,7 @@ function NewUser() {
   const [chosen, setRole] = useState("");
   // the role chosen while it is offered, else the first default offered: who is in may change the roles offered (roleOptions)
   const offered = roleOptions().map(([k]) => k);
-  const fallback = usersAdmin() === "guests" ? "guest" : "viewer";
+  const fallback = usersAdmin() === "guests" ? me.value?.guest_roles?.[0]?.key || "" : "viewer";
   const role = offered.includes(chosen) ? chosen : offered.includes(fallback) ? fallback : offered[0] || fallback;
   // a one-time code in place of a password is a signed-in person's to give, and chosen at first (D111-B)
   const pw = useCreatePassword({ code: ownToken.value?.kind === "session", keys: true, first: "code" });
@@ -604,6 +604,17 @@ function NewUser() {
       if (ok) adding.user = false;
     });
   };
+  // a holder of guests that outranks no guest role has none to give: said, with no Create
+  if (usersAdmin() === "guests" && !offered.length) return (
+    <div class="panel user-new">
+      <p class="muted user-new-none">{t("users.noGuestRole")}</p>
+      <div class="actions">
+        <span class="actions-right">
+          <button type="button" class="form-cancel" onClick={() => { adding.user = false; }}>{t("action.cancel")}</button>
+        </span>
+      </div>
+    </div>
+  );
   return (
     <form class="panel user-new" onSubmit={submit}>
       <UserNameField label={t("users.name")} id="user-new-name" msgId="user-new-name-msg" value={name} set={setName} nc={nc} name="name" autocomplete="off"

@@ -619,6 +619,9 @@ rooms from its start and its log only from the moment the stay was saved, and a
 shortened or ended stay ends the guest's page at once.
 The rules are in [api-v1.md](api-v1.md), "Apartments".
 
+The key **events** cannot be given to an apartment;
+an apartment that has it already keeps it.
+
 ### Looking at an apartment's rooms
 
 A user with the capability `apartments` (and `read`) sees the apartments
@@ -649,6 +652,27 @@ A Cube whose link dropped keeps what the server last had of it,
 and its rooms are listed;
 only a Cube that is not served, or that the server has not read since it started,
 shows none.
+
+### Guest roles
+
+A role with the **guest role** switch on (System settings, **Roles**) is a
+guest role; the built-in **guest** is one.
+Its users are always limited to their apartments: without a stay they see
+nothing until they are in an apartment.
+Such a role can hold only the capabilities a guest may have (reading,
+setting temperatures, locking, its own settings, notifications and managing
+guests);
+the switches of the others are off while it is a guest role.
+Turning the switch on for a role with users asks first and says how many
+users then see only their own apartments.
+Turning it off gives its users what the role allows, those who have held a
+stay staying limited to their apartments, so it asks for your password and
+needs every capability the role holds.
+A user bound by its maker (made by someone limited to apartments) stays
+limited once the flag is off.
+A new role can be made a guest role at once.
+Who may manage guests gives only guest roles, and only those no wider than
+their own.
 
 ### What a guest sees
 

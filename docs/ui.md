@@ -4348,6 +4348,15 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
+  and beside the switches the switch **Guest role** (AP Apartments v1.6,
+  Block 13), in the new role's form too, with a note that a guest role is
+  always limited to its apartments, sees nothing until it is in one and holds
+  only the guest capabilities (those outside them show off and cannot be
+  changed, and saving takes them out of the set);
+  turning it on for a role with users asks first from **Save**, naming how
+  many then see only their own apartments, and turning it off asks for the
+  password
+  (the server's ask),
   **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18); the owner cannot be changed.

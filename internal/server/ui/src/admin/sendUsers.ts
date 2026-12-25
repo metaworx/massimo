@@ -42,7 +42,7 @@ export function usersAdmin(): "all" | "guests" | "self" {
 export function mayManage(u: User): boolean {
   if (u.may) return u.may.manage;
   const a = usersAdmin();
-  return a === "all" || (a === "guests" && u.role === "guest");
+  return a === "all" || (a === "guests" && u.guest_role);
 }
 
 /** mayPassword says whether a user's password is the signed-in user's to set. */
@@ -55,7 +55,8 @@ export function mayPassword(u: User): boolean {
  * listed user u the server's word (may.roles, in the roles' order: for an
  * integration's user those within its integration's maximum and
  * integration, AP AccessEnds, D3); else with users every role (those
- * read, else the default keys), with guests only guest, owner only for
+ * read, else the default keys), with guests only the guest roles the
+ * server offers (guest_roles of me, by their names), owner only for
  * an owner (the server's rank rule), and for a new user (no u) no
  * integration, which the server gives no new user. current, the stored
  * role, and chosen, a role chosen and not saved, are kept in the list,
@@ -66,14 +67,14 @@ export function roleOptions(current?: string, u?: User, chosen?: string): [strin
   let keys: string[];
   if (u?.may) keys = [...(u.may.roles || [])];
   else {
-    if (usersAdmin() === "guests") keys = ["guest"];
+    if (usersAdmin() === "guests") keys = (me.value?.guest_roles || []).map((r) => r.key);
     else if (read) keys = read.map((r) => r.key);
     else keys = [...DEFAULT_ROLES];
     if (me.value?.role?.key !== "owner") keys = keys.filter((k) => k !== "owner");
     if (!u) keys = keys.filter((k) => k !== "integration");
   }
   for (const k of [current, chosen]) if (k && !keys.includes(k)) keys.push(k);
-  return keys.map((k) => [k, roleLabel(k, (read || []).find((x) => x.key === k)?.name)]);
+  return keys.map((k) => [k, roleLabel(k, (read || []).find((x) => x.key === k)?.name || me.value?.guest_roles?.find((x) => x.key === k)?.name)]);
 }
 
 /** loadRolesForUsers has the roles read for the role choice where the page holds none, taking the read under way (takeRoles); none where they may not be read. */

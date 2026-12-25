@@ -341,7 +341,7 @@ export interface Role {
   /**
    * The guest flag: a user of the role is always scoped, and the role holds
    * only the capabilities of guest_capabilities in the roles list (no
-   * configure); the built-in guest has it. Read only here
+   * configure); the built-in guest has it
    */
   guest: boolean;
   /** The role's set, sorted; every capability for owner */
@@ -386,12 +386,16 @@ export interface RoleCreate {
   key: string;
   name?: string;
   capabilities?: string[];
+  /** Make it a guest role; false where left out */
+  guest?: boolean;
 }
 
 export interface RoleChange {
   name?: string;
   /** Replaces the set */
   capabilities?: string[];
+  /** The guest flag; absent leaves it as it is */
+  guest?: boolean;
 }
 
 export interface CapabilitySecondFactor {
@@ -1157,6 +1161,11 @@ export interface User {
   display?: string;
   /** The role's key */
   role: string;
+  /**
+   * The role carries the guest flag: the user is always scoped, and a holder of
+   * guests reaches it
+   */
+  guest_role: boolean;
   disabled: boolean;
   /** False for a user with keys only */
   has_password: boolean;
@@ -1640,6 +1649,16 @@ export interface Me {
    * /me/stays name. Absent outside users mode
    */
   time_zone?: string;
+  /**
+   * For a holder of guests: the guest roles it may give a user, a disabled one
+   * left out, none as an empty list; absent for others, and from a sign-in's
+   * answer
+   */
+  guest_roles?: {
+    key: string;
+    /** The display name in the caller's language, else the key */
+    name: string;
+  }[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)

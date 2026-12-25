@@ -4258,7 +4258,12 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
-      description: The caller has every capability of the new role, else 403 capability_required or capability_needs_2fa.
+      description: |
+        The caller has every capability of the new role, else 403
+        capability_required or capability_needs_2fa. With guest true it
+        is a guest role, which holds only the guest capabilities (GET
+        /api/v1/roles guest_capabilities), else 400 guest_capability
+        naming the capability.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -4283,7 +4288,7 @@ paths:
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/roles/{key}:
     put:
-      summary: Rename a role or change its set
+      summary: Rename a role, change its set or its guest flag
       x-capability: roles
       description: |
         Absent fields stay. owner cannot be changed (403). A capability
@@ -4291,7 +4296,10 @@ paths:
         capability_needs_2fa; capabilities taken away need none. A role
         with the guest flag (the built-in guest) holds only the guest
         capabilities (GET /api/v1/roles guest_capabilities), else 400
-        guest_capability naming the capability.
+        guest_capability naming the capability; guest and capabilities of
+        one request are judged together, on the role it leaves. guest set
+        to false widens the role's users, so it takes every capability of
+        the role and asks for the password; set to true it asks for none.
       parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -9318,7 +9326,7 @@ components:
           description: >-
             The guest flag: a user of the role is always scoped, and the role
             holds only the capabilities of guest_capabilities in the roles
-            list (no configure); the built-in guest has it. Read only here
+            list (no configure); the built-in guest has it
         capabilities:
           type: array
           description: The role's set, sorted; every capability for owner
@@ -9356,6 +9364,7 @@ components:
         capabilities:
           type: array
           items: {type: string}
+        guest: {type: boolean, description: "Make it a guest role; false where left out"}
     RoleChange:
       type: object
       properties:
@@ -9364,6 +9373,7 @@ components:
           type: array
           description: Replaces the set
           items: {type: string}
+        guest: {type: boolean, description: "The guest flag; absent leaves it as it is"}
     CapabilitySecondFactor:
       type: object
       required: [required]
@@ -9820,7 +9830,7 @@ components:
           example: "Home › Anna, as anna"
     User:
       type: object
-      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, bound_by_maker, scoped, created_at, updated_at]
+      required: [name, role, guest_role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, bound_by_maker, scoped, created_at, updated_at]
       properties:
         name: {type: string, description: "The login name, lower case; an integration's users' are <the integration's uuid>:, <uuid>:system and <uuid>:<its id there>"}
         display_name: {type: string}
@@ -9831,6 +9841,7 @@ components:
             "<the integration's name> › <its display name>", with ", as <login name>" where it is linked to a Massimo user
           example: "Home › Anna, as anna"
         role: {type: string, description: The role's key}
+        guest_role: {type: boolean, description: "The role carries the guest flag: the user is always scoped, and a holder of guests reaches it"}
         disabled: {type: boolean}
         has_password: {type: boolean, description: False for a user with keys only}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
@@ -10093,6 +10104,15 @@ components:
         scope_until: {type: string, format: date-time, nullable: true, description: "The next instant the scope may change by the clock, a stay's start or end (a maker's too, which may leave the scope as it is); an instant only, no apartment; null for none and where not scoped"}
         has_stays: {type: boolean, description: "The user holds a stay of any date, one in a removed apartment included; always false through an integration"}
         time_zone: {type: string, description: "The server's time zone (the setting server.time_zone, else the system's); a stay's dates are local times of its apartment's zone, which scope and /me/stays name. Absent outside users mode"}
+        guest_roles:
+          type: array
+          description: "For a holder of guests: the guest roles it may give a user, a disabled one left out, none as an empty list; absent for others, and from a sign-in's answer"
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              name: {type: string, description: "The display name in the caller's language, else the key"}
+            required: [key, name]
         integration:
           type: object
           nullable: true
