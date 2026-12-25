@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, boxes, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_colour, assert_error_x, assert_login_card_centred, assert_over_rooms, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, bridge_calls, boxes, card_dots, FACTOR_PASSWORD, answer_ask, assert_error_colour, assert_error_x, assert_login_card_centred, assert_over_rooms, choose_dots, code_user, confirm_factor, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, sign_out_asked, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -1070,7 +1070,7 @@ def test_a_limited_session_with_a_factor_is_unlocked_by_its_code(new_context, ca
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, name, FACTOR_PASSWORD)
         # turned on from the other session: the page's has given no code
-        api_call("PUT", f"api/v1/users/{name}/second-factor", {"code": totp_code(secret, -1)}, token=enrol)
+        confirm_factor(name, enrol, secret)
         require(key, True)
         page.reload()
         wait_rooms(page)
