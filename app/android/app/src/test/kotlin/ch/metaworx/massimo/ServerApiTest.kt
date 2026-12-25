@@ -435,4 +435,35 @@ class ServerApiTest {
         val many = (1..30).joinToString(",", "[", "]") { "\"https://h$it.example.invalid/\"" }
         assertEquals(12, ServerApi.addressesOf(JSONObject("""{"addresses":$many}""")).size)
     }
+
+    // The phone's own server is plain HTTP at a port another app of the phone may take while that server is off (AP
+    // MobileApp v2.0, Block 7): nothing goes to its address then, no session, no key, no code, and no held session is
+    // handed to a page of it; once the add-on says that it runs, it all goes.
+    @Test
+    fun nothingGoesToThePhonesServerWhileItIsOff() {
+        var runs = false
+        val phone = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, keyOver = { true }, phoneServes = { runs }, phoneAt = { true })
+        assertThrows(ServerApi.PhoneOff::class.java) { phone.me(base, Pin(), "session-1") }
+        assertThrows(ServerApi.PhoneOff::class.java) { phone.loginKey(base, Pin(), "key-secret") }
+        assertThrows(ServerApi.PhoneOff::class.java) { phone.logout(base, Pin(), "session-1") }
+        assertThrows(ServerApi.PhoneOff::class.java) { phone.proofStart(base, Pin(), "anna maria", "ke1-x") }
+        assertThrows(ServerApi.PhoneOff::class.java) { phone.revokeSelf(base, Pin(), "key-secret", "anna maria", 42) }
+        assertEquals("a code is kept for later", ServerApi.Taken.LATER, phone.revokeCode(base, Pin(), "code-x"))
+        var why: Exception? = null
+        assertFalse(phone.proves(base, Pin(), unreached = { why = it }))
+        assertTrue("$why", why is ServerApi.PhoneOff)
+        assertEquals("the server was sent something while it was off", emptyList<String>(), seen)
+
+        runs = true
+        assertTrue(phone.proves(base, Pin()))
+        assertEquals("anna maria", phone.me(base, Pin(), "session-1"))
+        assertEquals(listOf("GET /api/v1/me session-1"), seen)
+    }
+
+    // An API client that is given no word of the add-on takes the phone's own address for off.
+    @Test
+    fun thePhonesAddressIsOffUntilTheAddonSaysThatItRuns() {
+        val unwired = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
+        assertThrows(ServerApi.PhoneOff::class.java) { unwired.me("http://127.0.0.1:8099/", Pin(), "session-1") }
+    }
 }

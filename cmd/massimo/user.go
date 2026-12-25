@@ -12,7 +12,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -185,40 +184,19 @@ func (u *userCmd) flags(cmd string, args []string, fs *flag.FlagSet) ([]string, 
 	return names, nil
 }
 
-// audit records what the command did.
-func (u *userCmd) audit(action, target string, detail map[string]any, err error) {
-	if detail == nil {
-		detail = map[string]any{}
-	}
-	result := store.ResultOK
-	if err != nil {
-		result, detail["error"] = store.ResultFailed, err.Error()
-	}
-	raw, _ := json.Marshal(detail)
-	if _, aerr := u.st.Audit(u.ctx, store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: target, Detail: raw, Result: result}); aerr != nil {
-		fmt.Fprintln(os.Stderr, "warning: audit row not written:", aerr)
-	}
-	if err == nil {
-		u.logChange(action, target, detail)
-	}
+// admin is the changes of users that the command line shares with the
+// phone's own server (internal/server, useradmin.go), over the store opened here.
+func (u *userCmd) admin() server.UserAdmin {
+	host, _ := hostName()
+	return server.UserAdmin{Store: u.st, Host: host, Warn: func(what string, err error) {
+		fmt.Fprintf(stderr, "warning: %s: %v\n", what, err)
+	}}
 }
 
-// logChange writes the change's line of the log (AP Logging v1.1,
-// Block 6), as the server writes one beside an audit row: a line of the
-// server's under Configuration, made by the command line, naming the
-// user it concerns as they are then; never a secret.
-func (u *userCmd) logChange(action, target string, detail map[string]any) {
-	summary := map[string]any{"action": action, "target": target, "via": "cli", "set": detail}
-	if name, ok := strings.CutPrefix(target, "user:"); ok {
-		if us, found, err := u.st.User(u.ctx, name); err == nil && found {
-			summary["subject"] = map[string]any{"id": us.ID, "uuid": us.UUID, "name": us.Name, "display_name": us.DisplayName, "role": us.Role}
-		}
-	}
-	now := time.Now()
-	data, _ := json.Marshal(map[string]any{"kind": "change", "source": "config", "level": "info", "summary": summary, "time": now})
-	if err := u.st.InsertEvent(u.ctx, store.Event{Kind: "change", Source: "config", Level: store.LevelInfo, Time: now, Data: data}); err != nil {
-		fmt.Fprintln(os.Stderr, "warning: log line not written:", err)
-	}
+// audit writes the audit row of a command and, on success, the change's
+// line of the log (server.UserAdmin.Audit).
+func (u *userCmd) audit(action, target string, detail map[string]any, err error) {
+	u.admin().Audit(u.ctx, action, target, detail, err)
 }
 
 // hostName is the host's name, the server's name a new password must not
@@ -244,7 +222,7 @@ func readPassword(fromStdin bool, names ...string) (string, error) {
 		return "", err
 	}
 	host, _ := hostName()
-	if err := password.Check(pw, append(names[:len(names):len(names)], password.HostWord(host))...); err != nil {
+	if err := server.CheckUserPassword(host, pw, names...); err != nil {
 		return "", err
 	}
 	return pw, nil
@@ -360,10 +338,10 @@ func (u *userCmd) add(args []string) error {
 // user, created, and still works (store.OpenSetup), where anything was,
 // as the server says it for its first owner (internal/server's
 // opensetup.go): a line on standard output, and the log's open_setup
-// line at warn, by the command line, which stays a log alert until a
-// person marks it seen. Names only, never a key or a secret.
+// line at warn (server.UserAdmin.TellOpenSetup). Names only, never a key
+// or a secret.
 func (u *userCmd) tellOpenSetup(created store.User) {
-	set, err := u.st.OpenSetup(u.ctx)
+	set, err := u.admin().TellOpenSetup(u.ctx, created)
 	if err != nil {
 		fmt.Fprintln(stderr, "warning: what was set up before this user not read:", err)
 		return
@@ -372,12 +350,6 @@ func (u *userCmd) tellOpenSetup(created store.User) {
 		return
 	}
 	fmt.Fprintln(stdout, openSetupLine(set))
-	now := time.Now()
-	summary := server.OpenSetupSummary(created.Name, created.Role, set, "cli")
-	data, _ := json.Marshal(map[string]any{"kind": "open_setup", "source": "system", "level": "warn", "summary": summary, "time": now})
-	if err := u.st.InsertEvent(u.ctx, store.Event{Kind: "open_setup", Source: "system", Level: store.LevelWarn, Time: now, Data: data}); err != nil {
-		fmt.Fprintln(stderr, "warning: log line not written:", err)
-	}
 }
 
 // openSetupLine is what was set up before the first regular user, in a
@@ -539,12 +511,7 @@ func (u *userCmd) passwd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("user passwd: %w", err)
 	}
-	err = u.st.SetPasswordOpaque(u.ctx, us.Name, pw, 0)
-	if err == nil {
-		err = u.st.RevokeSessions(u.ctx, us.ID)
-	}
-	u.audit("user.update", "user:"+us.Name, map[string]any{"password": true}, err)
-	if err != nil {
+	if err := u.admin().SetPassword(u.ctx, us, pw); err != nil {
 		return fmt.Errorf("user passwd: %w", err)
 	}
 	fmt.Fprintf(stdout, "password of %s set; its sessions are ended%s\n", us.Name, u.where())
@@ -687,16 +654,9 @@ func (u *userCmd) totp(args []string) error {
 	if !us.HasFactor {
 		return fmt.Errorf("user totp: %s has no second factor", us.Name)
 	}
-	code, c, err := u.st.ResetFactor(u.ctx, us.ID)
-	// second_factor.reset, as a reset through the API is.
-	u.audit("second_factor.reset", "user:"+us.Name, nil, err)
+	code, c, err := u.admin().ResetFactor(u.ctx, us)
 	if err != nil {
 		return fmt.Errorf("user totp: %w", err)
-	}
-	// The warning the user is told of until it is settled, as a reset
-	// through the API writes it (D93-A, D94-C).
-	if err := u.st.InsertEvent(u.ctx, server.CommandLineFactorReset(us.Name)); err != nil {
-		fmt.Fprintln(os.Stderr, "warning: log line not written:", err)
 	}
 	fmt.Fprintf(stdout, "second factor of %s turned off; its sessions are ended%s\n", us.Name, u.where())
 	printCode(us.Name, code, c)
@@ -727,8 +687,7 @@ func (u *userCmd) totp(args []string) error {
 
 // totpCode is user totp <name> code.
 func (u *userCmd) totpCode(us store.User) error {
-	code, c, err := u.st.MakeSetupCode(u.ctx, us.ID, store.SetupCodeUse{})
-	u.audit("second_factor.code", "user:"+us.Name, nil, err)
+	code, c, err := u.admin().NewCode(u.ctx, us)
 	if errors.Is(err, store.ErrHasFactor) {
 		return fmt.Errorf("user totp: %s has a second factor; massimo user totp %s off resets it and gives a code", us.Name, us.Name)
 	}

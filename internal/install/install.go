@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/safefile"
 	"go.metaworx.ch/massimo/packaging"
 )
@@ -804,7 +805,7 @@ func (in *installer) checkSettings() {
 }
 
 func localAddrs() ([]net.IP, error) {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := netif.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}
