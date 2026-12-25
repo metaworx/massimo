@@ -14,10 +14,11 @@
  * date alone, a week ahead at 06:00 (D6-A), the date shown only with
  * until (D8-A), a field hidden no part of the form; for ECO and COMFORT
  * also until the next switch point of each room's week programme, then
- * Auto, named with the ticked rooms' time or times (AP SetpointModes v1.0,
- * Block 6); and a room with a thermostat each. Send refuses an end that has
- * passed, and else sets one room after another and says how each went.
- * Under the modes, the house's lowest and highest measured and set
+ * Auto, named with the ticked rooms' time or times, a time within the next
+ * 24 hours alone, else with its date (AP SetpointModes v1.0, Block 6); and
+ * a room with a thermostat each. Send refuses an end that has passed, and
+ * else sets one room after another and says how each went. Under the modes,
+ * the house's lowest and highest measured and set
  * temperature, from the rooms' virtual wall thermostats, a stale measured
  * one left out while any is fresh, without a room's name (D9-A, D10-A).
  * Built once and updated in place, so that the rooms ticked, the focus and
@@ -39,7 +40,7 @@ import { untracked } from "@preact/signals";
 import { useLook } from "../shared/look";
 import { house } from "./store";
 import { apiUntil } from "../model/room";
-import { switchTime, untilSwitch, useNextSwitches } from "./Presets";
+import { soon, type Switch, untilSwitches, useNextSwitches } from "./Presets";
 
 /** The modes of the House tile, by their value, with their button's id and their text; Holiday the fifth (D7-A). */
 const MODES: [string, string, string][] = [["eco", "house-eco", "mode.eco"], ["auto", "house-auto", "mode.auto"], ["comfort", "house-comfort", "mode.comfort"],
@@ -160,9 +161,9 @@ function ticked(id: number): boolean {
  * the devices show it (OFF for 4.5 °C), and each room's tile waiting for
  * its thermostats to show it, as after the tile's own write. Until the
  * next switch point, each room is sent auto with its temperature, and its
- * outcome names the time next has for it.
+ * outcome names the time seen has for it.
  */
-async function houseRequests(next: Record<number, string>): Promise<void> {
+async function houseRequests(seen: Record<number, Switch>): Promise<void> {
   const mode = house.mode;
   const duration = durationOf(mode);
   const until = duration === "until" && mode !== "auto" ? apiUntil(house.until) : "";
@@ -194,7 +195,7 @@ async function houseRequests(next: Record<number, string>): Promise<void> {
       if (!stillSession(n)) return;
       awaitMembers(room, body, res); // the room's tile waits for its thermostats, as after its own write
       let what = t("house.auto");
-      if (duration === "switch") what = untilNext(fmtSetpoint(temp), next[room.id]);
+      if (duration === "switch") what = untilNext(fmtSetpoint(temp), seen[room.id]);
       else if (mode !== "auto") what = until ? t("house.tempUntil", { temp: fmtSetpoint(temp), until }) : fmtSetpoint(temp);
       results.push(res && res.discarded ? t("house.roomDiscarded", { room: room.name }) : t("house.roomOk", { room: room.name, what }));
       if (res && res.discarded) failed = true;
@@ -209,11 +210,15 @@ async function houseRequests(next: Record<number, string>): Promise<void> {
   loadCubes().catch(() => {});
 }
 
-/** untilNext words a room's outcome of a temperature kept until its next switch point, at its time where at has one. */
-function untilNext(temp: string, at: string | undefined): string {
-  if (!at) return t("label.presetAuto", { label: temp });
-  const time = switchTime(at);
-  return time === at.slice(11) ? t("house.tempUntilTime", { temp, time }) : t("house.tempUntil", { temp, until: time });
+/**
+ * untilNext words a room's outcome of a temperature kept until its next
+ * switch point, named where the room's read (at) knows it: its time of day
+ * alone within the next 24 hours by the Cube's clock, else with its date.
+ */
+function untilNext(temp: string, at: Switch | undefined): string {
+  if (!at?.next) return t("label.presetAuto", { label: temp });
+  const time = soon(at.next, at);
+  return time ? t("house.tempUntilTime", { temp, time }) : t("house.tempUntil", { temp, until: fmtUntil(at.next) });
 }
 
 /** lowHigh is the lowest and the highest of the values, those undefined passed over; null where none is left. */
@@ -291,11 +296,10 @@ export function House() {
   const list = state.rooms;
   const rooms = untracked(() => list.filter((r) => roomThermostat(r)));
   const any = rooms.some((r) => ticked(r.id));
-  // the next switch point of every room, read as the panel opens, and of the ticked ones the first and the last
+  // the next switch point of every room, read while the panel is open, and the choice's text over the ticked ones
   const [seen] = useNextSwitches(rooms.map((r) => r.id), house.open);
-  const next = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.next]));
-  const times = rooms.filter((r) => ticked(r.id)).map((r) => next[r.id]).filter(Boolean).sort();
-  const durationLabel = (d: Duration) => (d === "switch" ? untilSwitch(times[0] || "", times[times.length - 1]) : t("house." + d));
+  const ticks = rooms.filter((r) => ticked(r.id));
+  const durationLabel = (d: Duration) => (d === "switch" ? untilSwitches(ticks.flatMap((r) => seen[r.id] || [])) : t("house." + d));
   const res = house.result;
   const mode = house.mode;
   const dated = mode !== "auto" && durationOf(mode) === "until";
@@ -344,7 +348,7 @@ export function House() {
           untilRef.current?.focus();
           return;
         }
-        sending.run(() => houseRequests(next));
+        sending.run(() => houseRequests(seen));
       }}>
         <div class="panel-row">
           <span class="muted">{t("house.mode")}</span>

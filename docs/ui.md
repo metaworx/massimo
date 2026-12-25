@@ -2154,16 +2154,22 @@ sends each room ticked `auto` with its eco or comfort temperature,
 which holds it until that room's week programme next changes
 its temperature; the room is in Auto again from then on,
 and a holiday of the room ends at the send.
-{time} is the ticked rooms' next switch point by the Cube's clock,
-with the day where it is not today:
+{time} is the ticked rooms' next switch point by the Cube's clock:
 one time where they share it, else the first and the last,
 as "17:00–22:00".
+A time within the next 24 hours, exactly 24 hours among them,
+is written as its time of day alone, tomorrow's 06:00 seen at 20:00 so,
+a later one with its date,
+and every one with its date where the Cube's time is unknown,
+in the choice and in the result line,
+whatever the browser's clock and time zone are.
 A room whose switch point is unknown is passed over there,
 and where none of the ticked rooms has one, the choice reads
 **Until the next switch point (then Auto)**.
 It follows the rooms ticked.
 The switch points are read as the form opens,
-and again a minute after the earliest of them passed;
+every minute while it stays open
+and right after the earliest of them;
 a read that fails leaves that room without a time.
 Each room's line of the result names its own time,
 or "until the next switch point".

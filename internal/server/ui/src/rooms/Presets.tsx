@@ -13,7 +13,8 @@
  * The first Until carries the clock, the holiday's the suitcase, and where
  * both would end at the same moment only the holiday's shows. A choice closes
  * the menu and sends it (tiles.js sendPreset). An end within the next 24
- * hours is written as its time of day alone, else with its date (soon).
+ * hours is written as its time of day alone, else with its date (soon), in
+ * the House panel too.
  * Until {time} reads the programme again first, and where the next switch
  * point is another than the entry says, the entry follows and nothing is
  * sent. The arrow keys move in the box, round at its ends; Escape closes it
@@ -106,7 +107,7 @@ export function useNextSwitch(roomId: number, open: boolean): [Switch, () => Pro
  * lies within the next 24 hours by that clock as s read it, moved on since;
  * "" where it lies further on, and where that clock is unknown.
  */
-function soon(until: string, s: Switch): string {
+export function soon(until: string, s: Switch): string {
   if (!s.now || cubeMs(until) - cubeMs(s.now) - (Date.now() - s.read) > 86_400_000) return "";
   return until.slice(11);
 }
@@ -117,31 +118,27 @@ function untilText(until: string, s: Switch): string {
   return time ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: fmtUntil(until) });
 }
 
+/**
+ * untilSwitches is the text of the House panel's choice until the next
+ * switch point, over what its rooms' reads say: untilText where they name
+ * one time, else from the first to the last, each end written by the rule
+ * of the next 24 hours (soon), the words by the first; without a time where
+ * no room's is known.
+ */
+export function untilSwitches(seen: Switch[]): string {
+  const known = seen.filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next));
+  if (!known.length) return t("room.presetUntilSwitch");
+  const first = known[0];
+  const last = known[known.length - 1];
+  if (first.next === last.next) return untilText(first.next, first);
+  const time = (soon(first.next, first) || fmtUntil(first.next)) + "–" + (soon(last.next, last) || fmtUntil(last.next));
+  return soon(first.next, first) ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: time });
+}
+
 /** holidayStill is the toast's text after a write that kept the holiday to until, the time written as the entries write it. */
 function holidayStill(until: string, s: Switch): string {
   const time = soon(until, s);
   return time ? t("room.holidayStillTime", { time }) : t("room.holidayStill", { until: fmtUntil(until) });
-}
-
-/** today says whether a switch point, "YYYY-MM-DD HH:MM" of the Cube's clock, is on the browser's today. */
-function today(at: string): boolean {
-  return at.slice(0, 10) === localDateTimeValue(new Date()).slice(0, 10);
-}
-
-/** switchTime is a switch point's time as the page names it: the clock time, with the day where that is not today. */
-export function switchTime(at: string): string {
-  return today(at) ? at.slice(11) : fmtUntil(at);
-}
-
-/**
- * untilSwitch is the text of the choice until the next switch point: its
- * time (switchTime), or, where the rooms it is for differ, from the first
- * to the last; without a time where none is known (first "").
- */
-export function untilSwitch(first: string, last = first): string {
-  if (!first) return t("room.presetUntilSwitch");
-  const time = switchTime(first) + (last === first ? "" : "–" + switchTime(last));
-  return today(first) ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: time });
 }
 
 /** arrows moves between the box's entries with ArrowDown and ArrowUp, round at the ends, and keeps the keys from More's own arrows. */
