@@ -116,7 +116,8 @@ type runTimes struct {
 	// crash is a test's: called at each point between two writes of the
 	// run, "kept", "sending", "replied", "saved", where the test ends the
 	// run's goroutine as a killed process would, and at "settled", the end
-	// of a resume's wait, where it holds the run.
+	// of a resume's wait, where it holds the run; "over" is a round after
+	// the run's end.
 	crash func(point string)
 }
 
@@ -237,8 +238,13 @@ type configRun struct {
 	resumed         bool // loaded from the store after a restart
 	started         time.Time
 	command         string // the request's command, "" for none
-	units           []runUnit
-	cancel          context.CancelFunc // ends the waiting, at an abort
+	// asked is who started the run, for its radio lines: they are sent
+	// outside the request, and a setpoint they move is the starter's
+	// (asked.go). Under mu: a restore of the server's store forgets its
+	// rows (forgetRows).
+	asked  any
+	units  []runUnit
+	cancel context.CancelFunc // ends the waiting, at an abort
 
 	mu         sync.Mutex
 	state, why string
@@ -280,6 +286,31 @@ func (run *configRun) idleFor(now time.Time) time.Duration {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	return now.Sub(run.lastSend) - run.left
+}
+
+// starter is who the run's radio lines are asked by.
+func (run *configRun) starter() any {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.asked
+}
+
+// realUserID is the starter's real user, 0 for none.
+func (run *configRun) realUserID() int64 {
+	if k, ok := run.starter().(*askedBy); ok {
+		return k.realUserID
+	}
+	return 0
+}
+
+// forgetRows keeps of who started the run only that a user did: the user's
+// and the command's rows are of a store that is not the server's any more.
+func (run *configRun) forgetRows() {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if k, ok := run.asked.(*askedBy); ok {
+		run.asked = &askedBy{by: k.by}
+	}
 }
 
 // leaveOut has d not count as idle time.
@@ -325,6 +356,8 @@ type configRuns struct {
 	// the first that read it, after which no row is taken up any more.
 	loadMu sync.Mutex
 	loaded bool
+	// unreadSaid is set once a failed look is logged.
+	unreadSaid bool
 }
 
 // latest reports whether gen is the goroutine started last.
@@ -774,6 +807,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			u.judge()
 		}
 		report()
+		s.reached("over")
 	}
 	if run.unstored() {
 		_ = s.saveRun(rt, run, true) // once more as the server stops
@@ -901,7 +935,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now()
 	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
-		state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
+		asked: askedOf(r.Context()), state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
 	if pr := principalOf(r); pr.named() {
 		run.by = pr.user.Name
 		if pr.token.Kind == store.TokenAPI {
@@ -985,13 +1019,29 @@ func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	run := rt.runs.current()
+	run, err := s.keptOrCurrent(rt)
+	if err != nil {
+		return err
+	}
 	if run == nil {
 		writeJSON(w, http.StatusOK, json.RawMessage(`{"state":"`+runNone+`"}`))
 		return nil
 	}
 	writeRun(w, rt, run)
 	return nil
+}
+
+// keptOrCurrent is the Cube's run, taken from the store where the store
+// could not be read before: neither "none" nor 404 is said of a run that
+// may be stored.
+func (s *Server) keptOrCurrent(rt *runtime) (*configRun, error) {
+	if run := rt.runs.current(); run != nil {
+		return run, nil
+	}
+	if _, err := s.loadRun(rt); err != nil {
+		return nil, storeFail(err)
+	}
+	return rt.runs.current(), nil
 }
 
 // abortConfigRun handles DELETE /config/run: a room not begun is not
@@ -1001,7 +1051,10 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	run := rt.runs.current()
+	run, err := s.keptOrCurrent(rt)
+	if err != nil {
+		return err
+	}
 	// A run that is over but not stored as over is stored again.
 	if run == nil || !run.abort() && !run.unstored() {
 		return refuse(http.StatusNotFound, codeConfigRunNone)

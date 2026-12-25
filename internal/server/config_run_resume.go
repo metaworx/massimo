@@ -197,15 +197,6 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 		last = time.Now()
 	}
 	s.reached("settled")
-	// A clock ahead of both is judged only now: a box without a clock of
-	// its own may have set it meanwhile.
-	if rt.sinceAlive(run.kept.alive, time.Now()) < -times.ahead {
-		return runInterrupted, whyAway, true
-	}
-	run.saveMu.Lock()
-	run.kept.judged = true
-	run.saveMu.Unlock()
-	_ = s.saveRun(rt, run, true)
 	var readAt time.Time
 	for {
 		readAt = time.Now()
@@ -217,6 +208,14 @@ func (s *Server) resumeRun(abort context.Context, rt *runtime, run *configRun, w
 			return
 		}
 	}
+	// Judged again by the greeting of that read: a box without a clock of
+	// its own may have set it, and the Cube's, since the first one.
+	if d := rt.sinceAlive(run.kept.alive, time.Now()); d > times.away || d < -times.ahead {
+		return runInterrupted, whyAway, true
+	}
+	run.saveMu.Lock()
+	run.kept.judged = true
+	run.saveMu.Unlock()
 	for _, u := range run.units {
 		u.resume(readAt)
 	}
@@ -300,8 +299,9 @@ func judgeRestart(old, was, new, shown any, partial bool) cutVerdict {
 			if len(before) <= firstPoints || len(day) >= firstPoints && slices.Equal(day[firstPoints:], before[firstPoints:]) {
 				return cutResend
 			}
-		case len(before) > firstPoints && (cube.DayProgramPart{Points: before[:firstPoints]}).Shown(day):
-			// The first radiogram is missing.
+		case len(before) > firstPoints && (cube.DayProgramPart{Points: before[:firstPoints]}).Shown(day) &&
+			(len(day) == firstPoints || (cube.DayProgramPart{From: firstPoints, Points: next[firstPoints:], Last: true}).Shown(day)):
+			// The first radiogram is missing: the rest is the new day's.
 			return cutResend
 		}
 	}

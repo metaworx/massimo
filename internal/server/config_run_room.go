@@ -351,7 +351,7 @@ func (u *roomUnit) resolve(now time.Time) {
 				// resend.
 				f.state, f.restarted = unitWaiting, f.attempts > 0
 				// Half a day is sent again whole.
-				f.partial = f.partial || !sameValue(shown, f.old)
+				f.partial = f.partial || isLongDay(f.new) && !sameValue(shown, f.old)
 			}
 		case cutChanged:
 			f.state, f.why = unitSkipped, skipChanged
@@ -429,7 +429,7 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 			o.partial && cur != nil && isLongDay(o.f.new) && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged):
 			o.state, o.why = unitSkipped, skipChanged
 		// A field sent in part may show neither value, but not another's.
-		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
+		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && judgeRestart(o.f.old, o.f.was, o.f.new, coming, false) == cutChanged ||
 			cur != nil && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged && isLongDay(o.f.new)):
 			o.state, o.why = unitSkipped, skipChanged
 		case sameValue(cur, o.f.new) && !o.force:
@@ -635,7 +635,7 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 	}
 	withdraw, cancel := context.WithTimeout(ctx, next.held)
 	defer cancel()
-	res := u.rt.sendWrite(withdraw, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
+	res := u.rt.sendWrite(withdraw, engine.Command{Asked: u.run.starter(), Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted, Quiet: hooks.quiet})
 	hooks.replied()
 
 	if res.Sent == 0 {

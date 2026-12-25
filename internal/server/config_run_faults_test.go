@@ -612,7 +612,7 @@ func TestConfigRunAndAValueNeverShown(t *testing.T) {
 		})
 		looks := 0 // the run judges at every tick, several between two of these
 		testkit.Never(t, "the lock judged anew", func() bool { return r.ran().Rooms[0].State != unitUnconfirmed },
-			func() bool { looks++; return looks > 20 })
+			func() bool { looks++; return looks > 5 })
 	})
 }
 

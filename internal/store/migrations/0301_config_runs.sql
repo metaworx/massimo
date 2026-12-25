@@ -17,8 +17,14 @@
 -- A call through an integration for one of its users leaves identity_id
 -- (user_identities), its level and installation id, as commands keep none
 -- of them; forced is a value sent whatever the device shows.
+-- real_user_id is the real user of the starting call, 0 for none, and
+-- NULL once a restore of the server has replaced the rows the run
+-- names: its radio lines are then asked by a user, none named.
 -- started, ended and alive are times; idle is the seconds the run has sent
 -- nothing for, counted on the server's clock.
+--
+-- id is never given out twice: a run that is set live again keeps its
+-- uuid, and a late write of the row before must not reach it.
 --
 -- A value row is one field of one thermostat, in the order the run sends
 -- them (pos): old and new as JSON, was what the thermostat showed right
@@ -28,7 +34,7 @@
 -- or later opens the file, neither resumes nor locks, and leaves the rows.
 -- The down part drops the tables, and with them only the runs.
 CREATE TABLE config_runs (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT, -- never given out twice
     uuid       TEXT    NOT NULL UNIQUE,
     cube_id    INTEGER NOT NULL REFERENCES cubes (id) ON DELETE CASCADE,
     kind       TEXT    NOT NULL,
@@ -38,6 +44,7 @@ CREATE TABLE config_runs (
     user_id    INTEGER,
     token_id    INTEGER,
     identity_id INTEGER,
+    real_user_id INTEGER,
     level       TEXT    NOT NULL DEFAULT '',
     instance    TEXT    NOT NULL DEFAULT '',
     started    TEXT    NOT NULL,

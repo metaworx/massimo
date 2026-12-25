@@ -492,7 +492,6 @@ func TestConfigRunUndoUnconfirmedThenChanged(t *testing.T) {
 // live, and a restart takes it up.
 func TestConfigRunRetryBesideTheOldRunsWrite(t *testing.T) {
 	t.Parallel()
-	t.Skip("needs Block 3's fix in migration 0301: SQLite gives the retried run the old row's id; drop this line with its merge")
 	r := startServer(t, rooms(), stored(), settled(nil), quick(func(o *runTimes) { o.answer = time.Hour }))
 	release := r.fc.HoldApply()
 	defer release()
@@ -561,4 +560,37 @@ func (r *rig) awaitAcknowledged(run *configRun) {
 		got, _ := r.commandRow(run)
 		return got == store.StateAcknowledged
 	})
+}
+
+// A setpoint a retried run moves is said to be the retrier's, not the first
+// starter's.
+func TestSetByARetriedSettingsRun(t *testing.T) {
+	t.Parallel()
+	// The ceiling holds the run until the test frees the budget.
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	anna, bert := userToken(t, r.st, "anna", "owner"), userToken(t, r.st, "bert", "owner")
+	autoAt(t, r, 0x0a0204, 21)
+	run := func(token, body string) {
+		t.Helper()
+		code, text := callAPI(t, r.ts, "POST", confirmBase+"/config/plan", token, body)
+		var v configPlanView
+		if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+			t.Fatalf("plan: %d %s", code, text)
+		}
+		if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+v.Plan, token, body); code != 202 {
+			t.Fatalf("run: %d %s", code, text)
+		}
+	}
+	run(anna, changes([3]string{"2", "", `{"program":` + weekAt(23.5) + `}`}))
+	id := r.rt.runs.current().id
+	if code, text := callAPI(t, r.ts, "DELETE", runPath, anna, ""); code != 200 {
+		t.Fatalf("abort: %d %s", code, text)
+	}
+	testkit.Eventually(t, "the run over", func() bool { return !r.rt.runs.current().live() })
+	from := r.lines.Mark()
+	run(bert, `{"of":"`+id+`","action":"retry"}`)
+	r.fc.SetDuty(0)
+	r.fc.Drop() // the next greeting reports the free budget
+	r.lines.AwaitN(t, from, "the week to the room", 7, cubewatch.Type('s'))
+	isBy(t, stateOf(t, r, anna, 0x0a0204, "", 23.5), setByUser, "bert")
 }

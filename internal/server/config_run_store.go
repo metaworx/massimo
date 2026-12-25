@@ -96,7 +96,7 @@ func (s *Server) storeRun(ctx context.Context, rt *runtime, run *configRun) erro
 	values := run.keptValues()
 	id, err := rt.store.ReplaceConfigRun(ctx, store.ConfigRun{UUID: run.id, CubeID: rt.storeID.Load(), Kind: run.kind,
 		State: run.state, Command: run.command, UserID: run.userID, TokenID: run.tokenID,
-		IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.lastSend, Values: values})
+		RealUserID: run.realUserID(), IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.lastSend, Values: values})
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,10 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 	ctx := context.Background()
 	r, ok, err := rt.store.ConfigRunOf(ctx, rt.storeID.Load())
 	if err != nil {
-		s.log.Error("settings run: not read", "cube", rt.cubeSerial(), "error", err)
+		if !rt.runs.unreadSaid {
+			s.log.Error("settings run: not read", "cube", rt.cubeSerial(), "error", err)
+		}
+		rt.runs.unreadSaid = true
 		return false, err
 	}
 	rt.runs.loaded = true
@@ -206,9 +209,16 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 	run := &configRun{id: r.UUID, kind: r.Kind, userID: r.UserID, tokenID: r.TokenID, identityID: r.IdentityID, level: r.Level, instance: r.Instance, started: r.Started, command: r.Command,
 		state: runWaiting, why: whyRestart, lastSend: now.Add(-r.Idle), resumed: true,
 		kept: keptRun{id: r.ID, values: map[int]store.ConfigRunValue{}, state: r.State, why: r.Why, at: now, alive: r.Alive}}
-	if u, ok, err := rt.store.LiveUser(ctx, r.UserID); err == nil && ok {
-		run.by = u.Name
+	// The run's radio lines stay its starter's. After a restore of the
+	// server nobody is named: the rows may be others'.
+	asker := &askedBy{by: setByUser}
+	if !r.Forgotten {
+		asker.userID, asker.realUserID, asker.commandID = r.UserID, r.RealUserID, r.CommandID
+		if u, ok, err := rt.store.LiveUser(ctx, r.UserID); err == nil && ok {
+			run.by = u.Name
+		}
 	}
+	run.asked = asker
 	if err := s.loadUnits(rt, run, r.Values); err != nil {
 		if !r.Live() {
 			s.log.Error("settings run: over, and not read", "cube", rt.cubeSerial(), "error", err)

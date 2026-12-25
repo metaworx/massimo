@@ -906,6 +906,11 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.cubes(ctx); err != nil {
 		return err
 	}
+	// A settings run goes on over the restore; the users and commands it
+	// names may be others now.
+	if _, err := r.exec(ctx, `UPDATE main.config_runs SET real_user_id = NULL`); err != nil {
+		return err
+	}
 	for i := len(r.temps) - 1; i >= 0; i-- {
 		if _, err := r.exec(ctx, `DROP TABLE temp.`+q(r.temps[i])); err != nil {
 			return err

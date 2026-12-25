@@ -45,7 +45,13 @@ type ConfigRun struct {
 	// installation id.
 	IdentityID      int64
 	Level, Instance string
-	Values          []ConfigRunValue
+	// RealUserID is the real user of the starting call, 0 for a run of no
+	// user. Forgotten is set where a restore of the server's store has made
+	// the run's references to users and commands worthless. CommandID is
+	// the command's row, set by ConfigRunOf alone.
+	RealUserID, CommandID int64
+	Forgotten             bool
+	Values                []ConfigRunValue
 }
 
 // ConfigRunValue is one field of one thermostat of a run; Pos is its
@@ -119,10 +125,11 @@ func (s *Store) ReplaceConfigRun(ctx context.Context, r ConfigRun) (int64, error
 		if _, err := tx.ExecContext(ctx, `DELETE FROM config_runs WHERE cube_id = ?`, r.CubeID); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO config_runs (uuid, cube_id, kind, state, why, command_id, user_id, token_id, identity_id, level, instance, started, ended, alive, idle)
-			VALUES (?, ?, ?, ?, ?, (SELECT id FROM commands WHERE uuid = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		res, err := tx.ExecContext(ctx, `INSERT INTO config_runs (uuid, cube_id, kind, state, why, command_id, user_id, token_id, identity_id, level, instance, started, ended, alive, idle, real_user_id)
+			VALUES (?, ?, ?, ?, ?, (SELECT id FROM commands WHERE uuid = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.UUID, r.CubeID, r.Kind, r.State, r.Why, r.Command, nullID(r.UserID), nullID(r.TokenID), nullID(r.IdentityID), r.Level, r.Instance,
-			formatTime(r.Started), optionalTime(r.Ended), formatTime(r.Alive), int64(r.Idle/time.Second))
+			formatTime(r.Started), optionalTime(r.Ended), formatTime(r.Alive), int64(r.Idle/time.Second),
+			sql.NullInt64{Int64: r.RealUserID, Valid: !r.Forgotten})
 		if err != nil {
 			return err
 		}
@@ -200,12 +207,12 @@ const configRunColumns = `r.id, r.uuid, r.cube_id, r.kind, r.state, r.why, coale
 // their order; false for none, and for a Cube that is removed.
 func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool, error) {
 	var r ConfigRun
-	var user, token, identity sql.NullInt64
+	var user, token, identity, real, command sql.NullInt64
 	var started, ended, alive sql.NullString
 	var idle int64
-	err := s.db.QueryRowContext(ctx, `SELECT `+configRunColumns+` FROM config_runs r JOIN cubes q ON q.id = r.cube_id
+	err := s.db.QueryRowContext(ctx, `SELECT `+configRunColumns+`, r.real_user_id, r.command_id FROM config_runs r JOIN cubes q ON q.id = r.cube_id
 		LEFT JOIN commands c ON c.id = r.command_id WHERE r.cube_id = ? AND q.deleted_at IS NULL`, cubeID).
-		Scan(&r.ID, &r.UUID, &r.CubeID, &r.Kind, &r.State, &r.Why, &r.Command, &user, &token, &identity, &r.Level, &r.Instance, &started, &ended, &alive, &idle)
+		Scan(&r.ID, &r.UUID, &r.CubeID, &r.Kind, &r.State, &r.Why, &r.Command, &user, &token, &identity, &r.Level, &r.Instance, &started, &ended, &alive, &idle, &real, &command)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigRun{}, false, nil
 	}
@@ -213,6 +220,7 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 	}
 	r.UserID, r.TokenID, r.IdentityID = user.Int64, token.Int64, identity.Int64
+	r.RealUserID, r.CommandID, r.Forgotten = real.Int64, command.Int64, !real.Valid
 	r.Started, r.Ended, r.Alive = parseTime(started), parseTime(ended), parseTime(alive)
 	r.Idle = time.Duration(idle) * time.Second
 	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale, forced
