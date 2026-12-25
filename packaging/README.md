@@ -417,8 +417,10 @@ for a year otherwise.
 `massimo install -remove` stops and removes the service,
 its units and the binary; `-purge` also removes the settings, the state,
 the logs and the user.
-The state holds the store, the key file and the server's local backups:
+The state, `/var/lib/massimo`,
+holds the store, the key file and the server's local backups:
 copy the backups you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 ## Debian package
 
@@ -524,7 +526,8 @@ then a restart, by the rule of "Install with `massimo install`".
 `massimo install -remove` points at `apt remove massimo`;
 `apt purge massimo` takes the settings, the store, the logs and the user too,
 as `-remove -purge` does,
-the key file and the server's local backups in `/var/lib/massimo` included.
+the key file and the server's local backups in `/var/lib/massimo` included;
+a local backup target in another directory is left alone.
 A box set up with `massimo install` keeps its own updater:
 the package refuses to install over it until `sudo massimo install -remove` has run,
 which keeps the settings and the store;
@@ -1781,7 +1784,8 @@ sudo systemctl start massimo.service
 ```
 
 `install -remove` keeps the data directory, `-purge` removes it
-with the store, the key file and the server's local backups.
+with the store, the key file and the server's local backups in it;
+a local backup target in another directory is left alone.
 
 ## Moving to another network
 
@@ -2067,7 +2071,8 @@ which stops and starts the service through the service manager;
 `install -remove` deletes the service, the rule and the program folder,
 `-purge` also the whole data folder `C:\ProgramData\Massimo`:
 the settings, the store, the key file, the logs
-and the server's local backups.
+and the server's local backups in it.
+A local backup target in another directory is left alone.
 
 Updates from an administrator prompt:
 
@@ -2185,7 +2190,9 @@ Running `install` again replaces the binary and the property lists and restarts
 the server.
 `install -remove` unloads both LaunchDaemons and removes them and the binary;
 `-purge` also the settings, the logs, the user
-and the state with the store, the key file and the server's local backups.
+and the state directory with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 Updates by hand:
 
 ```sh

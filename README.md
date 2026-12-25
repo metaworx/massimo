@@ -318,9 +318,10 @@ sudo massimo update -restart massimo.service -health http://127.0.0.1:8099/healt
 sudo massimo install -remove              # -purge: settings, data, logs and user too
 ```
 
-`-purge` deletes the server's local backups
-with the store and the key file:
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
 copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 `update` installs the newest signed release the box's update channel takes
 ([Versions](#versions)) and puts the old
@@ -348,8 +349,10 @@ creates the user and `/etc/massimo/env` to fill in,
 and owns the binary from then on:
 `massimo update` says when a release is out and leaves the install to apt,
 the web UI's Update has the package's helper run apt for the project's source,
-`apt purge massimo` removes everything,
-the server's local backups with the store and the key file included.
+`apt purge massimo` removes it all,
+`/var/lib/massimo` with the store, the key file
+and the server's local backups in it;
+a local backup target in another directory is left alone.
 The project's apt repository, <https://massimo.metaworx.ch/apt/>,
 makes that an `apt upgrade`:
 one suite per flavour, `devel` and `nightly` signed with a key of their own,
@@ -421,8 +424,9 @@ Get-Content C:\ProgramData\Massimo\serve.log -Tail 20
 
 `-purge` deletes `C:\ProgramData\Massimo` whole:
 the settings, the store, the key file, the logs
-and the server's local backups,
+and the server's local backups in it,
 so copy those you want to keep off the box first.
+A local backup target in another directory is left alone.
 
 Details: [Windows](packaging/README.md#windows), and the test on a real
 PC in [docs/reports/windows-test-2026-11-05.md](docs/reports/windows-test-2026-11-05.md).
@@ -538,9 +542,10 @@ massimo update -restart ch.metaworx.massimo -health http://127.0.0.1:8099/health
 massimo install -remove                                                      # -purge: settings, data, logs and user too
 ```
 
-`-purge` deletes the server's local backups
-with the store and the key file:
+`-purge` deletes the store, the key file
+and the server's local backups in `/var/lib/massimo`:
 copy those you want to keep off the Mac first.
+A local backup target in another directory is left alone.
 
 The button under System settings → Software in the web UI works as on Linux,
 through the helper (its log is `/var/log/massimo-update.log`).
