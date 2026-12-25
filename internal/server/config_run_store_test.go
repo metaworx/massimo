@@ -10,12 +10,14 @@ package server
 import (
 	"context"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -569,5 +571,351 @@ func TestConfigRunAndTheNightUpdate(t *testing.T) {
 	run.setSending(false)
 	if n := b.tick(t, nightAt(3, 1)); n != 1 {
 		t.Fatalf("between two rooms: %d starts", n)
+	}
+}
+
+// The update check asks for the run once: a run that ends between two
+// asks would take the server down.
+func TestConfigRunEndsDuringTheUpdateCheck(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms())
+	run := &configRun{state: runRunning}
+	r.rt.runs.mu.Lock()
+	r.rt.runs.run = run
+	r.rt.runs.mu.Unlock()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				run.set(runDone, "")
+				run.set(runRunning, "")
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 20000 {
+		r.s.radioBusy()
+	}
+}
+
+const refuseRuns = `CREATE TRIGGER no_run BEFORE UPDATE ON config_runs BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+
+// waitingRun starts a run that waits for the budget.
+func waitingRun(t *testing.T, opts ...startOpt) *rig {
+	t.Helper()
+	r := startServer(t, append([]startOpt{rooms(), stored(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) })}, opts...)...)
+	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}))
+	r.awaitRun(runWaiting, whyBudget, unitWaiting)
+	return r
+}
+
+// An abort the store does not take is written again: by the run until the
+// store takes it, or by a second abort.
+func TestConfigRunAbortNotStored(t *testing.T) {
+	t.Parallel()
+	for name, tick := range map[string]time.Duration{"by itself": 10 * time.Millisecond, "by a second abort": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := waitingRun(t, settled(func(o *runTimes) { o.tick = tick }))
+			raw := storekit.Raw(t, r.st)
+			if _, err := raw.Exec(refuseRuns); err != nil {
+				t.Fatal(err)
+			}
+			if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code < 500 {
+				t.Fatalf("an abort not stored: %d %s", code, text)
+			}
+			r.awaitRun(runAborted, "", unitUnsent)
+			if _, err := raw.Exec(`DROP TRIGGER no_run`); err != nil {
+				t.Fatal(err)
+			}
+			if tick == time.Hour {
+				if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
+					t.Fatalf("the second abort: %d %s", code, text)
+				}
+			}
+			testkit.Eventually(t, "the abort stored", func() bool { return r.keptRun().State == runAborted })
+		})
+	}
+}
+
+// A store that refuses the run is said once, and once that it takes it
+// again; nothing is sent meanwhile.
+func TestConfigRunStoreRefuses(t *testing.T) {
+	t.Parallel()
+	var rounds atomic.Int32
+	r := startServer(t, rooms(), stored(), withLog(slog.LevelWarn), settled(func(o *runTimes) {
+		o.crash = func(at string) {
+			if at == "saved" {
+				rounds.Add(1)
+			}
+		}
+	}))
+	raw := storekit.Raw(t, r.st)
+	if _, err := raw.Exec(refuseRuns); err != nil {
+		t.Fatal(err)
+	}
+	from, mark := r.lines.Mark(), r.log.Mark()
+	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}))
+	r.awaitRun(runWaiting, whyStore, unitWaiting)
+	testkit.Eventually(t, "ten rounds", func() bool { return rounds.Load() >= 10 })
+	r.lines.HasNot(t, from, "a radio command of rows not stored", cubewatch.Type('s', 'z'))
+	said := func(msg string) int {
+		return len(r.log.Since(mark, func(rec testkit.Record) bool { return rec.Msg == msg }))
+	}
+	if n := said("settings run: not stored"); n != 1 {
+		t.Errorf("%d warnings of the refusal", n)
+	}
+	if _, err := raw.Exec(`DROP TRIGGER no_run`); err != nil {
+		t.Fatal(err)
+	}
+	r.awaitRun(runDone, "", unitConfirmed)
+	if n := said("settings run: stored again"); n != 1 {
+		t.Errorf("%d lines of the recovery", n)
+	}
+}
+
+// Registration and abort wait for no reader of the store's file.
+func TestConfigRunBesideAReader(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), stored(), settled(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	tx, err := storekit.Raw(t, r.st).Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	// A checkpoint would wait the store's busy timeout, 5 s, out.
+	began := time.Now()
+	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}))
+	if code, text := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
+		t.Fatalf("abort: %d %s", code, text)
+	}
+	if d := time.Since(began); d >= 5*time.Second {
+		t.Errorf("the run and its abort took %s", d)
+	}
+}
+
+// killedRun starts a run of body and ends the server as a kill at point
+// would; change is then made in the store.
+func killedRun(t *testing.T, point, body, change string, opts ...startOpt) (*rig, *store.Store) {
+	t.Helper()
+	k, crash := killAt(t, point)
+	r := startServer(t, append([]startOpt{rooms(), stored(), settled(crash)}, opts...)...)
+	k.st = r.st
+	r.startRun(body)
+	st := k.kill(r)
+	if change != "" {
+		if _, err := storekit.Raw(t, st).Exec(change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, st
+}
+
+// halfTaken lets the Cube take one radiogram while cut is set, and no
+// further one.
+func halfTaken(cut *atomic.Bool) startOpt {
+	var seen atomic.Int32
+	cut.Store(true)
+	return withFake(func(fc *fakecube.Server) {
+		fc.DiscardIf = func(m cube.Message) bool { return m.Type == 's' && cut.Load() && seen.Add(1) > 1 }
+	})
+}
+
+// A power cut lost the "sending" commit: the rows say waiting and the
+// device has half the day, which is sent again whole.
+func TestConfigRunHalfADayNotNoted(t *testing.T) {
+	t.Parallel()
+	var cut atomic.Bool
+	day := changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(18, 9) + `}}`})
+	r, st := killedRun(t, "replied", day, `UPDATE config_run_values SET state = 'waiting', partial = 0, attempts = 0, was = 'null'`, halfTaken(&cut))
+	cut.Store(false)
+	after := startedAgain(t, r, st, settled(nil))
+	after.awaitRun(runDone, "", unitConfirmed)
+}
+
+// A newer day set while the resumed run settles is not overwritten by the
+// rest of its half day.
+func TestConfigRunNewerDayWhileSettling(t *testing.T) {
+	t.Parallel()
+	var cut atomic.Bool
+	day := changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(18, 9) + `}}`})
+	r, st := killedRun(t, "replied", day, "", halfTaken(&cut))
+	cut.Store(false)
+	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.settle = 2 * time.Second }))
+	after.awaitRun(runWaiting, whyRestart)
+	release := r.fc.HoldApply()
+	defer release()
+	if code, text := callAPI(t, after.ts, "PUT", confirmBase+"/devices/0a0204/program", "", `{"monday":`+longDay(10, 3)+`}`); code != 200 {
+		t.Fatalf("the user's write: %d %s", code, text)
+	}
+	from := r.lines.Mark()
+	after.awaitRun(runDone, "", unitSkipped)
+	after.lines.HasNot(t, from, "the run's day over the newer one", cubewatch.Type('s', 'z'))
+}
+
+// A greeting between the storing of a run and its start takes it not up
+// as a resumed one.
+func TestConfigRunGreetingBeforeStart(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), stored(), settled(nil))
+	now := time.Now()
+	run := &configRun{id: restoreID(), kind: runKindSend, started: now, state: runRunning, lastSend: now}
+	if err := r.s.storeRun(context.Background(), r.rt, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.loadRun(r.rt); err != nil { // the pump's, at a greeting
+		t.Fatal(err)
+	}
+	if err := r.rt.runs.start(run, func(context.Context, context.Context, int) {}); err != nil || r.rt.runs.current() != run {
+		t.Errorf("start: %v, resumed %v", err, r.rt.runs.current().resumed)
+	}
+}
+
+// A resumed run waits for no member that is silent all along.
+func TestConfigRunResumedBesideASilentMember(t *testing.T) {
+	t.Parallel()
+	day := changes([3]string{"2", "", `{"program":{"monday":` + longDay(18, 3) + `}}`})
+	silent := withFake(func(fc *fakecube.Server) {
+		no := false
+		if err := fc.SetState(0x0a0207, fakecube.State{Reported: &no}); err != nil {
+			t.Error(err)
+		}
+	})
+	r, st := killedRun(t, "kept", day, "", changeGreeting(contactInRoom2), silent)
+	startedAgain(t, r, st, settled(nil)).awaitRun(runDone, "", unitConfirmed)
+}
+
+// The wait for the settle time is no idle time.
+func TestConfigRunSettlingIsNotIdle(t *testing.T) {
+	t.Parallel()
+	idle := testkit.Scale(2 * time.Second)
+	r, st := killedRun(t, "kept", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}), "")
+	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.idle, o.settle = idle, idle+500*time.Millisecond }))
+	testkit.Eventually(t, "the run over", func() bool { return !slices.Contains([]string{runRunning, runWaiting}, after.ran().State) })
+	if v := after.ran(); v.State != runDone {
+		t.Errorf("run %s %s", v.State, v.Why)
+	}
+}
+
+// A clock behind at the start, as of a box without a clock of its own,
+// does not end a run where it is set by the end of the settle time.
+func TestConfigRunClockSetWhileSettling(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "kept", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}),
+		`UPDATE config_runs SET alive = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 hour')`)
+	after := startedAgain(t, r, st, settled(func(o *runTimes) { o.settle = 2 * time.Second }))
+	after.awaitRun(runWaiting, whyRestart, unitWaiting)
+	r.fc.SetClock(func() time.Time { return time.Now().Add(2 * time.Hour) })
+	regreeted(t, r.fc, after.rt)
+	after.awaitRun(runDone, "", unitConfirmed)
+}
+
+// A Cube configured by its address alone takes its run up once its serial
+// is known.
+func TestConfigRunByAddress(t *testing.T) {
+	t.Parallel()
+	r, st := killedRun(t, "sending", changes([3]string{"2", "0a0204", `{"eco_temp":17}`}), "")
+	after := startServer(t, withCubes(CubeConfig{Addr: r.addr}), settled(nil), editOptions(func(o *Options) { o.Store = st }))
+	var v ran
+	testkit.Eventually(t, "the run done", func() bool {
+		getJSON(t, after.ts, "", runPath, &v)
+		return v.State == runDone
+	})
+	if len(v.Rooms) != 1 || v.Rooms[0].State != unitConfirmed {
+		t.Errorf("rooms %+v", v.Rooms)
+	}
+}
+
+// A run a call through an integration started for one of its users ends
+// where that user, its link, the installation or the integration's
+// approval is gone, or the level does not allow it.
+func TestConfigRunIntegrationUserGone(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, storedRooms(), quiet(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }), settled(nil))
+	ctx := t.Context()
+	i, key := registerHA(t, r.st, []string{"read", "setpoint", "lock", "configure"})
+	userToken(t, r.st, "boss", store.RoleOwner) // a server with users
+	me := func() {
+		t.Helper()
+		if resp, text := callWith(t, r.ts, "GET", "/api/v1/me", key, "", as(haAnna, LevelAdmin)); resp.StatusCode != 200 {
+			t.Fatalf("me: %d %s", resp.StatusCode, text)
+		}
+	}
+	me()
+	own := i.UUID + ":" + haAnna
+	role := func(name, to string, disabled bool) {
+		t.Helper()
+		if _, err := r.st.UpdateUser(ctx, name, func(u *store.User) error { u.Role, u.Disabled = to, disabled; return nil }, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	role(own, store.RoleManager, false)
+	// The run a call starts keeps who the call was for.
+	body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`})
+	resp, text := callWith(t, r.ts, "POST", confirmBase+"/config/plan", key, body, as(haAnna, LevelAdmin))
+	var plan configPlanView
+	testkit.DecodeInto(t, text, &plan)
+	if resp.StatusCode != 200 {
+		t.Fatalf("plan: %d %s", resp.StatusCode, text)
+	}
+	if resp, text := callWith(t, r.ts, "POST", runPath+"?plan="+plan.Plan, key, body, as(haAnna, LevelAdmin)); resp.StatusCode != 202 {
+		t.Fatalf("run: %d %s", resp.StatusCode, text)
+	}
+	kept := r.keptRun()
+	if kept.IdentityID == 0 || kept.TokenID == 0 || kept.Level != LevelAdmin || kept.Instance != haInstance {
+		t.Fatalf("kept %+v", kept)
+	}
+	gone := func(change func(*configRun)) bool {
+		t.Helper()
+		run := &configRun{userID: kept.UserID, tokenID: kept.TokenID, identityID: kept.IdentityID, level: kept.Level, instance: kept.Instance}
+		if change != nil {
+			change(run)
+		}
+		g, err := r.s.starterGone(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if gone(nil) {
+		t.Fatal("gone as it was started")
+	}
+	if !gone(func(run *configRun) { run.level = LevelView }) {
+		t.Error("a level that only reads passes")
+	}
+	if !gone(func(run *configRun) { run.instance = "fedcba9876543210fedcba9876543210" }) {
+		t.Error("another installation passes")
+	}
+	role(own, store.RoleManager, true)
+	if !gone(nil) {
+		t.Error("a disabled user of the integration passes")
+	}
+	role(own, store.RoleManager, false)
+	anna, err := r.st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOwner}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.LinkIntegrationUser(ctx, i.ID, haAnna, anna.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(nil) {
+		t.Error("a link changed since passes")
+	}
+	if gone(func(run *configRun) { run.userID = anna.ID }) {
+		t.Error("the linked user's own run does not pass")
+	}
+	if _, err := r.st.SetIntegration(ctx, i.UUID, func(i *store.Integration) error { i.State = store.IntegrationDisabled; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(func(run *configRun) { run.userID = anna.ID }) {
+		t.Error("a disabled integration passes")
 	}
 }

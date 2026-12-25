@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -45,4 +46,58 @@ func TestConfigRunsMigrationAdditive(t *testing.T) {
 	t.Parallel()
 	dir := additiveMigration(t, 300, 301, "0301_config_runs", nil, 202)
 	open(t, dir)
+}
+
+// A durable write is synced at its commit, and the store goes back to its
+// usual setting after it.
+func TestConfigRunTxDurable(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := context.Background()
+	mode := func(q interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}) (n int) {
+		t.Helper()
+		if err := q.QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for durable, want := range map[bool]int{true: 2, false: 1} {
+		var within int
+		if err := s.configRunTx(ctx, durable, func(tx *sql.Tx) error { within = mode(tx); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if within != want || mode(s.db) != 1 {
+			t.Errorf("durable %v: %d within, %d after", durable, within, mode(s.db))
+		}
+	}
+}
+
+// A run that is over is set live again with its values, as a retry does.
+func TestReplaceConfigRunRevives(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if _, err := s.ReplaceConfigRun(ctx, ConfigRun{UUID: "run", CubeID: c.ID, Kind: "send", State: "done", Started: now, Ended: now, Alive: now,
+		Values: []ConfigRunValue{{Room: 1, Device: "0a0101", Field: "eco_temp", State: "failed", Attempts: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	run, ok, err := s.ConfigRunOf(ctx, c.ID)
+	if err != nil || !ok || run.Live() {
+		t.Fatalf("%v %v %+v", ok, err, run)
+	}
+	run.State, run.Ended, run.Values[0].State, run.Values[0].Force = ConfigRunWaiting, time.Time{}, "waiting", true
+	if _, err := s.ReplaceConfigRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.ConfigRunOf(ctx, c.ID)
+	if err != nil || !ok || !got.Live() || got.UUID != "run" || !got.Ended.IsZero() || !got.Values[0].Force || got.Values[0].Attempts != 1 {
+		t.Errorf("%v %v %+v", ok, err, got)
+	}
 }
