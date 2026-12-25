@@ -2596,7 +2596,8 @@ the time per value of `state` (same names) at which the server saw its current
 value appear, `last_seen`,
 when the device's entry in the Cube's device list last changed in any way, and,
 for radiator and wall thermostats,
-`stale: true` once that is more than 24 hours ago;
+`stale: true` once that is longer ago than the stale threshold of its kind
+(`stale_after`, `stale_after_wall`, below);
 a room with a stale device is `stale` too.
 For example:
 

@@ -662,6 +662,29 @@ func TestSwapRemovesFailedAndRollbackWithoutTarget(t *testing.T) {
 	}
 }
 
+// An old temporary file that cannot be removed, here a directory that is
+// not empty, is the error keepAs returns, not the link's "file exists".
+func TestKeepAsTemporaryNotRemovable(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "massimo")
+	dst := filepath.Join(dir, "massimo.prev")
+	if err := os.WriteFile(src, []byte("v1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dst+".tmp", "kept"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The text, not errors.Is(err, os.ErrExist): a directory that is not
+	// empty matches that too.
+	err := keepAs(src, dst)
+	if err == nil || !strings.Contains(err.Error(), "removing the old temporary file") {
+		t.Fatalf("keepAs: %v", err)
+	}
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		t.Fatalf("dst: %v", err)
+	}
+}
+
 func TestAPIOverride(t *testing.T) {
 	t.Setenv(TokenVar, "t0k")
 	t.Setenv(APIVar, "")

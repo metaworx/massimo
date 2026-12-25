@@ -828,7 +828,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 	}
 	logger, logs := testkit.LogWatch(nil)
 	base, _ := runSetup(t, st, su, logger)
-	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr), listenWait)
+	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr, "row_addr", storedAddr), listenWait)
 	var c listedCube
 	var n int
 	var ok bool
