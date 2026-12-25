@@ -7638,7 +7638,8 @@ the server's own jobs and a server without users;
 the bootstrap token is a key of the first owner, whom it names,
 as the audit does.
 A `state` event of an RT or WT whose mode, setpoint or holiday end changed
-may say who or what changed it, in `set_by`, on the stream too:
+says who or what changed it, in `set_by`, on the stream too.
+Three values are a request's:
 `user`, a request of the API's, with `by`, `effective_user` and `real_user`
 naming its user where the server has users;
 `proxy`, a setpoint of a client of the LAN proxy, with its address in
@@ -7660,9 +7661,26 @@ time it is sent: a setpoint of a later switch point is not the request's.
 Where several asked the same, a setpoint comes before a link, a link before
 a write of the programme or the presets, and else the newest.
 A request never sent to the Cube claims nothing.
-A change without `set_by` is not explained: made at the device or by the
-week programme, say, or asked for before a restart of the server.
-A turn at the device to the value just asked looks the same as the request.
+The other values are what nobody sent.
+Such an event names no user, no address and no `command`.
+The server takes the first that fits:
+
+| `set_by` | The change | How sure |
+|----------|------------|----------|
+| `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
+| `end` | a boost or a holiday ran out | good; a boost switched off early at the device without turning the wheel reads so too |
+| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back to the setpoint before it or, in auto, to the week programme's | good with a contact; an RT that finds an open window by itself cannot be told and reads `device` |
+| `program` | the mode stayed auto and the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it | good; a turn at the device to that temperature at that time looks the same |
+| `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
+
+The mode of a change can arrive after its setpoint,
+and its event then has the setpoint event's `set_by`.
+A state that comes back as it was is no setpoint change and has no `set_by`,
+and `changes` of the event that follows a time without a state
+go from the last known mode, setpoint and holiday end.
+`set_by` is absent on the first state of a device the server knows nothing of,
+and on events from before the server recorded it.
+The 5 minutes are not measured on real devices yet.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.

@@ -818,6 +818,34 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 	return merged
 }
 
+// lastStateQuery is the newest state row of one device of a Cube that
+// holds a valid state: a walk of log_cube_serial from its end, which
+// stops at the first such row (+kind, so that SQLite does not take
+// log_cube_kind and read every state row of the Cube).
+const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' AND json_type(data, '$.state.state.mode') IS NOT NULL ORDER BY id DESC LIMIT 1`
+
+// LastStates returns, per serial number of serials, the data of the
+// Cube's newest state row of that device with a valid state; a serial
+// without one has no entry. One indexed read each, so that its cost does
+// not grow with the log.
+func (s *Store) LastStates(ctx context.Context, cubeID int64, serials []string) (map[string]json.RawMessage, error) {
+	if err := s.FlushEvents(ctx); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, serial := range serials {
+		var data string
+		switch err := s.db.QueryRowContext(ctx, lastStateQuery, cubeID, serial).Scan(&data); {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return nil, fmt.Errorf("store: last states: %w", err)
+		default:
+			out[serial] = json.RawMessage(data)
+		}
+	}
+	return out, nil
+}
+
 // eventsWalk reads one walk of a page: the rows of cube, the server's
 // for 0, newest first, or oldest first with q.Forward.
 func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {

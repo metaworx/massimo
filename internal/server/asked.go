@@ -26,19 +26,22 @@ import (
 )
 
 const (
-	// askedKept is how long a request is kept after its send. It starts at
-	// defaultConfirmWithin; AP SetpointHistory, Block 1 measures it.
-	askedKept = 5 * time.Minute
 	// askedPerDevice is how many requests are kept for a device at the
 	// most, the newest.
 	askedPerDevice = 8
 )
 
-// The sources of a setpoint change (the log's set_by).
+// The sources of a setpoint change (the log's set_by): those of a
+// request, and those of what nobody sent (setby.go).
 const (
-	setByUser   = "user"
-	setByProxy  = "proxy"
-	setByServer = "server"
+	setByUser    = "user"
+	setByProxy   = "proxy"
+	setByServer  = "server"
+	setByEnd     = "end"
+	setByWindow  = "window"
+	setByProgram = "program"
+	setByDevice  = "device"
+	setByUnseen  = "unseen"
 )
 
 // How a change was asked for, where not by a setpoint (the summary's via).
@@ -313,6 +316,21 @@ func (r *askedRecord) claim(rf cube.RFAddress, changed []string, st askedState) 
 		asks = append(older, asks[i:]...)
 	}
 	// Every ask, so that none claims later what is shown now.
+	r.spendLocked(rf, asks, st)
+	return who, got != nil
+}
+
+// seen spends what st shows of rf's asks without claiming: a state that
+// comes back after a time without one and changes no setpoint is nobody's
+// change, and yet the device shows it.
+func (r *askedRecord) seen(rf cube.RFAddress, st askedState) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.spendLocked(rf, r.liveLocked(rf), st)
+}
+
+// spendLocked keeps those of asks that st does not show all of.
+func (r *askedRecord) spendLocked(rf cube.RFAddress, asks []*ask, st askedState) {
 	kept := asks[:0]
 	for _, a := range asks {
 		if !a.show(st, kept) {
@@ -320,7 +338,6 @@ func (r *askedRecord) claim(rf cube.RFAddress, changed []string, st askedState) 
 		}
 	}
 	r.keepLocked(rf, kept)
-	return who, got != nil
 }
 
 // stateNow is the state of rf as the Cube holds it, for an ask; false
