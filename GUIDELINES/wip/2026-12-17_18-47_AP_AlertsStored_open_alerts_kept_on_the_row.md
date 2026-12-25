@@ -1,4 +1,4 @@
-# AP AlertsStored v1.6: Open alerts kept on the row
+# AP AlertsStored v1.7: Open alerts kept on the row
 
 ## TL;DR
 
@@ -18,13 +18,16 @@ and the list reads only the open rows.
   alert stay as they are
 - a migration with a down part, `min_reader` raised;
   a backfill runs the current rules once, in the background after the start
-- release 0.21, pull requests into `feat/0.21`, merged once green
+- release 0.21; pull requests into `main`, which is 0.21 now;
+  merging them is the owner's
 - the migration: 0301, `min_reader` 301, after AP SetpointHistory's 0300
 - during the backfill the list answers `pending` (D7-A)
 - pruning keeps open alerts a person must settle (D8-A),
-  but failed sign-ins and the two proxy kinds age out again (D9-A);
-  a second partial index for the reads by kind
-- open: nothing
+  but failed sign-ins and the two proxy kinds age out again (D9-A)
+- one index of the open rows, by kind, visibility and level
+- built locally, D9-A included; nothing pushed
+- open: the Pi 1 pass mark of 0301's statements, measured again before
+  Block 1's pull request
 
 ### Blocks
 
@@ -53,20 +56,20 @@ not how; the options below are the plan's.
 | D3-A | The migration raises `min_reader` and has a down part. | 2026-12-17 |
 | D4-A | The answer pages: `limit`, `before`, `more`. | 2026-12-17 |
 | D5-B | The migration takes the next free number of its release's block. | 2026-12-20 |
-| Release | 0.21, on the branch `feat/0.21`; it replaces 0.20. | 2026-12-25 |
+| Release | 0.21; it replaces 0.20. Built on `feat/0.21`, which was merged into `main` and retired (#934). | 2026-12-25 |
 | Process | Plan and plan review by Fable, build and code review by Opus. | 2026-12-25 |
-| Run | `PLAN++`; each block's pull request goes into `feat/0.21` and is merged once green. | 2026-12-25 |
+| Run | `PLAN++`; each block's pull request goes into `main`, and merging it is the owner's. | 2026-12-25 |
 | Blocks | 0.21's migrations are 03xx; 0.20 has none; Apartments (0.22) takes 04xx. The numbering rule stays. | 2026-12-25 |
 | D6 | Settled by that: the next free number of 03xx, which is 0301. D6-B's renumbering into 04xx is gone. | 2026-12-25 |
-| D9-A | Failed sign-ins and the two proxy kinds age out after `log.keep_days` though open; a second partial index. It reverses D8-A for these three kinds. | 2026-12-25 |
+| D9-A | Failed sign-ins and the two proxy kinds age out after `log.keep_days` though open; the index of the open rows serves the reads by kind. It reverses D8-A for these three kinds. | 2026-12-25 |
 | D7-A | During the backfill the alert list answers `pending`, and the ☰ sign stays. | 2026-12-25 |
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
 
 **The release.**
 v1.1 named 0.20 (the owner, 2026-12-20).
 The owner, 2026-12-25: 0.21, built on `feat/0.21`.
-Every pull request of this plan goes into `feat/0.21`,
-and nothing of 0.21 goes to `main` before 0.20 is frozen.
+Every pull request of this plan went into `feat/0.21` until that branch
+was merged into `main` (#934); they go into `main` now ("The run").
 The change touches the store,
 so nothing of it goes to a maintenance branch either, as before.
 
@@ -109,10 +112,14 @@ each on its branch.
 The owner, 2026-12-25, as the coordinating session passed it on:
 "continue merging you blocks once green and remember to also sporadically
 merge main into your target branch, if applicable."
-So each block's pull request goes into `feat/0.21` and is merged once its
-checks are green, and `main` is merged into `feat/0.21` from time to time.
-It replaces "no push and no pull request before the owner's word" of v1.2 to
-v1.4.
+v1.5 took that for pull requests into `feat/0.21`, merged once green.
+Since then `feat/0.21` was merged into `main` and retired (#934,
+merged 2026-12-25; the release session, on the owner's word),
+and `main` is the line 0.21.
+So each block's pull request goes into **`main`**,
+and **merging it is the owner's**, as the contract says of `main`;
+this replaces v1.5's and v1.6's "into `feat/0.21`, merged once green"
+wherever the text below still names that branch.
 The plan's retirement is not part of the run.
 
 ### Asked at v1.3, taken at v1.4
@@ -208,6 +215,8 @@ The owner, 2026-12-25: D7-A and D8-A.
     It reverses D8-A for these three kinds alone:
     a second factor's reset and the other kinds a person settles stay kept.
     A second partial index keeps the reads by kind fast within that time.
+    As built, it is no second index:
+    `log_open` itself leads with the kind (Analysis, "Index").
   - B, not taken.
     D8-A stays for all kinds, with the index alone.
   - C, not taken.
@@ -558,25 +567,23 @@ The design, which Block 1 builds:
   A row settled stays settled: nothing sets the column back to NULL,
   and a row whose settling line was pruned keeps the id.
   A timed row that ended carries its own id.
-- **Indexes.**
-  - `log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND
-    settled_by_id IS NULL` (as built).
-    SQLite uses a partial index only for terms that imply its `WHERE`,
+- **Index.**
+  One, as built with D9-A:
+  `log_open ON log (cube_id, kind, visibility, level, id, device) WHERE +level
+  > = 4 AND settled_by_id IS NULL`.
+  There is no `log_open_kind`; v1.6's second index is not built.
+  - It holds the open rows alone, each Cube's by their kind,
+    their visibility and their level, and in id order within these.
+    A read goes to the kinds, the visibility and the level it wants,
+    however many rows of others are open:
+    anybody on the network can have a failed sign-in written.
+    With the device, one device's rows are found in the index too.
+  - SQLite uses a partial index only for terms that imply its `WHERE`,
     and cannot tell it of a bound value (the comment on `warnTerm`),
     so the query writes the literals, as `warnTerm` does.
-    The shape is the list's: a page of a Cube's open rows, newest first,
-    is a walk of it with no sort, however many are open.
-    The kind and the device are in it so that a read of a few kinds,
-    or of one device's rows of them, passes the others over in the index
-    without touching the table (v1.3 had `(cube_id, id)` alone).
-  - **A second partial index, for the reads by kind (D9-A).**
-    Passing rows over is still a walk of every open row of the Cube:
-    with hundreds of thousands of open failed sign-ins,
-    a read of another kind, or the search for the level, walks them all.
-    The plan's shape is `log_open_kind ON log (cube_id, kind, id)` with the same
-    `WHERE`, in migration 0301, which is not merged yet;
-    the builder fixes the shape by the plan tests at 500 000 open rows of one
-    kind, and the measured time of a poll goes into `docs/store.md`.
+  - Earlier shapes: `(cube_id, id)` at v1.3,
+    `(cube_id, id, kind, device)` as first built.
+    Both walked every open row of the Cube for a read of one kind.
 - **The settler.**
   The server hands the store a `Settler` in `New` (`Store.SetSettler`),
   so that no line is ever written without it:
@@ -660,8 +667,12 @@ The design, which Block 1 builds:
     and so before the server answers at all, the backfill, and the down part,
     whose `DROP COLUMN` rewrites the table.
     The pass mark: the migration takes well under the update helper's 2 minutes
-    (a quarter of it at most);
-    if it does not, the block stops and the plan is revised.
+    (a quarter of it at most, 30 s).
+    **Open:** on the Pi 1 class 0301's statements took 35 to 45 s,
+    measured while the host's load was about 60, so the mark is not met
+    and the figure is not a fair one.
+    They are measured again, on a quiet host, before Block 1's pull request;
+    if they still pass 30 s, the pull request waits and the plan is revised.
     The backfill's and the down part's times go into `docs/store.md`.
 - **The watermark and the migration.**
   The up migration and the down part both delete `log.settled`.
@@ -703,8 +714,8 @@ kinds in place of `settlingLines`; `factorResetsOf` keeps `namedLines`.
 The owner said `PLAN++` (Discussion, "The run"):
 after the review of this revision the blocks are built in order and committed
 locally.
-Each block's branch is pushed, its pull request into `feat/0.21` opened,
-and merged once its checks are green (the owner, 2026-12-25).
+Each block's branch is pushed and its pull request into `main` opened;
+merging it is the owner's (Discussion, "The run").
 
 - **Who.**
   Each block is built by an Opus sub-agent in a worktree and on a branch of its
@@ -713,14 +724,12 @@ and merged once its checks are green (the owner, 2026-12-25).
   this plan is reviewed by a Fable sub-agent first.
   No agent writes into another session's worktree.
 - **Where.**
-  Each block is one pull request into `feat/0.21`, merged once green,
-  the next block's branch starting from the merged one;
-  `origin/feat/0.21` is merged in before it, never a rebase,
-  and `main` is merged into `feat/0.21` from time to time,
-  by a `merge:` commit on a branch of its own and a pull request.
+  Each block is one pull request into `main`,
+  the next block's branch starting from the one before;
+  `origin/main` is merged in before it, never a rebase.
   The plan's own commits are on `claude/alertsstored-021`,
-  cut from `origin/feat/0.21`, and Block 1's branch starts there,
-  so that they reach `feat/0.21` with Block 1.
+  cut from `feat/0.21` before its merge, and Block 1's branch holds them,
+  so that they reach `main` with Block 1.
 - **Commits** are signed, cite `AP AlertsStored v<X.Y>, Block <n>` and end
   with `Assisted-by:` alone, no `Co-Authored-By`.
 - **Tests.**
@@ -732,25 +741,28 @@ and merged once its checks are green (the owner, 2026-12-25).
   `go test ./tools/helpers/...` and `GUIDELINES/shared/tools/check`;
   for Block 2's UI change `make ui-check` and its one touched UI test file.
   The whole Go suite, the race run, the UI suite and the cross builds are CI's,
-  by the block's pull request: a push to `feat/0.21` runs none.
+  by the block's pull request.
 - **CHANGELOG.**
   A shipped-code commit carries its fragment,
   `CHANGELOG.d/0.21/<Heading>/<slug>.md`,
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
-  `packaging/line` on `feat/0.21` says 0.21 since #906 was merged.
+  `packaging/line` on `main` says 0.21 since #934.
 - **The migration's number** is `<N>` below: 0301, `min_reader` 301.
 - **What is built.**
   Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
-  `-b2`, `-b3`), with 0301;
-  the plan's text follows them where it says "as built".
-  D9-A is not built yet: it goes onto Block 1's branch (the index,
-  the prune) and Block 3's (the documents) before their pull requests.
+  `-b2`, `-b3`), with 0301 and with D9-A:
+  the one index above, and `byAge` on the rules of `login_failed`,
+  `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
+  which the prune reads.
+  The plan's text follows them where it says "as built".
+  The Fable review's check of the last state ("merge:
+  The alert store's smaller plan test into the documents' branch") found nothing
+  to fix.
 - **The number check**, before Block 1's pull request and again before its
-  merge:
-  `git ls-tree origin/feat/0.21 internal/store/migrations/` after a fetch.
+  merge: `git ls-tree origin/main internal/store/migrations/` after a fetch.
   Where it holds no 0301, the number stays.
-  Where it holds one, `origin/feat/0.21` is merged and the migration takes
+  Where it holds one, `origin/main` is merged and the migration takes
   the next free number, with its down part, `-- min_reader`, its header,
   `store.sql`, `docs/store.md`, the tests, the fixture script and the fragment,
   in one commit, and the store's tests run again;
@@ -762,11 +774,10 @@ and merged once its checks are green (the owner, 2026-12-25).
   written in the transaction of the line that settles it,
   and existing rows are brought to the same state (D1-A, D3).
 - **Store** (`internal/store/`):
-  - The base: `claude/alertsstored-021` with `origin/feat/0.21` merged.
+  - The base: `claude/alertsstored-021` with `origin/main` merged.
     This plan does not change `nextVersion`.
   - `migrations/<N>_log_settled.sql`:
-    `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`
-    and the second index (D9-A),
+    `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
     the settings row `log.settled` deleted, `-- min_reader: <N>` (D3-A),
     and a header that says why it raises;
     `<N>_log_settled.down.sql` drops the index and the column and deletes the
@@ -831,7 +842,7 @@ and merged once its checks are green (the owner, 2026-12-25).
     pruned, a second factor's reset is not (D9-A);
     nothing is pruned before the backfill is through;
   - the plans of the reads by kind at 500 000 open rows of one kind use the
-    second index, and the time of an alert poll there is measured (D9-A);
+    index by its kind, and the time of an alert poll there is measured (D9-A);
   - the backfill is resumable (a stop in the middle, a second run finishes),
     does nothing on a log it has done,
     runs again over the open rows where the rules version differs,
@@ -952,17 +963,16 @@ and merged once its checks are green (the owner, 2026-12-25).
 
 | Order | Block | Base |
 |---|---|---|
-| 1 | 1 | `claude/alertsstored-021` with `origin/feat/0.21` |
-| 2 | 2 | `origin/feat/0.21` with Block 1 merged |
-| 3 | 3 | `origin/feat/0.21` with Block 2 merged |
+| 1 | 1 | `claude/alertsstored-021` with `origin/main` |
+| 2 | 2 | Block 1's branch, then `origin/main` once Block 1 is merged |
+| 3 | 3 | Block 2's branch, then `origin/main` once Block 2 is merged |
 
 No release is cut between Blocks 1 and 2 without the owner's word: Block 1
 raises `min_reader` (D3-A) and nothing reads the state until Block 2.
 Block 2 follows Block 1 without a pause for that reason.
-This plan's Block 1 may merge into `feat/0.21` before AP SetpointHistory's
-Block 2 or after it (the number check).
+The owner merges; Block 2's pull request says that it follows Block 1's.
 
-### Neighbouring plans on `feat/0.21`
+### Neighbouring plans of 0.21
 
 | Plan | Shares | What follows |
 |------|--------|--------------|
@@ -974,9 +984,11 @@ Block 2 or after it (the number check).
 ### Open points
 
 - No decision is open.
-- The number check stands before Block 1's pull request and its merge.
-- `make freeze` on `main` still prints 0300 as `main`'s next migration;
-  that 0.20 takes no 03xx is the release session's to hold.
+- The number check, against `origin/main`, stands before Block 1's pull
+  request and its merge.
+- **The Pi 1 pass mark** of 0301's statements (Analysis,
+  "Measured in Block 1"): 35 to 45 s at a load of about 60, the mark 30 s;
+  measured again before Block 1's pull request.
 - D7-A's two details that the owner was not asked (`/me` without its alerts,
   a settle's 503) are the plan's own.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
@@ -986,14 +998,14 @@ Block 2 or after it (the number check).
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.6`
+The plan: `chore(aps): +AlertsStored v1.7`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.6, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.7, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
@@ -1063,3 +1075,10 @@ Assisted-by: claude-code:claude-opus-5-6
   one settings row `log.settled`, the prune waiting for the backfill,
   ten reads of 1000 rows an answer with `warn` where the search was cut,
   `failed_sign_ins_more`, a rule's `when`.
+- v1.7 (2026-12-25): D9-A is built, with one index:
+  `log_open` by kind, visibility and level, and no `log_open_kind`;
+  `byAge` on the three rules; the review's last check found nothing to fix.
+  The pull requests go into `main`, `feat/0.21` being merged and retired (#934),
+  and merging them is the owner's; the number check reads `origin/main`.
+  Open: the Pi 1 pass mark of 0301's statements, measured again before
+  Block 1's pull request.
