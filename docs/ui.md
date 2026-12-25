@@ -993,6 +993,10 @@ Every room has a tile:
   the room's master in the room list that is missing,
   no device of the Cube, in another room, or no thermostat;
   and a thermostat whose week programme or temperatures differ from the rest of the room.
+  These last two go as soon as the room's thermostats agree,
+  within minutes of a write or a repair that reached them all,
+  and stay while one of them still differs or is silent;
+  while a write to the room is on its way, no new one appears.
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
   the whole sentence its tooltip;
@@ -1449,9 +1453,9 @@ every box is closed and forgotten with what it held.
   where its own differ. In a room of two thermostats, the other one's,
   so that the two can be made to match from either side;
   the preview says which it copies from.
-  In a room of any size the repair waits while a change
-  to a thermostat of the room is still on its way,
-  and the preview names a thermostat that has not confirmed the last change,
+  In a room of two, the repair waits while a change
+  to one of them is still on its way and the two differ.
+  The preview names a thermostat that has not confirmed the last change,
   whose settings may be old; a **Run…** previewed before that warning
   is refused, and the preview read again shows it.
   In a larger room, what most of the room's thermostats share,

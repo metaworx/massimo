@@ -62,7 +62,9 @@ func (p *pendingPrograms) note(rf cube.RFAddress, prog cube.WeekProgram) {
 // programOf is a device's week programme as the server shows it: the
 // one written where it is still on its way, else its configuration's;
 // pending says which. A configuration that shows the written programme,
-// or a write older than pendingTimeout, ends the pending one.
+// or a write older than pendingTimeout, ends the pending one; the latter's
+// entry is left to the follow-up, which checks as it drops it
+// (dropLapsed).
 func (rt *runtime) programOf(rf cube.RFAddress) (prog cube.WeekProgram, pending, ok bool) {
 	c := rt.client.Snapshot().Config(rf)
 	switch {
@@ -79,9 +81,10 @@ func (rt *runtime) programOf(rf cube.RFAddress) (prog cube.WeekProgram, pending,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if w, had := p.set[rf]; had {
-		if samePrograms(w.prog, prog) || time.Now().After(w.until) {
+		switch {
+		case samePrograms(w.prog, prog):
 			delete(p.set, rf)
-		} else {
+		case time.Now().Before(w.until):
 			return w.prog, true, true
 		}
 	}

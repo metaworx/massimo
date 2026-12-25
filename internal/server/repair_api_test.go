@@ -1165,7 +1165,9 @@ func TestConfigWritersHoldTheLock(t *testing.T) {
 // A repair run while another writer sends, the other direction's repair or
 // a week programme's write, waits for it and is built again under the
 // lock, so that it finds the writer's values on their way and is refused,
-// although its plan was previewed before them.
+// although its plan was previewed before them: as pending in a room of
+// two thermostats, as changed in a room of three, where what it would send
+// is another with the programme written.
 func TestRepairResendBuiltAgainUnderTheLock(t *testing.T) {
 	t.Parallel()
 	const (
@@ -1177,11 +1179,12 @@ func TestRepairResendBuiltAgainUnderTheLock(t *testing.T) {
 	for name, c := range map[string]struct {
 		method, path, body string
 		three              bool // copyNew, another programme and temperatures, in room 1 too, and repaired
+		want               string
 	}{
-		"the other direction":     {method: "POST", path: a},
-		"a room programme":        {method: "PUT", path: base + "/rooms/1/program", body: day},
-		"a device programme":      {method: "PUT", path: base + "/devices/0c0d0e/program", body: day},
-		"a programme among three": {method: "PUT", path: base + "/rooms/1/program", body: day, three: true},
+		"the other direction":     {method: "POST", path: a, want: "repair_config_pending"},
+		"a room programme":        {method: "PUT", path: base + "/rooms/1/program", body: day, want: "repair_config_pending"},
+		"a device programme":      {method: "PUT", path: base + "/devices/0c0d0e/program", body: day, want: "repair_config_pending"},
+		"a programme among three": {method: "PUT", path: base + "/rooms/1/program", body: day, three: true, want: "repair_changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1229,8 +1232,8 @@ func TestRepairResendBuiltAgainUnderTheLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			err := <-second
-			if code, _ := codeOf(err); code != "repair_config_pending" {
-				t.Fatalf("the run previewed before: %v, want repair_config_pending", err)
+			if code, _ := codeOf(err); code != c.want {
+				t.Fatalf("the run previewed before: %v, want %s", err, c.want)
 			}
 		})
 	}
@@ -1348,11 +1351,11 @@ func TestRepairResendHalfTaken(t *testing.T) {
 	}
 }
 
-// In a room of three thermostats too, a repair waits while a write to the
-// room is on its way: after a week programme written to the room, as Make
-// them match writes it, the C lines lag, and the odd thermostat's repair
-// would copy what most of the room had before.
-func TestRepairResendAmongThreeRefusedWhilePending(t *testing.T) {
+// In a room of three thermostats a repair does not wait: after a week
+// programme written to the room, as Make them match writes it, the C lines
+// lag, and the odd thermostat's repair is built over the day on its way,
+// not over what most of the room had before.
+func TestRepairResendAmongThreeKeepsThePendingDay(t *testing.T) {
 	t.Parallel()
 	const (
 		base = "/api/v1/cubes/KEQ0000100"
@@ -1363,13 +1366,17 @@ func TestRepairResendAmongThreeRefusedWhilePending(t *testing.T) {
 	release := r.fc.HoldApply()
 	t.Cleanup(release)
 	code, p, body := previewOf(t, r.ts, odd)
-	if code != 200 || p.Plan == "" || p.Details["others"] != float64(2) || p.Details["source"] != nil {
+	if code != 200 || p.Plan == "" || p.Details["others"] != float64(2) || p.Details["source"] != nil ||
+		!slices.Contains(p.Details["days"].([]any), any("monday")) {
 		t.Fatalf("preview before: %d %s", code, body)
 	}
 	if status, answer := sendWith(t, r.ts, "PUT", base+"/rooms/1/program", `{"monday": [{"until": "24:00", "temp": 20}]}`, nil); status != http.StatusOK {
 		t.Fatalf("the programme's write: %d %s", status, answer)
 	}
-	checkNothing(t, r.ts, odd, "repair_config_pending", `{"room": 1}`)
+	code, after, body := previewOf(t, r.ts, odd)
+	if code != 200 || after.Plan == "" || after.Plan == p.Plan || slices.Contains(after.Details["days"].([]any), any("monday")) {
+		t.Fatalf("preview after the write: %d %s", code, body)
+	}
 }
 
 // A step of a repair the Cube discards in part records the lines it took
@@ -1495,5 +1502,44 @@ func TestRoomProgramDifferingDays(t *testing.T) {
 	}
 	if got := get("/rooms/1/program")["differing_days"]; !reflect.DeepEqual(got, []any{}) {
 		t.Fatalf("after the write: differing %v", got)
+	}
+}
+
+// A configuration's repair clears the warning as soon as the devices
+// agree, while the follow-up still follows the device and the structure
+// change holds its room; while the device has not taken it, the warning
+// stays (AP SetpointModes v1.0, Block 4).
+func TestRepairResendClearsTheWarning(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		taken bool
+		want  int
+	}{{"taken", true, 0}, {"not taken", false, 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, repairing(), withFake(func(fc *fakecube.Server) { fc.Apply = true }))
+			if !c.taken {
+				t.Cleanup(r.fc.HoldApply())
+			}
+			warned := func() int {
+				return len(r.rt.mismatchesOf(func(m view.Mismatch) bool {
+					return m.Finding == view.MismatchTemperatures && m.Device == copyWall.String()
+				}))
+			}
+			if n := warned(); n != 1 {
+				t.Fatalf("%d warnings before the repair", n)
+			}
+			_, code, out := runRepairOf(t, r.ts, "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/config", "")
+			if code != 200 || out["ok"] != true {
+				t.Fatalf("run: %d %v", code, out)
+			}
+			if !r.rt.followedRooms(r.rt.client.Snapshot())[1] {
+				t.Fatal("room 1 not followed: the check is not one within the follow-up")
+			}
+			if n := warned(); n != c.want {
+				t.Fatalf("%d warnings after the repair, want %d", n, c.want)
+			}
+		})
 	}
 }

@@ -127,6 +127,15 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 	}
 	f.budgetAfter = now.Add(f.settle)
 	f.mu.Unlock()
+	f.rouse()
+}
+
+// rouse has the follow-up's loop work out its next step anew; nothing
+// without a follow-up.
+func (f *followUp) rouse() {
+	if f == nil {
+		return
+	}
 	select {
 	case f.wake <- struct{}{}:
 	default:
@@ -226,6 +235,9 @@ func (f *followUp) nextDue(now time.Time, rt *runtime) time.Time {
 	if at, ok := rt.confirms.nextDue(); ok && at.Before(due) {
 		due = at
 	}
+	if at, ok := rt.nextLapse(now); ok && at.Before(due) {
+		due = at
+	}
 	if len(f.devices) == 0 && !f.budgetAfter.IsZero() {
 		at := f.budgetAfter
 		if next := f.lastReconnect.Add(f.gap); next.After(at) {
@@ -279,18 +291,21 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 		// What was written, compared field by field where it decoded; else
 		// whether the line changed at all.
 		check := s.judgeConfig(rt, rf, last)
+		// What a copy or a repair sent is waited for too (noteSent).
+		sent := rt.sentUnshown(rf)
+		check.waiting = check.waiting || sent && !last
 		switch {
-		case check.expected && !check.waiting && !check.failed:
+		case check.expected && !check.waiting && !check.failed && !sent:
 			delete(f.devices, rf)
 			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
-		case check.expected && !check.waiting:
+		case check.expected && !check.waiting && check.failed:
 			delete(f.devices, rf) // not confirmed: its unconfirmed event says so
-		case !check.expected && line.Data != d.baseline:
+		case !check.expected && line.Data != d.baseline && !sent:
 			delete(f.devices, rf)
 			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
-		case d.unchanged:
+		case d.unchanged && !sent:
 			// Nothing to wait for: the budget's reconnect still waits
 			// for when the last re-read would have been.
 			delete(f.devices, rf)
@@ -311,6 +326,18 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 		for _, ev := range check.events {
 			rt.emit(ev)
 		}
+		// Each re-read is judged at once. A room that is on its way still,
+		// by another member, a pending programme or a hold, only lets a
+		// warning go that its members agree on; it is judged in full once
+		// that ends (congruence.go). Not at the server's end, where a
+		// re-read that failed has read nothing.
+		if ctx.Err() == nil {
+			s.checkMismatches(ctx, rt)
+		}
+	}
+	// No event tells of a pending programme or a hold that ran out.
+	if rt.dropLapsed() {
+		s.checkMismatches(ctx, rt)
 	}
 
 	f.mu.Lock()

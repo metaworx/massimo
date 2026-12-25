@@ -76,7 +76,7 @@ func TestResendCommandsSource(t *testing.T) {
 	} {
 		snap := roomsSnapshot(t, c.dead...)
 		c.change(snap)
-		cmds, sent, _, others, err := ResendCommands(snap, c.device, c.room, nil)
+		cmds, sent, _, others, err := ResendCommands(snap, c.device, c.room, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

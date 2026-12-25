@@ -27,6 +27,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -111,50 +112,153 @@ func forDevice(snap *cubelan.Snapshot, rf cube.RFAddress, want map[string]any) m
 }
 
 // writtenConfig is t with the values of the configuration writes to rf
-// still on their way: those the device's C line does not show yet and
-// that are not past their last re-read, from when a write starts from
-// what the device shows again (AP ConfigWrites v1.0, D3-A). merged takes
-// it, since each radiogram carries every value of its kind.
+// still on their way, the older first: those the device's C line does not
+// show yet and that are not past their last re-read, from when a write
+// starts from what the device shows again (AP ConfigWrites v1.0, D3-A),
+// and those a copy or a repair sent (noteSent). merged takes it, since
+// each radiogram carries every value of its kind.
 func (rt *runtime) writtenConfig(rf cube.RFAddress, t cube.ThermostatConfig) cube.ThermostatConfig {
 	c := &rt.confirms
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.expireLocked()
+	type set struct {
+		at     time.Time
+		fields []string
+		want   map[string]any
+	}
+	var sets []set
 	for _, w := range c.writes {
-		if !w.byConfig || w.late {
-			continue
+		if w.byConfig && !w.late && len(w.open[rf]) > 0 {
+			sets = append(sets, set{w.at, w.open[rf], w.want})
 		}
-		for _, f := range w.open[rf] {
-			switch v := w.want[f]; f {
-			case cfgComfort:
-				t.ComfortTemp = v.(float64)
-			case cfgEco:
-				t.EcoTemp = v.(float64)
-			case cfgMax:
-				t.MaxSetpoint = v.(float64)
-			case cfgMin:
-				t.MinSetpoint = v.(float64)
-			case cfgOffset:
-				t.TempOffset = v.(float64)
-			case cfgWindowTemp:
-				t.WindowOpenTemp = v.(float64)
-			case cfgWindowMins:
-				t.WindowOpenMins = v.(int)
-			case cfgBoostMins:
-				t.BoostMinutes = v.(int)
-			case cfgBoostValve:
-				t.BoostValvePct = v.(int)
-			case cfgDecalcDay:
-				t.DecalcDay = v.(cube.Weekday)
-			case cfgDecalcHour:
-				t.DecalcHour = v.(int)
-			case cfgMaxValve:
-				t.MaxValvePct = v.(int)
-			case cfgValveOffset:
-				t.ValveOffsetPct = v.(int)
-			}
+	}
+	cfg := rt.client.Snapshot().Config(rf)
+	for _, n := range c.sent {
+		if n.rf == rf {
+			sets = append(sets, set{n.at, missingConfig(cfg, n.want), n.want})
+		}
+	}
+	slices.SortStableFunc(sets, func(a, b set) int { return a.at.Compare(b.at) })
+	for _, w := range sets {
+		for _, f := range slices.Sorted(slices.Values(w.fields)) { // a long day's second part after its first
+			setConfig(&t, f, w.want[f])
 		}
 	}
 	return t
+}
+
+// setConfig sets field, a configuration field of configWant, to v in t.
+func setConfig(t *cube.ThermostatConfig, field string, v any) {
+	switch field {
+	case cfgComfort:
+		t.ComfortTemp = v.(float64)
+	case cfgEco:
+		t.EcoTemp = v.(float64)
+	case cfgMax:
+		t.MaxSetpoint = v.(float64)
+	case cfgMin:
+		t.MinSetpoint = v.(float64)
+	case cfgOffset:
+		t.TempOffset = v.(float64)
+	case cfgWindowTemp:
+		t.WindowOpenTemp = v.(float64)
+	case cfgWindowMins:
+		t.WindowOpenMins = v.(int)
+	case cfgBoostMins:
+		t.BoostMinutes = v.(int)
+	case cfgBoostValve:
+		t.BoostValvePct = v.(int)
+	case cfgDecalcDay:
+		t.DecalcDay = v.(cube.Weekday)
+	case cfgDecalcHour:
+		t.DecalcHour = v.(int)
+	case cfgMaxValve:
+		t.MaxValvePct = v.(int)
+	case cfgValveOffset:
+		t.ValveOffsetPct = v.(int)
+	default:
+		if p, ok := v.(cube.DayProgramPart); ok {
+			day := t.WeekProgram[p.Day]
+			t.WeekProgram[p.Day] = append(slices.Clone(day[:min(p.From, len(day))]), p.Points...)
+		}
+	}
+}
+
+// sentNote is what a copy or a repair set in a device's configuration,
+// held until its C line shows it or pendingTimeout passed. Unlike a write
+// of the API it is not reported (AP ConfigWrites v1.1, D5-A): the room
+// checks pause for a room with a write not confirmed (roomConfirmation),
+// which a device just brought in would cause. The fields a newer write
+// sets are taken out of want (replaceLocked).
+type sentNote struct {
+	rf   cube.RFAddress
+	at   time.Time
+	want map[string]any
+}
+
+// written is rf's configuration as its C line shows it, with the writes
+// still on their way (writtenConfig); nil for none. The copy of a room's
+// settings and the re-sent configuration are built from it.
+func (rt *runtime) written(rf cube.RFAddress) *cube.DeviceConfig {
+	c := rt.client.Snapshot().Config(rf)
+	if c == nil {
+		return nil
+	}
+	out := *c
+	switch {
+	case c.Thermostat != nil:
+		t := rt.writtenConfig(rf, *c.Thermostat)
+		out.Thermostat = &t
+	case c.Wall != nil:
+		w := *c.Wall
+		t := rt.writtenConfig(rf, cube.ThermostatConfig{ComfortTemp: w.ComfortTemp, EcoTemp: w.EcoTemp, MaxSetpoint: w.MaxSetpoint,
+			MinSetpoint: w.MinSetpoint, TempOffset: w.TempOffset, WindowOpenTemp: w.WindowOpenTemp, BoostMinutes: w.BoostMinutes,
+			BoostValvePct: w.BoostValvePct, WeekProgram: w.WeekProgram})
+		w.ComfortTemp, w.EcoTemp, w.MaxSetpoint, w.MinSetpoint = t.ComfortTemp, t.EcoTemp, t.MaxSetpoint, t.MinSetpoint
+		w.TempOffset, w.WindowOpenTemp = t.TempOffset, t.WindowOpenTemp
+		w.BoostMinutes, w.BoostValvePct, w.WeekProgram = t.BoostMinutes, t.BoostValvePct, t.WeekProgram
+		out.Wall = &w
+	}
+	return &out
+}
+
+// expireLocked drops the notes older than pendingTimeout.
+func (c *confirmations) expireLocked() {
+	now := time.Now()
+	c.sent = slices.DeleteFunc(c.sent, func(n sentNote) bool { return now.After(n.at.Add(pendingTimeout)) })
+}
+
+// noteSent holds what the configuration lines of a copy or a repair set,
+// for the writes built before the C lines show it (writtenConfig).
+func (rt *runtime) noteSent(lines []cube.Message) {
+	snap := rt.client.Snapshot()
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireLocked()
+	for _, m := range lines {
+		rc, err := cube.ParseRadioCommand(m.Data)
+		if m.Type != 's' || err != nil {
+			continue
+		}
+		if _, want, ok := configWant(rc); ok {
+			rf := rc.Target.RFAddress
+			c.sent = append(c.sent, sentNote{rf: rf, at: time.Now(), want: forDevice(snap, rf, want)})
+		}
+	}
+}
+
+// sentUnshown reports whether rf's C line does not show yet everything a
+// copy or a repair sent to it: the follow-up waits for that too, though no
+// write is reported for it.
+func (rt *runtime) sentUnshown(rf cube.RFAddress) bool {
+	cfg := rt.client.Snapshot().Config(rf)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expireLocked()
+	return slices.ContainsFunc(c.sent, func(n sentNote) bool { return n.rf == rf && len(missingConfig(cfg, n.want)) > 0 })
 }
 
 // configValue is field's value in c, a device's configuration from its C

@@ -232,9 +232,10 @@ type Temperatures struct {
 // of them nothing to send; source is that other one. In a room of three
 // or more, one silent among them too, rf counts among them, the reference
 // the server's report of members that differ judges it by, so that the
-// repair sends what the report named; source is then 0. others counts the room's other thermostats the Cube holds a valid
-// state for; false, and nothing to re-send, where it has none.
-func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden) (s RoomSettings, source cube.RFAddress, others int, ok bool) {
+// repair sends what the report named; source is then 0. others counts the
+// room's other thermostats the Cube holds a valid state for; false, and
+// nothing to re-send, where it has none.
+func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (s RoomSettings, source cube.RFAddress, others int, ok bool) {
 	members := ConfigMembers(snap, room, skip)
 	var other cube.RFAddress
 	thermostats := 0
@@ -255,7 +256,7 @@ func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip v
 	if thermostats == 2 && others == 1 {
 		leave, source = rf, other
 	}
-	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, leave, nil)
+	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, leave, config)
 	return s, source, others, ok
 }
 
@@ -316,16 +317,19 @@ type Resent struct {
 // them (CopyCommands). others counts the room's other thermostats the
 // Cube holds a valid state for. The error is a NoMajorityError where the
 // room has none; nothing is built where rf has the room's configuration
-// already.
-func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden) (cmds []engine.Command, sent Resent, a RoomSettings, others int, err error) {
-	c := snap.Config(rf)
+// already. The configurations are config's, snap.Config where it is nil.
+func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (cmds []engine.Command, sent Resent, a RoomSettings, others int, err error) {
+	if config == nil {
+		config = snap.Config
+	}
+	c := config(rf)
 	if c == nil {
 		return nil, Resent{}, RoomSettings{}, 0, fmt.Errorf("device %s has no configuration to re-send", rf)
 	}
 	if _, ok := temperaturesOf(c); !ok {
 		return nil, Resent{}, RoomSettings{}, 0, fmt.Errorf("device %s is a %s and has no configuration to re-send", rf, c.Type)
 	}
-	a, source, others, ok := RoomAgreement(snap, rf, room, skip)
+	a, source, others, ok := RoomAgreement(snap, rf, room, skip, config)
 	if !ok {
 		dead := 0
 		for _, d := range ConfigMembers(snap, room, skip) {

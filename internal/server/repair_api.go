@@ -398,10 +398,6 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	var results []repairStepResult
 	var failed error
 	writer := rt.writerOf(ctx)
-	before := map[cube.RFAddress]*cube.DeviceConfig{} // what each held before the run
-	for _, st := range a.steps {
-		before[st.cmd.Target] = rt.client.Snapshot().Config(st.cmd.Target)
-	}
 	var answered []engine.Result // of the steps run, in their order
 	for i, st := range a.steps {
 		res := writer.Do(ctx, st.cmd)
@@ -437,13 +433,15 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		results = append(results, sr)
 	}
 	if v.Radiograms > 0 {
+		if a.config {
+			for i, res := range answered { // before the follow-up, which waits for it
+				rt.recordRepair(a, a.steps[i].cmd, res)
+			}
+		}
 		for _, rf := range a.reread {
 			rt.writer().Reread(ctx, rf)
 		}
 		rt.afterWrite(a.reread...)
-		for i, res := range answered {
-			rt.recordRepair(ctx, a, a.steps[i].cmd, res, before[a.steps[i].cmd.Target])
-		}
 		if rt.watchStructure(watch) {
 			answer["confirmation"] = "pending"
 		}
@@ -472,18 +470,12 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	return nil
 }
 
-// recordRepair records what a repair's step sent to its device, as a
-// write of its own does (setDeviceProgram): the presets and days sent are
-// confirmed by the C line (configConfirm), so that the follow-up goes on
-// until it shows them all, not only until it first changes, and a later
-// configuration write builds on them (writtenConfig); the days count as
-// written (programs.note) where the whole step was taken. before is what
-// the device's C line held before the run.
-func (rt *runtime) recordRepair(ctx context.Context, a *repairAction, cmd engine.Command, res engine.Result, before *cube.DeviceConfig) {
-	lines := takenLines(cmd, res)
-	if cmd.Target == 0 || len(lines) == 0 {
-		return
-	}
+// recordRepair records what a repair's step sent to its device: held as a
+// copy's lines are (noteSent), so that a later configuration write builds
+// on it and the follow-up waits for every value of it, and not reported as
+// a write of the API is (AP ConfigWrites v1.1, D5-A); the days count as
+// written (programs.note) where the whole step was taken.
+func (rt *runtime) recordRepair(a *repairAction, cmd engine.Command, res engine.Result) {
 	if res.Err == nil && !res.Discarded && len(a.days) > 0 {
 		if prog, _, ok := rt.programOf(cmd.Target); ok {
 			for d, p := range a.days {
@@ -492,7 +484,7 @@ func (rt *runtime) recordRepair(ctx context.Context, a *repairAction, cmd engine
 			rt.programs.note(cmd.Target, prog)
 		}
 	}
-	rt.configConfirm(ctx, cmd.Target, lines, "device:"+cmd.Target.String(), 0, before)
+	rt.noteSent(takenLines(cmd, res))
 }
 
 // takenLines are the lines of cmd the Cube may have taken: those sent,
@@ -779,7 +771,19 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 		return nil, refuse(http.StatusConflict, codeRepairRoomsDiffer, c.RFAddress.String(), room, listed.RoomID)
 	}
 	snap := rt.client.Snapshot()
-	cmds, sent, agree, others, err := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden())
+	// The writes still on their way count (written), but not for a
+	// thermostat that has not shown its last change by the follow-up's
+	// last re-read (D3-A), what a repair sent to it included: it counts as
+	// its C line shows it.
+	config := func(rf cube.RFAddress) *cube.DeviceConfig {
+		if rt.unconfirmedConfig(rf) {
+			return snap.Config(rf)
+		}
+		return rt.written(rf)
+	}
+	cmds, sent, agree, others, err := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden(), config)
+	// What would be sent by the C lines alone, which lag what is written.
+	byLines, _, _, _, _ := cubeio.ResendCommands(snap, c.RFAddress, room, rt.hidden(), nil)
 	var none *cubeio.NoMajorityError
 	switch {
 	case errors.As(err, &none) && none.Dead == 0:
@@ -788,16 +792,19 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 		return nil, refuseSaying(http.StatusConflict, err.Error(), codeRepairNoneValid, none.Room, none.Dead)
 	case err != nil:
 		return nil, passed(http.StatusBadRequest, err, codeRepairNotResendable, c.RFAddress.String())
+	// Of two thermostats either is copied to the other (sent.Source), so
+	// that while a write to one is on its way both directions could be run
+	// and swap them.
+	case sent.Source != 0 && len(cmds)+len(byLines) > 0 && rt.followedRooms(snap)[room]:
+		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	case len(cmds) == 0:
 		return nil, refuse(http.StatusConflict, codeRepairConfigSame, c.RFAddress.String(), room, agree.Others)
-	case rt.followedRooms(snap)[room]:
-		return nil, refuse(http.StatusConflict, codeRepairConfigPending, room)
 	}
 	days := []string{}
 	for _, d := range sent.Days {
 		days = append(days, d.String())
 	}
-	a := &repairAction{name: "config", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress}, config: true,
+	a := &repairAction{name: "config", config: true, device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress},
 		details: map[string]any{"room": room, "others": others, "thermostats": agree.Others, "temperatures_by": agree.TempsBy, "program_by": agree.ProgramBy(),
 			"temperatures": sent.Temperatures, "days": days, "agreed_temperatures": agree.Temps}}
 	if sent.Source != 0 {
