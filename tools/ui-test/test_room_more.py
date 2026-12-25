@@ -512,6 +512,48 @@ def test_a_holiday_over_by_the_cube_clock_is_not_kept(page, case, reads):
         reads.clear("**/rooms/%d/program" % rid)
 
 
+@pytest.mark.clock
+@pytest.mark.parametrize("kind", ["holiday", "switch"])
+def test_an_end_exactly_a_minute_off_has_come(page, case, reads, kind):
+    """The server cuts the Cube's time to the second, so a read often finds
+    it exactly a minute before the holiday's end or the switch point: from
+    that moment on the end has come, as the box opens and with the read that
+    is timed for it, not a minute later."""
+    modes = Modes(page, reads)
+    rid = modes.rid
+    tile, sel = tile_of(page, rid)
+    nxt = tell_next(page, reads, rid)
+    permanently = ["room.presetPermanent", {}]
+
+    def until(time):
+        return [permanently, ["room.presetUntilTime", {"time": time}]]
+
+    # what the box says before the end, and once it has come
+    before = until("22:00")
+    if kind == "holiday":
+        modes.tell("vacation", "2031-03-05 22:00")
+        told, after = "2031-03-06 06:00", until("06:00")
+    else:
+        modes.tell("auto")
+        told, after = "2031-03-05 22:00", [permanently, ["room.presetUntilSwitch", {}]]
+    try:
+        pause_clock(page)  # no time passes between a read and what shows it
+        nxt[:] = [told, "2031-03-05 21:59:00"]
+        open_box(tile, "eco")
+        entries(page, sel, after)
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        nxt[1] = "2031-03-05 21:58:59"  # a second earlier: not yet
+        open_box(tile, "eco")
+        entries(page, sel, before)
+        nxt[1] = "2031-03-05 21:59:00"
+        page.clock.run_for(1_100)
+        entries(page, sel, after)
+    finally:
+        reads.clear("**/rooms/%d/program" % rid)
+
+
 def test_a_press_is_dropped_with_its_tile(page, case, reads):
     """A press of the entry until the next switch point whose read is still
     out when the room's tile goes, its box never closed, sends nothing."""

@@ -54,7 +54,7 @@ const cubeMs = (time: string) => Date.parse(time.replace(" ", "T") + "Z");
  * passed it already. False where the clock is unknown.
  */
 export function come(time: string, s: Switch): boolean {
-  return !!s.now && cubeMs(time) - cubeMs(s.now) - (Date.now() - s.read) < 60_000;
+  return !!s.now && cubeMs(time) - cubeMs(s.now) - (Date.now() - s.read) <= 60_000;
 }
 
 /**
@@ -91,9 +91,9 @@ export function useNextSwitch(roomId: number, open: boolean, end: string): [Swit
     const due = [60_000];
     if (seen.now) {
       const left = (time: string) => cubeMs(time) - cubeMs(seen.now) - (Date.now() - seen.read);
-      // a millisecond past the moment it comes (come)
-      if (seen.next) due.push(left(seen.next) >= 60_000 ? left(seen.next) - 59_999 : left(seen.next) + 1000);
-      if (end) due.push(left(end) - 59_999);
+      // as it comes (come)
+      if (seen.next) due.push(left(seen.next) > 60_000 ? left(seen.next) - 60_000 : left(seen.next) + 1000);
+      if (end) due.push(left(end) - 60_000);
     }
     const timer = setTimeout(read, Math.min(...due.filter((ms) => ms > 0)));
     return () => clearTimeout(timer);
