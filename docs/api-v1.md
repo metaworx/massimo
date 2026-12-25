@@ -7671,20 +7671,26 @@ The server takes the first that fits:
 
 | `set_by` | The change | How sure |
 |----------|------------|----------|
-| `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
-| `end` | a boost or a holiday ran out | good; a boost switched off early at the device without turning the wheel reads so too |
-| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back to the setpoint before it or, in auto, to the week programme's | good with a contact; an RT that finds an open window by itself cannot be told and reads `device` |
-| `program` | the mode stayed auto and the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it | good; a turn at the device to that temperature at that time looks the same |
+| `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a restart of the Cube that a user asked for, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
+| `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel reads so too |
+| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
+| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
-The mode of a change can arrive after its setpoint,
-and its event then has the setpoint event's `set_by`.
+Two window cases read `device`: an RT that finds an open window by itself,
+without a contact, cannot be told;
+and where a device's lower setpoint arrives before its contact's report,
+the opening reads `device` and only the closing reads `window`.
+The mode of a change can arrive after its setpoint:
+a request's mode event has the request's `set_by`,
+an `unseen` one's, within 2 minutes and unless it is a boost, `unseen`,
+and any other is judged by itself.
 A state that comes back as it was is no setpoint change and has no `set_by`,
 and `changes` of the event that follows a time without a state
 go from the last known mode, setpoint and holiday end.
 `set_by` is absent on the first state of a device the server knows nothing of,
 and on events from before the server recorded it.
-The 5 minutes are not measured on real devices yet.
+The times of these rules are not measured on real devices yet.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.

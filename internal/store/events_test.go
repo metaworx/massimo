@@ -1352,6 +1352,14 @@ func TestEventsLastStates(t *testing.T) {
 	if len(got) != 2 || string(got["MEQ0000001"]) != valid("19") || string(got["MEQ0000002"]) != valid("21") {
 		t.Errorf("last states: %s", got)
 	}
+	// A row whose data is broken is passed over, for the older one.
+	if _, err := s.db.Exec(`UPDATE log SET data = '{' WHERE data = ?`, valid("19")); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.LastStates(ctx, a.ID, []string{"MEQ0000001", "MEQ0000002"})
+	if err != nil || string(got["MEQ0000001"]) != valid("17") || string(got["MEQ0000002"]) != valid("21") {
+		t.Errorf("beside a broken row: %s %v", got, err)
+	}
 	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+lastStateQuery, a.ID, "MEQ0000001")
 	if err != nil {
 		t.Fatal(err)

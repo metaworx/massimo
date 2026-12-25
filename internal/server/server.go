@@ -755,11 +755,18 @@ type runtime struct {
 	// asked is who asked for what of each device, for the source of its
 	// setpoint changes (asked.go).
 	asked askedRecord
-	// known is each thermostat's last known mode, setpoint and holiday end
-	// (setby.go), filled from the store once (knownRead); the pump's
-	// alone.
-	known     map[cube.RFAddress]*lastKnown
-	knownRead bool
+	// known is each RT's and WT's last known mode, setpoint and holiday
+	// end (setby.go), filled from the store once (knownRead, tried last at
+	// knownTried); lost says that the Cube is not watched, and blind when
+	// the connection that ended that was seen. The pump's alone.
+	known      map[cube.RFAddress]*lastKnown
+	knownRead  bool
+	knownTried time.Time
+	lost       bool
+	blind      time.Time
+	// rebooted says that the Cube was told to restart, which ends the
+	// watching with no disconnect: the next greeting begins a gap.
+	rebooted atomic.Bool
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
@@ -1342,6 +1349,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventHello && e.Greeting || e.Kind == cubelan.EventDisconnected {
 				greeting = true
 			}
+			if e.Kind == cubelan.EventHello && e.Greeting && rt.rebooted.Swap(false) {
+				rt.unwatched() // the restart a user asked for (setby.go)
+			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
 					key := strings.ToLower(h.Serial)
@@ -1380,6 +1390,8 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			case cubelan.EventDisconnected:
 				rt.unwatched() // what changes until the next state is not seen (setby.go)
 			case cubelan.EventConnected:
+				rt.knownTried = time.Time{} // a failed read is tried again
+				s.readKnown(ctx, rt)
 				rt.watched()
 			}
 			if e.Kind == cubelan.EventDisconnected && s.searchLost(rt) {

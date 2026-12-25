@@ -821,8 +821,9 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 // lastStateQuery is the newest state row of one device of a Cube that
 // holds a valid state: a walk of log_cube_serial from its end, which
 // stops at the first such row (+kind, so that SQLite does not take
-// log_cube_kind and read every state row of the Cube).
-const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' AND json_type(data, '$.state.state.mode') IS NOT NULL ORDER BY id DESC LIMIT 1`
+// log_cube_kind and read every state row of the Cube). A row whose data
+// is no JSON is passed over (CASE: json_type would fail the read).
+const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' AND CASE WHEN json_valid(data) THEN json_type(data, '$.state.state.mode') END IS NOT NULL ORDER BY id DESC LIMIT 1`
 
 // LastStates returns, per serial number of serials, the data of the
 // Cube's newest state row of that device with a valid state; a serial

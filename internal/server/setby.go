@@ -4,7 +4,7 @@
 package server
 
 // Who or what changed a setpoint (AP SetpointHistory v1.2, Blocks 3 and
-// 4): the source of a thermostat's state event whose mode, setpoint or
+// 4): the source of an RT's or WT's state event whose mode, setpoint or
 // holiday end differs from the last known one, decided by the pump when
 // it sees the change, and stored with the row (set_by). In this order:
 //
@@ -12,14 +12,14 @@ package server
 //  2. "unseen", for a difference in a device's first valid state after a
 //     time it was not watched;
 //  3. "end", a boost or a holiday that ran out;
-//  4. the source of the setpoint's row, for the mode's row that completes
-//     it;
+//  4. "unseen" again, for the mode's row that completes an unseen
+//     setpoint's;
 //  5. "window", a contact of the room opened or closed just before;
 //  6. "program", a switch point of the device's week programme;
 //  7. "device": none of these, so by elimination someone or something at
 //     the device.
 //
-// Every setpoint change of a thermostat therefore has a source. 3 to 7
+// Every setpoint change of an RT or WT therefore has a source. 3 to 7
 // name nobody: no user, no address and no command.
 
 import (
@@ -48,12 +48,20 @@ const (
 	// contactWithin is how long after a contact opened or closed a
 	// setpoint change still counts as the window's.
 	contactWithin = 5 * time.Minute
-	// secondRowWithin is how long after a setpoint's row the mode's row
-	// still completes it.
-	secondRowWithin = 5 * time.Minute
+	// unseenSecondRowWithin is how long after an unseen setpoint's row the
+	// mode's row still completes it: a device reports its mode with its
+	// next report, about 45 s later. The other sources need no such rule:
+	// a mode's row that nothing else explains reads "device", which is
+	// right after a window's or a programme's, neither of which changes
+	// the mode.
+	unseenSecondRowWithin = 2 * time.Minute
 )
 
-// lastKnown is what is known of a thermostat from its last valid state.
+// knownRetry is how soon a failed read of the last known states is tried
+// again without a new connection.
+const knownRetry = time.Minute
+
+// lastKnown is what is known of an RT or WT from its last valid state.
 // It is the pump's alone, and dropped with the device. A restore of the
 // server's store leaves it: it is what the server itself saw.
 type lastKnown struct {
@@ -63,12 +71,14 @@ type lastKnown struct {
 	// server did not watch the device: its disconnect, the server's
 	// start, a time without a valid state, or one hidden.
 	gap bool
-	// first is the source of a setpoint's row that came without a mode,
-	// for the mode's row that completes it within secondRowWithin of
-	// firstAt; "" where none is open. A request's needs none: the record
-	// keeps it (asked.go).
-	first   string
-	firstAt time.Time
+	// unseenAt is when an unseen setpoint's row came without a mode, for
+	// the mode's row that completes it; zero where none is open. A
+	// request's needs none: the record keeps it (asked.go).
+	unseenAt time.Time
+	// switched is the switch point of the week programme, in the device's
+	// time, whose temperature a change arrived at already: it explains no
+	// other, so that a turn back to it by hand is not the programme's.
+	switched time.Time
 	// beforeWindow is the setpoint from before the window that is open,
 	// nil for none, or where the opening was not seen.
 	beforeWindow *float64
@@ -80,20 +90,33 @@ func settingOf(st *view.State) view.State {
 }
 
 // readKnown fills rt.known from the store's log, once per Cube: each
-// thermostat's newest stored state with a valid value, one indexed read
-// per device (store.LastStates), each the first of a gap. A Cube without
-// a row in the store has no log to read, and a device without a stored
-// state has nothing its first state could differ from.
+// RT's and WT's newest stored state with a valid value, one indexed read
+// per device (store.LastStates), each the first of a gap. A device known
+// already keeps what it has. A Cube without a row in the store yet has
+// its row looked up by the greeting's serial number. Where there is none,
+// or the read fails, it is tried again at a connection, or knownRetry
+// later. A device without a stored state has nothing its first state
+// could differ from.
 func (s *Server) readKnown(ctx context.Context, rt *runtime) {
-	if rt.knownRead {
+	if rt.knownRead || rt.store == nil || !rt.knownTried.IsZero() && s.now().Sub(rt.knownTried) < knownRetry {
 		return
 	}
-	rt.knownRead = true
-	id := rt.storeID.Load()
-	if rt.store == nil || id == 0 {
-		return
-	}
+	rt.knownTried = s.now()
 	snap := rt.client.Snapshot()
+	id := rt.storeID.Load()
+	if id == 0 {
+		// The runtime learns its row at the connection (learnStoreID), after
+		// the greeting's states.
+		h := snap.Hello()
+		if h == nil {
+			return
+		}
+		row, ok, err := rt.store.Cube(ctx, h.Serial)
+		if err != nil || !ok {
+			return
+		}
+		id = row.ID
+	}
 	serials := map[string]cube.RFAddress{}
 	for _, rf := range snap.Devices() {
 		if c := snap.Config(rf); c != nil && c.Type.IsThermostat() && snap.Serial(rf) != "" {
@@ -105,14 +128,16 @@ func (s *Server) readKnown(ctx context.Context, rt *runtime) {
 		s.log.Warn("last states not read from the log", "cube", rt.cubeSerial(), "error", err)
 		return
 	}
+	rt.knownRead = true
 	for serial, data := range rows {
 		var row struct {
 			State view.Device `json:"state"`
 		}
-		if json.Unmarshal(data, &row) != nil || row.State.State == nil {
+		rf := serials[serial]
+		if rt.known[rf] != nil || json.Unmarshal(data, &row) != nil || row.State.State == nil {
 			continue
 		}
-		rt.knownAs(serials[serial], &lastKnown{state: settingOf(row.State.State), gap: true})
+		rt.knownAs(rf, &lastKnown{state: settingOf(row.State.State), gap: true})
 	}
 }
 
@@ -123,30 +148,41 @@ func (rt *runtime) knownAs(rf cube.RFAddress, k *lastKnown) {
 	rt.known[rf] = k
 }
 
-// unwatched begins a gap for every device: the Cube is disconnected. A
+// unwatched begins a gap for every device: the Cube is disconnected, or
+// restarts because a user asked for it, which reports no disconnect. A
 // held connection's state lines come before its EventConnected, so they
 // are each a first one.
 func (rt *runtime) unwatched() {
+	rt.lost = true
 	for _, k := range rt.known {
-		k.gap, k.first = true, ""
+		k.gap, k.unseenAt = true, time.Time{}
 	}
 }
 
 func (rt *runtime) unwatchedDevice(rf cube.RFAddress) {
 	if k := rt.known[rf]; k != nil {
-		k.gap, k.first = true, ""
+		k.gap, k.unseenAt = true, time.Time{}
 	}
 }
 
-// watched ends the gap of the devices the Cube holds a state for, at a
-// connection: their first valid state after it has been seen, those that
-// did not change having sent no event. A routine reconnect (the refresh)
+// watched ends, at a connection, the gap of the devices the Cube holds
+// the last known mode, setpoint and holiday end for: their first valid
+// state after it has been seen, those that did not change having sent no
+// event. One that differs was not handled, a hidden device's, and stays
+// unseen. A contact's change from before a connection that ends a gap
+// was not seen either (windows). A routine reconnect (the refresh)
 // reports no disconnect and is no gap.
 func (rt *runtime) watched() {
+	if rt.lost {
+		rt.lost, rt.blind = false, time.Now()
+	}
 	snap := rt.client.Snapshot()
 	for rf, k := range rt.known {
 		if st, ok := snap.State(rf); ok && st.Valid {
-			k.gap = false
+			now := settingOf(view.StateOf(st))
+			if len(view.Changes(&k.state, &now)) == 0 {
+				k.gap = false
+			}
 		}
 	}
 }
@@ -194,15 +230,25 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		k.beforeWindow = nil
 	}
 	if len(changed) == 0 {
-		if _, back := ev.Changes["reported"]; back || gap {
+		if _, back := ev.Changes["reported"]; back {
 			rt.asked.seen(e.Device, st)
 		}
 		return askedBy{}, false
 	}
 	setpoint := slices.Contains(changed, fieldSetpoint)
 	mode := slices.Contains(changed, fieldMode)
-	first, firstAt := k.first, k.firstAt
-	k.first = ""
+	unseenAt := k.unseenAt
+	k.unseenAt = time.Time{}
+	// The switch point a setpoint arrives at is used by this change,
+	// whatever its source: a turn back to its temperature later is not the
+	// programme's.
+	var point time.Time
+	var switching bool
+	if setpoint && autoRules(snap, e.Device, now) {
+		if point, switching = s.switched(rt, snap, e.Device, c, *now.Setpoint, k.switched); switching {
+			k.switched = point
+		}
+	}
 	if who, ok := rt.asked.claim(e.Device, changed, st); ok {
 		return who, true
 	}
@@ -212,13 +258,13 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		// When it happened is not known, so what the time would say of it
 		// is not either.
 		by = setByUnseen
-	case rt.ended(e.Device, changed):
+	case rt.ended(snap, e.Device, changed, now):
 		by = setByEnd
-	case !setpoint && first != "" && s.now().Sub(firstAt) <= secondRowWithin:
-		return askedBy{by: first}, true
+	case !setpoint && now.Mode != cube.ModeBoost && !unseenAt.IsZero() && s.now().Sub(unseenAt) <= unseenSecondRowWithin:
+		return askedBy{by: setByUnseen}, true
 	case setpoint && !mode && recent && windowMoved(c, k, before, now, open, rt.programNow(snap, e.Device)):
 		by = setByWindow
-	case setpoint && !mode && now.Mode == cube.ModeAuto && s.switched(rt, snap, e.Device, c, *now.Setpoint):
+	case !mode && switching:
 		by = setByProgram
 	default:
 		// What is left while the server watched: a turn of the wheel or a
@@ -227,12 +273,20 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		// something the rules missed.
 		by = setByDevice
 	}
-	// A programme's switch leaves the mode as it is, so a mode's row after
-	// it is another change.
-	if setpoint && !mode && by != setByProgram {
-		k.first, k.firstAt = by, s.now()
+	if by == setByUnseen && setpoint && !mode {
+		k.unseenAt = s.now()
 	}
 	return askedBy{by: by}, true
+}
+
+// autoRules reports whether rf's week programme rules its setpoint: in
+// auto, and in a boost that began in auto.
+func autoRules(snap *cubelan.Snapshot, rf cube.RFAddress, now view.State) bool {
+	if now.Mode == cube.ModeBoost {
+		t, ok := snap.Times(rf)
+		return ok && t.ModeBeforeBoost == cube.ModeAuto.String()
+	}
+	return now.Mode == cube.ModeAuto
 }
 
 // rebase makes ev's changes of the mode, the setpoint and the holiday's
@@ -255,14 +309,24 @@ func rebase(ev *event, before, now view.State) {
 	ev.Changes = changes
 }
 
-// ended reports whether the change of rf's fields changed is a boost's or
-// a holiday's end: one of them the device set by itself
-// (cubelan.StateTimes.Ended), the setpoint too where it changed, since
-// one other than before the boost was set by a hand.
-func (rt *runtime) ended(rf cube.RFAddress, changed []string) bool {
-	t, ok := rt.client.Snapshot().Times(rf)
-	if !ok || slices.Contains(changed, fieldSetpoint) && !t.Ended[fieldSetpoint] {
+// ended reports whether the change of rf's fields changed, after which
+// it shows now, is a boost's or a holiday's end: one of them the device
+// set by itself (cubelan.StateTimes.Ended), the setpoint too where it
+// changed, since one other than before the boost was set by a hand. But
+// in auto a boost that ran over a switch point ends at the programme's
+// new temperature, which is not the one from before: that is the end's
+// too, where the mode ended by itself.
+func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []string, now view.State) bool {
+	t, ok := snap.Times(rf)
+	if !ok {
 		return false
+	}
+	if slices.Contains(changed, fieldSetpoint) && !t.Ended[fieldSetpoint] {
+		// Ended says something of a value only as it appears: the mode's
+		// has to have changed now.
+		program := rt.programNow(snap, rf)
+		return slices.Contains(changed, fieldMode) && t.Ended[fieldMode] && now.Mode == cube.ModeAuto &&
+			program != nil && *now.Setpoint == *program
 	}
 	return slices.ContainsFunc(changed, func(f string) bool { return t.Ended[f] })
 }
@@ -270,7 +334,8 @@ func (rt *runtime) ended(rf cube.RFAddress, changed []string) bool {
 // windows reports of the window contacts of a room, at now, whether one
 // shows open, and whether one opened or closed within contactWithin, by
 // the snapshot's times and not by the pump's order of events. A contact
-// without a valid state says nothing.
+// without a valid state says nothing, and a change from before the last
+// connection that ended a gap is not a recent one (watched).
 func (rt *runtime) windows(snap *cubelan.Snapshot, room uint8, now time.Time) (open, recent bool) {
 	if room == 0 {
 		return false, false
@@ -282,7 +347,7 @@ func (rt *runtime) windows(snap *cubelan.Snapshot, room uint8, now time.Time) (o
 			continue
 		}
 		open = open || *st.WindowOpen
-		if t, ok := snap.Times(rf); ok && contactRecent(t, now) {
+		if t, ok := snap.Times(rf); ok && contactRecent(t, rt.blind, now) {
 			recent = true
 		}
 	}
@@ -290,39 +355,43 @@ func (rt *runtime) windows(snap *cubelan.Snapshot, room uint8, now time.Time) (o
 }
 
 // contactRecent reports whether a contact's window state changed, not
-// appeared, within contactWithin before now.
-func contactRecent(t cubelan.StateTimes, now time.Time) bool {
-	return t.Changes["window_open"] && now.Sub(t.Fields["window_open"]) <= contactWithin
+// appeared, within contactWithin before now and after blind.
+func contactRecent(t cubelan.StateTimes, blind, now time.Time) bool {
+	at := t.Fields["window_open"]
+	return t.Changes["window_open"] && at.After(blind) && now.Sub(at) <= contactWithin
 }
 
-// windowMoved reports whether a thermostat's setpoint change from before
+// windowMoved reports whether an RT's or WT's setpoint change from before
 // to now is that of a window of its room, a contact of which changed just
-// before: with one open, to the device's window-open temperature; with
-// all closed, back to the setpoint from before the window or, in auto, to
-// the programme's temperature now. It keeps the former in k. Any other
-// setpoint while the window is open is a hand's.
+// before. With one open: to the device's window-open temperature, the
+// setpoint from before kept in k. With all closed: back to that one, away
+// from the window-open temperature, or in auto to the programme's
+// temperature now. The second covers a return whose opening was not seen
+// or not told apart; it also claims a turn up by hand from the
+// window-open temperature, set by hand or left there, within
+// contactWithin after a contact closed. Any other setpoint while the
+// window is open is a hand's.
 func windowMoved(c *cube.DeviceConfig, k *lastKnown, before, now view.State, open bool, program *float64) bool {
-	if now.Setpoint == nil {
+	if now.Setpoint == nil || before.Setpoint == nil {
 		return false
+	}
+	var temp float64
+	switch {
+	case c.Thermostat != nil:
+		temp = c.Thermostat.WindowOpenTemp
+	case c.Wall != nil:
+		temp = c.Wall.WindowOpenTemp
 	}
 	to := *now.Setpoint
 	if open {
-		var temp float64
-		switch {
-		case c.Thermostat != nil:
-			temp = c.Thermostat.WindowOpenTemp
-		case c.Wall != nil:
-			temp = c.Wall.WindowOpenTemp
-		}
 		if to != temp {
 			return false
 		}
-		if k.beforeWindow == nil {
-			k.beforeWindow = before.Setpoint
-		}
+		k.beforeWindow = before.Setpoint
 		return true
 	}
-	back := k.beforeWindow != nil && to == *k.beforeWindow || now.Mode == cube.ModeAuto && program != nil && to == *program
+	back := k.beforeWindow != nil && to == *k.beforeWindow || *before.Setpoint == temp ||
+		now.Mode == cube.ModeAuto && program != nil && to == *program
 	if back {
 		k.beforeWindow = nil
 	}
@@ -345,29 +414,30 @@ func (rt *runtime) programNow(snap *cubelan.Snapshot, rf cube.RFAddress) *float6
 
 // switched reports whether a switch point of rf's own week programme to
 // temp lies within switchWithin of now, by the Cube's clock and the
-// device's offset from it where that is known (devclock).
-func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, temp float64) bool {
+// device's offset from it where that is known (devclock), one other than
+// used.
+func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, temp float64, used time.Time) (time.Time, bool) {
 	at := time.Now()
 	before, ok1 := snap.CubeClock(at.Add(-switchWithin))
 	now, ok2 := snap.CubeClock(at)
 	after, ok3 := snap.CubeClock(at.Add(switchWithin))
 	if !ok1 || !ok2 || !ok3 {
-		return false
+		return time.Time{}, false
 	}
 	var ahead time.Duration
 	if clock, ok := rt.devClocks.Clock(rf.String(), s.now()); ok && clock.Known {
 		ahead = clock.By
 	}
-	return switchNear(roomorder.Program(c), before, now, after, ahead, temp)
+	return switchNear(roomorder.Program(c), before, now, after, ahead, temp, used)
 }
 
-// switchNear reports whether w switches to temp, from another one, near
-// now: before and after are the Cube's local times switchWithin before
+// switchNear is a switch point of w to temp, from another one, near now,
+// other than used, and whether there is one: before and after are the Cube's local times switchWithin before
 // and after now, ahead how far the device's clock is ahead of the Cube's.
 // Where summer time begins between them, the span from the one to the
 // other holds the hour that is skipped; where it ends, the minutes before
 // and after the hour that runs twice are looked at too.
-func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration, temp float64) bool {
+func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration, temp float64, used time.Time) (time.Time, bool) {
 	from, to := now.Add(-switchWithin), now.Add(switchWithin)
 	if before.Before(from) {
 		from = before
@@ -382,10 +452,14 @@ func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Du
 	if after.Before(now) {
 		spans = append(spans, [2]time.Time{after.Add(-switchWithin), after})
 	}
-	return slices.ContainsFunc(spans, func(span [2]time.Time) bool {
-		return slices.ContainsFunc(devclock.Switches(w, span[0].Add(ahead), span[1].Add(ahead)),
-			func(s devclock.Switch) bool { return s.To == temp })
-	})
+	for _, span := range spans {
+		for _, s := range devclock.Switches(w, span[0].Add(ahead), span[1].Add(ahead)) {
+			if s.To == temp && !s.At.Equal(used) {
+				return s.At, true
+			}
+		}
+	}
+	return time.Time{}, false
 }
 
 // setBy puts a setpoint change's source on its event: the users as By,
