@@ -4064,8 +4064,8 @@ the request of that installation id, where there is one.
 A server that does not look answers `"looks": false` and why, in `announce`:
 the setting `announce` as `GET /api/v1/settings` shows it (`value`,
 the stored one or `auto`; `in_effect`, `off`; `fixed_by`), and `why`,
-the first that holds of `fixed` (`-announce` or `MASSIMO_ANNOUNCE` decides,
-named in `fixed_by`),
+the first that holds of `fixed` (`-announce`, `MASSIMO_ANNOUNCE`
+or the app that carries the server decides, named in `fixed_by`),
 `restart` (the stored setting announces from the next start: `on`,
 or `auto` where the server does not listen on the loopback),
 `off` (the setting is `off`) and `loopback` (the setting is `auto` and the
@@ -5382,7 +5382,9 @@ says whether the server announces itself on the LAN by mDNS (README.md,
 "Server"): `on`, `off`, or `auto`, on unless it listens on a loopback address;
 it applies at the next start, `in_effect` saying `on` or `off` for this run,
 and where `-announce` or `MASSIMO_ANNOUNCE` decides instead,
-`fixed_by` names it.
+`fixed_by` names it;
+it is `the app` where an app carries the server
+and gives the announcement by an option of its own (`docs/app.md`, "The core").
 `update.channel` is the update channel (see `GET /api/v1/update`),
 one of `devel`, `nightly`, `alpha`, `beta` and `stable`,
 the build's flavour by default, and applies at once;

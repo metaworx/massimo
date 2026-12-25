@@ -3037,7 +3037,10 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   but not for `proxy` and `announce`:
   with none given there is no proxy and no announcement, whatever the store holds.
   The web UI's System settings therefore show the announcement as set by the app
-  and offer no choice.
+  and offer no choice (`fixed_by` of the API is `the app`,
+  which the page says in a sentence of its own language),
+  and Integrations, where the server does not look on the LAN,
+  names the switch **Other devices may connect** that the app has off.
   The proxy is always given to the server (`off` where the options give none),
   so the server takes it as fixed by the command line:
   a proxy address changed in the web UI is stored and takes effect at no start of the core.

@@ -27,6 +27,7 @@ import { Age, Badge, ResultLine } from "../shared/badge";
 import { Caption } from "../shared/caption";
 import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
+import { BY_APP } from "../shared/fixedby";
 import { Copy, CopyPair } from "../shared/copy";
 import { Field, FormFooter, Meanwhile, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Dots, keepFold } from "../shared/dots";
@@ -406,7 +407,7 @@ const NOT_LOOKING: Record<string, string> = {
 /** NotLooking says why the server does not look on the LAN and, where Maintenance can change it, opens Maintenance. */
 function NotLooking() {
   const a = data.announce || {};
-  const key = (a.why && NOT_LOOKING[a.why]) || "integrations.foundNot";
+  const key = a.why === "fixed" && a.fixed_by === BY_APP ? "integrations.foundFixedApp" : (a.why && NOT_LOOKING[a.why]) || "integrations.foundNot";
   const opens = !!a.why && !!NOT_LOOKING[a.why] && a.why !== "fixed" && can("settings") && mayShow("maint");
   return (
     <>

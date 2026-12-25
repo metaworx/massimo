@@ -4177,8 +4177,11 @@ settings forms and have none of it.
   where the server does not look, why,
   naming Announce on the LAN and what to change: Off, Automatic on the loopback,
   a change waiting for the restart, or `-announce` or `MASSIMO_ANNOUNCE`,
-  which decides; with `settings`, **Open Maintenance**,
-  but where the flag or the variable decides;
+  which decides,
+  or, on a server an app carries, that **Other devices may connect** is off
+  in that app, in words of the page's language (`shared/fixedby.ts`);
+  with `settings`, **Open Maintenance**,
+  but where the flag, the variable or the app decides;
   nothing of the LAN until the server's answer of what it saw has come.
   Where System settings is shown again before its reads have answered,
   or a panel's integration is read again,
@@ -4509,8 +4512,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   The line under it, which the list names as its description,
   says whether the server announces itself now,
   or that a change waits for the next restart;
-  where `-announce` or `MASSIMO_ANNOUNCE` decides,
-  the choice is read-only and names it (`docs/api-v1.md`,
+  where `-announce`, `MASSIMO_ANNOUNCE` or the app that carries the server
+  decides, the choice is read-only and names it, the app in words of the
+  page's language (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings").
   **Poll the Cubes every**,
   **Refresh the Cubes every** and **Look for Cubes every** (with `settings`)
