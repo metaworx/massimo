@@ -1567,6 +1567,21 @@ Rules:
   with the WAL checkpointed,
   so that a rollback to an older binary has a file it can open.
   The log says so.
+- Massimo never removes a copy,
+  and reads none by itself:
+  both kinds stay until someone deletes them.
+  A `massimo.db.before-<version>` copy is the file as it was before that
+  migration;
+  putting it back runs no down part, and loses everything written since;
+  it is the way back where neither the binary nor the file has a down part.
+  Delete it once you will not go back to a release from before that
+  migration, or would do so by `massimo store downgrade`, which keeps what
+  was written since.
+  A `massimo.db.before-downgrade-<version>` copy holds what the downgrade
+  dropped;
+  delete it once none of that is wanted back.
+  A copy holds the password and key hashes of its time,
+  and is as sensitive as the file (mode 0600).
 - A binary that finds a file with `min_reader` above its own version
   refuses to start with a message naming the copy and the versions;
   it never downgrades a file by itself.
