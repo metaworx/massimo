@@ -1023,9 +1023,10 @@ Notes on the tables:
   which a change of it now versions.
 - A removed row keeps its unique name, which is unique among the rows not
   removed only (migration 0024, StoreRaise.D10-A and StoreRaise.D11-A):
-  `users.name`, `roles.key`, `auth_providers.key`, `rooms (cube_id,
-  room_id)` and `cubes.serial`. A Cube whose serial has removed rows is added as
-  a row of its own, or one of them is restored by its uuid, with its log,
+  `users.name`, `roles.key`, `auth_providers.key`,
+  `rooms (cube_id, room_id)` and `cubes.serial`.
+  A Cube whose serial has removed rows is added as a row of its own,
+  or one of them is restored by its uuid, with its log,
   backups, rooms, commands and audit (`AddCube`, `RemovedCubes`).
 - `push_subscriptions` (migration 0010) are the browsers and apps a user's
   notifications go to by Web Push (docs/api-v1.md, "Notifications"):
