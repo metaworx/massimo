@@ -445,7 +445,8 @@ const API_WAIT_MS = 20000;
 // (oidc.go); a job of the server's backups, which has no limit of its own
 // and waits for the one that runs, a backup made, copied, checked or
 // retried, a copy deleted or a target added and read, a quarter of an
-// hour, and a target's test, a minute there (serverbackups.go); a new
+// hour, and a target's test, a minute there (serverbackups.go); a test
+// mail, a minute to its smarthost (mail_api.go); a new
 // box's start from a backup, a target's list read, a backup fetched,
 // planned or restored, as long (newbox.go). The stream's ticket asks no
 // Cube, a Cube's or an apartment's.
@@ -461,6 +462,7 @@ function waitOf(method, path) {
   if (method !== "GET" && (route === "api/v1/cubes" || /^api\/v1\/cubes\/[^/]+\/./.test(route))) return 330000;
   // the same writes through an apartment (…/rooms/{uid}/…, …/devices/{uid}/…) run the Cube routes' handlers
   if (method !== "GET" && /^api\/v1\/apartments\/[^/]+\/(rooms|devices)\/[^/]+\/./.test(route)) return 330000;
+  if (method === "POST" && route === "api/v1/mail/test") return 75000;
   if (route === "api/v1/update") return 75000;
   if (method === "GET" && route === "api/v1/integrations/found") return 45000;
   if (route === "api/v1/login/oidc/finish") return 45000;

@@ -20,7 +20,7 @@ import (
 // every write route under one of them, or under /api/v1/users/ or
 // /api/v1/me/profile (its twins), has a row
 // in askRoutes.
-var askCapabilities = []string{"users", "passwords", "guests", "roles", "roles.disable", "capabilities", "auth", "integrations", "settings", "backup.server", "backup.retry", "owner"}
+var askCapabilities = []string{"users", "passwords", "guests", "roles", "roles.disable", "capabilities", "auth", "integrations", "settings", "mail", "backup.server", "backup.retry", "owner"}
 
 // askTableHeading opens the table of askRoutes in docs/api-v1.md.
 const askTableHeading = "| Route | Asks | Never |"

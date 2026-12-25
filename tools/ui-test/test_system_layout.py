@@ -6,7 +6,7 @@ section buttons, folding kept in the browser, back to top, the columns
 where there is room, and a Cube's panel in two columns."""
 from helpers import ApiReads, boxes, named_buttons, open_by_key, scroll_settled, scroll_width, show_view, wait_until
 
-CARDS = ["sys-cubes", "sys-users", "sys-providers", "sys-integrations", "sys-apartments", "sys-roles", "sys-caps"]
+CARDS = ["sys-cubes", "sys-users", "sys-providers", "sys-mail", "sys-integrations", "sys-apartments", "sys-roles", "sys-caps"]
 # Maintenance's page (AP GlobalMenu, Block 4; AP ServerLimits, Block 1: Limits after Maintenance; AP ServerBackup, Blocks 3 and 4: the two
 # backup cards together)
 MAINT_CARDS = ["sys-software", "sys-maint", "sys-limits", "sys-server-backups", "sys-backup"]

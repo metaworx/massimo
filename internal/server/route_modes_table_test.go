@@ -130,6 +130,9 @@ var modeTable = []struct {
 		"POST /api/v1/log/alerts/{id}/settle",
 	}},
 	{routeUnscoped, []string{
+		"GET /api/v1/mail",
+		"PUT /api/v1/mail",
+		"POST /api/v1/mail/test",
 		"GET /api/v1/apartments",
 		"POST /api/v1/apartments",
 		"DELETE /api/v1/apartments/{id}",

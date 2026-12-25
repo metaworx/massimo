@@ -20,7 +20,7 @@
 // needs-<capability> in the markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
   "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update",
-  "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry"];
+  "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry", "mail"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.
@@ -33,10 +33,12 @@ function capClass(c) {
 }
 
 // hasCap reports whether the signed-in user may do something; outside
-// users mode everyone may do everything.
+// users mode everyone may do everything but set up mail, which the server
+// refuses there.
 function hasCap(c) {
   const me = state.me;
-  if (!me || me.mode !== "users") return true;
+  if (!me) return true;
+  if (me.mode !== "users") return c !== "mail";
   return (me.capabilities || []).includes(c);
 }
 
@@ -53,14 +55,14 @@ function canManageUsers() {
 // card's settings (AP ServerLimits, D6-A) and the server's backups.
 function hasSystem() {
   return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server",
-    "backup.retry"].some(hasCap) || canManageUsers();
+    "backup.retry", "mail"].some(hasCap) || canManageUsers();
 }
 
 // hasSettingsPage reports whether the signed-in user may open System
 // settings: one of its cards' capabilities, without those only
 // Maintenance's cards use (backup, update, restart, reboot, settings).
 function hasSettingsPage() {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some(hasCap) || canManageUsers();
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments", "mail"].some(hasCap) || canManageUsers();
 }
 
 // isSelf reports whether a user is the signed-in one.

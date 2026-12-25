@@ -1664,6 +1664,12 @@ the web UI's, the night's and `massimo update`'s, which `-no-backup` skips.
 The details are in docs/store.md, "Server backups",
 and the API's in docs/api-v1.md, "Server backups".
 
+`massimo mail off` switches account mail off on the box,
+for a smarthost that must not be used any more while the web UI is out of reach:
+the settings stay, and the owner switches it on again on System settings → E-mail
+(docs/api-v1.md, "Mail").
+It takes `-data` as `massimo user` does.
+
 `massimo user` manages the users of the store from the box (docs/api-v1.md,
 "Authentication"):
 `user add <name> -role operator` asks for the password twice (`-no-password` for

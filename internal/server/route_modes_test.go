@@ -305,14 +305,14 @@ type modeWho struct {
 }
 
 // startModeRig builds the rig: rae, a resident of a role that holds every
-// capability, with a current stay in casa and a user it made; gil, a guest
+// capability but mail, the owner's alone, with a current stay in casa and a user it made; gil, a guest
 // with no stay; mia, the maker rig's host; an integration's user linked to
 // rae; and an owner.
 func startModeRig(t *testing.T) modeRig {
 	t.Helper()
 	m := startMaker(t)
 	st := m.s.opts.Store
-	if _, err := st.AddRole(t.Context(), store.Role{Key: "every", Capabilities: capabilities}, 0); err != nil {
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "every", Capabilities: slices.DeleteFunc(slices.Clone(capabilities), func(c string) bool { return c == capMail })}, 0); err != nil {
 		t.Fatal(err)
 	}
 	g := modeRig{makerRig: m}

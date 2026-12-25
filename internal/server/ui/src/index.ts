@@ -38,6 +38,7 @@ import "./rooms";
 import type { RoomsPart } from "./rooms";
 import { signedOut as apartmentsSignedOut } from "./apartments";
 import { signedOut as integrationsSignedOut } from "./integrations";
+import { signedOut as mailSignedOut } from "./mail";
 import { signedOut as signinSignedOut } from "./signin";
 import { signedOut as staysSignedOut } from "./stays";
 import type { StaysPart } from "./stays";
@@ -306,6 +307,7 @@ register("signedOut", () => {
   headerSignedOut();
   adminSignedOut();
   integrationsSignedOut();
+  mailSignedOut();
   apartmentsSignedOut();
   backupsSignedOut();
   softwareSignedOut();

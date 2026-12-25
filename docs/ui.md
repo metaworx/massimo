@@ -3636,7 +3636,7 @@ A card folds with the button in its heading,
 which also says what it holds at a glance (**up to date**, **1 served**,
 **2 users**, **all on**, **3 kept**), also while it is folded;
 the browser keeps which cards are folded.
-A settings form of Users, Roles, Sign-in providers, Integrations and Apartments
+A settings form of Users, Roles, Sign-in providers, E-mail, Integrations and Apartments
 (a user's, a role's, an identity's, a provider's,
 an integration's name and its maximum, an apartment's key and name, a stay's dates)
 keeps what is typed in it until it is saved or reset:
@@ -4348,6 +4348,7 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
+  `mail`, the owner's alone, has a switch in the owner's fold only,
   **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18); the owner cannot be changed.
@@ -4368,7 +4369,8 @@ settings forms and have none of it.
   the icon is the one chosen under Appearance,
   its tooltip "Needs a second factor".
 - **Capabilities for every role** (with `capabilities`):
-  a capability a row, with a switch that switches it off for every role but the
+  a capability a row (none for `mail`, the owner's alone),
+  with a switch that switches it off for every role but the
   owner, the second factor's icon after the label of one that needs it,
   and in a column headed **needs 2FA** a switch that says so
   (AP SecondFactor v1.14, Block 20): such a capability is off for a session
@@ -4391,6 +4393,22 @@ Then, where it is others, a question floats from the control that asked,
 naming them, with "has a code" or "sets it up at the first sign-in" where that
 holds, and how many more you may not see;
 **Require it** makes the change, **Cancel** leaves everything as it was.
+
+The card **E-mail** (`#sys-mail`, a part, `ui/src/mail/`; AP Mail),
+after Sign-in providers, shows to the owner alone,
+and not on a server without users.
+Its form has the switch **Send mail** first, then the smarthost, port,
+connection, user name, password, CA certificate (PEM text),
+sender name and address, reply-to address and the two limits, and **Save**,
+which sends the changed fields and, as every change that gives access,
+may ask for the password.
+The password's field is always empty: the line under it says none is stored,
+one is set, or the stored one can no longer be read,
+and, while the server's fields differ, that saving forgets it.
+Below, **Send a test mail to** takes an address and says
+whether the smarthost took the mail or at which step it stopped,
+with its reply where it gave one;
+it goes by the saved settings, and says so while the form has changes.
 
 ## Maintenance
 
@@ -5374,6 +5392,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.route`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, tiles.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
+| the e-mail settings | `mail/` | `#sys-mail-body` | — |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
 | the Cubes' backups: Cube backups, and Cube settings' Backup and restore | `backups/` | `#backups-cubes`, `#cube-backup-body` | `backups.cubeChanged`, `backups.restoreEvent`, `backups.resynced` (app.js) |
 | the log | `log/` | `#logview` | `log.mount`, `log.event`, `log.render`, `log.load`, `log.poll`, `log.prune`, `log.cubesPolled`, `log.cubeChanged`, `log.selects`, `log.choicesChanged`, `log.loadAlerts`, `log.sign`, `log.kinds` (app.js); `log.focusHead` (the sign-in's first owner's toast); `log.state`, `log.alerts`, `log.matches`, `log.ofChoices`, `log.rangeStart`, `log.upperFirst` (the UI tests) |

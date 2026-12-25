@@ -346,6 +346,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
+| `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test` |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -857,6 +858,8 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
+| `PUT /api/v1/mail` | always | – |
+| `POST /api/v1/mail/test` | – | always: it uses the stored settings alone |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
 | `POST /api/v1/server-backups/key-file/settle` | – | always |
@@ -1540,6 +1543,14 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `role_disabled` | 403 | `role` | the token's user's role is disabled |
 | `capability_required` | 403 | `capability` | the caller lacks the capability, outside a call through an integration (`forbidden`) |
 | `capability_owner_only` | 403 | – | the route is the owner's alone, and the caller is no owner |
+| `mail_needs_users` | 403 | – | a mail route on a server without users |
+| `mail_bad_value` | 400 | `field` | a mail setting the server does not take |
+| `mail_not_set_up` | 409 | – | a test mail while no smarthost or no sender address is stored |
+| `mail_password_missing` | 409 | – | a test mail while the smarthost has a user and no password is stored |
+| `mail_password_lost` | 409 | – | the stored password does not open: enter it again |
+| `mail_address_bad` | 400 | – | the test mail's recipient is not one plain address |
+| `mail_test_limit` | 429 | – | a sixth test mail within 10 minutes (`Retry-After`) |
+| `owner_capability` | 400 | `capability` | a role other than `owner` given a capability that is the owner's alone |
 
 **The sign-ins** (see the sign-in routes);
 a wrong name and a wrong password are one code, as their `error` is one:
@@ -5296,6 +5307,53 @@ and `callback` is the redirect URI's path under the page's address,
 `DELETE` removes a provider and every identity at it.
 A key in use is `409`, an unknown one `404`.
 
+### Mail: /api/v1/mail and /api/v1/mail/test
+
+Account mail goes through one smarthost account,
+set up by the owner alone (capability `mail`; AP Mail).
+A server without users refuses these routes (`403 mail_needs_users`),
+one with an API token and no users included, once the token is checked,
+a limited or scoped session and every integration are refused too.
+
+`GET /api/v1/mail` answers the settings:
+`on`, `host`, `port` (587), `mode` (`starttls`, `tls` or `plain`,
+the last to this computer alone), `user`, `ca` (the smarthost's CA certificate
+as PEM text, empty for the system's), `from_name`, `from`, `reply_to`,
+`per_hour` (30), `per_day` (200, the server's own limits on mail)
+and `password`, `none`, `set` or `lost` (stored, and not opened by `opaque.key`
+or not sealed for the server now stored).
+The password is never answered.
+
+`PUT /api/v1/mail` changes the fields given and leaves the others,
+`"password": ""` removes the stored password,
+and asks for the password ("The password asked again").
+A change of `host`, `port`, `mode`, `user` or `ca`
+removes the stored password unless the same request sends one,
+so a password is never sent to a server it was not entered for.
+The password is stored sealed (`docs/store.md`)
+and is in no audit row, log line or command row.
+`ca` takes PEM `CERTIFICATE` blocks alone and is kept written anew;
+any other block, a private key above all, is `400 mail_bad_value`,
+and text around the blocks is left out.
+Nothing may follow the JSON object.
+The audit row `mail.update` holds the settings as stored, but for the CA
+certificates, of which it holds the SHA-256 (`ca_sha256`),
+and says of the password `set`, `kept`, `lost`, `cleared` or `none`.
+`"on": false` switches mail off and keeps the settings,
+as `massimo mail off` does on the box.
+
+`POST /api/v1/mail/test`, `{"to": "user@example.org"}`,
+sends one mail by the stored settings alone, switched on or off:
+no request names a server.
+It takes at most 5 sends in 10 minutes,
+and a send ends within 60 seconds.
+The answer is `{"ok": true}`, or `ok` false with the `stage` of the exchange
+(`connect`, `greeting`, `EHLO`, `STARTTLS`, `TLS`, `AUTH`, `MAIL FROM`, `RCPT`, `DATA`),
+and, where the smarthost answered with an SMTP reply,
+its `code` and first `line`, addresses masked;
+anything else it sent is in the server's log alone, at the debug level.
+The audit holds the row `mail.test` without the recipient.
+
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
@@ -5704,7 +5762,9 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
 `current_password`, `token`, `code` and `recovery` replaced by `…`
-(and the `pending` of the second step),
+(and the `pending` of the second step,
+and the mail routes' `ca` and `to`),
+however the field's letters are capitalised,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.

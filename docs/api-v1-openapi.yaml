@@ -3571,6 +3571,84 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail:
+    get:
+      summary: The mail settings
+      x-capability: mail
+      description: |
+        The smarthost and the sender of account mail, for the owner alone
+        (docs/api-v1.md, "Mail"). The password is never answered; a server
+        without users refuses the route (403 mail_needs_users).
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MailSettings"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    put:
+      summary: Change the mail settings
+      x-capability: mail
+      description: |
+        The fields given; a field left out stays, the password too, and ""
+        removes it. A change of host, port, mode, user or ca removes the
+        stored password unless the request sends one.
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MailWrite"}
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MailSettings"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/mail/test:
+    post:
+      summary: Send a test mail
+      x-capability: mail
+      description: |
+        One mail to the address, by the stored settings alone, at most 5 in
+        10 minutes (429 mail_test_limit).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: string, example: user@example.org}
+      responses:
+        "200":
+          description: How the send went
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MailTest"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: Mail is not set up, or its password is missing or lost
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/apartments:
     get:
       summary: The apartments
@@ -9479,6 +9557,45 @@ components:
       required: [recovery_codes]
       properties:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
+    MailSettings:
+      type: object
+      required: [on, host, port, mode, user, ca, from_name, from, reply_to, per_hour, per_day, password]
+      properties:
+        on: {type: boolean, description: "Mail is switched on"}
+        host: {type: string, example: mail.example.org}
+        port: {type: integer, example: 587}
+        mode: {type: string, enum: [starttls, tls, plain], description: "plain to this computer alone"}
+        user: {type: string, description: "Empty: no authentication"}
+        ca: {type: string, description: "The smarthost's CA certificate as PEM CERTIFICATE blocks; empty for the system's"}
+        from_name: {type: string}
+        from: {type: string, example: massimo@example.org}
+        reply_to: {type: string}
+        per_hour: {type: integer, description: "The server's mails per hour, at most"}
+        per_day: {type: integer, description: "The server's mails per day, at most"}
+        password: {type: string, enum: [none, set, lost], description: "Whether a password is stored; it is never answered. lost: it does not open, or was sealed for another server"}
+    MailWrite:
+      type: object
+      properties:
+        on: {type: boolean, description: "Mail is switched on"}
+        host: {type: string, example: mail.example.org}
+        port: {type: integer, example: 587}
+        mode: {type: string, enum: [starttls, tls, plain], description: "plain to this computer alone"}
+        user: {type: string, description: "Empty: no authentication"}
+        ca: {type: string, description: "The smarthost's CA certificate as PEM CERTIFICATE blocks; empty for the system's"}
+        from_name: {type: string}
+        from: {type: string, example: massimo@example.org}
+        reply_to: {type: string}
+        per_hour: {type: integer, description: "The server's mails per hour, at most"}
+        per_day: {type: integer, description: "The server's mails per day, at most"}
+        password: {type: string, description: "Stored sealed; \"\" removes it"}
+    MailTest:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean, description: "The smarthost took the mail"}
+        stage: {type: string, description: "The step of the exchange it failed at"}
+        code: {type: integer, description: "The SMTP reply code, where the smarthost answered with one"}
+        line: {type: string, description: "The reply's first line, addresses masked"}
     Provider:
       type: object
       required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]

@@ -168,7 +168,7 @@ func (s *Store) SetSettingBy(ctx context.Context, key string, value any, by int6
 // SealedSecrets v1.0, Block 2): in the file, the JSON string of a sealed
 // box, the setting's key its additional data. SecretSetting and
 // SetSecretSetting read and write them.
-var sealedSettings = []string{VAPIDKey, RetiredPushKey}
+var sealedSettings = []string{VAPIDKey, RetiredPushKey, MailPasswordKey}
 
 // ErrSecretLost is a sealed setting that does not open: opaque.key lost,
 // or another store's.

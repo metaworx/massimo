@@ -662,6 +662,70 @@ export interface RecoveryCodes {
   recovery_codes: string[];
 }
 
+export interface MailSettings {
+  /** Mail is switched on */
+  on: boolean;
+  host: string;
+  port: number;
+  /** plain to this computer alone */
+  mode: "starttls" | "tls" | "plain";
+  /** Empty: no authentication */
+  user: string;
+  /**
+   * The smarthost's CA certificate as PEM CERTIFICATE blocks; empty for the
+   * system's
+   */
+  ca: string;
+  from_name: string;
+  from: string;
+  reply_to: string;
+  /** The server's mails per hour, at most */
+  per_hour: number;
+  /** The server's mails per day, at most */
+  per_day: number;
+  /**
+   * Whether a password is stored; it is never answered. lost: it does not open,
+   * or was sealed for another server
+   */
+  password: "none" | "set" | "lost";
+}
+
+export interface MailWrite {
+  /** Mail is switched on */
+  on?: boolean;
+  host?: string;
+  port?: number;
+  /** plain to this computer alone */
+  mode?: "starttls" | "tls" | "plain";
+  /** Empty: no authentication */
+  user?: string;
+  /**
+   * The smarthost's CA certificate as PEM CERTIFICATE blocks; empty for the
+   * system's
+   */
+  ca?: string;
+  from_name?: string;
+  from?: string;
+  reply_to?: string;
+  /** The server's mails per hour, at most */
+  per_hour?: number;
+  /** The server's mails per day, at most */
+  per_day?: number;
+  /** Stored sealed; "" removes it */
+  password?: string;
+}
+
+export interface MailTest {
+  /** The smarthost took the mail */
+  ok: boolean;
+  /** The step of the exchange it failed at */
+  stage?: string;
+  /** The SMTP reply code, where the smarthost answered with one */
+  code?: number;
+  /** The reply's first line, addresses masked */
+  line?: string;
+}
+
 export interface Provider {
   key: string;
   /** On the sign-in button; the key shows where empty */

@@ -89,11 +89,13 @@ export function profileOf(m: Me | null): boolean {
 /**
  * can reports whether who is in may do something (hasCap of login.js,
  * line for line): outside users mode, and with nobody known, everyone
- * may do everything. A part's drawing that asks it follows who is in; a
+ * may do everything but set up mail outside users mode, which the server
+ * refuses there. A part's drawing that asks it follows who is in; a
  * handler asks it at that moment.
  */
 export function can(c: string, m: Me | null = me.value): boolean {
-  if (!m || m.mode !== "users") return true;
+  if (!m) return true;
+  if (m.mode !== "users") return c !== "mail";
   return (m.capabilities || []).includes(c);
 }
 
@@ -137,7 +139,7 @@ export function canManageUsersOf(m: Me | null = me.value): boolean {
  * backup.retry) and the Cubes' (backup) (hasSystem of login.js).
  */
 export function systemOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry"]
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry", "mail"]
     .some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
@@ -155,7 +157,7 @@ export function ownerOf(m: Me | null = me.value): boolean {
 
 /** settingsPageOf reports whether who is in may open System settings: a capability of one of its cards, not of Maintenance's alone (backup, update, restart, reboot; hasSettingsPage of login.js). */
 export function settingsPageOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some((c) => can(c, m)) || canManageUsersOf(m);
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments", "mail"].some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */

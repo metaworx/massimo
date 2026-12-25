@@ -322,3 +322,18 @@ func TestRefusalAuditWindows(t *testing.T) {
 		t.Fatalf("over the limit: %+v, %d open", got, open())
 	}
 }
+
+// A secret field spelt with other capitals is the field all the same, as
+// encoding/json reads it, and its value is in no row, at any depth.
+func TestAuditRedactsSecretKeyInAnyCase(t *testing.T) {
+	t.Parallel()
+	got := string(redacted([]byte(`{"PassWord":"a-1","name":"n","list":[{"TOKEN":"b-2"}],"Also":"c-3"}`), "also"))
+	for _, secret := range []string{"a-1", "b-2", "c-3"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%q in %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, `"name":"n"`) {
+		t.Errorf("a field that is none went: %s", got)
+	}
+}

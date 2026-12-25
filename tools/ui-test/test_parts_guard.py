@@ -1410,6 +1410,7 @@ REGIONS = (
         View("a provider's panel open and the new provider's form", provider_panel),
         View("a provider's Remove asking", provider_question),
     )),
+    Region("mail", ("#sys-mail-body",), (View("System settings, the form of the smarthost", system),)),
     Region("integrations", ("#sys-integrations-body",), (
         View("System settings", system),
         # Passed on the page before the move as well: none of SOURCES drew

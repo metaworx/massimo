@@ -139,6 +139,18 @@ func byOf(r *http.Request) int64 {
 	return 0
 }
 
+// ownersAlone refuses a set that names a capability only the owner holds,
+// before anything is asked, so that no password or proof is spent on a
+// request that fails; the store checks again (AP Mail v1.0, D13-A).
+func ownersAlone(caps []string) error {
+	for _, c := range caps {
+		if strings.TrimSpace(c) == store.CapabilityMail {
+			return userFail(store.ErrOwnerCapability)
+		}
+	}
+	return nil
+}
+
 // listRoles handles GET /api/v1/roles: every role with its set, and the
 // capabilities with the disabled ones, for a roles editor.
 func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) error {
@@ -180,6 +192,9 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 		ro.Capabilities = *req.Capabilities
 	}
 	auditTarget(r, "role:"+strings.ToLower(strings.TrimSpace(ro.Key)))
+	if err := ownersAlone(ro.Capabilities); err != nil {
+		return err
+	}
 	// Only what the caller has is given (D108-C).
 	if err := mayAdd(principalOf(r), addedCaps(nil, ro.Capabilities)); err != nil {
 		return err
@@ -228,6 +243,9 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	var was store.Role
 	found := false
 	if req.Capabilities != nil {
+		if err := ownersAlone(*req.Capabilities); err != nil {
+			return err
+		}
 		if was, found, err = st.Role(r.Context(), r.PathValue("key")); err != nil {
 			return userFail(err)
 		}

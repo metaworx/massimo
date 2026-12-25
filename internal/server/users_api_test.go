@@ -1886,7 +1886,7 @@ type factorCallers struct {
 func newFactorCallers(t *testing.T) factorCallers {
 	t.Helper()
 	r := newSecondRig(t, passwordNotAsked)
-	keeper := slices.DeleteFunc(slices.Clone(capabilities), func(c string) bool { return c == "lock" })
+	keeper := slices.DeleteFunc(slices.Clone(capabilities), func(c string) bool { return c == "lock" || c == capMail })
 	for key, caps := range map[string][]string{"careful": {"read", "lock"}, "keeper": keeper} {
 		if _, err := r.st.AddRole(t.Context(), store.Role{Key: key, Capabilities: caps}, 0); err != nil {
 			t.Fatal(err)
