@@ -1,4 +1,4 @@
-# AP ServerLeftovers v1.3: Small faults of the server
+# AP ServerLeftovers v1.4: Small faults of the server
 
 ## TL;DR
 
@@ -185,6 +185,25 @@ at a restart and past the cap of remembered writes.
 - **B** (not taken). Leave it under "Not in this plan"
   with a roadmap item.
   Cost: the fault has no plan.
+
+### Decided after v1.3
+
+The owner, 2026-12-25, "EXEC ServerLeftovers.D12-A".
+
+**D12. A check that decides between a proxy client's note
+and its confirmation.**
+Noting the setpoint before it is sent leaves a gap:
+a check that decides after the note,
+once the write has left the queue
+but before its confirmation is registered, still sends.
+It lasts as long as the command row's write, up to 2 s.
+
+- **A (taken).** Block 7 counts the room as written to
+  from the early note until the confirmation is registered,
+  as Block 6 counts a re-send under way.
+- **B** (not taken). Leave the gap, and name it in the plan
+  and `docs/api-v1.md`.
+  Cost: an older state can go over a proxy client's newer setpoint.
 
 ### Not in this plan
 
@@ -999,22 +1018,36 @@ An independent review of its own (D10-A).
 - `internal/proxy/proxy.go`: `Options` gets a call
   made before a client's radio write is queued, with its header,
   beside `OnWrite`.
-- `internal/server`: the runtime gives it `setpointAsked`
-  for a `0x40` setpoint, as the API calls it before it queues.
+  The function it returns is called once the write has ended,
+  however it ends, after `OnWrite` where that is called.
+- `internal/server`: for a `0x40` setpoint the runtime
+  counts the room as written to (D12-A), then calls `setpointAsked`,
+  as the API does before it queues;
+  the function returned ends the count.
+  The count is the one of Block 6's re-sends:
+  `roomConfirming` holds the checks off while it is raised.
   A write the Cube then refuses only drops a re-send
   or a command of the checks, the safe side.
   `OnWrite` and the confirmation stay as they are.
 - `internal/server/drift.go` and `resend.go`:
   a command notes what each member of the room showed
   when it was decided (mode, setpoint, until),
-  and its `Wanted` reads the room afresh:
-  a member that shows something else drops it (`changed`),
+  and its `Wanted` reads what the server has of the room by then:
+  a member that shows something else than it did,
+  and than what the command sets, drops it (`changed`),
   the check's command (`resendRoom`) as the re-send (`sendOnceMore`,
   also for the members that had not shown the write).
+  A member that comes to show what the command sets,
+  as one that takes the write late, is no turn against it:
+  dropping for it would leave the other members without the wish.
   `resendRoom`'s also drops a temperature in auto
   once a switch point has passed since the decision (`switched`),
-  and the next check decides anew;
-  the change the switch point itself brings is no turn by hand.
+  and the next check decides anew.
+  It is not rebuilt on the programme as `sendOnceMore` does:
+  the check's state is a judgement over the members,
+  which the switch point has changed, so the next check judges again,
+  and nothing a person asked for is lost by waiting.
+  The change the switch point itself brings is no turn by hand.
   A dropped command gives the room's day back, as `notSent` does.
 - `docs/api-v1.md`: the sentences of "The room checks" and the log's
   `not_resent` reasons say what holds after this block,
@@ -1022,14 +1055,10 @@ An independent review of its own (D10-A).
 
 **Not closed by this block, and why.**
 
-- A check that decides after a proxy client's write was noted
-  and left the queue, but before its confirmation is registered,
-  still sends: the note is then older than the decision.
-  For an API write that gap is microseconds;
-  for a proxy client's it lasts as long as its command row's write,
-  up to 2 s. Closing it needs the room to count as written to
-  from the note to the confirmation, as Block 6's count does
-  for a re-send: not decided.
+- A turn by hand the server has not read from the Cube yet.
+- A proxy client's write the proxy stopped waiting for
+  while the queue was running it: it is not followed up,
+  as before this block.
 - A window opened, or a structure change's room state,
   while a command waits: the command's `Wanted` does not ask them.
 - The microsecond gap between an API write leaving the queue
@@ -1043,9 +1072,13 @@ An independent review of its own (D10-A).
 each shown failing without its part):
 
 - A proxy client's room setpoint through the proxy listener,
-  with a store, while the checks' command waits:
-  the client's command alone reaches the fake, `superseded`.
+  with a store whose row write the test holds,
+  while the checks' command waits:
+  the client's command alone reaches the fake, `superseded`,
+  and a check run during the held write leaves the room out.
 - The same while the re-send waits.
+- The count of writes under way is empty after a write taken,
+  refused, failed, and dropped with its client or its context.
 - A turn by hand while the checks' command waits: nothing sent, `changed`.
 - A turn by hand at a member that had not shown the write,
   while the re-send waits: nothing sent, `changed`.
@@ -1092,6 +1125,9 @@ One summary per block:
 
 ## Change History
 
+- v1.4 (2026-12-25): D12-A taken by the owner;
+  Block 7 counts a proxy client's write under way,
+  and states its rules for a turn by hand and a switch point.
 - v1.3 (2026-12-25): D10-A and D11-A taken by the owner; Block 7 added;
   Block 6 corrected for the old setpoint after a late one,
   found by the review of #967.
