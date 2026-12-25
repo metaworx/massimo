@@ -110,6 +110,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
 | a product that stopped listening, where a dial of its port is not to be asserted | `testkit.Closed(t, ln)`; `ports.Closed(t, addr)` of `testkit.Ports` | "Ports" |
 | a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
+| a smarthost to send mail to, its refusals, its silence, and what it took | `smtpfake.Start(t, smtpfake.Options{…})`, `s.Messages()`, `s.Lines`, `s.Gate` | "The kit" |
 | a Cube that goes and comes back on its address, or whose error flags last | `fc.Pause()`, `fc.Resume()`; `fc.KeepErrors(true)` | "Ports"; "The kit" |
 | a store of the test's own | `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | "The store's template" |
 | a test that changes what the whole process shares | `serialTests`, `testkit.Swapping(t)` | "Parallel tests" |
@@ -678,6 +679,17 @@ The store's helpers, `internal/testkit/storekit`:
 | `storekit.Box(t, dir)` | the store of a directory with a node id of its own, as another installation has one: for a test of two boxes, such as a restore of one box's backup onto another |
 | `storekit.Raw(t, st)` | a second connection to the store's file, past the store, for a test that writes what the store never writes or holds the file's lock |
 | `storekit.Events(t, st, q)` | the store's events as `q` asks, once the writer has written every one handed to it |
+
+The fake smarthost, `internal/testkit/smtpfake`,
+a package of its own since the kit's other fakes speak other protocols
+and none could be extended to SMTP:
+
+| Call | What it does |
+|------|--------------|
+| `smtpfake.Start(t, options)`, `smtpfake.Server`, `smtpfake.Options` | a fake SMTP server on a loopback port, closed at the test's end, with `testkit.CertPair`'s certificate for `localhost`; the options: implicit TLS, no STARTTLS, the AUTH mechanisms and the credentials that pass, AUTH only over TLS, further EHLO lines, the newest TLS version, a connection dropped at the handshake, a reply of the test's own for a step, the step held at the server's `Gate` (a `testkit.Gate`), a delay before each reply; it refuses MAIL before AUTH where a user is set, RCPT before MAIL and DATA before RCPT; its `Lines` is the watch of every line received |
+| `smtpfake.Step`, `smtpfake.Greeting`, `smtpfake.EHLO`, `smtpfake.HELO`, `smtpfake.STARTTLS`, `smtpfake.AUTH`, `smtpfake.MAIL`, `smtpfake.RCPT`, `smtpfake.DATA`, `smtpfake.End` | the points at which the server answers, `End` being the reply to the message's final dot: keys of `Options.Replies`, the value of `Options.Hold` |
+| `smtpfake.Server.Port()`, `smtpfake.Server.CA()` | the port it listens on, and its certificate as PEM text; a client that verifies it connects to `localhost` |
+| `smtpfake.Server.Messages()`, `smtpfake.Message` | the mails it took: the envelope's sender and recipients, the data with its dots unstuffed, whether over TLS |
 
 `what` names what the test waits for, as the failure will read:
 "the second backup", "the disconnect".
