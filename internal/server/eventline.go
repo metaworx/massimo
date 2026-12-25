@@ -30,6 +30,8 @@ import (
 var (
 	eventMessages = map[string]string{
 		"state":                "device state",
+		"config_run":           "settings run",
+		"config_run_room":      "settings run of a room",
 		"battery":              "device battery level",
 		"wall_reset":           "wall thermostat came back on another mode",
 		"error_reset":          "communication error reset at the device's report",

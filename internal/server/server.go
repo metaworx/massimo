@@ -487,6 +487,9 @@ type Options struct {
 	// a role, an integration or a key was judged on and its write. nil in
 	// production.
 	writeJudged func()
+	// run are the settings run's waits and limits, for the tests; the zero
+	// value takes the defaults (runTimes).
+	run runTimes
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -746,6 +749,7 @@ type runtime struct {
 
 	// restore is the Cube's last restore, running or over, see
 	// restore_api.go.
+	runs      configRuns // the settings run (config_run.go)
 	restoreMu sync.Mutex
 	restore   *restoreRun
 

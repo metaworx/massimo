@@ -3498,6 +3498,89 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config/plan:
+    post:
+      summary: What a settings run would send, and its cost
+      x-capability: configure
+      description: >-
+        Nothing is sent. A change with locked needs the capability lock too.
+        400 config_nothing_to_send where nothing differs, config_min_above_max
+        (docs/api-v1.md).
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigPlan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config/run:
+    get:
+      summary: The Cube's settings run
+      x-capability: read
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The run, or state none where there was none
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      summary: Start a settings run
+      x-capability: configure
+      description: >-
+        The body of POST …/config/plan and the hash it answered. The run sends
+        one room at a time, waits for the budget, the Cube or a silent member
+        (docs/api-v1.md). 409 config_plan_changed, config_run_running or
+        restore_running; 503 config_backup_not_stored.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {$ref: "#/components/parameters/sn"}
+        - {name: plan, in: query, required: true, description: The hash from POST …/config/plan, schema: {type: string}}
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "202":
+          description: The run has started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, rooms]
+                properties:
+                  id: {type: string}
+                  rooms: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The plan has changed, or a run or restore is going", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {$ref: "#/components/responses/NotReady"}
+    delete:
+      summary: Abort the settings run
+      x-capability: configure
+      description: A command being sent finishes; the waiting ends at once.
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/cubes/{sn}/rooms/{id}/config:
     get:
       summary: The room's settings, as the UI edits them
@@ -6890,6 +6973,25 @@ components:
           schema: {type: string}
         text/yaml:
           schema: {type: string}
+    ConfigRun:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [changes]
+            properties:
+              changes:
+                type: array
+                items:
+                  type: object
+                  required: [room_id, set]
+                  properties:
+                    room_id: {type: integer}
+                    rf_address: {type: string, description: Every radiator and wall thermostat of the room without it}
+                    set:
+                      type: object
+                      description: The fields of a device's configuration, program with the days to write, and locked
     Config:
       required: true
       content:
@@ -8918,6 +9020,94 @@ components:
         error: {type: string, description: "Why the device's settings were not sent"}
         code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\")"}
         params: {type: object, additionalProperties: true, description: "The error's params, by name"}
+    ConfigPlan:
+      type: object
+      required: [plan, cost_pct, duty_cycle_pct, ceiling_pct, rooms_now, backup, rooms, equal]
+      properties:
+        plan: {type: string}
+        cost_pct: {type: integer}
+        duty_cycle_pct: {type: integer}
+        ceiling_pct: {type: integer}
+        rooms_now: {type: integer}
+        backup: {type: boolean}
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [room_id, wakeups, radiograms, cost_pct, warnings, devices]
+            properties:
+              room_id: {type: integer}
+              wakeups: {type: integer}
+              radiograms: {type: integer}
+              cost_pct: {type: integer}
+              warnings: {type: array, items: {type: string, enum: [silent]}}
+              devices:
+                type: array
+                items:
+                  type: object
+                  required: [rf_address, changes]
+                  properties:
+                    rf_address: {type: string}
+                    changes:
+                      type: array
+                      items:
+                        type: object
+                        required: [field, old, new]
+                        properties:
+                          field: {type: string}
+                          old: {description: "The value written; null where the Cube does not say"}
+                          new: {}
+        equal:
+          type: array
+          items:
+            type: object
+            required: [rf_address, field]
+            properties:
+              rf_address: {type: string}
+              field: {type: string}
+    ConfigRun:
+      type: object
+      required: [state]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [send]}
+        state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
+        why: {type: string, enum: [cube, budget, queue, reading, silent, idle, stopped]}
+        by: {type: string}
+        started: {type: string, format: date-time}
+        ceiling_pct: {type: integer}
+        budget: {$ref: "#/components/schemas/Budget"}
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [room_id, state, devices]
+            properties:
+              room_id: {type: integer}
+              state: {$ref: "#/components/schemas/RunState"}
+              why: {type: string}
+              devices:
+                type: array
+                items:
+                  type: object
+                  required: [rf_address, state, changes]
+                  properties:
+                    rf_address: {type: string}
+                    state: {$ref: "#/components/schemas/RunState"}
+                    why: {type: string}
+                    changes:
+                      type: array
+                      items:
+                        type: object
+                        required: [field, old, new, state]
+                        properties:
+                          field: {type: string}
+                          old: {}
+                          new: {}
+                          state: {$ref: "#/components/schemas/RunState"}
+    RunState:
+      type: string
+      enum: [waiting, sending, sent, confirmed, unconfirmed, partial, failed, skipped, unsent, unknown]
     RoomConfig:
       type: object
       properties:

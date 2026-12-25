@@ -2141,6 +2141,50 @@ def choose_dots(at, item, own=False):
     menu.locator(item).click()
 
 
+def slide_choice(group, value=None):
+    """The sliding switch group (a locator of its radio group, ui/src/shared/slide.tsx): with value, that option tapped, as a user does;
+    returns the value chosen."""
+    if value is not None:
+        group.locator(f"input[value='{value}']").check()
+    return group.locator("input:checked").get_attribute("value")
+
+
+# A sliding switch as it is drawn: whether its filled part is measured and glides, by how many pixels that part misses the chosen label,
+# the labels whose text or box leaves their own, the row's or the window's room, and the rows the labels take.
+_SLIDE_LOOK = r"""(el) => {
+  const box = (n) => n.getBoundingClientRect();
+  const within = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  const group = box(el), row = box(el.closest('.field'));
+  const labels = [...el.querySelectorAll(':scope > .slide-opt')];
+  const cells = [...el.querySelectorAll('.slide-cell')];
+  const cut = labels.filter((label, i) => {
+    const words = document.createRange();
+    words.selectNodeContents(label.querySelector('span'));
+    const own = box(label), copy = box(cells[i]);
+    return ![...words.getClientRects()].every((r) => within(r, own)) || !within(own, group) || !within(group, row)
+      || group.right > innerWidth || Math.abs(own.width - copy.width) > 1 || Math.abs(own.height - copy.height) > 1;
+  }).map((label) => label.textContent);
+  const fill = el.querySelector('.slide-fill');
+  // the page's own inset(), its four sides written as CSS shortens them
+  const clip = /^inset\(([^)]*?)\s+round /.exec(fill.style.clipPath);
+  let off = null;
+  if (clip) {
+    const [top, right = top, bottom = top, left = right] = clip[1].split(' ').map(parseFloat);
+    const of = box(fill), on = box(el.querySelector(':scope > .slide-opt.on'));
+    off = Math.max(Math.abs(of.top + top - on.top), Math.abs(of.right - right - on.right), Math.abs(of.bottom - bottom - on.bottom),
+      Math.abs(of.left + left - on.left));
+  }
+  return { measured: el.classList.contains('measured'), glide: el.classList.contains('glide'), off, cut, shown: group.width > 0,
+    rows: new Set(labels.map((label) => label.offsetTop)).size };
+}"""
+
+
+def slide_look(group):
+    """The sliding switch group (a locator) as it is drawn: measured, glide, off (px between the filled part and the chosen label, None
+    before it is measured), cut (the labels not whole), shown and rows (_SLIDE_LOOK)."""
+    return group.evaluate(_SLIDE_LOOK)
+
+
 def card_dots(page, card, item=None):
     """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
     shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
