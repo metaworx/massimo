@@ -1232,6 +1232,7 @@ whose `error` names the link that refused:
 | `repair_device_no_room` | 409 | `device` | the Cube has the device in no room |
 | `repair_rooms_differ` | 409 | `device`, `room`, `list_room` | the Cube has the device in `room`, its list in `list_room` |
 | `repair_config_same` | 409 | `device`, `room`, `thermostats` | the device has the room's temperatures and week programme already |
+| `repair_config_pending` | 409 | `room` | a configuration write to a thermostat of the room is still on its way |
 | `repair_device_unlisted` | 409 | `device` | the Cube's list does not list the device |
 | `repair_list_no_room` | 409 | `device` | the Cube's list places the device in no room |
 | `repair_placed_already` | 409 | `device`, `room` | the Cube has the device in the room its list has |
@@ -5709,6 +5710,28 @@ Thermostats carry `mode` (`auto`, `manual`, `vacation`, `boost`), `setpoint`,
 its entries carry none),
 `valve_pct` for radiator thermostats, `until` for vacation mode;
 shutter contacts carry `window_open`.
+A radiator or wall thermostat in a boost has, beside `state`,
+`mode_before_boost`, read-only:
+the mode it had when the boost began, `auto`, `manual` or `vacation`.
+A device the Cube marked out of date right before the boost
+counts with its last report's mode.
+It is absent outside a boost,
+and where the server did not see the boost begin:
+it had no state of the device right before it,
+or saw the boost first at a connect,
+as a server started during a boost does,
+or after a lost connection it held resumed.
+It is dropped too where a connect or such a resumption finds a boost
+more than 60 minutes, the longest boost, after the one seen began.
+The server keeps it in memory alone.
+As a device's mode lags its setpoint,
+a boost started right after a change of mode,
+before the device reported that,
+can name the mode from before the change.
+So can a later boost after a held connection resumed,
+where the first device list to arrive then was an old answer,
+made before the change.
+A virtual wall thermostat has none.
 A radiator or wall thermostat's entry, beside `state`,
 carries `comfort_temp` and `eco_temp`,
 its comfort and eco temperatures from its configuration (its C line,
@@ -5806,7 +5829,8 @@ the time per value of `state` (same names) at which the server saw its current
 value appear, `last_seen`,
 when the device's entry in the Cube's device list last changed in any way, and,
 for radiator and wall thermostats,
-`stale: true` once that is more than 24 hours ago;
+`stale: true` once that is longer ago than the stale threshold of its kind
+(`stale_after`, `stale_after_wall`, below);
 a room with a stale device is `stale` too.
 For example:
 
@@ -6311,9 +6335,28 @@ minutes after the Cube's answer:
 |-------|------------------------|---------|
 | setpoint `manual` | `mode`, `setpoint` | a room's visible thermostats, or the device |
 | setpoint `vacation` | `mode`, `setpoint`, `until` | the same |
-| setpoint `auto`, `boost` | `mode` | the same |
+| setpoint `auto` with a `temp` | `mode`, `setpoint` | the same |
+| setpoint `auto` without one, `boost` | `mode` | the same |
 | key lock | `locked` (`panel_locked`) | the device |
 | display | `display_actual` | the wall thermostat |
+
+A temperature in `auto` lasts until the next switch point,
+so a device may take it and then, at a switch point,
+show its week programme's new one.
+Its `mode` and `setpoint` count together:
+a device in another mode at the temperature does not confirm it.
+Until the deadline a device in `auto` shows the `setpoint` too
+where its programme's temperature, at the Cube's time, differs between the write and now
+and it shows the new one;
+a device that took the new temperature at a switch point
+cannot be told from one that took the write and then switched.
+The Cube's time has whole minutes,
+so a switch point in the minute after the write does not count.
+Where the Cube's time is unknown, the temperature sent alone counts.
+After the deadline the temperature sent alone confirms it,
+and a device that is in `auto` at its programme's temperature
+past a switch point is no longer waited for, without a line:
+its `confirmation` goes, at the deadline too, after the warning has named it.
 
 A configuration write is confirmed by each device's configuration instead,
 which the Cube changes once the device took the write, and which the server
@@ -6354,8 +6397,8 @@ same kind to them replaces it.
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
-The copy of a room's settings and the repair that re-sends a configuration
-are not reported here;
+The copy of a room's settings, the repair that re-sends a configuration
+and a restore are not reported here;
 they replace an older write's value once the device shows theirs.
 At the deadline the log has one `unconfirmed` line at `warn` for the write,
 naming each device that does not show it, what it shows, and its `error`,
@@ -6376,7 +6419,11 @@ the room's thermostats with a communication error reset first,
 as before every room command.
 Auto with a temperature is sent as auto on the week programme
 where a switch point of a thermostat's programme has passed since,
-at the Cube's time.
+or is due within the minute the Cube's time may be behind;
+that re-send is shown by a thermostat in auto
+at its own programme's temperature, not by the mode alone,
+and its warning's `expected`, and each device's, name that temperature
+(the warning's where the devices named share one).
 While the re-send is open, the room's `confirmation` is `pending` again,
 and the re-send is confirmed as the write was:
 shown by every thermostat by its deadline,
@@ -6387,12 +6434,20 @@ Nothing more is sent for it.
 It is not sent where a newer setpoint to the room or to one of its devices
 has been asked for since (`superseded`);
 where a thermostat that showed it shows something else now,
-a person's change passed on in the room or its window open (`changed`);
+a person's change passed on in the room or its window open (`changed`;
+auto at its programme's temperature after a switch point,
+which ended a temperature sent in auto, is no change);
 while a command of Massimo's to the room waits or runs in the queue (`busy`);
 for a boost, which ends by itself (`boost`);
+for a temperature in auto built before a switch point
+whose turn in the queue comes after it,
+where every thermostat that did not show it is in auto
+and so follows its programme (`switched`;
+with one in another mode it is sent as auto on the week programme instead);
 and where the room was sent a state once more within the day,
 by this or by the room checks (`today`, see "The room checks").
-`superseded` and `changed` are asked again when the queue's turn comes:
+`superseded` and `changed` are asked again when the queue's turn comes,
+and `switched` is asked then:
 dropped then, nothing is sent and the room's day stays free.
 A device's setpoint and a LAN proxy client's write are only reported,
 as the proxy's clients' writes are left to them.
@@ -6744,7 +6799,10 @@ a thermostat out of date passed over as there (RoomMajority.D9, D19-A);
 a programme written and not yet in a thermostat's configuration counts as written.
 Plus `source`, the first thermostat of that order whose whole week is the room's,
 else the first of the order; its tag `etag` (also the `ETag` header),
-`pending` and `program_consistent`;
+`pending`, `program_consistent` and `differing_days`,
+the days (`["monday", …]`, empty where none) on which the thermostats
+the Cube holds a valid state for, by their C lines, have different programmes,
+a written one counted as written, under the same tag;
 `404` for a room without a thermostat (`room_no_thermostat`,
 `room_thermostat_unplaced`).
 `GET …/devices/{rf}/program` gives one thermostat's own the same way,
@@ -6793,7 +6851,9 @@ One radiogram 0x10 per day (two for a day with more than 7 points) goes to the
 room as a group command, which every thermostat of the room takes,
 as the original software sends it.
 `PUT …/devices/{rf}/program` writes the same body to one thermostat directly.
-Both answer like a setpoint, with the programme's new `etag`;
+Both answer like a setpoint, with the programme's new `etag`,
+after any write of the room's or a thermostat's configuration under way,
+which they wait for, so that the two go one after the other;
 `confirmation` is `pending` until each thermostat's configuration shows the days
 (see "Writes confirmed by the devices").
 
@@ -7098,6 +7158,9 @@ so a client can show the cost against it.
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
 An empty `steps` means the Cube matches the backup.
+A configuration write still on its way counts too:
+a device is listed where what it shows or what was written to it
+differs from the backup.
 
 The clock group reads the Cube's NTP servers first (an `f:` through the queue,
 ahead of queued work); when that fails,
@@ -7118,7 +7181,9 @@ Send the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
 answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first:
+queue at low priority, so that setpoints and other user commands go first.
+A configuration write made meanwhile goes between two steps;
+a later step that sets the same values replaces them:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
@@ -7268,6 +7333,9 @@ The run takes the preview's `plan`:
 the repair is built again from the Cube as it is then,
 and a different one is refused with `409` (both hashes in the message;
 preview it again), as is one that `refused` names.
+The plan is a hash over what the steps send,
+and over `details.unconfirmed` where the preview has it,
+so that a warning it did not show refuses the run too.
 Its answer:
 
 ```json
@@ -7303,7 +7371,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
 | `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
-| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
+| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. In a room of one or of three or more thermostats by their C lines, the room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. In a room of exactly two, where the Cube holds a valid state for the other one, they are that one's, with the writes still on their way (AP SetpointModes, D6-B), whatever the room's order, and the preview names it (`details.source`). The run holds the lock of the configuration writes and is built again under it. In a room of exactly two, preview and run are refused (`repair_config_pending`) while a configuration write to one of them is still on its way (its C line followed after a write, or its programme pending) and the two differ, by their C lines or with the writes on their way: C lines lag one to four minutes, and both directions could be run and swap them. A thermostat that has not shown its last change by the follow-up's last re-read counts as its C line shows it, what a repair sent to it included, unless a newer write to it is followed; a repair's follow-up waits until the C line shows everything sent, and a C line that shows it only later takes the thermostat off the unconfirmed. An older write of another value to the device, one not confirmed included, does not end when a repair or a copy sends its own in its place, but once the C line shows what was sent ("Writes confirmed by the devices"); where the device takes neither, it stays as it was. What was sent is held for ten minutes: a C line that shows it only later may leave the older write reported. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 
@@ -7317,6 +7385,11 @@ where the Cube holds a valid state for it),
 `temperatures_by` and `program_by` (how many of those share what is re-sent,
 for the programme the fewest of any day),
 `temperatures` and `days` (what is re-sent) and `agreed_temperatures`;
+in a room of two thermostats, the other with a valid state, `source`,
+its radio address (`thermostats` then counts it alone);
+`unconfirmed`, where a thermostat of the room has not shown its last
+configuration write by the last re-read of its C line,
+those thermostats' radio addresses, since their settings may be old;
 for a placement `from` and `to`;
 for a listing `from`, `to`, `listed` and `new_room`,
 and for a device the list lacks `name`, the name its entry gets,

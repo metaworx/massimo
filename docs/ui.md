@@ -1712,6 +1712,8 @@ Every room has a tile:
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
   the whole sentence its tooltip;
+  for a role with `configure`, the problem list's "own week programme"
+  opens the room's Week programme tab, which offers **Make them match**;
   the log has its **room list** line, a warning until the two agree again.
 - **SET** is the set temperature, the room thermostat's:
   the one whose setpoint the room's virtual wall thermostat shows,
@@ -1761,7 +1763,28 @@ Every room has a tile:
   the value stepped marked as it goes;
   the value is sent 2 seconds after the last click, or at once with **Save**;
   **Cancel** drops it.
-  A temperature set this way puts the room into manual mode.
+  A temperature set this way keeps the room's mode:
+  a room in Auto stays in Auto,
+  holding it until the next switch point of its week programme,
+  and the result line says "until the next switch point";
+  any other room gets it in Manual,
+  which ends a holiday.
+  In a boost the temperature ends the boost
+  and goes in Auto where any thermostat of the room in the boost
+  was in Auto before it,
+  else in Manual:
+  where they were in Manual or on holiday,
+  and where the server saw none's boost begin,
+  as a server started during the boost did not.
+  The mode is that of the tile's latest write the Cube took
+  while the room's thermostats do not all show it yet, for five minutes at most,
+  else the room thermostat's,
+  as a thermostat may show a new temperature before its new mode.
+  The write no longer counts once every thermostat shows one mode
+  that is neither its own nor one from before it, as another was set since;
+  a change back to a mode from before it cannot be told from a late report.
+  Another tab does not see the write that waits.
+  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1782,10 +1805,11 @@ Every room has a tile:
   and not sent.
   A choice or a typed value is sent at once,
   as **Save** sends the chevrons' value, with **Save** turning until the answer;
-  the value every thermostat of the room shows already in manual mode is not sent again,
+  the value every thermostat of the room shows already,
+  in the mode it would be sent in, is not sent again,
   sparing the radio's duty cycle,
   and a stepped value waiting is dropped then;
-  but it is in auto, on holiday or in a boost, while the thermostats differ,
+  but it is on holiday or in a boost, while the thermostats differ,
   and while a write of a mode or a setpoint to them is open,
   pending or not confirmed after its deadline.
   The chevron and the entries do nothing while a write of the tile runs,
@@ -1813,6 +1837,7 @@ Every room has a tile:
   from the answer of the tile's or the House tile's write the Cube took until
   every thermostat shows it, five minutes at most,
   the server's confirmation's time (a write without a temperature, such as AUTO,
+  or one that replaces a waiting write of another mode,
   until they show its mode and agreeing setpoints taken since the write,
   which another report, a valve's or a window contact's, does not end);
   while a thermostat shows a write of its mode or setpoint not confirmed yet (pending),
@@ -1820,8 +1845,8 @@ Every room has a tile:
   and while a window of the room is open,
   its radiator thermostats then at their window-open temperature,
   an out-of-date contact by its last report, as the room checks count it.
-  A boost waits for nothing, and a write that failed or that the Cube discarded
-  leaves an earlier wait as it was.
+  A boost waits for nothing and ends an earlier wait,
+  and a write that failed or that the Cube discarded leaves an earlier wait as it was.
   The line goes once they agree,
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
@@ -1833,7 +1858,9 @@ Every room has a tile:
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
     in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end.
+    in Manual held, on holiday until the holiday's end;
+    the mode is the one the chevrons' value keeps,
+    in a boost too, which ends with it.
   - **Hold (Manual)**, a switch shown while the room is in Auto:
     on, Eco and Comfort put the room into Manual, holding the temperature.
     It stays as set for the tile until the page is loaded again.
@@ -1959,8 +1986,8 @@ Every room has a tile:
   A click on it, from any page, chooses the Cube where another is chosen,
   shows the rooms,
   opens the room's device list and puts the focus into the settings.
-  A device that has not been heard from for more than 24 hours has a "Not seen
-  for …" badge.
+  A thermostat that has not been heard from for longer than the stale threshold
+  of its kind has a "Not seen for …" badge.
 - The cog button opens the room's configuration.
   In a room with no device,
   **Temperatures**, **Devices**, **Week programme** and **Copy** are greyed,
@@ -2026,6 +2053,17 @@ Every room has a tile:
       or a write to it is still on its way, nothing is sent:
       the edits stay, and **Load the current programme** replaces them
       with the programme as it is now.
+    - Where the programme names days on which the room's thermostats differ
+      (`differing_days`, one that has not reported not counted),
+      a notice above the editor offers **Make them match**:
+      it writes those days of the programme shown to the room, with its tag,
+      then reads the days that differ again, as a **Send** does,
+      the programme shown staying the one sent.
+      The problem list's "own week programme" loads the programme again
+      where the configuration is open already.
+      The temperatures are no part of it.
+      The button is off while the editor has unsaved changes
+      (**Send** or reset them first) and while a write runs.
   - **Copy**:
     copies this room's stored settings (temperatures, week programme,
     radiator settings) to other rooms.
@@ -2209,7 +2247,15 @@ every box is closed and forgotten with what it held.
   and only that question's **Unlink all and re-link now** sends it.
 - At a device: **Re-send the configuration**, for a thermostat,
   the room's temperatures and each day of its week programme,
-  where its own differ: what most of the room's thermostats share,
+  where its own differ. In a room of two thermostats, the other one's,
+  so that the two can be made to match from either side;
+  the preview says which it copies from.
+  In a room of two, the repair waits while a change
+  to one of them is still on its way and the two differ.
+  The preview names a thermostat that has not confirmed the last change,
+  whose settings may be old; a **Run…** previewed before that warning
+  is refused, and the preview read again shows it.
+  In a larger room, what most of the room's thermostats share,
   its own included, as the room's differences name them, else its master's,
   its wall thermostat's or its first radiator thermostat's,
   one the Cube has no state for passed over (RoomMajority.D9);
@@ -6491,6 +6537,8 @@ open while `roomUI`'s `config` says so:
 the tab shown and the Copy tab's choice, kept across a close,
 the configuration and the week programme as loaded with the programme's tag,
 which a Send of the programme makes the one it sent,
+reading what differs after it as **Make them match** does,
+and the problem list that opens its tab loads again,
 the result line and the write under way, and sends what each tab sends,
 as `config.js` sent it; its tabs are `Tabs`, its fields `TextField`s,
 `NumberField`s, `Select`s and `Switch`es with their drafts and their help,

@@ -1175,6 +1175,8 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
+	// Held from the tag's check until what was sent is recorded, so that a
+	// repair neither overwrites it nor misses it (lockConfig).
 	unlock, err := rt.lockConfig(ctx)
 	if err != nil {
 		return err
@@ -1219,22 +1221,23 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
-	if !ok {
-		return noThermostat(rt, http.StatusConflict, room.ID)
-	}
-	radiators, walls := roomThermostats(rt, room.ID)
 	body, err := readBody(r)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := rt.lockConfig(ctx) // as setDeviceProgram holds it
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	// The room's addressee and members as they are under the lock.
+	addr, ok := cubeio.RoomAddressee(rt.client.Snapshot(), room.ID, rt.hidden())
+	if !ok {
+		return noThermostat(rt, http.StatusConflict, room.ID)
+	}
+	radiators, walls := roomThermostats(rt, room.ID)
 	before, _ := rt.programOfRoom(room.ID)
 	if err := checkIfMatch(r, before.etag); err != nil {
 		return err

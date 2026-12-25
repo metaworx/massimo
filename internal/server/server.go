@@ -1334,7 +1334,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 						// runtime for a serial. The plain lines are the
 						// other's Cube's from now on.
 						if rt.config().SeedFromFile {
-							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address())
+							s.log.Warn(PlainServedNote, "serial", h.Serial, "addr", rt.client.Address(), "row_addr", other.config().Addr)
 							go s.plainServedAlready(rt)
 							return
 						}
@@ -1393,6 +1393,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				}
 				if e.Kind == cubelan.EventConfig {
 					confirmed = s.checkConfig(rt, e.Device, false).events // confirm_config.go
+					rt.seenLate(e.Device)                                 // followup.go
 				}
 				if _, ok := rt.client.Snapshot().State(e.Device); ok {
 					dv := view.DeviceOf(rt.client.Snapshot(), e.Device, s.staleness())

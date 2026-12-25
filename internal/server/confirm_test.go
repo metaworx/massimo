@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
 	"reflect"
@@ -329,8 +330,338 @@ func TestLockAndDisplayConfirmed(t *testing.T) {
 	}
 }
 
+// A temperature in auto in a room already in auto is not confirmed by
+// the mode: it is pending while the fake Cube holds its apply, and done
+// once every member shows the temperature.
+func TestAutoTemperatureConfirmedBySetpoint(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(time.Hour, 0))
+	ts, rt := r.ts, r.rt
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	code, out := do(t, ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"auto","temp":19}`)
+	if code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	if c := confirmRoom(t, ts, 2).Confirmation; c == nil || !reflect.DeepEqual(c.Fields, []string{"setpoint"}) {
+		t.Fatalf("pending room: %+v", c)
+	}
+	release()
+	testkit.Eventually(t, "room 2 confirmed", func() bool { return confirmRoom(t, ts, 2).Confirmation == nil && openWrites(rt) == 0 })
+}
+
+// radiatorDay gives the radiator thermostats of the greeting day as
+// their week programme of every day.
+func radiatorDay(t *testing.T, day ...cube.SwitchPoint) startOpt {
+	t.Helper()
+	return changeGreeting(radiatorLines(t, day...))
+}
+
+// radiatorLines gives the radiator thermostats' C lines of g day as their
+// week programme of every day.
+func radiatorLines(t *testing.T, day ...cube.SwitchPoint) func(g []cube.Message) []cube.Message {
+	t.Helper()
+	var week cube.WeekProgram
+	for i := range week {
+		week[i] = day
+	}
+	enc, err := cube.EncodeWeekProgram(week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(g []cube.Message) []cube.Message {
+		out := slices.Clone(g)
+		for i, m := range out {
+			rf, data, ok := strings.Cut(m.Data, ",")
+			if m.Type != 'C' || !ok {
+				continue
+			}
+			raw, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !cube.DeviceType(raw[4]).IsRadiatorThermostat() {
+				continue
+			}
+			copy(raw[0x1d:], enc)
+			out[i] = cube.Message{Type: 'C', Data: rf + "," + base64.StdEncoding.EncodeToString(raw)}
+		}
+		return out
+	}
+}
+
+// sentBefore moves the writes to room, and the setpoint asked for with them,
+// back by d, as if d had passed since: the fake Cube's clock, 19:51 at
+// its greeting, cannot be moved on. A device's write is room 0's.
+func sentBefore(rt *runtime, room uint8, d time.Duration) {
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.writes {
+		if w.room == room {
+			w.at = w.at.Add(-d)
+		}
+	}
+	if at, ok := c.setAt[room]; ok {
+		c.setAt[room] = at.Add(-d)
+	}
+}
+
+// autoAt puts a device of the fake in auto at setpoint and waits until
+// the server has taken it in.
+func autoAt(t *testing.T, r *rig, rf cube.RFAddress, setpoint float64) {
+	t.Helper()
+	auto := "auto"
+	if err := r.fc.SetState(rf, fakecube.State{Mode: &auto, Setpoint: &setpoint}); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, rf.String()+" in auto", func() bool {
+		st, ok := r.rt.client.Snapshot().State(rf)
+		return ok && st.Mode == cube.ModeAuto && st.Setpoint != nil && *st.Setpoint == setpoint
+	})
+	r.rt.pumpSync(t)
+}
+
+// evening is a day that goes from 17 to 21 °C at 19:30, before the fake
+// Cube's 19:51.
+var evening = []cube.SwitchPoint{{Temp: 17, Until: 19*60 + 30}, {Temp: 21, Until: 24 * 60}}
+
+// From a switch point on a member meets a temperature sent in auto by
+// its programme's new one, one that still shows the old one does not;
+// the re-send goes on the week programme, the member that shows the new
+// temperature not read as changed by hand, and is not confirmed by the
+// mode alone: each member is to show its programme's temperature.
+func TestAutoTemperatureAcrossSwitchPoint(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(time.Hour, 0), radiatorDay(t, evening...))
+	fc, ts, rt := r.fc, r.ts, r.rt
+	for _, rf := range []cube.RFAddress{0x0a0205, 0x0a0206} {
+		autoAt(t, r, rf, 17)
+		fc.SetDeaf(rf, true)
+	}
+	code, out := do(t, ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"auto","temp":19}`)
+	if code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	left := func(want ...string) func() bool {
+		return func() bool {
+			c := confirmRoom(t, ts, 2).Confirmation
+			return c != nil && reflect.DeepEqual(c.Devices, want)
+		}
+	}
+	testkit.Eventually(t, "the member that hears showing it", left("0a0205", "0a0206"))
+	sentBefore(rt, 2, 30*time.Minute) // sent at 19:21, before the switch point
+	autoAt(t, r, 0x0a0206, 21)
+	testkit.Eventually(t, "the programme's new temperature taken for the write's", left("0a0205"))
+
+	release := fc.HoldApply()
+	t.Cleanup(release)
+	r.dueNow(2)
+	ev := waitUnconfirmed(t, ts, "not_confirmed")
+	want := []any{map[string]any{"rf_address": "0a0205", "serial": "MEQ0000205", "fields": []any{"setpoint"},
+		"shows": map[string]any{"setpoint": float64(17)}, "error": false, "link_error": false, "out_of_date": false}}
+	if !reflect.DeepEqual(ev.Summary["devices"], want) {
+		t.Fatalf("devices %v", ev.Summary["devices"])
+	}
+	resent := waitUnconfirmed(t, ts, "resent")
+	if resent.Summary["program"] != true {
+		t.Fatalf("re-sent not on the programme: %+v", resent)
+	}
+	if evs := unconfirmedEvents(t, ts, "resend_confirmed"); len(evs) != 0 {
+		t.Fatalf("confirmed by the mode alone: %+v", evs)
+	}
+	testkit.Eventually(t, "the re-send pending", func() bool {
+		c := confirmRoom(t, ts, 2).Confirmation
+		return c != nil && c.State == "pending" && slices.Equal(c.Fields, []string{"setpoint"})
+	})
+	r.dueNow(2)
+	warn := waitUnconfirmed(t, ts, "resend_not_confirmed")
+	if want := map[string]any{"mode": "auto", "setpoint": float64(21)}; !reflect.DeepEqual(warn.Summary["expected"], want) {
+		t.Fatalf("expected %v, want %v", warn.Summary["expected"], want)
+	}
+	devices, _ := warn.Summary["devices"].([]any)
+	if len(devices) != 2 || !reflect.DeepEqual(devices[0].(map[string]any)["expected"], map[string]any{"setpoint": float64(21)}) ||
+		!reflect.DeepEqual(devices[0].(map[string]any)["fields"], []any{"setpoint"}) {
+		t.Fatalf("%d devices: %v", len(devices), warn.Summary["devices"])
+	}
+	for _, rf := range []cube.RFAddress{0x0a0204, 0x0a0205} {
+		autoAt(t, r, rf, 21)
+	}
+	testkit.Eventually(t, "the re-send shown late", func() bool { return openWrites(rt) == 0 })
+}
+
+// A temperature in auto a member does not take is not confirmed: with a
+// switch point between it that changes the temperature, the member still
+// on the old one; across midnight with the temperature unchanged; and
+// sent just after a switch point the Cube's clock, behind by up to 59 s,
+// puts after it. A member in auto at its programme's temperature past a
+// switch point is dropped once the warning is out.
+func TestAutoTemperatureLost(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		day         []cube.SwitchPoint
+		shows, temp float64
+		back        func(cubeNow time.Time) time.Duration
+		ended       bool
+	}{
+		"a switch point, the old temperature": {evening, 17, 19, func(time.Time) time.Duration { return 30 * time.Minute }, false},
+		"midnight, the temperature unchanged": {[]cube.SwitchPoint{{Temp: 17, Until: 24 * 60}}, 17, 19,
+			func(time.Time) time.Duration { return 24 * time.Hour }, true},
+		"the Cube's clock behind": {evening, 21, 23, func(now time.Time) time.Duration {
+			return now.Sub(time.Date(now.Year(), now.Month(), now.Day(), 19, 29, 50, 0, now.Location()))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, confirming(time.Hour, 0), radiatorDay(t, tc.day...))
+			ts := r.ts
+			autoAt(t, r, 0x0a0205, tc.shows)
+			r.fc.SetDeaf(0x0a0205, true)
+			code, out := do(t, ts, "PUT", confirmBase+"/devices/0a0205/setpoint", fmt.Sprintf(`{"mode":"auto","temp":%g}`, tc.temp))
+			if code != 200 || out["confirmation"] != "pending" {
+				t.Fatalf("setpoint: %d %v", code, out)
+			}
+			cubeNow, ok := r.rt.client.Snapshot().CubeClock(time.Now())
+			if !ok {
+				t.Fatal("no Cube clock")
+			}
+			sentBefore(r.rt, 0, tc.back(cubeNow))
+			// a report before the deadline, as at it
+			autoAt(t, r, 0x0a0205, tc.shows+0.5)
+			autoAt(t, r, 0x0a0205, tc.shows)
+			if c := confirmDevice(t, ts, "0a0205").Confirmation; c == nil || c.State != "pending" {
+				t.Fatalf("pending: %+v", c)
+			}
+			r.dueNow(0)
+			waitUnconfirmed(t, ts, "not_confirmed")
+			c := confirmDevice(t, ts, "0a0205").Confirmation
+			if tc.ended && (c != nil || openWrites(r.rt) != 0) || !tc.ended && (c == nil || c.State != "unconfirmed") {
+				t.Fatalf("after the deadline: %+v, %d writes", c, openWrites(r.rt))
+			}
+		})
+	}
+}
+
+// The mode and the setpoint of a temperature in auto count together: a
+// device in manual at it does not confirm the write, before its deadline
+// or after; in auto at it, it does, late.
+func TestAutoTemperatureNeedsTheMode(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(time.Hour, 0), radiatorDay(t, evening...))
+	ts := r.ts
+	autoAt(t, r, 0x0a0205, 17)
+	r.fc.SetDeaf(0x0a0205, true)
+	if code, out := do(t, ts, "PUT", confirmBase+"/devices/0a0205/setpoint", `{"mode":"auto","temp":19}`); code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	manual := func() {
+		t.Helper()
+		mode, sp := "manual", 19.0
+		if err := r.fc.SetState(0x0a0205, fakecube.State{Mode: &mode, Setpoint: &sp}); err != nil {
+			t.Fatal(err)
+		}
+		testkit.Eventually(t, "manual at 19", func() bool {
+			st, ok := r.rt.client.Snapshot().State(0x0a0205)
+			return ok && st.Mode == cube.ModeManual && st.Setpoint != nil && *st.Setpoint == sp
+		})
+		r.rt.pumpSync(t)
+	}
+	manual()
+	if c := confirmDevice(t, ts, "0a0205").Confirmation; c == nil || !reflect.DeepEqual(c.Fields, []string{"mode"}) {
+		t.Fatalf("in manual before the deadline: %+v", c)
+	}
+	autoAt(t, r, 0x0a0205, 17)
+	r.dueNow(0)
+	waitUnconfirmed(t, ts, "not_confirmed")
+	manual()
+	if evs := unconfirmedEvents(t, ts, "confirmed_late"); len(evs) != 0 {
+		t.Fatalf("confirmed late in manual: %+v", evs)
+	}
+	autoAt(t, r, 0x0a0205, 19)
+	waitUnconfirmed(t, ts, "confirmed_late")
+}
+
+// A temperature in auto past its deadline, not sent again, is over once a
+// switch point has passed and the member shows its programme's: no late
+// confirmation, and the room checks take the room back.
+func TestAutoTemperatureEndsAtSwitchPoint(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(time.Hour, 0), radiatorDay(t, evening...))
+	fc, ts, rt := r.fc, r.ts, r.rt
+	members := []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206}
+	for _, rf := range members {
+		autoAt(t, r, rf, 17)
+	}
+	fc.SetDeaf(0x0a0205, true)
+	d := &rt.drift
+	d.mu.Lock()
+	d.initLocked()
+	d.seeded, d.resent[2] = true, time.Now() // the room had its re-send today
+	d.mu.Unlock()
+	if code, out := do(t, ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"auto","temp":19}`); code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	testkit.Eventually(t, "the members that hear showing it", func() bool {
+		c := confirmRoom(t, ts, 2).Confirmation
+		return c != nil && slices.Equal(c.Devices, []string{"0a0205"})
+	})
+	r.dueNow(2)
+	waitUnconfirmed(t, ts, "not_confirmed")
+	waitUnconfirmed(t, ts, "not_resent")
+	confirming := func() bool {
+		snap := rt.client.Snapshot()
+		cubeNow, clock := snap.CubeClock(time.Now())
+		for _, c := range rt.scanRooms(snap, snap.Metadata(), cubeNow, clock) {
+			if c.id == 2 {
+				return c.why&leftOutConfirming != 0
+			}
+		}
+		t.Fatal("no room 2")
+		return false
+	}
+	if !confirming() {
+		t.Fatal("the room checks leave the room in before the switch point")
+	}
+	sentBefore(rt, 2, 30*time.Minute) // the switch point passes
+	for _, rf := range members {
+		autoAt(t, r, rf, 21)
+	}
+	testkit.Eventually(t, "the room checks take the room back", func() bool { return !confirming() })
+	if openWrites(rt) != 0 {
+		t.Fatalf("%d writes open", openWrites(rt))
+	}
+	if evs := unconfirmedEvents(t, ts, "confirmed_late"); len(evs) != 0 {
+		t.Fatalf("confirmed late by the programme: %+v", evs)
+	}
+}
+
+// A temperature in auto a client of the LAN proxy sent to a room is
+// confirmed as the API's is: the room's thermostats, in auto already,
+// are to show it.
+func TestProxyAutoTemperatureConfirmed(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(300*time.Millisecond, 0))
+	m, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 19, cube.ModeAuto, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := cube.ParseRadioCommand(m.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.rt.proxyWrote(c) // as if the Cube had taken it
+	ev := waitUnconfirmed(t, r.ts, "not_confirmed")
+	devices, _ := ev.Summary["devices"].([]any)
+	if ev.Summary["source"] != "proxy" || len(devices) != 3 {
+		t.Fatalf("event %+v", ev)
+	}
+	if e := ev.Summary["expected"].(map[string]any); e["mode"] != "auto" || e["setpoint"] != float64(19) {
+		t.Fatalf("expected %v", e)
+	}
+}
+
 // What a 0x40 write is confirmed by: the mode always, the setpoint in
-// manual and vacation, a vacation's end.
+// manual and vacation and, where one is sent, in auto, a vacation's end.
 func TestSetpointWant(t *testing.T) {
 	t.Parallel()
 	end := cube.Until{Year: 2026, Month: 11, Day: 20, Minutes: 600}
@@ -339,7 +670,8 @@ func TestSetpointWant(t *testing.T) {
 		want map[string]any
 	}{
 		{cube.SetTemperature{Mode: cube.ModeManual, Setpoint: 21}, map[string]any{"mode": cube.ModeManual, "setpoint": 21.0}},
-		{cube.SetTemperature{Mode: cube.ModeAuto, Setpoint: 19}, map[string]any{"mode": cube.ModeAuto}},
+		{cube.SetTemperature{Mode: cube.ModeAuto, Setpoint: 19}, map[string]any{"mode": cube.ModeAuto, "setpoint": 19.0}},
+		{cube.SetTemperature{Mode: cube.ModeAuto}, map[string]any{"mode": cube.ModeAuto}},
 		{cube.SetTemperature{Mode: cube.ModeBoost, Setpoint: 20}, map[string]any{"mode": cube.ModeBoost}},
 		{cube.SetTemperature{Mode: cube.ModeVacation, Setpoint: 12, Until: end}, map[string]any{"mode": cube.ModeVacation, "setpoint": 12.0, "until": end}},
 	} {
