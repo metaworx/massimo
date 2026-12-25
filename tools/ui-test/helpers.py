@@ -3236,7 +3236,12 @@ def saved_line(page, value):
 
 
 def row_top(page, sel):
-    """The top of the row of a list, from the page's top, in px."""
+    """The top of the row of a list, from the page's top, in px. A test
+    that compares it with a later one measures the first after
+    answered(page): Maintenance's Software update card, above the rows,
+    draws its channel and automatic rows only once its reads have
+    answered, the versions and then the settings, and they push every row
+    below them down by their height (test_limits.py)."""
     return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
 
 

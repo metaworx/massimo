@@ -742,6 +742,10 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         show_view(page, "maint")
         assert values_are(page, "default", "default"), "both at Default"
         assert kept_empty(page, msg), "the empty line there, a status in the accessibility tree"
+        # the Software update card above draws its channel and automatic rows once its own reads have answered, the versions and then the
+        # settings, which the Limits card's read does not wait for: they push every row below them down, so the alert's row is first
+        # measured after them (answered)
+        answered(page)
         below = row_top(page, ALERT)
         hold(page, SETTINGS, "PUT", held, sent)
         page.locator(WARN).select_option("180")
