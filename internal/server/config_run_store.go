@@ -218,6 +218,10 @@ func (s *Server) loadUnits(rt *runtime, run *configRun, values []store.ConfigRun
 		if f.new, err = decodeRunValue(v.Field, v.New); err != nil {
 			return err
 		}
+		if f.was, err = decodeRunValue(v.Field, v.Was); err != nil {
+			return err
+		}
+		f.sentAt, f.stale = v.SentAt, v.Stale
 		run.kept.values[v.Pos] = v
 		run.locks = run.locks || v.Field == fieldLocked
 		u := rooms[v.Room]
@@ -244,8 +248,8 @@ func (u *roomUnit) kept() []store.ConfigRunValue {
 	for _, d := range u.devices {
 		for _, f := range d.fields {
 			out = append(out, store.ConfigRunValue{Pos: f.pos, Room: u.room, Device: d.rf.String(), Field: f.name,
-				Old: encodeRunValue(f.old), New: encodeRunValue(f.new), Was: encodeRunValue(nil), State: f.state, Why: f.why,
-				Attempts: f.attempts, Partial: f.partial, Resent: f.resent, Restarted: f.restarted, CutAt: f.cutAt})
+				Old: encodeRunValue(f.old), New: encodeRunValue(f.new), Was: encodeRunValue(f.was), State: f.state, Why: f.why,
+				Attempts: f.attempts, Partial: f.partial, Resent: f.resent, Restarted: f.restarted, CutAt: f.cutAt, SentAt: f.sentAt, Stale: f.stale})
 		}
 	}
 	slices.SortFunc(out, func(a, b store.ConfigRunValue) int { return a.Pos - b.Pos })

@@ -105,18 +105,22 @@ func TestConfigRunCutOff(t *testing.T) {
 func TestJudgeCutOff(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		shown           any
+		old, was, shown any
 		partial, resent bool
 		want            cutVerdict
 	}{
-		{2, false, false, cutConfirmed},
-		{1, false, false, cutResend},
-		{1, false, true, cutUnknown},
-		{3, false, false, cutChanged},
-		{3, true, false, cutResend},
-		{3, true, true, cutUnknown},
+		{1, 1, 2, false, false, cutConfirmed},
+		{1, 1, 1, false, false, cutResend},
+		{1, 1, 1, false, true, cutUnknown},
+		{1, 1, 3, false, false, cutChanged},
+		{1, 1, 3, true, false, cutResend},
+		{1, 1, 3, true, true, cutUnknown},
+		{1, 5, 5, false, false, cutResend},    // planned over a value on its way
+		{1, nil, 3, false, false, cutChanged}, // the plan's value alone
+		{nil, nil, 3, false, false, cutResend},
+		{nil, 5, 3, false, false, cutChanged},
 	} {
-		if got := judgeCutOff(1, 2, c.shown, c.partial, c.resent); got != c.want {
+		if got := judgeCutOff(c.old, c.was, 2, c.shown, c.partial, c.resent); got != c.want {
 			t.Errorf("%+v: %d", c, got)
 		}
 	}
@@ -195,17 +199,17 @@ func TestConfigRunEnds(t *testing.T) {
 		}
 	}
 	for name, c := range map[string]struct {
-		opt      startOpt
-		then     func(*rig)
-		state    string
-		ok       bool
-		level    string
-		counts   string
-		sent     float64
-		failed   float64
-		unsent   float64
-		skipped  float64
-		sameRoom bool
+		opt     startOpt
+		then    func(*rig)
+		state   string
+		ok      bool
+		level   string
+		counts  string
+		sent    float64
+		failed  float64
+		unsent  float64
+		skipped float64
+		unknown float64
 	}{
 		"done": {then: func(*rig) {}, state: runDone, ok: true, level: "info", counts: `"confirmed":2`, sent: 2},
 		"failed": {opt: discardTo(0x0a0204, 0), then: func(*rig) {}, state: runDone, level: "warn",
@@ -218,6 +222,8 @@ func TestConfigRunEnds(t *testing.T) {
 			r.fc.SetDuty(0)
 			r.fc.Drop()
 		}, state: runDone, level: "info", counts: `"confirmed":1,"skipped":1`, sent: 1, skipped: 1},
+		"unknown": {opt: cutAt(0, false), then: func(*rig) {}, state: runDone, level: "warn",
+			counts: `"unknown":2`, unknown: 2},
 		"aborted": {opt: waits, then: abort, state: runAborted, level: "info", counts: `"unsent":2`, unsent: 2},
 		"stopped with its Cube": {opt: waits, then: func(r *rig) {
 			r.awaitRun(runWaiting, whyBudget)
@@ -246,7 +252,7 @@ func TestConfigRunEnds(t *testing.T) {
 				return // the Cube's log has gone with it
 			}
 			level, s := r.endEvent()
-			if level != c.level || s["sent"] != c.sent || s["failed"] != c.failed || s["unsent"] != c.unsent || s["skipped"] != c.skipped {
+			if level != c.level || s["sent"] != c.sent || s["failed"] != c.failed || s["unsent"] != c.unsent || s["skipped"] != c.skipped || s["unknown"] != c.unknown {
 				t.Errorf("end event %s %v", level, s)
 			}
 		})
@@ -386,6 +392,26 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 		t.Errorf("sent whole: %v", got)
 	}
 
+	// Slots in use for a moment after a send are read again, not split on:
+	// each room takes one wakeup.
+	r = startServer(t, rooms(), quick(func(o *runTimes) { o.slots = 500 * time.Millisecond }))
+	r.fc.OnReceive(func(m cube.Message) {
+		if m.Type == 's' {
+			r.fc.SetFreeSlots(22)
+			// Built by hand, not through Eventually: the fake Cube's slots come
+			// back by themselves, a moment after the send, before the run's read.
+			time.AfterFunc(20*time.Millisecond, func() { r.fc.SetFreeSlots(50) })
+		}
+	})
+	from = r.lines.Mark()
+	r.startRun(changes([3]string{"2", "", `{"program":{` + strings.Join(days, ",") + `}}`},
+		[3]string{"1", "", `{"program":{` + strings.Join(days, ",") + `}}`}))
+	r.awaitRun(runDone, "", unitConfirmed, unitConfirmed)
+	got := r.sentTo(from)
+	if n := len(slices.DeleteFunc(slices.Clone(got), func(s string) bool { return s != "z" })); n != 2 {
+		t.Errorf("%d wakeups: %v", n, got)
+	}
+
 	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(7) }))
 	r.startRun(week)
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
@@ -517,4 +543,87 @@ func TestConfigRunThreeRooms(t *testing.T) {
 	if len(v.Rooms) != 3 {
 		t.Errorf("rooms %s", text)
 	}
+}
+
+// old is the value written at the plan, which the device may never have
+// shown: a device showing what it showed before the send changed nothing.
+func TestConfigRunAndAValueNeverShown(t *testing.T) {
+	t.Parallel()
+	// The fake accepts and never applies.
+	never := confirming(2*time.Second, time.Hour, 300*time.Millisecond, 300*time.Millisecond)
+	for name, c := range map[string]struct {
+		opt   startOpt
+		lines int // the radio lines: the earlier write and the run's
+	}{
+		"planned over a value on its way":          {func(*startConfig) {}, 2},
+		"planned over a value on its way, cut off": {cutAt(2, false), 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, never, quick(nil), c.opt)
+			from := r.lines.Mark()
+			if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204/config", "", `{"eco_temp":18}`); code != 200 {
+				t.Fatalf("write: %d %s", code, text)
+			}
+			r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":20}`}))
+			r.awaitRun(runDone, "", unitUnconfirmed)
+			got := r.sentTo(from)
+			if n := len(slices.DeleteFunc(slices.Clone(got), func(s string) bool { return s == "z" })); n != c.lines {
+				t.Errorf("sent %v, want %d radio lines", got, c.lines)
+			}
+		})
+	}
+	t.Run("a day in two parts, cut off", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, confirming(2*time.Second, 0, 300*time.Millisecond, 300*time.Millisecond), quick(nil),
+			withFake(func(fc *fakecube.Server) {
+				n := 0
+				fc.DiscardIf = func(m cube.Message) bool {
+					if m.Type != 's' {
+						return false
+					}
+					if n++; n != 2 {
+						return false
+					}
+					fc.Drop()
+					fc.ApplyAfter = time.Hour
+					return true
+				}
+			}))
+		r.startRun(changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(18, 9) + `}}`}))
+		r.awaitRun(runDone, "", unitUnconfirmed)
+	})
+	t.Run("a key lock of a silent device", func(t *testing.T) {
+		t.Parallel()
+		r := startServer(t, confirming(400*time.Millisecond, time.Hour), quick(nil))
+		r.kill(0x0a0204)
+		r.startRun(changes([3]string{"2", "0a0204", `{"locked":true}`}))
+		r.awaitRun(runDone, "", unitUnconfirmed)
+		on := true
+		if err := r.fc.SetState(0x0a0204, fakecube.State{Reported: &on}); err != nil {
+			t.Fatal(err)
+		}
+		testkit.Eventually(t, "the device heard again", func() bool {
+			st, ok := r.rt.client.Snapshot().State(0x0a0204)
+			return ok && st.Valid
+		})
+		looks := 0 // the run judges at every tick, several between two of these
+		testkit.Never(t, "the lock judged anew", func() bool { return r.ran().Rooms[0].State != unitUnconfirmed },
+			func() bool { looks++; return looks > 20 })
+	})
+}
+
+func TestConfigRunReportsSendingBeforeTheReply(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), quick(nil))
+	body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`})
+	r.fc.SetSilent(true)
+	r.startRun(body)
+	testkit.Eventually(t, "the room reported as being sent", func() bool {
+		var lines []event
+		getJSON(t, r.ts, "", confirmBase+"/log?level=debug&limit=500&kind=config_run_room", &lines)
+		return slices.ContainsFunc(lines, func(e event) bool { return e.Summary["state"] == unitSending })
+	})
+	r.fc.SetSilent(false)
+	r.awaitRun(runDone, "", unitConfirmed)
 }

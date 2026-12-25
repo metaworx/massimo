@@ -21,6 +21,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -276,15 +277,18 @@ func TestConfigRunPausedAndResumed(t *testing.T) {
 	r.stop()
 	r.fc.SetDuty(0)
 	from := r.lines.Mark()
-	began := time.Now()
-	const settle = 500 * time.Millisecond
-	after := startedAgain(t, r, r.st, settled(func(o *runTimes) { o.settle = settle }))
-	after.awaitRun(runWaiting, whyRestart, unitWaiting)
+	held := startedAgain(t, r, r.st, settled(func(o *runTimes) { o.settle = time.Hour }))
+	held.awaitRun(runWaiting, whyRestart, unitWaiting)
 	// The start left the run's command unfinished.
-	run := after.rt.runs.current()
-	if c, _, err := after.st.CommandByUUID(context.Background(), run.command); err != nil || c.State != store.StateSent {
+	run := held.rt.runs.current()
+	if c, _, err := held.st.CommandByUUID(context.Background(), run.command); err != nil || c.State != store.StateSent {
 		t.Errorf("command %s %v", c.State, err)
 	}
+	held.lines.HasNot(t, from, "a radio command before the settle time", cubewatch.Type('s', 'z'))
+	held.stop()
+	began := time.Now()
+	const settle = 500 * time.Millisecond
+	after := startedAgain(t, held, r.st, settled(func(o *runTimes) { o.settle = settle }))
 	after.lines.Await(t, from, "the radio command", cubewatch.Type('s'))
 	if d := time.Since(began); d < settle {
 		t.Errorf("sent %s after the start", d)
@@ -493,5 +497,77 @@ func TestConfigRunQuietWhileMute(t *testing.T) {
 	testkit.Eventually(t, "three more tries", func() bool { return wakeups() >= w+3 })
 	if got := lines(); got != n {
 		t.Errorf("%d log lines, then %d", n, got)
+	}
+}
+
+// What was on its way at a restart is judged by what the device showed
+// before the send too, a day of two radiograms half by half.
+func TestJudgeRestart(t *testing.T) {
+	t.Parallel()
+	day := func(temp float64, points int) cube.DayProgram {
+		var d cube.DayProgram
+		for i := 1; i < points; i++ {
+			d = append(d, cube.SwitchPoint{Temp: temp + float64(i%2), Until: i * 60})
+		}
+		return append(d, cube.SwitchPoint{Temp: 16, Until: 24 * 60})
+	}
+	old, was, new := day(18, 9), day(12, 9), day(21, 9)
+	half := func(before cube.DayProgram) cube.DayProgram {
+		return append(slices.Clone(new[:firstPoints]), before[firstPoints:]...)
+	}
+	for name, c := range map[string]struct {
+		old, was, new, shown any
+		want                 cutVerdict
+	}{
+		"new":                       {old, was, new, new, cutConfirmed},
+		"old":                       {old, was, new, old, cutResend},
+		"what it showed":            {old, was, new, was, cutResend},
+		"something else":            {old, was, new, day(5, 9), cutChanged},
+		"the first radiogram of it": {old, was, new, half(was), cutResend},
+		"nothing known before":      {nil, nil, new, day(5, 9), cutResend},
+		"a value, as before":        {17.0, 18.0, 19.0, 18.0, cutResend},
+		"a value, changed":          {17.0, 18.0, 19.0, 15.0, cutChanged},
+	} {
+		if got := judgeRestart(c.old, c.was, c.new, c.shown, false); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// An update that is due refuses a command already in the queue at its
+// turn: nothing goes, and the run says it is the update.
+func TestConfigRunQueuedCommandYields(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), runTimesFor(nil))
+	r.fc.SetSilent(true)
+	first := r.lines.Mark()
+	r.rt.queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Lines: []cube.Message{cube.CmdLockControls(cube.Target{RFAddress: 0x0a0203}, true)}})
+	r.lines.Await(t, first, "the command in front", cubewatch.Type('s'))
+	from := r.lines.Mark()
+	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
+	testkit.Eventually(t, "the run's command queued", func() bool { return r.rt.queue.Pending(func(c engine.Command) bool { return c.Wakeup }) })
+	r.s.yieldUntil.Store(time.Now().Add(time.Hour).UnixNano())
+	r.fc.SetSilent(false)
+	r.awaitRun(runWaiting, whyUpdate, unitWaiting)
+	r.lines.HasNot(t, from, "the refused command's wakeup", cubewatch.Type('z'))
+	r.s.yieldUntil.Store(0)
+	r.awaitRun(runDone, "", unitConfirmed)
+}
+
+// The night's due update holds the runs before it asks whether the radio
+// is quiet, and starts once no room is being sent: between two rooms.
+func TestConfigRunAndTheNightUpdate(t *testing.T) {
+	t.Parallel()
+	b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+	run := &configRun{state: runRunning, busy: true}
+	for _, rt := range b.s.runtimes() {
+		rt.runs.run = run
+	}
+	if n := b.tick(t, nightAt(3, 0)); n != 0 || !b.s.holdsRuns() {
+		t.Fatalf("while a room is sent: %d starts, held %v", n, b.s.holdsRuns())
+	}
+	run.setSending(false)
+	if n := b.tick(t, nightAt(3, 1)); n != 1 {
+		t.Fatalf("between two rooms: %d starts", n)
 	}
 }

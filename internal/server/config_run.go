@@ -157,7 +157,7 @@ type runUnit interface {
 	// turn in the queue. hooks are called around the send.
 	send(ctx, after context.Context, gate func(runNext) bool, hooks runHooks) runSent
 	// crowded notes that the ceiling holds the unit's next command.
-	crowded(now time.Time)
+	crowded(now time.Time, slotsOnly bool)
 	// judge compares what was sent with what the devices show.
 	judge()
 	// confirming reports whether something sent may still be judged anew.
@@ -560,6 +560,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			state, why, over = st, w, true
 		}
 	}
+	// slotWait is how long until the next read for the memory slots, which
+	// doubles while they stay too few.
+	slotWait := times.slots
 	for !over {
 		if abort.Err() != nil || server.Err() != nil {
 			state, why = runInterrupted, whyStopped
@@ -626,11 +629,12 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			if reason == whyBudget {
 				every := times.reread
 				if slotsOnly {
-					every = times.slots
-				} else {
-					pick.crowded(time.Now())
+					every = slotWait
 				}
-				s.rereadForRun(abort, rt, run, every)
+				pick.crowded(time.Now(), slotsOnly)
+				if s.rereadForRun(abort, rt, run, every) && slotsOnly {
+					slotWait = min(2*slotWait, times.reread)
+				}
 			}
 			pause(abort)
 			continue
@@ -696,6 +700,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			run.pausedTo = now.Add(times.pause)
 		case sent.cost > 0:
 			run.lastSend, run.left = now, 0
+			slotWait = times.slots
 		}
 		run.mu.Unlock()
 		if sent.held != "" && s.holdsRuns() {
@@ -753,9 +758,10 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 // rereadForRun reads the Cube's budget again by a reconnect for a run that
 // waits for it: at once where the Cube never reported one, else once the
 // time every has passed since the last such read and the last send.
-func (s *Server) rereadForRun(ctx context.Context, rt *runtime, run *configRun, every time.Duration) {
+// It reports whether a read was due.
+func (s *Server) rereadForRun(ctx context.Context, rt *runtime, run *configRun, every time.Duration) bool {
 	if !rt.client.Connected() {
-		return
+		return false
 	}
 	unknown := rt.client.Budget().UpdatedAt.IsZero()
 	run.mu.Lock()
@@ -769,12 +775,13 @@ func (s *Server) rereadForRun(ctx context.Context, rt *runtime, run *configRun, 
 	}
 	run.mu.Unlock()
 	if !due {
-		return
+		return false
 	}
 	res := rt.queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true}).Wait(ctx)
 	if res.Err != nil && ctx.Err() == nil {
 		s.log.Warn("settings run: budget not read again", "cube", rt.cubeSerial(), "error", res.Err)
 	}
+	return true
 }
 
 // finishRun ends the request's command with the run: acknowledged where

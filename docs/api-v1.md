@@ -6834,13 +6834,15 @@ or the free memory slots are too few
 (counting what it has sent itself since the Cube's last report),
 and, up to an hour, while a member of the room fell silent after the run began
 and the room would otherwise get a radiogram to all its members.
-A room goes in parts where the free memory slots do not take it whole,
+A room goes in parts where the free memory slots, read once more,
+still do not take it whole,
 and where the budget has held it for ten minutes and a part fits.
 Only a command the Cube discarded fails a room.
 A command the connection cut off is `unknown`
 until its devices are read again, 30 seconds later at the earliest:
 one that shows the new value is `confirmed`,
-one that shows the old one is sent again once
+one that shows the old one, or what it showed before the send,
+is sent again once
 (a day of two radiograms of which some arrived is sent again whole),
 any other is `skipped`.
 It ends by itself where it has sent nothing for two hours, with its Cube,
@@ -6890,7 +6892,10 @@ or `unknown` (cut off, and not settled by a later read).
 A device that showed the new value before it was sent
 confirms it only once it is read again.
 A run that is over still turns `sent` into `confirmed` or `unconfirmed`,
-and either into `skipped` `changed` once a later write replaced the value.
+and either into `skipped` `changed` once a later write is proven:
+another value on its way,
+or one shown that is neither the new one, the plan's `old`
+nor what the device showed before the send.
 Its command is acknowledged only where the run is `done`
 and no room failed, was skipped, sent in part or cut off.
 
@@ -7993,8 +7998,9 @@ a Cube that is not configured, see POST /cubes/discover),
 see POST /restore),
 `config_run` (a settings run's state: `id`, `state`, `why`, `rooms`, `sent`,
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
-`ceiling_pct`; `state` also `paused` at the server's stop
-and `resumed` after its start; `warn` where a run ends with a room failed, partial or unknown,
+`ceiling_pct`;
+`state` also `paused` at the server's stop and `resumed` after its start;
+`warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
 `notification` (with `notification`, what the stream's user is told, on that

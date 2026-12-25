@@ -974,7 +974,7 @@ Notes on the tables:
   user and API key, started, ended, alive, idle seconds),
   `config_run_values` one field of one thermostat
   (room, device, field, `old`, `new`, `was` as JSON, state, why, attempts
-  and what a cut-off send left open).
+  when the Cube accepted it, and what a cut-off send left open).
   The rows of a run are committed before its first radiogram,
   a room's as `sending` before its command is queued, the result after.
   A removed Cube's run is ended (`interrupted`); a deleted row's run goes

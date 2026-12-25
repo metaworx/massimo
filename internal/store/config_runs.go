@@ -56,7 +56,8 @@ type ConfigRunValue struct {
 	Partial       bool
 	Resent        bool
 	Restarted     bool // sent again after a restart already
-	CutAt         time.Time
+	CutAt, SentAt time.Time
+	Stale         bool // the device showed the new value before the send
 }
 
 func optionalTime(t time.Time) any {
@@ -99,9 +100,9 @@ func (s *Store) ReplaceConfigRun(ctx context.Context, r ConfigRun) (int64, error
 		return 0, fmt.Errorf("store: settings run: %w", err)
 	}
 	for _, v := range r.Values {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Room, v.Device, v.Field, valueText(v.Old), valueText(v.New), valueText(v.Was),
-			v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Room, v.Device, v.Field, valueText(v.Old), valueText(v.New), valueText(v.Was),
+			v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale); err != nil {
 			return 0, fmt.Errorf("store: settings run: %w", err)
 		}
 	}
@@ -151,8 +152,8 @@ func (s *Store) UpdateConfigRun(ctx context.Context, id int64, u ConfigRunUpdate
 		return err // replaced since
 	}
 	for _, v := range u.Values {
-		if _, err := tx.ExecContext(ctx, `UPDATE config_run_values SET was = ?, state = ?, why = ?, attempts = ?, partial = ?, resent = ?, restarted = ?, cut_at = ?
-			WHERE run_id = ? AND pos = ?`, valueText(v.Was), v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), id, v.Pos); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE config_run_values SET was = ?, state = ?, why = ?, attempts = ?, partial = ?, resent = ?, restarted = ?, cut_at = ?, sent_at = ?, stale = ?
+			WHERE run_id = ? AND pos = ?`, valueText(v.Was), v.State, v.Why, v.Attempts, v.Partial, v.Resent, v.Restarted, optionalTime(v.CutAt), optionalTime(v.SentAt), v.Stale, id, v.Pos); err != nil {
 			return fmt.Errorf("store: settings run %d: %w", id, err)
 		}
 	}
@@ -183,7 +184,7 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 	r.UserID, r.TokenID = user.Int64, token.Int64
 	r.Started, r.Ended, r.Alive = parseTime(started), parseTime(ended), parseTime(alive)
 	r.Idle = time.Duration(idle) * time.Second
-	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at
+	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale
 		FROM config_run_values WHERE run_id = ? ORDER BY pos`, r.ID)
 	if err != nil {
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
@@ -192,12 +193,12 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 	for rows.Next() {
 		var v ConfigRunValue
 		var old, new_, was string
-		var cut sql.NullString
-		if err := rows.Scan(&v.Pos, &v.Room, &v.Device, &v.Field, &old, &new_, &was, &v.State, &v.Why, &v.Attempts, &v.Partial, &v.Resent, &v.Restarted, &cut); err != nil {
+		var cut, sentAt sql.NullString
+		if err := rows.Scan(&v.Pos, &v.Room, &v.Device, &v.Field, &old, &new_, &was, &v.State, &v.Why, &v.Attempts, &v.Partial, &v.Resent, &v.Restarted, &cut, &sentAt, &v.Stale); err != nil {
 			return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 		}
 		v.Old, v.New, v.Was = json.RawMessage(old), json.RawMessage(new_), json.RawMessage(was)
-		v.CutAt = parseTime(cut)
+		v.CutAt, v.SentAt = parseTime(cut), parseTime(sentAt)
 		r.Values = append(r.Values, v)
 	}
 	if err := rows.Err(); err != nil {

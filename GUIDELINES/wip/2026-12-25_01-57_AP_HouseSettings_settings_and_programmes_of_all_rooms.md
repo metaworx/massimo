@@ -1,4 +1,4 @@
-# AP HouseSettings v1.5: Programmes and settings of all rooms
+# AP HouseSettings v1.7: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -123,9 +123,11 @@ a lock against writes during a restore or copy, a stream of all Cubes.
   and they use the budget above 70 too.
 - Free slots must be at least the need + 5; a room-addressed radiogram counts
   one per member, as `repairPlan.Slots` does.
-  A need above the free slots, or above the Cube's, splits the command,
-  once every part fits them; where no part does,
-  the budget is read again after 45 s, not 10 minutes.
+  Where the slots alone are in the way,
+  the budget is read again after 45 s, not 10 minutes,
+  the wait doubling up to 10 minutes while they stay too few.
+  A need still above them after that read, or above the Cube's,
+  splits the command, once every part fits them.
 - A room the ceiling has held for 10 minutes is split
   into what fits under it.
 - After a reconnect, sends of the last 2 minutes before the H line
@@ -158,7 +160,11 @@ a lock against writes during a restore or copy, a stream of all Cubes.
   the run waits; a line cut off in flight is *unknown*,
   whether the Cube took it or not, and judged once its device is read again,
   30 s later at the earliest (the C line; for lock and display the L entry):
-  new = confirmed; old = sent again, once; else skipped as changed.
+  new = confirmed;
+  old, or what the device showed right before the send = sent again, once;
+  else skipped as changed.
+  A later write is assumed only on proof: another value on its way,
+  or one shown that is none of new, old and shown before the send.
   A day of two radiograms of which some arrived is sent again whole,
   and is noted as pending only once all its parts were accepted.
 - **Mute Cube:**
@@ -353,8 +359,11 @@ The settings lock itself comes with Block 4.
      `user_id` and `token_id` (plain, as in `commands`; API keys only), started,
      ended, alive, idle seconds;
    - `config_run_values`:
-     run (cascade), room (the Cube's number), device, field, old, new, state,
-     attempts.
+     run (cascade), position, room (the Cube's number), device, field,
+     old, new, `was` (what the device showed before the send), state, why,
+     attempts, and what a judgement needs after a restart:
+     partial, resent, sent again after a restart, the cut and accepted times,
+     and that the device showed the new value already.
      One run per Cube is kept, finished ones too; registering the next (Send,
      Undo or restore) deletes it in the same transaction.
 2. **Writes**, so that a crash leaves a truth:
@@ -362,7 +371,8 @@ The settings lock itself comes with Block 4.
    - a unit's rows `sending`, attempts counted up,
      committed before its command is enqueued (back where nothing was sent);
    - the replies' result, then the confirmation's;
-   - alive and idle every 10 minutes while live, idle at start and stop too.
+   - alive and idle every 10 minutes while live, idle at start and stop too;
+   - where the rows cannot be committed, nothing is sent, `why` `store`.
    For ten rooms well under 1 MB on an SD card (an estimate).
    The store runs `synchronous=NORMAL`,
    so registration and abort call `Store.Checkpoint`
@@ -380,8 +390,10 @@ The settings lock itself comes with Block 4.
    - Rooms left `sending`, `sent` or `unknown` are judged then by the C line:
      new: `confirmed`; old: sent again; else skipped, changed.
      Key lock and display need a **valid** L entry, and wait for it.
-     A day of two parts is stored and compared per part;
+     A day of two parts is compared per part, told by the day's length;
      one new and one old sends the day again.
+   - Which members of a room were silent when the run began is not stored,
+     so a resumed run waits for none.
    - A `waiting` room whose value is already `new` is `confirmed`,
      so that Undo covers it.
    - **Crash loop** (systemd restarts a failing server):
@@ -389,6 +401,8 @@ The settings lock itself comes with Block 4.
      then `unconfirmed` and left to Retry.
    - The page says "Resumed after a restart";
      the log has `paused` and `resumed`.
+   - While a run waits for the same reason, the log gets no line
+     for a further try, the `command` lines included: runs last overnight.
 4. **Stop**, by hand, system or update: no room is begun;
    the one being sent finishes, or stays `sending`; the run stays live.
 5. **Automatic update:**
@@ -764,21 +778,17 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A settings run survives cut lines, a mute Cube and few memory slots
+    merge(HouseSettings/Block-3): Block 2's second corrections into the stored run
 
-    An independent review found where the run of AP HouseSettings v1.5, Block 2, reported a result it could not know, gave up rooms it could still send, or waited without need.
+    AP HouseSettings v1.7, Block 3. Block 2 now calls a value changed only on proof, so a stored run keeps what that proof needs and judges by it after a restart.
 
     Key changes:
-    - A line cut off is unknown until its device is read, then confirmed, sent again once or skipped; a day sent in part goes again whole.
-    - A Cube that does not answer fails no room and pauses the run.
-    - Rooms go in parts where the free slots, or for long the ceiling, do not take them whole.
-    - A device that showed a value before it was sent confirms it only from a later read; a later write skips it.
-    - A setting a type lacks and an unknown field are refused, and the command and the end event count the rooms by outcome.
-    - The C lines and the device list remember when they were read.
+    - The stored values carry `was`, the accepted time and whether the device showed the value already, and a resume takes a value the device showed before the send for untouched.
+    - A store test holds that a restore of a Cube leaves its run, and the plan says how Block 3 was built.
 
     Tested against the fake Cube only, not on hardware.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.5::2026-12-25::Cost, ceiling and slots, Hard cases, Block 2::The run as built after review
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.7::2026-12-25::Block 3, Change History::Block 3 as built
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -799,3 +809,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.5** (2026-12-25): Block 2's run as built after its review:
   unknown lines and their judging, splitting by free slots and the ceiling,
   the mute Cube, further `why` values.
+- **v1.6** (2026-12-25): Block 2 after the second look:
+  `changed` needs proof of a later write,
+  and a room is split for slots only after they were read again.
+- **v1.7** (2026-12-25): Block 3 as built: the stored columns,
+  `why` `store`, no silent members after a resume,
+  and a quiet log while a run's state does not change.

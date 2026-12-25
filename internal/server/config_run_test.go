@@ -331,16 +331,26 @@ func TestConfigRunAndASilentMember(t *testing.T) {
 // Cube is gone and goes on after it.
 func TestConfigRunWaitsForASilenceAndTheCube(t *testing.T) {
 	t.Parallel()
+	day := `{"program":{"monday":` + longDay(18, 3) + `}}`
+	rooms12 := changes([3]string{"2", "", day}, [3]string{"1", "", day})
 	for name, c := range map[string]struct {
-		limit time.Duration
-		why   string
-	}{"waits": {time.Hour, whySilent}, "gives up": {300 * time.Millisecond, ""}} {
+		limit, idle time.Duration
+		body        string
+		why         string
+		lines       int // the radio commands once it goes on
+	}{
+		"waits":    {time.Hour, 0, rooms12, whySilent, 0},
+		"gives up": {300 * time.Millisecond, 0, rooms12, "", 4},
+		// Three quarters of the run's idle time are a silence's most.
+		"gives up before the run is idle": {time.Hour, 4 * time.Second, rooms12, "", 4},
+		"a setting of one thermostat": {time.Hour, 0,
+			changes([3]string{"2", "0a0205", `{"eco_temp":17}`}, [3]string{"1", "", day}), "", 2},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := startServer(t, rooms(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }),
-				runTimesFor(func(o *runTimes) { o.silent = c.limit }))
-			day := `{"program":{"monday":` + longDay(18, 3) + `}}`
-			r.startRun(changes([3]string{"2", "", day}, [3]string{"1", "", day}))
+				runTimesFor(func(o *runTimes) { o.silent, o.idle = c.limit, c.idle }))
+			r.startRun(c.body)
 			r.awaitRun(runWaiting, whyBudget, unitWaiting, unitWaiting)
 
 			// The Cube goes away.
@@ -362,7 +372,10 @@ func TestConfigRunWaitsForASilenceAndTheCube(t *testing.T) {
 				}
 				return
 			}
-			r.lines.AwaitN(t, from, "room 1 and room 2's thermostats", 4, cubewatch.Type('s'))
+			r.awaitRun(runDone, "")
+			if got := r.lines.Since(from, cubewatch.Type('s')); len(got) != c.lines {
+				t.Errorf("sent %v", r.sentTo(from))
+			}
 		})
 	}
 }

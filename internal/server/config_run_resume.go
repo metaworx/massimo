@@ -207,7 +207,7 @@ func (u *roomUnit) resume(readAt time.Time) {
 		case (cut || f.state == unitWaiting) && (!holds || !slices.Contains(here, o.rf)):
 			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
 		case cut:
-			f.state, f.cutAt, f.asked, f.afterRestart = unitUnknown, readAt.Add(-times.answer), false, true
+			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
 		case f.state == unitWaiting && shows:
 			f.state = unitConfirmed
 		}
@@ -217,28 +217,34 @@ func (u *roomUnit) resume(readAt time.Time) {
 }
 
 // judgeRestart judges a field that was on its way at a restart, by what
-// its device shows: a day of two radiograms half by half.
-func judgeRestart(old, new, shown any, partial bool) cutVerdict {
+// its device shows: a day of two radiograms half by half. old is the value
+// written at the plan, was what the device showed before the send.
+func judgeRestart(old, was, new, shown any, partial bool) cutVerdict {
 	next, ok := new.(cube.DayProgram)
 	if !ok || len(next) <= firstPoints {
-		return judgeCutOff(old, new, shown, partial, false)
+		return judgeCutOff(old, was, new, shown, partial, false)
 	}
 	day, _ := shown.(cube.DayProgram)
-	was, _ := old.(cube.DayProgram)
 	switch {
 	case sameValue(shown, new):
 		return cutConfirmed
-	case sameValue(shown, old):
+	case sameValue(shown, old), sameValue(shown, was), old == nil && was == nil:
 		return cutResend
-	case (cube.DayProgramPart{Points: next[:firstPoints]}).Shown(day):
-		// The second radiogram is missing. What the device held there
-		// before shows only where the old day was that long.
-		if len(was) <= firstPoints || len(day) >= firstPoints && slices.Equal(day[firstPoints:], was[firstPoints:]) {
+	}
+	for _, v := range []any{was, old} {
+		before, ok := v.(cube.DayProgram)
+		switch {
+		case !ok:
+		case (cube.DayProgramPart{Points: next[:firstPoints]}).Shown(day):
+			// The second radiogram is missing. What the device held there
+			// before shows only where that day was as long.
+			if len(before) <= firstPoints || len(day) >= firstPoints && slices.Equal(day[firstPoints:], before[firstPoints:]) {
+				return cutResend
+			}
+		case len(before) > firstPoints && (cube.DayProgramPart{Points: before[:firstPoints]}).Shown(day):
+			// The first radiogram is missing.
 			return cutResend
 		}
-	case len(was) > firstPoints && (cube.DayProgramPart{Points: was[:firstPoints]}).Shown(day):
-		// The first radiogram is missing.
-		return cutResend
 	}
 	return cutChanged
 }

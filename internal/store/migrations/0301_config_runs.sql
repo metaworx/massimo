@@ -60,5 +60,7 @@ CREATE TABLE config_run_values (
     resent    INTEGER NOT NULL DEFAULT 0,
     restarted INTEGER NOT NULL DEFAULT 0,
     cut_at    TEXT,
+    sent_at   TEXT,
+    stale     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, pos)
 );
