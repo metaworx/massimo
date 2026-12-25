@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+)
+
+// The copy of a room's settings and the re-sent configuration beside
+// configuration writes still on their way (AP ConfigWrites v1.1, Block
+// 3).
+
+// configLinesSince are the s: lines since from that configWant reads: a
+// copy sends its links and its 0x40 besides.
+func configLinesSince(l *testkit.Watch[cube.Message], from testkit.Cursor) []cube.Message {
+	var out []cube.Message
+	for _, m := range l.Since(from, cubewatch.Type('s')) {
+		if c, err := cube.ParseRadioCommand(m.Data); err == nil {
+			if _, _, ok := configWant(c); ok {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// putOnTheWay is a PUT that must answer 200.
+func putOnTheWay(t *testing.T, r *rig, path, body string) {
+	t.Helper()
+	if code, out := do(t, r.ts, "PUT", confirmBase+path, body); code != 200 {
+		t.Fatalf("PUT %s %s: %d %v", path, body, code, out)
+	}
+}
+
+// wantSent checks the last value sent to rf of each field of want.
+func wantSent(t *testing.T, got map[cube.RFAddress]map[string]any, rf cube.RFAddress, want map[string]any) {
+	t.Helper()
+	for f, v := range want {
+		if !reflect.DeepEqual(got[rf][f], v) {
+			t.Errorf("%s: %s left with %v, want %v", rf, f, got[rf][f], v)
+		}
+	}
+}
+
+// mondayBody is a day unlike the fixtures'.
+const mondayBody = `{"monday":[{"temp":17.5,"until":"06:35"},{"temp":21.5,"until":"24:00"}]}`
+
+// A device brought into a room while a change of the room's settings is
+// on its way.
+func TestCopyKeepsThePendingConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, path, body string
+		rf               cube.RFAddress // the device looked at
+		want             map[string]any
+	}{
+		{"temperatures, the newcomer", "/rooms/1/config", `{"comfort_temp":23.5}`, newcomer, map[string]any{cfgComfort: 23.5}},
+		{"temperatures, the member", "/rooms/1/config", `{"comfort_temp":23.5}`, 0x0a0202, map[string]any{cfgComfort: 23.5}},
+		{"offset, the member", "/devices/0a0202/config", `{"temp_offset":1.5}`, 0x0a0202, map[string]any{cfgOffset: 1.5}},
+		{"valve, the newcomer", "/rooms/1/config", `{"boost_minutes":10}`, newcomer, map[string]any{cfgBoostMins: 10}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startNewcomer(t, 0, nil, nil)
+			t.Cleanup(r.fc.HoldApply())
+			from := r.lines.Mark()
+			putOnTheWay(t, r.rig, c.path, c.body)
+			r.putNewcomer(1)
+			wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), c.rf, c.want)
+		})
+	}
+	t.Run("programme, the newcomer", func(t *testing.T) {
+		t.Parallel()
+		r := startNewcomer(t, 0, nil, nil)
+		t.Cleanup(r.fc.HoldApply())
+		from := r.lines.Mark()
+		putOnTheWay(t, r.rig, "/rooms/1/program", mondayBody)
+		day := sentConfig(t, configLinesSince(r.lines, from))
+		var set any
+		for _, fields := range day {
+			set = fields["program.monday"]
+		}
+		if set == nil {
+			t.Fatalf("no Monday sent: %v", day)
+		}
+		from = r.lines.Mark()
+		r.putNewcomer(1)
+		wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), newcomer, map[string]any{"program.monday": set})
+	})
+}
+
+// The other way round: a change to the device just brought in, whose
+// copied settings are on their way.
+func TestConfigWriteKeepsTheCopy(t *testing.T) {
+	t.Parallel()
+	r := startNewcomer(t, 0, nil, nil)
+	t.Cleanup(r.fc.HoldApply())
+	from := r.lines.Mark()
+	r.putNewcomer(1)
+	copied := sentConfig(t, configLinesSince(r.lines, from))[newcomer]
+	shows := r.rt.client.Snapshot().Config(newcomer).Wall
+	if copied[cfgComfort] == shows.ComfortTemp && copied[cfgEco] == shows.EcoTemp && copied[cfgMin] == shows.MinSetpoint {
+		t.Fatal("the copy changed no temperature: the test shows nothing")
+	}
+	from = r.lines.Mark()
+	putOnTheWay(t, r.rig, "/devices/0a0201/config", `{"temp_offset":1.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), newcomer,
+		map[string]any{cfgComfort: copied[cfgComfort], cfgEco: copied[cfgEco], cfgMin: copied[cfgMin], cfgMax: copied[cfgMax], cfgOffset: 1.5})
+}
+
+// startResend is a Cube with copyNew in room 1 beside three others.
+func startResend(t *testing.T, opts ...startOpt) *rig {
+	t.Helper()
+	return startServer(t, append([]startOpt{repairing(), withFake(func(fc *fakecube.Server) { withRoom1Thermostats(t, fc.Greeting, true) })}, opts...)...)
+}
+
+const resendPath = "/devices/0a0b0c/repair/config"
+
+// A configuration re-sent while a change of the room's or of the
+// device's own settings is on its way.
+func TestResendKeepsThePendingConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, path, body string
+		want             map[string]any
+	}{
+		{"the room's", "/rooms/1/config", `{"comfort_temp":23.5}`, map[string]any{cfgComfort: 23.5}},
+		{"its own offset", "/devices/0a0b0c/config", `{"temp_offset":1.5}`, map[string]any{cfgOffset: 1.5}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := startResend(t)
+			t.Cleanup(r.fc.HoldApply())
+			from := r.lines.Mark()
+			putOnTheWay(t, r, c.path, c.body)
+			if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+				t.Fatalf("the repair: %d %v", code, out)
+			}
+			wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), copyNew, c.want)
+		})
+	}
+}
+
+// The other way round: a change made while the re-sent configuration is
+// on its way.
+func TestConfigWriteKeepsTheResent(t *testing.T) {
+	t.Parallel()
+	r := startResend(t)
+	t.Cleanup(r.fc.HoldApply())
+	from := r.lines.Mark()
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	sent := sentConfig(t, configLinesSince(r.lines, from))[copyNew]
+	if shows := r.rt.client.Snapshot().Config(copyNew).Thermostat; sent[cfgComfort] == shows.ComfortTemp {
+		t.Fatalf("the repair changed no comfort temperature: %v", sent)
+	}
+	from = r.lines.Mark()
+	putOnTheWay(t, r, "/devices/0a0b0c/config", `{"temp_offset":1.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), copyNew, map[string]any{cfgComfort: sent[cfgComfort], cfgOffset: 1.5})
+}
+
+// A change replaces what a repair sent before it: where the change is not
+// confirmed, the next one starts from what the device shows (D3-A), not
+// from the repair's values.
+func TestConfigWriteReplacesTheResent(t *testing.T) {
+	t.Parallel()
+	r := startResend(t, editOptions(func(o *Options) {
+		o.PollInterval, o.FollowUpDelays, o.FollowUpReconnectGap = 50*time.Millisecond, shortFollow, time.Hour
+	}))
+	r.fc.SetDeaf(copyNew, true)
+	shows := r.rt.client.Snapshot().Config(copyNew).Thermostat.ComfortTemp
+	if _, code, out := runRepairOf(t, r.ts, confirmBase+resendPath, ""); code != 200 {
+		t.Fatalf("the repair: %d %v", code, out)
+	}
+	putOnTheWay(t, r, "/devices/0a0b0c/config", `{"comfort_temp":23.5}`)
+	waitUnconfirmed(t, r.ts, "not_confirmed")
+	from := r.lines.Mark()
+	putOnTheWay(t, r, "/devices/0a0b0c/config", `{"eco_temp":15.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), copyNew, map[string]any{cfgComfort: shows, cfgEco: 15.5})
+}
+
+// A week programme waits for the configuration write before it, as every
+// other does, and is not sent where its time ends first.
+func TestProgramWaitsItsTurn(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/rooms/2/program", "/devices/0a0204/program"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, confirming(time.Hour, 0, time.Hour))
+			unlock, err := r.rt.lockConfig(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			from := r.lines.Mark()
+			if rec := putUntil(t, r, testkit.Scale(100*time.Millisecond), confirmBase+path, mondayBody); rec.Code != 502 {
+				t.Fatalf("behind another write: %d %s", rec.Code, rec.Body)
+			}
+			if got := r.lines.Since(from, cubewatch.Type('s')); len(got) != 0 {
+				t.Fatalf("sent %v", cubewatch.Strings(got))
+			}
+			unlock()
+			putOnTheWay(t, r, path, mondayBody)
+		})
+	}
+}
