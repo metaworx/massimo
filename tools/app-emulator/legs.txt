@@ -26,8 +26,9 @@
 # measured, in the second; ServerBackTest and RouteTest, not yet measured, in
 # the first, the shortest of the legs' job times (mean 564 s of 15 passing
 # runs of 2026-12-18 on branches, as no run on main had run the legs; 637 s
-# the second, 587 s the third).
+# the second, 587 s the third). PasswordConfirmsTest, not yet measured, is
+# in the first too.
 package ch.metaworx.massimo
-1: BoundTest HeldTest ServerBackTest RouteTest
+1: BoundTest HeldTest ServerBackTest RouteTest PasswordConfirmsTest
 2: TapTest CodesTest AddLinkTest
 3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest

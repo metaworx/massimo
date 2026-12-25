@@ -150,7 +150,7 @@ func (s *Server) runDeviceMove(ctx context.Context, r *http.Request, rt *runtime
 			if len(cmd.Lines) == 0 {
 				continue // nothing to leave: no room, no group
 			}
-			res := rt.enqueue(ctx, cmd).Wait(ctx)
+			res := rt.sendWrite(ctx, cmd)
 			if cmd.Key == m.in.Key {
 				was.hold(rt, cubeio.Reached(cmd, res)) // the link half reached the room
 			}

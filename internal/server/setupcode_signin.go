@@ -192,6 +192,7 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 	var none secondPassed
 	in.UserID, in.Code, in.Label = u.ID, p.code, p.label
 	in.Password, in.KeepCodes = p.password, p.keepCodes
+	in.Expect = p.state
 	in.Expires = time.Now().Add(SessionLifetime)
 	in.Passed = in.Secret != nil || p.factorCode || p.code != "" && !p.byCode
 	// Nothing is stored for a user who gets no session, and so would never
@@ -200,8 +201,16 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 		return none, err
 	}
 	ctx := r.Context()
+	if h := s.opts.signInChecked; h != nil && p.state != nil {
+		h(u.Name)
+	}
 	done, err := s.opts.Store.FinishCodeSignIn(ctx, in)
 	switch {
+	case errors.Is(err, store.ErrPasswordChanged):
+		// A new password since the sign-in began, whoever stored it: the
+		// step is gone, as one found so before its code is judged.
+		s.logins.endSecond(req.Pending)
+		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
 	case errors.Is(err, store.ErrCodeSpent) && p.code != "":
 		s.logins.endSecond(req.Pending)
 		return none, refuse(http.StatusForbidden, code2FASetupCodeWrong)
@@ -217,7 +226,6 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 	// Rows and lines of their own say what was made, by its user; the
 	// request's row stays the sign-in's.
 	if in.Password != nil {
-		s.logins.dropProofs(u.ID)
 		s.noteWayIn(ctx)
 		s.auditBeside(r, "user.update", u)
 		s.log.Info("password set", "user", u.Name, "by_self", true, "remote", ip)

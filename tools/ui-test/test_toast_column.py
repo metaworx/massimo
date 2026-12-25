@@ -988,7 +988,9 @@ def test_a_message_stands_over_a_box_of_the_apps_page(new_context, case, watch, 
     ×, and one left there is still there when the box closes."""
     host = "https://home.example.net/"
     fingerprint = "SHA256:" + ":".join(["A1"] * 32)
-    config = {"servers": [], "answers": {host: {"node": "11111111-1111-4111-8111-111111111111", "fingerprint": fingerprint, "self_signed": True}}}
+    # a redirect not for good over a certificate the phone trusts, which Add asks about on the fingerprint sheet
+    answer = {"node": "11111111-1111-4111-8111-111111111111", "fingerprint": fingerprint, "moved_to": "https://moved.example.net/"}
+    config = {"servers": [], "answers": {host: answer}}
     page = own_page(new_context, guard, watch, bridge=config)
     page.goto(URL + "ui/connect.html")
     page.locator("#servers").wait_for(state="visible")

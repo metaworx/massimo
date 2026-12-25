@@ -41,6 +41,7 @@
     <string name="err_server">De server antwoordde niet zoals verwacht: %1$s</string>
     <string name="err_internal">Er ging iets mis in de app: %1$s</string>
     <string name="probe_unreachable">Niet bereikbaar: %1$s</string>
+    <string name="probe_no_name">De naam van de server kan niet worden opgezocht: controleer de internetverbinding van de telefoon.</string>
     <string name="probe_timeout">Geen antwoord binnen vier seconden.</string>
     <string name="probe_not_massimo">Dit is geen Massimo-server.</string>
     <string name="probe_status">De server antwoordde met status %1$d.</string>

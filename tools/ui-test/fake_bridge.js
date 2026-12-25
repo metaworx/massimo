@@ -54,9 +54,34 @@
 //            window.__fakeBridge.answerSettings()
 //   holdProbe true: probe() answers only once the test calls
 //            window.__fakeBridge.releaseProbes(), all it holds together
+//   holdSave true: save() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerSave() (the last held call), as
+//            holdSettings does
+//            (AP AppPages v2.2, Block 32)
+//   holdSignOut true: signOut() and signOutAll() answer only once the test
+//            calls window.__fakeBridge.answerSignOut() or answerSignOutAll()
+//            (the last held call of each); the session goes with the
+//            answer, not at the call: signOut() and signOutAll() apply the
+//            sign-out when they answer, 30 ms after the call without a hold
+//   holdRemove true: remove() applies at once but answers only once the test
+//            calls window.__fakeBridge.answerRemove() (the last held call)
+//            (AP AppPages v2.2, Block 32)
+//   holdForget true: forget() (Turn off) applies at once but answers only
+//            once the test calls window.__fakeBridge.answerForget() (the
+//            last held call) (AP AppPages v2.2, Block 32)
+//   saveError a message: save() rejects with it where it answers (held
+//            with holdSave) and applies nothing (AP AppPages v2.2, Block 32)
+//   holdKeep true: keep() answers only once the test calls
+//            window.__fakeBridge.answerKeep() (the last held call); the
+//            login is applied at the answer, unlike holdSave, holdRemove
+//            and holdForget, which apply at the call; the refusals without
+//            a session or at an address that is not the server's, and a
+//            keep that asks for the password first, answer at once, the
+//            keep with its proof held (AP AppPages v2.2, Block 32, D48-A)
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
-//   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
+//   fails    {signOut, signOutAll, forget, remove}: the message the call rejects with, read at each call and said where it answers: after 20 to 30 ms, or held
+//            with holdSignOut, holdForget, holdRemove (a row's ⋯ says it in the toast; AP AppPages v2.2, Block 32);
 //            {open: {error, code}}: what open rejects with, as the app's check of a server with a CA does
 //   owed     by server id, true for a session held there that is owed a trade
 //            for the kept login's key (Opening's trade), for `opening`
@@ -117,16 +142,18 @@
 //            server's unended
 //   probeMs  how long a probe takes, 30 ms by default
 //   serversMs how long servers() takes, at once by default
+//   holdServers true: servers() answers only once the test calls
+//            window.__fakeBridge.answerServers() (the last held call)
 //   codes    true for an app that keeps the revoke codes of what it leaves
 //            (contract version 6): a key or a session it leaves is
 //            pending, signOut, forget and remove say pending where one
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract the bridge's `version` for both kinds, 12 by default (the number
-//            current when AP AppPages v1.4, Block 22 merged, so that a real
-//            app_contract.min is no notice on every page; a test sets a lower
-//            one for an app older than a server needs); for kind "connect", 6
+//   contract the bridge's `version` for both kinds, 13 by default (the number
+//            the app has now, so that a real app_contract.min is no notice on
+//            every page; a test sets a lower one for an app older than a
+//            server needs); for kind "connect", 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
 //            takeNode, 9 version 10's backOpen, 11 version 12's readLink,
 //            followLink, takeLink and appLink
@@ -156,6 +183,22 @@
 //            it, as the app's file does. remoteAnswer(id, address, yes, url)
 //            saves the address as the server's remote for Yes and notes it
 //            declined for No
+//   signIn   the four calls by which the password confirms a new server
+//            (docs/app.md, "The password confirms the server"): the messages
+//            of OPAQUE go to the page's own server (api/v1/login/start and
+//            /finish, without a purpose), so that the page opens a real
+//            answer, and a server saved gets a session. {error: {start,
+//            finish}: the code the call rejects with; ksf, ke2: what
+//            signInStart answers in the server's place, which in another form
+//            than the contract's arrives as `unreached`; user: the name
+//            signInFinish answers, "" for one not read; failed: true for a
+//            sign-in that failed after the check; removed: true for a server
+//            removed from the list while signInFinish ran, which answers
+//            {server, failed: true}; step: the pending step's
+//            `second` in the server's place; holdStart, holdFinish: answered
+//            when the test calls window.__fakeBridge.answerStart() or
+//            answerFinish()}. A handle lives from a start until it is
+//            finished or dropped, and a start meanwhile rejects with `busy`
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
@@ -196,15 +239,15 @@
 // pages of the server's ☰ (#log, #cube, #system, #maintenance, #info, #me;
 // AP AppPages v1.4, Block 20), and refuses
 // any other URL; forget (Turn off) and signOut end the server's session;
-// signOut answers {ended} true where it was given an address; open
+// signOut answers {ended, pending}, ended true where it was given an address, pending where it was not and a revoke code is kept; open
 // with {signIn: true} opens at once, without a prompt. Turning a
 // login off, as Turn off, Forget all and Remove do, as the app's Revoker
 // does: the key revoked where the server answers (an address given, or
 // one of its addresses in answers, as the app looks for one) and is not
 // unrevokable; else, with a key id from keys, left once in the server's
 // unrevoked; else forgotten on the phone alone. forget answers
-// {revoked, left, refused}, forgetAll {revoked, left, local, refused} by server id, remove
-// {revoked, keys, refused, refusedUnknown, sessions, local} with keys and sessions the ids of the
+// {revoked, left, refused, pending}, forgetAll {revoked, left, local, refused} by server id, remove
+// {revoked, keys, refused, refusedUnknown, sessions, local, pending} with keys and sessions the ids of the
 // keys and the sessions still valid there, and refused the ids of the keys
 // the server refused (D139-A), which an entry of unrevoked with refused: true is. A session the app forgets
 // without reaching the server (Sign out without an address, Turn off,
@@ -225,7 +268,8 @@
 // says open, and where it does not, the app left, counted in
 // window.__fakeBridge.left. It returns whether the event was sent.
 // Every call is recorded in window.__fakeBridge.calls as [name, args…]
-// (keep's proof only where one is given, proofStart's without its ke1,
+// (signInStart's without its ke1, signInFinish's without its handle and ke3,
+// signInSecond's without its code, keep's proof only where one is given, proofStart's without its ke1,
 // proofFinish's without its login and ke3, proofSecond's without its code,
 // oneTimeCode's without its codes),
 // and the servers, the settings and the token as they stand in
@@ -326,7 +370,7 @@
 
   if (cfg.kind === "server") {
     const api = {
-      version: cfg.contract || 12,
+      version: cfg.contract || 13,
       token() {
         call("token");
         return later(rec.token, 20);
@@ -517,15 +561,124 @@
   };
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
+  // signingOut answers a sign-out and applies it when it answers: 30 ms after the call or, with holdSignOut, when the test
+  // says; with a failure (fails.signOut) it rejects and the session stays
+  const signingOut = (fail, hold, apply) => {
+    const answer = () => {
+      if (fail) return Promise.reject(new Error(fail));
+      return Promise.resolve(copy(apply()));
+    };
+    if (!cfg.holdSignOut) return later(null, 30).then(answer);
+    return new Promise((resolve, reject) => hold(() => answer().then(resolve, reject)));
+  };
+  // answering answers a call after 30 ms or, held, when the test calls rec[name]; answer says what it resolves or rejects with
+  const answering = (hold, name, answer, ms = 30) => {
+    if (!hold) return later(null, ms).then(answer);
+    return new Promise((resolve, reject) => {
+      rec[name] = () => answer().then(resolve, reject);
+    });
+  };
+  // saved answers a save at once or, with holdSave, when the test says; with saveError it rejects
+  const saved = (s) =>
+    answering(cfg.holdSave, "answerSave", () => (cfg.saveError ? Promise.reject(new Error(cfg.saveError)) : Promise.resolve(copy(s))), 0);
+  // the sign-in at a server not saved yet: the live handle and what its start was given
+  let handle = null;
+  const signIn = cfg.signIn || {};
+  // only cert_dates and save_failed have a message to show; every other code's message is the code itself
+  const coded = (code) => refused(code === "cert_dates" || code === "save_failed" ? "the app's text of " + code : code, code, null, 20);
+  // forfeit ends at the page's server a sign-in the page did not finish, as the app's drop does: 64 zero bytes as KE3
+  const forfeit = (login) => relay("api/v1/login/finish", { login, ke3: "A".repeat(86) }, (o) => o).catch(() => undefined);
+  const signInFinished = (at, name, addresses, o) => {
+    const a = (cfg.answers || {})[at.url] || {};
+    const node = a.node || at.node;
+    // listed names the saved server in its params, the app's own data; signIn.listed, where set, is what the params are
+    const kept = node && rec.servers.find((x) => x.node === node);
+    if (kept) return refused("listed", "listed", signIn.listed === undefined ? { id: kept.id } : signIn.listed, 20);
+    const s = { id: "new" + ++seq, name, node, lan: "", remote: "", fp: a.fingerprint || "", ca_fingerprint: a.ca || at.ca, login: "", login_key: 0,
+      ask: "start", push: false, start: rec.servers.length === 0, session: null, trusted_at: "2026-11-20T12:00:00Z", unrevoked: [], unended: [] };
+    for (const u of [at.url, ...addresses]) {
+      if (!u.startsWith("https:")) continue;
+      const where = /^https:\/\/(10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
+      s[where] = s[where] || u;
+    }
+    if (signIn.removed) return Promise.resolve({ server: copy(s), failed: true });
+    rec.servers.push(s);
+    if (signIn.failed || !o) return Promise.resolve({ server: copy(s), failed: true });
+    const second = signIn.step || o.second;
+    if (second) return Promise.resolve({ server: copy(s), step: { second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: 0 } });
+    s.session = signIn.user === undefined ? at.user : signIn.user;
+    return Promise.resolve({ server: copy(s), user: s.session });
+  };
+  // held answers when the test says, under rec[name], else at once
+  const heldFor = (on, name, answer) => {
+    if (!on) return later(null, 20).then(answer);
+    return new Promise((resolve, reject) => {
+      rec[name] = () => answer().then(resolve, reject);
+    });
+  };
   window.massimo = {
-    version: cfg.contract || 12,
+    version: cfg.contract || 13,
+    signInStart(url, user, ke1, node, ca) {
+      call("signInStart", url, user, node, ca);
+      const code = (signIn.error || {}).start;
+      return heldFor(signIn.holdStart, "answerStart", () => {
+        if (code) return coded(code);
+        if (handle) return coded("busy");
+        return relay("api/v1/login/start", { user, ke1 }, (o) => o).then((o) => {
+          const ksf = signIn.ksf || o.ksf;
+          const ke2 = signIn.ke2 || o.ke2;
+          // signIn.unfiltered hands the page what the app would refuse, for the page's own check
+          if (!signIn.unfiltered && (!/^m=\d+,t=\d+,p=\d+$/.test(ksf) || !/^[A-Za-z0-9_-]{427}$/.test(ke2))) return forfeit(o.login).then(() => coded("unreached"));
+          handle = { id: o.login, url, user, node, ca };
+          return { handle: o.login, ke2, ksf };
+        }, () => coded("unreached"));
+      });
+    },
+    signInFinish(id, ke3, name, addresses) {
+      call("signInFinish", name, addresses);
+      const at = handle && handle.id === id ? handle : null;
+      handle = null;
+      const code = (signIn.error || {}).finish;
+      return heldFor(signIn.holdFinish, "answerFinish", () => {
+        if (!at) return coded("expired");
+        // the server's sign-in ends either way, so that it holds the address for no other start
+        if (code) return relay("api/v1/login/finish", { login: id, ke3 }, (o) => o).then(() => coded(code), () => coded(code));
+        return relay("api/v1/login/finish", { login: id, ke3 }, (o) => o).then(
+          (o) => signInFinished(at, name, addresses, o),
+          () => signInFinished(at, name, addresses, null),
+        );
+      });
+    },
+    signInDrop(id) {
+      call("signInDrop");
+      if (!handle || handle.id !== id) return later(null, 20);
+      handle = null;
+      // dropped counts the drops the server has taken: a test ends only then, else the server holds the address
+      return forfeit(id).then(() => {
+        rec.dropped = (rec.dropped || 0) + 1;
+        return null;
+      });
+    },
+    signInSecond(id, url, pending, code) {
+      call("signInSecond", id, url, pending);
+      return relay("api/v1/login/second", { pending, code }, (o) => {
+        if (o.second) return { step: { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: 0 } };
+        const s = server(id);
+        if (s) s.session = "operator";
+        return { user: (s || {}).session || "" };
+      });
+    },
     servers() {
       call("servers");
-      return later(rec.servers.map(shown), cfg.serversMs);
+      if (!cfg.holdServers) return later(rec.servers.map(shown), cfg.serversMs);
+      return new Promise((resolve) => {
+        rec.answerServers = () => resolve(rec.servers.map(shown));
+      });
     },
     save(input) {
       call("save", input);
       const s = copy(input);
+      if (cfg.saveError) return saved(null);
       const old = server(s.id);
       // as the app's ServerStore: a server with a CA keeps its node, and no second record has the node of one (D39-D)
       const hasCA = (x) => !!(x.ca_fingerprint || x.ca_learned);
@@ -545,7 +698,7 @@
         s.unrevoked = old.unrevoked || [];
         s.unended = old.unended || [];
         Object.assign(old, s);
-        return later(shown(old));
+        return saved(shown(old));
       }
       s.id = "new" + ++seq;
       s.fp = "";
@@ -563,11 +716,12 @@
         delete s.link_ca;
       }
       rec.servers.push(s);
-      return later(shown(s));
+      return saved(shown(s));
     },
     remove(id, url) {
       call("remove", id, url);
-      if ((cfg.fails || {}).remove) return answerOf("error:" + cfg.fails.remove, 20);
+      const fail = (cfg.fails || {}).remove; // decided at the call, said where the call answers
+      if (fail) return answering(cfg.holdRemove, "answerRemove", () => Promise.reject(new Error(fail)), 20);
       const s = server(id);
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
@@ -576,7 +730,8 @@
       const refused = s ? (s.unrevoked || []).filter((k) => k.refused === true).map((k) => k.id) : []; // D139-A
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
-      return later({ revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
+      const answer = { revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) };
+      return answering(cfg.holdRemove, "answerRemove", () => Promise.resolve(copy(answer)));
     },
     discover(ms) {
       call("discover", ms);
@@ -645,10 +800,12 @@
     },
     forget(id, url) {
       call("forget", id, url);
-      if ((cfg.fails || {}).forget) return answerOf("error:" + cfg.fails.forget, 20);
+      const fail = (cfg.fails || {}).forget;
+      if (fail) return answering(cfg.holdForget, "answerForget", () => Promise.reject(new Error(fail)), 20);
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
-      return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
+      const answer = { revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) };
+      return answering(cfg.holdForget, "answerForget", () => Promise.resolve(copy(answer)));
     },
     forgetAll() {
       call("forgetAll");
@@ -680,15 +837,19 @@
     },
     signOut(id, url) {
       call("signOut", id, url);
-      if ((cfg.fails || {}).signOut) return answerOf("error:" + cfg.fails.signOut, 20);
+      const fail = (cfg.fails || {}).signOut; // decided at the call
       const s = server(id);
-      if (s) signedOut(s, !!url);
-      return later({ ended: !!url, pending: !url && pending(s) }, 30);
+      return signingOut(fail, (cb) => (rec.answerSignOut = cb), () => {
+        if (s) signedOut(s, !!url);
+        return { ended: !!url, pending: !url && pending(s) };
+      });
     },
     signOutAll() {
       call("signOutAll");
-      for (const s of rec.servers) signedOut(s, reached(s, ""));
-      return later(null, 30);
+      return signingOut((cfg.fails || {}).signOutAll, (cb) => (rec.answerSignOutAll = cb), () => {
+        for (const s of rec.servers) signedOut(s, reached(s, ""));
+        return null;
+      });
     },
     settings() {
       call("settings");
@@ -783,11 +944,23 @@
           if (!proof) return refused("The server asks for the password again first.", "password_needed", a.asked, 30);
           a = true;
         }
-        if (a === true) {
-          s.login = s.session;
-          s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
+        const apply = () => {
+          if (a === true) {
+            s.login = s.session;
+            s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
+          }
+        };
+        if (!cfg.holdKeep) {
+          apply();
+          return answerOf(a, 30);
         }
-        return answerOf(a, 30);
+        // held: applied and answered when the test says, the last held call's
+        return new Promise((resolve, reject) => {
+          rec.answerKeep = () => {
+            apply();
+            answerOf(a, 0).then(resolve, reject);
+          };
+        });
       },
       // the proof's two messages (D162-A), carried to the page's own server
       proofStart(id, url, user, ke1) {

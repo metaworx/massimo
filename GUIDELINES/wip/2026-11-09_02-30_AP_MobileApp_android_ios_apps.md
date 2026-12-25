@@ -1,34 +1,36 @@
-# AP MobileApp v2.0: the Android and iOS apps
+# AP MobileApp v2.2: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
-a client of a server or, later, a server itself.
-v2.0 replaces v1.7: a built block is a line or two, a cited decision one line,
-and our own F-Droid repository is new.
+a client of a server or a server itself.
+v2.2 records the server as an add-on app, Blocks 23 and 24 as done,
+and which release takes what.
 
-- on `main`: the Android client, its login bound to the phone,
-  a signed APK on every release
-- next: Block 23 → our own F-Droid repository, in the alpha,
-  on `maint/0.18` (D170-C, D201-A)
-- its address, for good: `massimo.metaworx.ch/fdroid/repo` (D200-A)
-- in it: the newest release of each minor and of each earlier major (D176-E);
-  stable suggested, the rest "unstable"
-- then: Block 24 → a rolling one, nightly and devel (D173-E)
-- then: F-Droid's own (5), Play (6), the core (1), stand-alone (7), push (11)
-- iOS (9): will be built; needs the Mac and Apple's programme
+- on `main`: the Android client, its login bound to the phone, a signed APK on every
+  release, our own F-Droid repositories
+- built, on branches: the core (1) and the server on the phone (7),
+  both for 0.20 with AP AppPages; AP Apartments in 0.22 (D210-D)
+- that server → an add-on app, "Massimo Server" (D204-J):
+  off (default), while the app is open, or always
+- its owner made and passwords reset in the app (D205-C, D206-C)
+- its certificate follows the phone's LAN address (D207-A, D208-A)
+- next: Block 1's pull request, then Block 7's
+- then: F-Droid's own (5), Play (6), push (11)
+- iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
 
 ### Blocks
 
 1. Core: `app/core` bound by gomobile, the Makefile targets, a test
+   (built; for 0.20)
 2. Connect: the connect page and the bridge contract (done)
 3. Shell: the Android app in client mode (done)
 4. Release: the CI job, reproducibility, signing, the version file (done)
 5. F-Droid: the recipe, the submission, our signature;
    the owner's developer verification
 6. Play: the listing, Data safety, the signing key, the closed test
-7. Local: the stand-alone mode on Android, the foreground service,
-   the phone's own server kept open
+7. Local: the server on the phone, as the add-on app "Massimo Server"
+   (built, not merged; for 0.20)
 8. Login: the login by fingerprint (done)
 9. iOS: the Swift shell, the same bridge, the App Store (item 17)
 10. Documents: the README's section on the apps, `docs/app.md` complete
@@ -44,8 +46,8 @@ and our own F-Droid repository is new.
 20. The menu and the cards: the server's ☰, the copies (done)
 21. The sessions: held with the process, the revoke codes (done)
 22. Sessions bound to the phone: every request signed (done)
-23. Our own F-Droid repository: the numbered releases, on the project's site
-24. The rolling F-Droid repository: nightly, with devel as unstable
+23. Our own F-Droid repository: the numbered releases, on the project's site (done)
+24. The rolling F-Droid repository: nightly, with devel as unstable (done)
 
 ## Discussion
 
@@ -68,7 +70,7 @@ are in the analysis beside this plan,
 Google Play's and Apple's requirements, gomobile, the platforms, UnifiedPush).
 Blocks 5, 6, 7, 9 and 11 rest on it (D184-A).
 
-### What this revision replaces
+### What v2.0 replaced
 
 v1.7 had 5,678 lines, four fifths of them the history of built blocks.
 v2.0 keeps what binds the blocks still to run,
@@ -83,7 +85,63 @@ GUIDELINES/shared/tools/plans.sh show MobileApp v1.7
 
 How the built app behaves is `docs/app.md`'s, not this plan's.
 
-### Decided with this revision
+### Decided with v2.1
+
+The owner's words for Block 7, on 2026-12-21: a setting for a permanent mode,
+the service running in the background all the time,
+or serving only while the app is active,
+disconnecting just before it goes to sleep;
+and the service optional, so that the app can still be used as a client alone.
+So the server on the phone has three modes, `off` (the default),
+`foreground` ("While the app is open") and `permanent` ("Always"),
+with two switches: other devices may connect, and start when the phone starts.
+On the same day, for Block 1: the core gets a CI job of its own, "App core",
+and Blocks 1 and 7 land in 0.20 only.
+
+- **D202-B** (2026-12-18). The "current major" of D176-E is the newest stable
+  release's.
+- **D203-B** (2026-12-18). The store's texts stay in
+  `app/android/fastlane/metadata/android/`, with no `fastlane/` at the root.
+- **D204-J** (2026-12-23). The server is an app of its own, "Massimo Server",
+  an add-on the app drives over a link that both sides check by signature;
+  the app carries no core and none of the server's permissions.
+  The add-on is released for `arm64-v8a` alone, signed with the app's key,
+  with the app's version, on the releases and in both F-Droid repositories.
+  Not taken: the core inside the app (for arm64 alone, one APK for each ABI,
+  or every ABI in one), a 32-bit APK on the release page alone,
+  placeholder libraries.
+- **D205-C** (2026-12-22). The app makes the first owner of the phone's server
+  by a direct store call, as `massimo user add` does; without an owner the server
+  runs in no mode, so it is never open.
+  It replaces Block 7's `auth.keep_open` steps (FirstOwner.D18-A, which stays for
+  a box).
+  Not taken: kept open until a first owner is made (A), the first owner made over
+  the server's own page (B).
+- **D206-C** (2026-12-22). "Forgot the password" in the app sets a new one for any
+  user, as `massimo user passwd` does, and can turn that user's second factor off.
+  The app asks for no screen lock first, and says in plain words that whoever
+  holds the unlocked phone can do this.
+  Not taken: no way back in (A); the key file in the backups and a restart,
+  so that a restore brings the users back (B).
+- **D207-A** (2026-12-24). The phone's server makes a new certificate under the
+  same authority where the phone has an address on the LAN that the certificate
+  lacks; an app pins the authority and asks nothing.
+  Not taken: leaving it, with browsers warning (B).
+- **D208-A** (2026-12-24). A running server looks for such an address every 30 s.
+  Not taken: the hourly certificate check (B), Android's event for a changed
+  network (C), at the next start alone (D).
+- **D209-A** (2026-12-25), replaced by D210-D the same day: 0.20 with the add-on,
+  AP Apartments in 0.21.
+- **D210-D** (2026-12-25). The owner's release plan:
+  0.20 takes AP AppPages, Block 1 and the add-on (Block 7);
+  0.21 the Cube programmes and settings, the setpoint history and all Cubes on
+  one page; AP Apartments 0.22.
+  0.20 is frozen once Blocks 1 and 7 are on `main`.
+  First answered as the add-on in 0.21 (D210-A), which the owner corrected the
+  same night: 0.20 was meant.
+  Not taken: the add-on with no release named (B), D209-A (C).
+
+### Decided with v2.0
 
 The owner's, on 2026-12-17, but where a date is given.
 
@@ -166,7 +224,7 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D202.
+The next free number is D211.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -502,9 +560,23 @@ To do, each with its place:
   come down after two weeks of the three legs' times, about 2026-12-26:
   the session "SteadyTests" holds it
   (Q6 of the second analysis of the emulator job's runtime, on `main`);
-- the words "until Block 8" for `play`'s push distributor in `app/README.md` and
-  `app/android/app/build.gradle.kts`, which is Block 11's since v1.1:
-  corrected with Block 23.
+- the phone checks of Blocks 1 and 7, which no phone has run:
+  an hour with the screen off under "Always", the Cube held (if it is lost,
+  whether to take a CPU wake lock is the owner's);
+  the start with the phone, and after an update of the add-on;
+  another device by the link and in a browser, at a new Wi-Fi address too;
+  what Android calls the Wi-Fi and the mobile network (D207-A);
+  a file picker under "While the app is open"; `logcat -b crash` for seccomp;
+- the phone checks of the repositories: the link and the QR code,
+  an update of a phone installed from GitHub, NeoStore and Droid-ify (Block 23),
+  and the rolling repository (Block 24);
+- the add-on's card and dialogs are rebuilt on the connect page's TSX,
+  AP AppPages being on `main` since #902 (Block 7);
+- the privacy page's new paragraphs and the add-on's store texts are read by the
+  owner before a release carries them;
+- whether the announcement's retry and its joining of a later interface,
+  fixes for a box too, go to `maint/0.18` as well;
+- whether a devel app at every push stays worth its minutes: about 2027-01-03.
 
 Not checked, since the phone rig cannot set it up, or skipped by agreement:
 a bound session used from another network (Block 22's step 2),
@@ -515,6 +587,13 @@ its cure is AP AppPages' Block 3, whose phone check is that plan's.
 
 Known limits, left as they are:
 
+- on a phone, a restore of users and sign-in is refused, since the core hands the
+  server no restart and puts no key file into backups (`docs/app.md`, "Limits");
+  D206-C is the way back in (Block 7);
+- every app on the phone reaches `127.0.0.1:8099` and may try the login (Block 7);
+- where reading a renewed certificate fails once, the old one may be served until
+  a restart (D208-A);
+- x86 and x86_64 are outside the seccomp work (Block 1);
 - `login.keep`'s undo is lost where the activity is made anew during its prompt,
   and its new key stays valid, recorded nowhere;
   androidx.biometric may cancel a second prompt started while the first closes,
@@ -579,27 +658,16 @@ and the owner's own server's audit after D101-A's Forget all.
 One pull request per block, a session for each or the session "Android app";
 a Sonnet builder, an Opus reader before the push, CI the test (the owner, 2026-12-10).
 
-- **Block 23 first**, from `maint/0.18`, branch `claude/mobile-fdroid-repo`.
-  It needs the owner's repository key (its step 1).
-  It is merged up before the next tag of 0.18,
-  since a push to `main` deploys the whole site and would otherwise take the
-  repository away.
-  The sessions that release and that hold CI are told before it starts:
-  it changes `release.yml`, `site.yml` and `packaging/site/build.sh`.
-- **This revision's commit** rides with Block 23's, on `maint/0.18`:
-  a plan sits on the branch its work merges into.
-  There it replaces v1.6 and the 16 files of v1.6's NOTEs,
-  which v1.7 had folded in on `main` (D159-A, whose "v1.7 on `main` alone" ends
-  with it); the upward merge takes v2.0 whole.
-- **Block 24** from `main`, for 0.19, once Block 23 has carried a release.
+- **Blocks 1 and 7** are built: Block 1 on `claude/mobile-core`,
+  both on `claude/mobile-local`.
+  Block 1's pull request goes into `main` for 0.20;
+  Block 7's follows it, with its card in TSX (D210-D).
+  The merge is the owner's.
+- **This revision's commit** rides with Block 1's pull request.
 - **Blocks 5 and 6** wait on the owner's accounts; 5 uses Block 23's texts.
-- **Block 1** at any time, 7 after it; 11 after 7, or before it without the
-  core's own notifications.
+- **Block 11** after 7, or before it without the core's own notifications.
 - **Block 9** on a Mac: the owner's is touched only on the owner's word.
 - **Block 10** is spread over the others.
-
-The app's trust (`CaTrust.kt`, `Prober.kt`, `ServerApi.kt`) is being changed by
-AP ServerTrust's Blocks 11 and 13; a block that touches it asks that session first.
 
 ## Analysis
 
@@ -607,16 +675,18 @@ AP ServerTrust's Blocks 11 and 13; a block that touches it asks that session fir
 
 One page of our own, `connect.html`, bundled in the app from the same `ui/`
 sources the server embeds, and the server's page itself,
-loaded from the server the user chose or, with Block 7, from the one in the app.
+loaded from the server the user chose or, with Block 7, from the one on the phone,
+Massimo Server's.
 The adapter is native, small, and does what a page cannot.
 The two talk through one object, `window.massimo`,
-whose contract is `docs/app.md`, at version 12 on 2026-12-17:
+whose contract is `docs/app.md`, at version 13 on `main` (AP AppPages),
+within which Block 7 adds `core.*`:
 every call a Promise over the platform's message channel,
 the adapter checking each message's origin,
 so that the connect page gets the server list and a server's page only what is its own.
 
 Every call and event of the client is there and built for Android.
-Two groups are still to come:
+Two groups are not on `main`:
 
 | What the adapter does | Calls and events | Block |
 |---|---|---|
@@ -633,6 +703,9 @@ Two groups are still to come:
   a public address vouches for itself by a signed answer;
   a link adds a server.
   For Blocks 7 and 9 that replaces v1.7's rule of a certificate pinned at first use.
+- **AP AppPages** (0.20, on `main` since #902): `connect.js` is gone, the connect
+  page is typed modules in `ui/src/connect/`, and the old card of the server on
+  the phone moved with it; its contract version is 13.
 - **AP AppPages** (0.19, on `main`).
   The connect page takes the server page's shared parts where it has a twin
   (`connect-parts.js`), and Back is told over the bridge what is open.
@@ -675,23 +748,21 @@ against the fake Cube's greeting, reads `/healthz`, stops it: plain `go test`.
 
 ### The server on the phone, and push (for Blocks 7 and 11)
 
-**Stand-alone mode.**
-`CoreService`, a foreground service of type `connectedDevice`
-(for "interactions with external devices that require a … network connection";
-no six-hour limit, may start from `BOOT_COMPLETED`;
-its prerequisite met by `CHANGE_WIFI_MULTICAST_STATE`, which the app has)
-with a persistent notification; a `WifiLock`;
-the battery-optimization exemption asked for only when the user turns the server on,
-with the reason shown; an optional start at boot;
-"this phone is the server now: the Cube accepts one client" said in words.
-The LAN listener and the proxy are off;
-a switch lets other devices connect, which requires a first owner as the server
-does on the LAN, and which speaks TLS with the phone's own CA (AP ServerTrust):
-another phone is added by its link.
-The core's data directory is under the app's files,
-which `allowBackup="false"` keeps out of Android's backup, `identity.key` with it;
-so a lost phone loses the server, unless the user took a backup of it,
-and the page says so.
+**The server on the phone** (D204-J to D208-A).
+Massimo Server holds the core and three choices of its own: the mode, `lan`, `boot`.
+`foreground` runs the core while the app is in front;
+`permanent` runs it in `CoreService`, a foreground service of type
+`connectedDevice` (no six-hour limit, may start from `BOOT_COMPLETED`;
+its prerequisite met by `CHANGE_WIFI_MULTICAST_STATE`)
+with a notification and a Wi-Fi lock.
+The system's list of apps spared from battery saving is opened,
+not the direct dialog, which Play restricts.
+With `lan` off the server listens on the loopback alone;
+on, it speaks TLS with the phone's own CA (AP ServerTrust), announces itself,
+and another phone adds it by its link.
+The core's data is in the add-on's `noBackupFilesDir`, `identity.key` with it,
+so a lost phone loses the server unless a backup target holds a copy.
+"The phone is the server now: the Cube accepts one client" is said in words.
 Android's rules with their sources are the analysis, section 2.
 
 **Push.**
@@ -702,7 +773,8 @@ the endpoint and keys posted to the server through the bridge
 (`POST /api/v1/me/push`, which renews by `replaces`);
 a received message rendered from the app's strings per kind into a notification
 channel, a tap opening the server's page;
-the core's `OnNotification` into the same channel.
+the core's `OnNotification`, which arrives in the add-on's process,
+so either the add-on posts it or the link carries it to the app (Block 11's gate).
 
 ### The release, as it is (for Blocks 5, 6, 23 and 24)
 
@@ -745,8 +817,9 @@ recipes do, **from the first recipe on**, since Gradle's task `makeUi` bundles t
 connect page's parts with it;
 esbuild comes as a Go module, so the module cache is filled in `prebuild` and
 `scanignore`d;
-with Block 7, `sdkmanager` for the pinned NDK, gomobile from the module cache,
-and `make ui` before `gomobile bind`.
+since Block 7 the app's recipe needs no NDK and no gomobile (D204-J);
+the add-on needs a recipe of its own, with `sdkmanager` for the pinned NDK,
+gomobile from the module cache and `make ui` before `gomobile bind`.
 
 The owner's steps: Android developer verification
 (from 2027 every certified Android phone installs only apps of a verified
@@ -763,7 +836,8 @@ Play App Signing with our own key uploaded before the first open-testing or
 production release;
 the listing in English and German at least, screenshots from the UI suite's set;
 the Data safety form, "no data collected" (every byte goes to a server the user
-chose); the foreground-service declaration with Block 7; the target API Play asks;
+chose); no foreground-service declaration, since the app has no service and the
+add-on is not on Play (were it, it would need one); the target API Play asks;
 internal testing at once for the owner's phones,
 then the closed test with 12 testers opted in for 14 days,
 which a personal account created after 2023-11-13 must run, then production.
@@ -849,6 +923,9 @@ The bridge is the contract of `docs/app.md`, whatever version it has then,
 over a `WKUserScript` at `atDocumentStart` and a `WKScriptMessageHandlerWithReply`;
 a call Android alone needs, such as `backOpen`, says so there.
 
+- **No add-on:** iOS has nothing like a second app that shares a data directory
+  or runs a service for the first, so there the core is part of the app;
+  D204-J is Android's alone.
 - **The page:** `WKWebView`; the bundled `ui/` served by a `WKURLSchemeHandler`.
 - **Trust,** as `docs/app.md`, "The server's CA", has it, not v1.7's pinning:
   the box's CA key compared in `URLSession`'s and `WKWebView`'s authentication
@@ -869,7 +946,7 @@ a call Android alone needs, such as `backOpen`, says so there.
 - **The link that adds a server:** a universal link on the app's host,
   whose repository then also serves Apple's association file
   (AP ServerTrust, Block 10).
-- **The stand-alone mode** while the app is open, with the XCFramework of
+- **The server on the phone** while the app is open, with the XCFramework of
   `make app-core-ios`: iOS suspends an app about 30 s after it leaves the
   foreground, so it serves nobody around the clock, and pushes nothing.
 - **The App Store:** the owner enrolls as an individual ($99 a year;
@@ -916,6 +993,11 @@ and `docs/api-v1.md`, "A key bound to its phone".
   the script's size limit (D176-E) and the site's own size in its log watch it.
 - `fdroidserver` is pinned by version and hash; its index format moves on
   (version 2 beside version 1 today), and both are written.
+- With Block 7 each repository lists the add-on beside the app;
+  with both, D176-E's 200 MB holds about 17 releases.
+- The app and the add-on are two installs that must match, signed alike and
+  speaking the link's protocol; else the card says which to update, or that the
+  two are not from one source.
 - gomobile is experimental by its own README; the core's surface is small,
   and `-buildmode=c-shared` with a hand-written JNI layer is the fallback behind
   the same `app/core` API.
@@ -937,10 +1019,12 @@ and `docs/api-v1.md`, "A key bound to its phone".
 | `.github/workflows/release.yml`, `site.yml`, `ci.yml`, `packaging/site/**`, `Makefile` | 23, 24 | the two jobs, the site's `fdroid/`, `make fdroid-test` |
 | `.github/workflows/build.yml` | 24 | the app of a devel build |
 | `packaging/README.md`, `app/README.md`, `README.md`, `GUIDELINES/project/CI.md`, `docs/fragments/_trust.md` | 23, 24 | the repository, its key, how to add it |
-| `app/core/*.go`, `go.mod`, `Makefile` | 1 | the bound package, the `tool` directive, the targets |
+| `app/core/*.go`, `go.mod`, `Makefile`, `.github/workflows/ci.yml` | 1 | the bound package, the `tool` directive, the targets, the job "App core" |
 | a merge request to `fdroiddata` | 5 | the recipe; here `app/README.md`'s section |
 | the Play Console | 6 | the owner's; `app/README.md` records the steps |
-| `app/android/**` | 7, 11 | the service and its server kept open; push |
+| `app/android/server/**`, `link/**`, `app/**` | 7 | the add-on, the link, the app's side of it |
+| `internal/{certs,serve,announce,netif}`, the connect page, `packaging/**`, the workflows | 7 | the certificate and addresses, the card, the add-on's release |
+| `app/android/**` | 11 | push |
 | `app/ios/**`, `.github/workflows/ci.yml` | 9 | the Xcode project, the macOS job |
 | `docs/app.md`, `docs/user-manual.md` | 7, 9, 11 | each block's part |
 | `README.md`, `docs/roadmap.md`, `GUIDELINES/wip/HANDOVER.md` | 10 | the apps' section; the roadmap and the handover by the coordinating session |
@@ -971,13 +1055,15 @@ a pull request per block.
 
 ### Block 1: Core
 
+Built on `claude/mobile-core`; for 0.20 (D210-D).
+
 1. `app/core/core.go`: `Start`, `Stop`, `Status`, the `Events` interface,
    the recover in every entry point; `core_test.go`.
 2. `go.mod`: `golang.org/x/mobile` as a `tool`;
    `Makefile`: `app-core-android`, `app-core-ios`, depending on `ui`,
    with the checks for the NDK and Xcode and the reproducibility flags;
    `.gitignore` for the outputs;
-   the CI job "Android app" gains `make app-core-android`.
+   a CI job of its own, "App core", makes the `.aar` and the XCFramework.
 3. The fragment, Added:
 
    ```
@@ -1041,41 +1127,27 @@ production approved.
 
 ### Block 7: Local
 
-1. `CoreService`, the notification channel, the boot receiver, the `WifiLock`,
-   the battery exemption request, the data directory;
-   the connect page's card wired through `core.*`;
-   the notice about the Cube's one client; the switch for other devices.
-2. The phone's own server kept open (FirstOwner.D18-A):
-   open, and reached at the loopback address alone,
-   it would ask for its first owner at every start;
-   once the core is up without users, the adapter sets `auth.keep_open`
-   with `PUT /api/v1/settings`,
-   and sets it back to `false` before the switch for other devices opens the
-   server to the LAN, which then asks for a first owner as a server there does.
-   The store removes the setting anyway once a user exists,
-   and refuses it on a server with users, `409`.
-3. Opened to the LAN, it speaks TLS with the phone's own CA,
-   and its link and code add it on another phone (AP ServerTrust).
-   What a lost phone loses, and how a backup is taken, said on the card.
-4. Tests: the service's lifecycle in a unit test with a fake core,
-   the setting set at the first start and cleared before the LAN;
-   by hand on a phone with the fake Cube on the LAN.
-5. `docs/app.md`, `docs/user-manual.md`: the stand-alone mode and its limits.
-6. The fragment, Added:
+Built on `claude/mobile-local`, not merged, as the owner's words of 2026-12-21
+and D204-J to D208-A have it; for 0.20 (D210-D).
+How it behaves is `docs/app.md`, "The server on the phone".
 
-   ```
-   - The Android app runs the server itself: the Cube on the LAN, the
-     store on the phone, a foreground service that survives the screen
-     going off; the phone then holds the Cube's one client (`docs/app.md`).
-   ```
+1. `app/android/server`, the add-on "Massimo Server", and `app/android/link`,
+   its interface; the app without the core; each side checks the other's signature;
+   the bridge's contract 13, `core.*`.
+2. The three modes and two switches, `CoreService`, the boot and update receivers,
+   the screen that asks for what "Always" needs.
+3. The owner and the password reset in the app (D205-C, D206-C).
+4. Other devices: TLS with the phone's own CA, the link,
+   a certificate that follows the address (D207-A, D208-A).
+5. The add-on's APK on the releases and in both F-Droid repositories.
+6. Still to do: the card and the dialogs on AP AppPages' page;
+   the pull request, after Block 1's.
+
+The changelog fragments are on the branch, `CHANGELOG.d/0.20/`.
 
 **Verification:**
-the Gradle tasks; on a phone,
-the embedded server serves the page from `127.0.0.1` without asking for its first
-owner, holds the fake Cube over an hour with the screen off,
-and frees it when stopped;
-opened to the LAN it asks for its first owner, the setting off,
-and a second phone reaches it by its link.
+the Gradle tasks and CI's emulator tests;
+on a phone, the checks in "Left open".
 
 ### Block 8: Login
 
@@ -1092,7 +1164,9 @@ Done: the login by fingerprint and `POST /api/v1/login/key`.
    the login by Face ID or Touch ID through the Keychain,
    the login bound to the phone, the link that adds a server;
    the XCFramework from `make app-core-ios`; the licence exception text.
-3. `.github/workflows/ci.yml`: the macOS job.
+3. `.github/workflows/ci.yml`: the macOS job;
+   the XCFramework made the same bytes at two builds, which it is not yet
+   (its property list's build time, the archive members' times).
 4. The owner: the Apple Developer Program as an individual, TestFlight, the review.
 5. `docs/app.md`, its iOS parts as built.
 6. The fragment, Added:
@@ -1119,6 +1193,9 @@ of the login by fingerprint and of its binding, on the rig.
 every bridge call in `docs/app.md` exists in both adapters.
 
 ### Block 11: Push
+
+For the block's gate: the core runs in the add-on (D204-J), so its notifications
+come from there or over the link.
 
 1. The UnifiedPush connector in both flavours,
    the embedded FCM distributor in `play`; the registration,
@@ -1187,159 +1264,53 @@ Done: #609, with D161-C; the phone check of 2026-12-10 passed but for two steps
 
 ### Block 23: Our own F-Droid repository
 
-For 0.18, from `maint/0.18` (D201-A), branch `claude/mobile-fdroid-repo`.
-**Goal:** someone types `massimo.metaworx.ch` into F-Droid's app,
-compares a fingerprint, and gets the app and every later release.
-
-1. **The owner's key**, before the pull request is merged:
-   an RSA key of 4096 bits in a PKCS#12 keystore, alias `fdroid`,
-   made as `app/README.md`, "The signing keys", has it, kept in two places;
-   the secrets `MASSIMO_FDROID_KEYSTORE` and `MASSIMO_FDROID_KEYSTORE_PASSWORD`
-   in `signing`; its certificate, which is public,
-   as `app/android/signing/fdroid-cert.pem`.
-   The block is built and tested with a throwaway key.
-2. **`packaging/fdroid/publish.sh`**, without a key
-   (modelled on `packaging/apt/publish.sh`):
-   - picks the releases by D176-E's rule, from the tags alone,
-     so that a table of tags tests it;
-   - takes each one's APK from GitHub, and its `SHA256SUMS` with the signature,
-     checked against the release key, the sum, and the APK's signer against
-     `app-cert.pem`; a release without an app is passed over;
-   - sets `CurrentVersion` and `CurrentVersionCode` to the newest stable release,
-     and leaves both out while there is none;
-   - runs `fdroid update --nosign`, with the certificate's public key and
-     `archive_older: 0`;
-   - fails above the size limit;
-   - writes the list of the APKs, path, sum and URL.
-
-   The app's texts, name, summary, description and screenshots in English and
-   German, kept once in the layout F-Droid's own build reads too, for Block 5;
-   `fdroidserver` and what it needs pinned by version and hash in
-   `packaging/fdroid/requirements.txt`.
-3. **`packaging/fdroid/sign.sh`**, with the key and without `fdroidserver`:
-   the checks of the Analysis, "Made without the key"; `entry.jar` and
-   `index-v1.jar`; a key that is not the committed certificate's signs nothing;
-   the asset `massimo-fdroid-index.tar.gz`.
-4. **`release.yml`**, for a version tag:
-   the job "Index the F-Droid repository", without an environment,
-   waiting for "Publish the Android app";
-   and "Sign the F-Droid repository" in `signing`,
-   started beside `sign` under the one approval and waiting for the first.
-   Without the key's secrets it warns and signs nothing.
-   The site waits for both and is built whatever they answer.
-5. **`site.yml` and `packaging/site/build.sh`:**
-   `fdroid/repo/` from the run's artifact, else from the index made last among the
-   releases', its APKs fetched and checked by the list;
-   once a release carries an index, no site is deployed without it;
-   a page `/fdroid/`: the address, the fingerprint, the `fdroid.link` link and its
-   QR code, beta versions and what turning them on means once a stable release is
-   out, how the APK's signer is checked.
-   The QR code is a committed SVG, drawn once with `main`'s `internal/qrcode`,
-   since the address and the key do not change;
-   a test of `main` reads it back, with the upward merge.
-6. **Tests:** `packaging/fdroid/test.sh`, `make fdroid-test` and a step in CI
-   beside `make apt-test`: throwaway keys, small APKs made and signed in the test,
-   `gh` stood in for;
-   the table of tags (alphas alone; a first stable; a patch of it; the next line's
-   alphas; a second major; a release without an app);
-   an APK of another signer, a wrong sum, another package and a foreign key
-   refused; the site from the index alone; the size limit.
-7. **Documents:** `packaging/README.md`, "The F-Droid repository", beside the apt
-   repository's; `app/README.md`, the key's row, and its line on `play` with
-   `build.gradle.kts`'s ("until Block 8" is Block 11);
-   `README.md`'s table of files and a paragraph on adding the repository;
-   `docs/fragments/_trust.md` with `sync-docs.sh`;
-   `GUIDELINES/project/CI.md`, the jobs and the secrets;
-   the privacy page, whose line on GitHub Pages names the apt repository alone.
-8. The fragment, `CHANGELOG.d/0.18/Added/claude-mobile-fdroid-repo.md`:
-
-   ```
-   - The Android app installs and updates through F-Droid's app, from the
-     project's own repository, https://massimo.metaworx.ch/fdroid/repo
-     (`packaging/README.md`).
-   ```
-
-**Verification:**
-`make fdroid-test`, `make apt-test`, `make site`, `make actionlint`;
-before the merge, a repository made from today's releases with a throwaway key,
-served from the computer and added to F-Droid's app on the emulator:
-the app installs, and an older release is updated to the newest.
-After the upward merge, and then the next 0.18 tag,
-the owner's phone check to propose:
-
-1. `massimo.metaworx.ch` typed into F-Droid's app finds the repository,
-   with the fingerprint the page shows;
-2. the link and the QR code add it too;
-3. a phone that has the app from GitHub gets the release as an update,
-   its servers and its login kept;
-4. NeoStore and Droid-ify: the repository added, the app found, the update offered;
-5. a push to `main` after it leaves the repository on the site.
+Done: #783 into `maint/0.18`, merged up with #786; live since v0.18.0-alpha.4
+at `massimo.metaworx.ch/fdroid/repo`, installed from there on the emulator and on
+the owner's phone. `packaging/README.md` describes it; D202-B, D203-B.
+Its open phone checks are in "Left open".
 
 ### Block 24: The rolling F-Droid repository
 
-For 0.19, from `main`, once Block 23 has carried a release (D173-E).
-
-1. **The owner's key:** a second repository key, in `signing-rolling`,
-   its certificate `fdroid-rolling-cert.pem`, so that the key of the numbered
-   releases' repository stays with the tags.
-2. **`build.yml`:** a devel build makes the nightly's app too,
-   signed in `rolling` with the rolling app key,
-   as `massimo-android-devel.apk` on `release/devel`.
-   It takes about three minutes of a runner beside the other builds
-   (155 to 206 s measured on three nightly runs),
-   for each push to `main` whose tests passed (4 to 24 a day in December 2026).
-3. **The index** of both, made and signed as Block 23's by whichever of the two
-   builds ran: the nightly's version suggested, devel's above it;
-   one APK where both are the same commit, since both have its `versionCode`.
-   The two kinds of run are serialised, which their own groups do not do today.
-4. **The site:** `fdroid/rolling/repo/`, left out with a warning where it cannot be
-   had, as a rolling apt suite is; its part of the page `/fdroid/`.
-5. Tests beside Block 23's; the documents it wrote; the fragment, Added, for 0.19.
-
-For the block's gate: whether a devel app at every push is worth its minutes,
-or one build in so many.
-
-**Verification:**
-the tests of Block 23 for the second repository;
-on a phone, the nightly from GitHub updated from the repository,
-and with beta versions on, the devel build of the last push offered.
+Done: #834; live since 2026-12-20 at `massimo.metaworx.ch/fdroid/rolling/repo`,
+with a key of its own, the nightly suggested and a devel app at every push to
+`main` as unstable ("Left open": whether that stays).
 
 ## Proposed commit message
 
-The revision's registration, a commit of its own before Block 23's
-("Who runs it"):
+The revision's registration, a commit of its own in Block 1's pull request:
 
 ```
-chore(aps): +MobileApp v2.0
+chore(aps): +MobileApp v2.2
 
-AP MobileApp v2.0 replaces v1.7 in the same file: what binds the blocks still to run is kept, a built block is a line or two, every decision that code or documents cite has one line, and our own F-Droid repository comes in as Blocks 23 and 24.
+AP MobileApp v2.2 records the owner's release plan: 0.20 takes AP AppPages, the core (Block 1) and the server add-on (Block 7), and AP Apartments follows in 0.22 (D210-D, replacing D209-A).
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.0: D170 to D184, D200 and D201 decided; a register of the cited decisions, D162 to D169 and D185 to D199 among them from their merged pull requests; the Analysis brought up to AP ServerTrust and AP AppPages; Block 5's recipe needs Go from the start; Block 9 for iOS with the CA and the bound login; Blocks 23 and 24, our own F-Droid repositories.
-- GUIDELINES/wip/: the plan's NOTEs removed, what binds of them in the plan.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.2: D210-D; Blocks 1 and 7 for 0.20, AP Apartments in 0.22; AP AppPages on main.
 
-The owner asked on 2026-12-10 for the plan to be compacted and for a repository of our own, as Total Commander's and Thunderbird's are, and decided on 2026-12-17: the repository now, in the alpha (D170-C), on the project's site at /fdroid/repo (D171-A, D200-A), from the 0.18 maintenance line, since a release runs the workflow of its own commit (D201-A). Numbered releases and rolling builds get a repository each, as apt has suites (D173-E); the numbered one keeps the newest version of every minor of the current major and of every earlier major (D176-E). iOS stays in the plan as Block 9 and will be done.
-
-The text of v1.7 stays in git: plans.sh show MobileApp v1.7.
-
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.0::2026-12-17::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::replaces v1.7, compacted, with our own F-Droid repository
-Assisted-by: claude-code:claude-fable-5-2
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.2::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::which release takes what
+Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
 The blocks' commits still to come:
 
-1. `feat(app): The server as app/core, bound by gomobile`
-7. `feat(app): The Android app runs the server itself`
 9. `feat(app): The iOS app`
 10. `docs(app): The apps' documents`
 11. `feat(app): Push through UnifiedPush`
-23. `feat(packaging): An F-Droid repository of our own on the project's site`
-24. `feat(packaging): A rolling F-Droid repository for the nightly and devel builds`
 
+Blocks 1 and 7 are committed on their branches;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
 
+- v2.2 (2026-12-25): after the owner's `EXEC`, "add-on in 0.21", corrected the
+  same night by the owner: "i meant 0.20".
+  D210-D replaces D209-A: 0.20 takes AP AppPages and Blocks 1 and 7,
+  0.22 AP Apartments. No NOTE to fold.
+
+- v2.1 (2026-12-25): after the owner's `PLAN++` of 2026-12-25.
+  Records the three modes, D202-B to D209-A with the server as an add-on app,
+  Blocks 1 and 7 as built and not merged, and Blocks 23 and 24 as done.
+  No NOTE to fold.
 - v2.0 (2026-12-17): replaces v1.7, whose direction it keeps and whose history it
   leaves to git, after the owner's `PLAN+` of 2026-12-17.
   Carried over: the open Blocks 1, 5, 6, 7, 9, 10 and 11, the open points,

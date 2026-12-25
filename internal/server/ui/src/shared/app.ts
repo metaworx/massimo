@@ -7,8 +7,10 @@
  * The app's bridge as the parts reach it (appConnect, appServerSettings,
  * appAppSettings and appLogin of login.js): back to the app's servers,
  * from ☰'s Select server, the sign-in card's ☰ and the Cancels of its
- * forms and of the first owner's form, and to this server's settings and
- * the app's on its own page, from ☰'s two entries before Select server;
+ * forms and of the first owner's form, and the header pile's "Back to the
+ * server list" while the server cannot be reached, and to this server's
+ * settings and the app's on its own page, from ☰'s two entries before
+ * Select server;
  * the app's status of the login by fingerprint as a signal, read
  * again each time it is asked (readApp: each opening of the sign-in, a
  * fingerprint refused, the first owner's form shown, My profile shown),
@@ -92,8 +94,8 @@ export interface CardServer {
  * (login.status's server, contract version 5; AP MobileApp, D62-A): the
  * address it was opened at in full, https://host:port with its path but
  * the last slash, the name left out where it is that address or its host
- * and port, as a server added by its address is named (connect.js
- * saveNew); null in a browser, from an app before version 5, and for an
+ * and port, as a server added by its address is named (saveNew
+ * of src/connect/add.ts); null in a browser, from an app before version 5, and for an
  * address that is not one.
  */
 export function serverOf(st: AppLoginStatus | null): CardServer | null {
