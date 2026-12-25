@@ -658,7 +658,7 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     level      INTEGER NOT NULL DEFAULT 0,        -- slog's: -4 debug, 0 info, 4 warn, 8 error
     device     TEXT    NOT NULL DEFAULT '',       -- radio address, '' when none
     serial     TEXT    NOT NULL DEFAULT '',       -- the device's serial number, or the Cube's for its own lines
-    effective_user_id INTEGER REFERENCES users (id),  -- 0024, user_id before: whose rights it was started with; NULL: the Cube, the server's own jobs, a server without users
+    effective_user_id INTEGER REFERENCES users (id),  -- 0024, user_id before: whose rights it was started with; NULL: the Cube, the server's own jobs, a server without users, or a user a restore removed while the line waited (user_lost in data)
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it today
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
@@ -4858,8 +4858,14 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
   before a read, before a server backup and at the stop;
-  a line the store refuses, such as one of a command that a restore removed
-  while the line waited, is dropped alone, counted and warned of;
+  a line that names a command, a user, a room or a device
+  that a restore removed while the line waited
+  is kept without that reference (AP Apartments v1.5, D68-B):
+  where one of its two users is gone, both are cleared
+  and the line's data says `user_lost`,
+  and one Info line for the batch says how many lines were kept so;
+  a line the store still refuses, such as one of a removed Cube,
+  is dropped alone, counted and warned of;
   the paging query;
   the daily prune per Cube in chunks of 5000,
   answering a read and a stop between two chunks);

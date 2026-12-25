@@ -1668,6 +1668,7 @@
   "log.kind.time_zone_ok": "tijdzone afgehandeld",
   "log.kind.proxy_apartments": "gedeeld netwerk",
   "log.by": "{text}, door {name}",
+  "log.byLost": "{text}, door een verwijderde gebruiker",
   "log.sum.started": "gestart, versie {version}",
   "log.sum.startedFrom": "gestart, versie {version}, eerder {before}",
   "log.sum.stopping": "stopt: {why}",

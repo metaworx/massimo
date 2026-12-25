@@ -1669,6 +1669,7 @@
   "log.kind.time_zone_ok": "fuso orario risolto",
   "log.kind.proxy_apartments": "rete condivisa",
   "log.by": "{text}, da {name}",
+  "log.byLost": "{text}, da un utente rimosso",
   "log.sum.started": "avviato, versione {version}",
   "log.sum.startedFrom": "avviato, versione {version}, prima {before}",
   "log.sum.stopping": "arresto: {why}",

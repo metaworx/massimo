@@ -402,15 +402,18 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 	return cmp.Or(err, refused)
 }
 
-// insertEvents writes a batch in one transaction. A row the store refuses
-// for what it holds (refusedRow), such as one that names a command or a
-// user a restore removed while it waited, is dropped alone, as AddEvent
-// drops one without JSON: refused is the first such row's error, and the
-// rest of the batch is written. Any other failure, err, drops the batch.
-// Either drop is counted and logged once a minute.
+// insertEvents writes a batch in one transaction. A row that names a
+// command, a user, a room or a device a restore removed while it waited
+// is kept without that reference (clearGone; AP Apartments v1.5, D68-B).
+// A row the store still refuses for what it holds (refusedRow), such as
+// one of a removed Cube, is dropped alone, as AddEvent drops one without
+// JSON: refused is the first such row's error, and the rest of the batch
+// is written. Any other failure, err, drops the batch. Either drop is
+// counted and logged once a minute.
 func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
 	var bad Event // the first row refused
 	n := 0        // the rows refused
+	kept := 0     // the rows kept without a reference
 	err = func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -423,26 +426,41 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer stmt.Close()
+		insert := func(e Event) error {
+			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID))
+			return err
+		}
 		for _, e := range batch {
-			at := e.Time
-			if at.IsZero() {
-				at = s.now()
+			if e.Time.IsZero() {
+				e.Time = s.now()
 			}
-			vis := e.Visibility
-			if vis == "" {
-				vis = VisibilityRead
+			if e.Visibility == "" {
+				e.Visibility = VisibilityRead
 			}
-			realID := e.RealUserID
-			if realID == 0 {
-				realID = e.EffectiveUserID
+			if e.RealUserID == 0 {
+				e.RealUserID = e.EffectiveUserID
 			}
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis, nullID(e.RoomID), nullID(e.DeviceID))
+			given := e
+			err := insert(e)
+			cleared := false
+			if foreignKeyFailed(err) {
+				var lookErr error
+				if cleared, lookErr = clearGone(ctx, tx, &e); lookErr != nil {
+					return lookErr
+				}
+				if cleared {
+					err = insert(e)
+				}
+			}
 			switch {
 			case err == nil:
+				if cleared {
+					kept++
+				}
 			case refusedRow(err):
 				if n++; refused == nil {
-					bad, refused = e, fmt.Errorf("store: events: %w", err)
+					bad, refused = given, fmt.Errorf("store: events: %w", err)
 				}
 			default:
 				return err
@@ -457,6 +475,9 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 		}
 		return nil, fmt.Errorf("store: events: %w", err)
 	}
+	if kept > 0 {
+		s.log.Info("store: events kept without a reference to a removed row", "events", kept)
+	}
 	if n > 0 {
 		s.ev.dropped.Add(int64(n))
 		if s.warn("refused") {
@@ -469,6 +490,52 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 	return refused, nil
 }
 
+// clearGone clears the references of e, a row a foreign key refused, to
+// rows the store no longer holds, and reports whether the row is to be
+// inserted again. The command, the room and the device are cleared each
+// alone. The users are cleared both where one of them is gone, and the
+// row's data says "user_lost": a NULL real user reads as the effective
+// one (server.rowUsers), so clearing one alone would name the other as
+// who did it, and no user at all reads as the server's own act. A row
+// whose data is no object to mark is not inserted again. The Cube is never
+// cleared: a row of a removed Cube is refused again and dropped, as that
+// Cube's written lines went with it.
+func clearGone(ctx context.Context, tx *sql.Tx, e *Event) (bool, error) {
+	var effective, byReal, command, room, device bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		?1 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?1),
+		?2 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?2),
+		?3 = 0 OR EXISTS (SELECT 1 FROM commands WHERE id = ?3),
+		?4 = 0 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?4),
+		?5 = 0 OR EXISTS (SELECT 1 FROM devices WHERE id = ?5)`,
+		e.EffectiveUserID, e.RealUserID, e.CommandID, e.RoomID, e.DeviceID).
+		Scan(&effective, &byReal, &command, &room, &device)
+	if err != nil || effective && byReal && command && room && device {
+		return false, err
+	}
+	if !effective || !byReal {
+		var data map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &data) != nil || data == nil {
+			return false, nil
+		}
+		data["user_lost"] = json.RawMessage("true")
+		if e.Data, err = json.Marshal(data); err != nil {
+			return false, err
+		}
+		e.EffectiveUserID, e.RealUserID = 0, 0
+	}
+	if !command {
+		e.CommandID = 0
+	}
+	if !room {
+		e.RoomID = 0
+	}
+	if !device {
+		e.DeviceID = 0
+	}
+	return true, nil
+}
+
 // refusedRow reports whether err is a constraint of the log that a row
 // broke, a reference to a row the store no longer holds among them:
 // SQLite then undoes that insert alone, and the transaction goes on.
@@ -477,8 +544,19 @@ func refusedRow(err error) bool {
 	return errors.As(err, &coded) && coded.Code()&0xff == sqliteConstraint
 }
 
-// sqliteConstraint is SQLite's primary result code SQLITE_CONSTRAINT.
-const sqliteConstraint = 19
+// foreignKeyFailed reports whether err is a row refused for a reference
+// to a row the store does not hold.
+func foreignKeyFailed(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code() == sqliteConstraintForeignKey
+}
+
+// SQLite's result codes SQLITE_CONSTRAINT, the primary one, and
+// SQLITE_CONSTRAINT_FOREIGNKEY, an extended one.
+const (
+	sqliteConstraint           = 19
+	sqliteConstraintForeignKey = 787
+)
 
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.

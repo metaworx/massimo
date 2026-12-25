@@ -33,6 +33,8 @@ export interface LogEvent {
   cube?: { serial: string; address?: string };
   by?: { name: string; display_name?: string };
   real_user?: { display?: string; name?: string };
+  /** Who started it was removed by a restore before the line was written. */
+  user_lost?: boolean;
   cube_serial?: string;
   command?: number;
   error?: string;
@@ -65,6 +67,7 @@ export interface LogLine {
   /** Who started it as the page shows a user: an integration's user by its chain. */
   who: string;
   realName: string;
+  userLost: boolean;
   /** The line's Cube under All Cubes (GET /api/v1/log). */
   cubeSerial: string;
   command: number;
@@ -108,6 +111,7 @@ export function logLine(ev: LogEvent): LogLine {
     // its chain, ", as <login name>" where it acted as a Massimo user
     who: (ev.real_user && ev.real_user.display) || "",
     realName: (ev.real_user && ev.real_user.name) || "",
+    userLost: !!ev.user_lost,
     cubeSerial: ev.cube_serial || "", // the line's Cube under All Cubes (GET /api/v1/log)
     command: ev.command || 0,
     error: ev.error || "",

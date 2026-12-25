@@ -915,6 +915,10 @@ type event struct {
 	// them now; absent for the Cube, the server's own jobs and a server
 	// without users (the bootstrap token is a key of the first owner).
 	By *eventUser `json:"by,omitempty"`
+	// UserLost marks a line whose user a restore removed while the line
+	// waited to be written: it was started by a user who is not named
+	// (store.insertEvents; AP Apartments v1.5, D68-B).
+	UserLost bool `json:"user_lost,omitempty"`
 	// EffectiveUser is the user whose rights it was started with, and
 	// RealUser who started it: the same user but for a call through an
 	// integration for its user linked to a Massimo user, which the

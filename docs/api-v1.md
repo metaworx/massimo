@@ -643,6 +643,7 @@ is scoped as that user is.
   else: another guest's, its maker's, an owner's and an integration's names
   are left out, each field on its own, and a name carries its display name
   alone.
+  Nor is it told that a restore removed a line's user (`user_lost`).
   `user=` is accepted for the reader itself and the users it made only;
   any other value, whether the name exists or not, is `400`, with one answer.
   `serial=` and `device=` given as a serial number are `400` as well
@@ -8907,6 +8908,11 @@ with `effective_user` and `real_user` as the audit names them (GET /api/v1/audit
 the server's own jobs and a server without users;
 the bootstrap token is a key of the first owner, whom it names,
 as the audit does.
+An event with `user_lost: true` was started by a user
+whom a restore removed before the line was written:
+it has none of the three,
+and is not the server's own act.
+A scoped reader is not told of it.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.

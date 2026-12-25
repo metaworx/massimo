@@ -1667,6 +1667,7 @@
   "log.kind.time_zone_ok": "Zeitzone erledigt",
   "log.kind.proxy_apartments": "gemeinsames LAN",
   "log.by": "{text}, durch {name}",
+  "log.byLost": "{text}, durch einen entfernten Benutzer",
   "log.sum.started": "gestartet, Version {version}",
   "log.sum.startedFrom": "gestartet, Version {version}, vorher {before}",
   "log.sum.stopping": "stoppt: {why}",

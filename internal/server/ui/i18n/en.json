@@ -1667,6 +1667,7 @@
   "log.kind.time_zone_ok": "time zone settled",
   "log.kind.proxy_apartments": "shared LAN",
   "log.by": "{text}, by {name}",
+  "log.byLost": "{text}, by a removed user",
   "log.sum.started": "started, version {version}",
   "log.sum.startedFrom": "started, version {version}, before {before}",
   "log.sum.stopping": "stopping: {why}",

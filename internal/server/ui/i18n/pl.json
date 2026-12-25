@@ -1728,6 +1728,7 @@
   "log.kind.time_zone_ok": "strefa czasowa załatwiona",
   "log.kind.proxy_apartments": "wspólna sieć",
   "log.by": "{text}, przez {name}",
+  "log.byLost": "{text}, przez usuniętego użytkownika",
   "log.sum.started": "uruchomiono, wersja {version}",
   "log.sum.startedFrom": "uruchomiono, wersja {version}, wcześniej {before}",
   "log.sum.stopping": "zatrzymanie: {why}",

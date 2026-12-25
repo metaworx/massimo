@@ -6566,6 +6566,7 @@ paths:
                         display_name: {type: string}
                     effective_user: {$ref: "#/components/schemas/RowUser"}
                     real_user: {$ref: "#/components/schemas/RowUser"}
+                    user_lost: {type: boolean, description: "True where the user who started it was removed by a restore before the line was written: it then has no by, effective_user or real_user. Never told to a scoped principal"}
                     time: {type: string, format: date-time}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}

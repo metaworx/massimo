@@ -1669,6 +1669,7 @@
   "log.kind.time_zone_ok": "fuseau horaire réglé",
   "log.kind.proxy_apartments": "réseau partagé",
   "log.by": "{text}, par {name}",
+  "log.byLost": "{text}, par un utilisateur supprimé",
   "log.sum.started": "démarré, version {version}",
   "log.sum.startedFrom": "démarré, version {version}, avant {before}",
   "log.sum.stopping": "arrêt : {why}",

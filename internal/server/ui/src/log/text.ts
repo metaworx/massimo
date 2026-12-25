@@ -737,7 +737,7 @@ export function logWord(prefix: string, v: unknown): string {
 /**
  * logText is a line's whole text: its own, its error in the language
  * shown by its code (refusalText), while the Cube was not connected, and
- * who started it.
+ * who started it, a removed user where a restore removed that one.
  */
 export function logText(line: LogLine): string {
   const own = logOwnText(line);
@@ -750,6 +750,7 @@ export function logText(line: LogLine): string {
   }
   if (line.missed && text) text = t("log.whileDisconnected", { text });
   if (line.by || line.who) text = t("log.by", { text, name: (line.who || line.by?.display_name || line.by?.name) as string });
+  else if (line.userLost) text = t("log.byLost", { text });
   return text;
 }
 
