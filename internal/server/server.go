@@ -295,7 +295,11 @@ type Options struct {
 	// proxy, and a Cube one serves, names the server it runs on; by
 	// multicast, or to the unicast addresses given (Options.DiscoveryTargets').
 	// announce.Browse is one; nil looks for none.
-	BrowseServers    func(ctx context.Context, wait time.Duration, unicast ...net.IP) ([]announce.Found, error)
+	BrowseServers func(ctx context.Context, wait time.Duration, unicast ...net.IP) ([]announce.Found, error)
+	// MailResolver looks up whether a domain takes mail, where the
+	// setting auth.user_names asks it; nil asks the box's DNS. The tests
+	// give a fake one.
+	MailResolver     store.MailResolver
 	DiscoveryAddr    string
 	DiscoveryTargets []string
 	// LookupMAC gives the MAC of an address that answered discovery
@@ -529,6 +533,7 @@ type ProxyListener struct {
 
 // Server is the HTTP API over a set of Cubes.
 type Server struct {
+	mail    mailGate // the lookups of a new name's domain (usernames.go)
 	opts    Options
 	log     *slog.Logger
 	stopWhy atomic.Value // string: why the server will stop (noteStop)

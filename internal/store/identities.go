@@ -308,8 +308,11 @@ func (s *Store) BindIdentity(ctx context.Context, providerID int64, email, subje
 
 // AddIdentityUser creates a user for a provider's subject, a sign-in
 // without an identity at a provider that creates users: the name u
-// gives, or with -2, -3 … where it is taken, and the identity bound;
-// the setting KeepOpenKey goes in the same transaction.
+// gives, or with -2, -3 … where it is taken, and the identity bound.
+// Where auth.user_names asks for an e-mail address, the name is that
+// address or nothing: ErrNameNotEmail where it is none, ErrUserExists
+// where it is taken, since a suffix would leave no address; its domain
+// is not looked up. The setting KeepOpenKey goes in the same transaction.
 func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, subject, email string) (User, Identity, error) {
 	base, err := s.newUser(u)
 	if err != nil {
@@ -317,6 +320,13 @@ func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, s
 	}
 	if subject == "" {
 		return User{}, Identity{}, fmt.Errorf("%w: no subject", ErrBadProvider)
+	}
+	level, err := s.UserNames(ctx)
+	if err != nil {
+		return User{}, Identity{}, err
+	}
+	if NameRefused(level, base.Name) {
+		return User{}, Identity{}, fmt.Errorf("%w: %q", ErrNameNotEmail, base.Name)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -329,11 +339,11 @@ func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, s
 	}
 	name := base.Name
 	for n := 2; s.nameFree(ctx, tx, name) != nil; n++ {
-		if n > 99 {
+		if level != UserNamesAny || n > 99 {
 			return User{}, Identity{}, fmt.Errorf("%w: %s", ErrUserExists, base.Name)
 		}
 		suffix := "-" + strconv.Itoa(n)
-		name = base.Name[:min(len(base.Name), 64-len(suffix))] + suffix
+		name = base.Name[:min(len(base.Name), MaxUserName-len(suffix))] + suffix
 	}
 	now := s.nowText()
 	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)`,

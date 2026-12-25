@@ -13,6 +13,7 @@ package server
 // /api/v1/users from the local network creates the first owner.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -167,6 +168,8 @@ func userFail(err error) error {
 	case errors.Is(err, store.ErrBadName):
 		// the name's rule, which the page's check of a new name words alike
 		return refuseSaying(http.StatusBadRequest, text, codeUserNameBad)
+	case errors.Is(err, store.ErrNameNotEmail):
+		return refuse(http.StatusBadRequest, codeUserNameNotEmail)
 	case errors.Is(err, store.ErrBadMessage):
 		// a message no page's OPAQUE client sends
 		return fail(http.StatusBadRequest, "%s", text)
@@ -726,6 +729,22 @@ func maxOf(ctx context.Context, st *store.Store, u store.User) ([]string, error)
 // viewUserOf is u as the users routes show it, its chain and its
 // integration named by n, a Namer of st (nil for a new one).
 func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u store.User) userView {
+	return s.viewUserAt(r, st, n, s.userNamesLevel(r.Context(), st), u)
+}
+
+// userNamesLevel is auth.user_names, which marks the names it refuses;
+// "any", which marks none, where it cannot be read.
+func (s *Server) userNamesLevel(ctx context.Context, st *store.Store) string {
+	level, err := st.UserNames(ctx)
+	if err != nil {
+		s.log.Warn("api: the setting auth.user_names not read", "error", err)
+		return store.UserNamesAny
+	}
+	return level
+}
+
+// viewUserAt is viewUserOf under the setting level, which a list reads once.
+func (s *Server) viewUserAt(r *http.Request, st *store.Store, n *store.Namer, level string, u store.User) userView {
 	if n == nil {
 		n = st.Namer()
 	}
@@ -740,6 +759,7 @@ func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u 
 		s.log.Warn("api: whether a user needs a second factor not read", "user", u.Name, "error", err)
 	}
 	v := viewUser(u, invitedBy, needs)
+	v.NameRefused = u.RefusedName(level)
 	if v.Provider2FA, err = st.ProviderFactor(r.Context(), u.ID); err != nil {
 		s.log.Warn("api: a user's choice for the provider sign-in not read", "user", u.Name, "error", err)
 	}
@@ -794,10 +814,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	out := []userView{}
 	n := st.Namer()
 	n.Seed(users...)
+	level := s.userNamesLevel(r.Context(), st)
 	for _, u := range users {
 		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
-			v := s.viewUserOf(r, st, n, u)
+			v := s.viewUserAt(r, st, n, level, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m
@@ -890,6 +911,11 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
+	// The name's form, before any password is weighed or asked for.
+	level, err := st.CheckNewName(ctx, u.Name)
+	if err != nil {
+		return userFail(err)
+	}
 	if password != "" {
 		if err := s.newPassword(r, password, u.Name, u.DisplayName); err != nil {
 			return err
@@ -919,6 +945,25 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return err
+	}
+	if level == store.UserNamesEmailMX {
+		// The last check before the write, and only for a user that can
+		// be made: a lookup tells what the server's DNS knows.
+		if _, taken, err := st.User(ctx, u.Name); err != nil {
+			return userFail(err)
+		} else if taken {
+			return userFail(fmt.Errorf("%w: %s", store.ErrUserExists, store.NormalName(u.Name)))
+		}
+		role := cmp.Or(u.Role, store.RoleViewer)
+		if _, ok, err := st.Role(ctx, role); err != nil {
+			return userFail(err)
+		} else if !ok {
+			err := fmt.Errorf("%w: %s", store.ErrNoRole, role)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
+		}
+		if err := s.lookupNameDomain(ctx, level, store.NormalName(u.Name), by); err != nil {
+			return err
+		}
 	}
 	var code string
 	switch {

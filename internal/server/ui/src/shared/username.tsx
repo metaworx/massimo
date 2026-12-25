@@ -18,8 +18,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ResultLine } from "./badge";
 import { Field } from "./field";
 
-/** USER_NAME is the store's rule for a user's name (userName in internal/store/users.go), after NormalName: trimmed and lower case. */
-const USER_NAME = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
+/** MAX_USER_NAME is the most characters of a user's name: the store's MaxUserName (internal/store/usernames.go). */
+const MAX_USER_NAME = 254;
+
+/** USER_NAME is the store's rule for a user's name (userName in internal/store/usernames.go), after NormalName: trimmed and lower case. The store's test reads this line and holds it to its own rule (TestPageUserName). What the setting auth.user_names asks besides is the server's to say: a holder of users may not read it. */
+export const USER_NAME = /^[a-z0-9][a-z0-9._@+'-]{0,253}$/;
 
 /** NAME_CHECK_MS is how long a name being typed waits before it is checked: the owner asked for a check once the field has not changed for 2 s. */
 const NAME_CHECK_MS = 2000;
@@ -33,10 +36,11 @@ function nameProblem(name: string, taken: string[], blank: boolean): string {
   return "";
 }
 
-/** wordNameError words the server's refusal of a new user's name as the check does, or returns "" for another error: 409, the name is in use; the code user_name_bad, the rule. */
+/** wordNameError words the server's refusal of a new user's name as the check does, or returns "" for another error: 409, the name is in use; the code user_name_bad, the rule; and what auth.user_names refuses (user_name_not_email, user_name_no_mail_domain, user_name_lookup_unanswered), in the words api() has given it. */
 export function wordNameError(e: Error & { status?: number; code?: string }, name: string): string {
   if (e.status === 409) return t("users.nameTaken", { name: name.trim().toLowerCase() });
   if (e.code === "user_name_bad") return t("users.nameBad");
+  if (e.code === "user_name_not_email" || e.code === "user_name_no_mail_domain" || e.code === "user_name_lookup_unanswered") return e.message;
   return "";
 }
 
@@ -107,7 +111,7 @@ export function UserNameField({ label, id, msgId, value, set, nc, name, autocomp
   return (
     <Field label={label} id={id} wide>
       <input ref={inputRef} id={id} type="text" name={name} class="field-control" autocomplete={autocomplete} autocapitalize="none" spellcheck={false}
-        maxLength={64} required placeholder={placeholder} value={value} aria-invalid={nc.problem ? "true" : undefined} aria-describedby={msgId}
+        maxLength={MAX_USER_NAME} required placeholder={placeholder} value={value} aria-invalid={nc.problem ? "true" : undefined} aria-describedby={msgId}
         onInput={(ev) => {
           const v = ev.currentTarget.value;
           set?.(v);

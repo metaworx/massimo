@@ -224,8 +224,15 @@ export interface AuditEntry {
 
 export interface UserCreate {
   /**
-   * The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case
-   * does not matter
+   * The login name: 1 to 254 of letters a to z, digits, '.', '_', '-', '@', '+'
+   * and the apostrophe, starting with a letter or a digit, case does not matter
+   * (400 user_name_bad). Where the setting auth.user_names is email or
+   * email_mx, an e-mail address: ASCII, one @, a domain with a dot, an
+   * international domain in its punycode form (400 user_name_not_email); with
+   * email_mx the server looks up that domain, which the caller gives, in DNS:
+   * an MX, else an A or AAAA record (400 user_name_no_mail_domain for a null MX
+   * or neither; 503 user_name_lookup_unanswered with Retry-After where DNS does
+   * not answer within 3 s or too many lookups are asked)
    */
   name: string;
   display_name?: string;
@@ -1264,6 +1271,14 @@ export interface User {
    * unscoped holder of users clears it with PUT
    */
   bound_by_maker: boolean;
+  /**
+   * In the users routes' answers: true where the setting auth.user_names would
+   * refuse the name were it made now, by its form alone (nothing is looked up),
+   * so that a holder of users who may not read the settings sees it; absent
+   * where it would not, and for an integration's user and the bootstrap owner.
+   * The user signs in as before
+   */
+  name_refused?: boolean;
   /**
    * The user has held a stay and stays scoped where none remains (D56-A); an
    * unscoped holder of users clears it with PUT

@@ -393,7 +393,7 @@ func TestNewUserName(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"Carl Example": "carl-example", "  anna.b ": "anna.b", "__x__": "x", "Ünïcode": "n-code", "---": "",
-		strings.Repeat("a", 70): strings.Repeat("a", 60),
+		strings.Repeat("a", 300): strings.Repeat("a", store.MaxUserName), "+o'x+anna'": "o'x+anna",
 	} {
 		if got := newUserName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)

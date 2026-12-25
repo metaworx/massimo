@@ -398,7 +398,7 @@ CREATE TABLE capabilities_second_factor (    -- migration 0202: the capabilities
 
 CREATE TABLE users (
     id            INTEGER PRIMARY KEY,
-    name          TEXT    NOT NULL,              -- the login name, lower case
+    name          TEXT    NOT NULL,              -- the login name, lower case, 1 to 254 (below)
     display_name  TEXT    NOT NULL DEFAULT '',
     password_hash TEXT    NOT NULL DEFAULT '',   -- argon2id in PHC string form; '' = no password login (keys only)
     role_id       INTEGER NOT NULL REFERENCES roles (id),
@@ -3475,8 +3475,17 @@ ended, a one-time code printed), `user totp <name> code` (a new one-time code),
 `user token <name> -label <text>` (prints a new API key once),
 `user tokens <name>` (the sessions and keys with their ids),
 `user revoke <name> [<token id>]`.
+A login name has 1 to 254 of the letters `a` to `z`, digits and `. _ - @ + '`,
+starting with a letter or a digit, lower case (`internal/store/usernames.go`);
+a command line takes a name with an apostrophe in double quotes.
+The setting `auth.user_names` (`any`, `email`, `email_mx`) asks a new name
+to be an e-mail address, with `email_mx` one whose domain takes mail;
+`user add` and `user rename` read it and look the domain up as the server does.
+It is checked where a name is made only: names that exist stay and sign in,
+and the bootstrap `owner` and integration users are exempt.
 A new password has 8 to 64 characters and contains no name of the user's or the box's,
-nor `massimo` or `maxcube` (`internal/password`);
+nor `massimo` or `maxcube` (`internal/password`),
+of an e-mail address the whole of it and the part before its `@`, not its domain's words;
 one set before stays valid, but a rename asks for one again.
 These are the only commands that open the store;
 they take `-data` like `serve` and run as the service user,
@@ -3619,7 +3628,9 @@ a sign-in without an identity creates one with the provider's role
 (`viewer` where it names none),
 for an e-mail of the allowed domains (any where none are named),
 its name from the provider's `preferred_username` or the e-mail,
-`-2`, `-3` added where taken.
+`-2`, `-3` added where taken,
+or, where `auth.user_names` is `email` or `email_mx`, the verified e-mail itself,
+refused and not suffixed where it is taken.
 A removed provider is a tombstone whose identities are deleted,
 and a removed user's identities go with it.
 An owner may assign the user id at the provider (`sub`) instead of an e-mail,

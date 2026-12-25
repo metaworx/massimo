@@ -62,6 +62,7 @@ var serialTests = map[string]string{
 	"TestUserRename":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserSecondFactorOff":               "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordCode":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
+	"TestUserNamesOnTheCommandLine":         "clears the Cube variables, sets MASSIMO_DATA, swaps mailResolver, stdin and stdout (runUserWith)",
 	"TestUserTokens":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserRevokeHeirs":                   "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestStoreDowngradeCommand":             "sets MASSIMO_DATA, swaps serviceStateDir (raisedStore)",

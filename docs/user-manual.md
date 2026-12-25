@@ -690,6 +690,21 @@ Whoever invites you sends a link, or a one-time code and your user name.
 - **If you have a password already:** the link fills in your name; type your
   password.
 
+### Login names
+
+A login name has up to 254 characters: the letters a to z, digits and
+`. _ - @ + '`, starting with a letter or a digit; capitals count as small
+letters.
+System settings, **Users**, **Login names of new users** (you need
+`settings`) can ask that a new name be an e-mail address, or one whose
+domain takes mail, which the server looks up.
+It applies when a user is added or renamed, to a guest you invite
+and to a user a sign-in provider creates; names that exist stay and sign in
+as before, and the list marks those that are no e-mail address.
+Where a provider creates a user under this setting, the name is its e-mail
+address, and no user is made while that name is taken;
+its domain is not looked up, since the provider has verified the mailbox.
+
 ### What a guest sees
 
 A guest is a user with a stay of any date in an apartment,

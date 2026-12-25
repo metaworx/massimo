@@ -206,12 +206,23 @@ func (s *Server) postInvitation(w http.ResponseWriter, r *http.Request) error {
 	if _, err := st.Invite(ctx, in); err != nil {
 		return invitationFail(p, name, err)
 	}
+	// The form auth.user_names asks of a name that is made: one that
+	// exists is left as it is.
+	level := ""
 	if !known {
 		if err := s.mayNewUser(ctx, p, invited); err != nil {
 			return err
 		}
+		if level, err = st.CheckNewName(ctx, name); err != nil {
+			return userFail(err)
+		}
 	}
 	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+
+	// outside factorMu: DNS may take a while
+	if err := s.lookupNameDomain(ctx, level, name, p.userID()); err != nil {
 		return err
 	}
 

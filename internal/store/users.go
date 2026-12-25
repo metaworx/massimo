@@ -15,7 +15,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -53,10 +52,6 @@ func noWayIn(ctx context.Context, q queryer, where string, arg any) error {
 	}
 	return nil
 }
-
-// userName is a login name: lower case, 1 to 64 of letters, digits,
-// '.', '_', '-' and '@', starting with a letter or digit.
-var userName = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
 
 // GoodName reports whether name, as NormalName gives it, is a login name.
 func GoodName(name string) bool { return userName.MatchString(name) }

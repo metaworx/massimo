@@ -13,7 +13,7 @@ from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_on
 from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     held_timers, open_system_panel, page_text, sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -2384,3 +2384,78 @@ def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, g
     finally:
         after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
                     lambda: remove_role(role), lambda: remove_role(lowly))
+
+
+# the longest login name, with the signs a name may hold, and a second
+# factor's push that names it
+def long_name(case, at):
+    head = f"o'b+{case.width}{case.lang}."
+    return head + "a" * (254 - len(head) - len(at)) + at
+
+
+@pytest.mark.fresh_session
+def test_long_login_names(page, case, after_pages):
+    """A login name of 254 characters with + and ' (AP Apartments v1.6,
+    Block 14) at every width: the users list and its open panel, the log
+    under user= of the address, which keeps it, with its sign-in line, and
+    a notification that names it; nothing overflows."""
+    name = long_name(case, "@example.invalid")
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "own-secret-1"})
+    try:
+        raw_call("POST", "api/v1/login", {"user": name, "password": "own-secret-1"})
+        panel = open_system_panel(page, f'.user-panel[data-name="{name}"]')
+        assert panel.locator("> summary .mono").inner_text() == name, "the whole name in the panel's head"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll in the users list: {scroll_width(page)}"
+        address = page.evaluate("(n) => '#log?user=' + encodeURIComponent(n)", name)
+        page.evaluate("(h) => { location.hash = h; }", address)
+        assert wait_until(page, "MassimoParts.log.state.user === %s && !MassimoParts.log.state.loading" % json.dumps(name), 5), \
+            "the log takes the name from its address"
+        assert wait_until(page, "document.body.innerText.includes(%s)" % json.dumps(name), 5), "a line names the user"
+        kept = page.evaluate("new URLSearchParams(location.hash.slice(location.hash.indexOf('?'))).get('user')")
+        assert kept == name, "the address keeps the name"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll in the log: {scroll_width(page)}"
+        n = {"kind": "second_factor", "values": {"event": "code", "by": name}, "time": "2026-11-09T06:42:00Z", "url": "/"}
+        with held_timers(page, "toast"):
+            page.evaluate("""(n) => state.events.dispatchEvent(new MessageEvent("notification", { data: JSON.stringify({ kind: "notification", notification: n }) }))""", n)
+            want = page_text(page, "notify.second_factor.code", by=name)
+            assert wait_toast(page, want).text == want, "the notification names the whole name"
+            assert scroll_width(page) <= case.width, f"no horizontal scroll with the notification: {scroll_width(page)}"
+            page.locator(TOAST).locator(".toast-close").click()
+            assert toast_gone(page)
+    finally:
+        after_pages(lambda: remove_user(name))
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_login_names_setting(page, case, watch, after_pages):
+    """System settings → Users, Login names of new users (auth.user_names,
+    AP Apartments v1.6, Block 14): Any name by default, saved at once; with
+    an e-mail address asked, a user whose name is none carries a badge, and
+    Add a user says the server's refusal under the name."""
+    old = f"plain-{case.width}-{case.lang}"
+    api_call("POST", "api/v1/users", {"name": old, "role": "viewer"})
+    select = "#user-names"
+    badge = f'.user-panel[data-name="{old}"] > summary .panel-badges'
+    try:
+        show_view(page, "system")
+        assert wait_until(page, "document.querySelector(%r)?.value === 'any' && !document.querySelector(%r).disabled" % (select, select), 5), "any by default"
+        marked = page.evaluate("t('users.nameNoAddress')")
+        assert marked not in page.locator(badge).inner_text()
+        page.locator(select).select_option("email")
+        assert wait_until(page, "document.querySelector(%r)?.textContent.includes(t('users.nameNoAddress'))" % badge, 5), "the name is marked"
+        assert api_call("GET", "api/v1/settings")["auth.user_names"]["value"] == "email", "stored"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll: {scroll_width(page)}"
+        open_add_user(page)
+        watch.expected.append(("/api/v1/users", 400))
+        page.locator("#user-new-name").fill("another")
+        fill_pair(page, "user-new-password", "own-secret-1")
+        page.locator("#user-new button[type=submit]").click()
+        msg = "#user-new-name-msg"
+        assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % msg, 5), "the refusal is said"
+        assert name_msg(page, msg) == page.evaluate("t('err.user_name_not_email')"), "in the page's words"
+        page.locator("#user-new .form-cancel").click()
+    finally:
+        after_pages(lambda: api_call("PUT", "api/v1/settings", {"auth.user_names": None}))
+        after_pages(lambda: remove_user(old))
+    show_view(page, "tiles")

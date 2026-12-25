@@ -45,6 +45,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -699,18 +700,18 @@ func autoRoleAllowed(ctx context.Context, st *store.Store, key string) error {
 }
 
 // nameChars are the characters a login name may not have.
-var nameChars = regexp.MustCompile(`[^a-z0-9._@-]+`)
+var nameChars = regexp.MustCompile(`[^a-z0-9` + regexp.QuoteMeta(store.UserNameSigns) + `]+`)
 
 // newUserName makes a login name of a provider's claim: lower case, the
-// characters a name may not have replaced, at most 60 bytes, starting
+// characters a name may not have replaced, at most store.MaxUserName, starting
 // with a letter or a digit; empty where nothing is left.
 func newUserName(v string) string {
 	v = nameChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(v)), "-")
-	v = strings.TrimLeft(v, "._@-")
-	if len(v) > 60 {
-		v = v[:60]
+	v = strings.TrimLeft(v, store.UserNameSigns)
+	if len(v) > store.MaxUserName {
+		v = v[:store.MaxUserName]
 	}
-	return strings.TrimRight(v, "._@-")
+	return strings.TrimRight(v, store.UserNameSigns)
 }
 
 // oidcUser finds the user of a provider's claims: by its subject, else
@@ -754,6 +755,13 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 		return store.User{}, 0, oidcRefused, nil
 	}
 	role := cmpOr(p.AutoRole, store.RoleViewer)
+	level, err := st.UserNames(ctx)
+	if err != nil {
+		return store.User{}, 0, "", err
+	}
+	if level != store.UserNamesAny {
+		return s.newAddressUser(ctx, p, c, role)
+	}
 	name := newUserName(c.PreferredUsername)
 	if name == "" {
 		name = newUserName(c.Email[:strings.LastIndexByte(c.Email, '@')])
@@ -766,6 +774,45 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 		u, i, err = st.AddIdentityUser(ctx, store.User{Name: "user", DisplayName: strings.TrimSpace(c.Name), Role: role}, p.ID, c.Subject, c.Email)
 	}
 	if err != nil {
+		return store.User{}, 0, "", err
+	}
+	s.noteWayIn(ctx)
+	s.log.Info("user created by an OpenID Connect sign-in", "provider", p.Key, "user", u.Name, "role", u.Role)
+	return u, i.ID, "", nil
+}
+
+// newAddressUser creates the user of a provider's claims where
+// auth.user_names asks for an e-mail address: its name is the verified
+// e-mail, as it is, or no user is made. An address that is no name and
+// one that is taken are refused, none changed or suffixed to fit. Its
+// domain is not looked up, under email_mx neither: the provider has
+// verified the mailbox, and a DNS that fails would refuse the sign-in,
+// which counts against the caller's address.
+func (s *Server) newAddressUser(ctx context.Context, p store.AuthProvider, c oidcClaims, role string) (store.User, int64, string, error) {
+	st := s.opts.Store
+	refused := func(reason string, why error) (store.User, int64, string, error) {
+		s.log.Warn("api: a provider's user not created", "provider", p.Key, "error", why)
+		return store.User{}, 0, reason, nil
+	}
+	// Judged before it is lower-cased: a letter outside ASCII may fold to
+	// one inside it, and make another's address of this one.
+	name := ""
+	if !strings.ContainsFunc(c.Email, func(r rune) bool { return r > unicode.MaxASCII }) {
+		name = store.NormalName(c.Email)
+	}
+	if !store.EmailName(name) {
+		return refused(oidcRefused, fmt.Errorf("%w: %q", store.ErrNameNotEmail, c.Email))
+	}
+	if _, taken, err := st.User(ctx, name); err != nil {
+		return store.User{}, 0, "", err
+	} else if taken {
+		return refused(oidcRefused, fmt.Errorf("%w: %s", store.ErrUserExists, name))
+	}
+	u, i, err := st.AddIdentityUser(ctx, store.User{Name: name, DisplayName: strings.TrimSpace(c.Name), Role: role}, p.ID, c.Subject, c.Email)
+	switch {
+	case errors.Is(err, store.ErrUserExists):
+		return refused(oidcRefused, err)
+	case err != nil:
 		return store.User{}, 0, "", err
 	}
 	s.noteWayIn(ctx)

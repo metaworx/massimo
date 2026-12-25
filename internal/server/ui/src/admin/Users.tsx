@@ -49,8 +49,8 @@ import { useListWait } from "../shared/password";
 import { CreatePassword, useCreatePassword } from "../shared/createpassword";
 import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
-import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
+import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userNames, userUI, users } from "./store";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, setUserNames, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -118,6 +118,8 @@ function badges(u: User) {
   const out = [];
   if (isMe(u.name)) out.push(<Badge key="you" kind="ok" text={t("users.you")} />);
   out.push(<Badge key="role" kind="mode" text={roleLabel(u.role)} />);
+  // a name the setting auth.user_names would refuse today: by its form, the server's word
+  if (u.name_refused) out.push(<Badge key="name" kind="warn" text={t("users.nameNoAddress")} />);
   if (u.disabled) out.push(<Badge key="state" kind="bad" text={t("users.state.disabled")} />);
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
@@ -650,6 +652,7 @@ function PasswordLogin() {
   const on = useSetOnceRead(passwordLogin.value, false);
   const eye = useSetOnceRead(passwordReveal.value, true);
   const settle = useSetOnceRead(resetSettle.value, true);
+  const names = useSetOnceRead(userNames.value, "any");
   const list = users.list;
   const left = list.filter((u) => u.has_password && u.auth_version === 1).length;
   return (
@@ -660,6 +663,9 @@ function PasswordLogin() {
       <p id="password-reveal-hint" class="muted small">{t("users.passwordRevealHint")}</p>
       <Switch id="reset-settle" label={t("users.resetSettle")} checked={settle.value} disabled={settle.unread || !ownerOf()} onChange={(v) => settle.set(v, setResetSettle)} />
       <p id="reset-settle-hint" class="muted small">{t("users.resetSettleHint")}</p>
+      <Select label={t("users.userNames")} id="user-names" wide value={names.value} disabled={names.unread} hint={t("users.userNamesHint")} hintId="user-names-hint"
+        options={[["any", t("users.userNamesAny")], ["email", t("users.userNamesEmail")], ["email_mx", t("users.userNamesEmailMx")]]}
+        onChange={(v) => names.set(v, setUserNames)} />
       <KeyIdle />
     </div>
   );

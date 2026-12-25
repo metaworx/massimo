@@ -1483,7 +1483,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
-        "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+        "503":
+          description: "No store, or busy with passwords, or the name's domain could not be looked up (user_name_lookup_unanswered, with Retry-After)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/invitations:
     post:
       summary: Invite a guest by a one-time code
@@ -1506,7 +1510,9 @@ paths:
         invitation_not_guest), or an integration's (400
         integration_user_unscoped); the stays (apartment_unknown,
         stay_outside_yours, stay_local_bad, stay_overlap with apartment,
-        scope_chain_too_deep) and what POST /api/v1/users refuses of the role.
+        scope_chain_too_deep) and what POST /api/v1/users refuses of the role
+        and, for a guest that is made, of the name (auth.user_names); the
+        domain is looked up last, after the password is asked.
       parameters: [{$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1538,7 +1544,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
-        "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+        "503":
+          description: "No store, or busy with passwords, or the name's domain could not be looked up (user_name_lookup_unanswered, with Retry-After)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/users/{name}:
     get:
       summary: One user
@@ -7061,6 +7071,7 @@ paths:
                 auth.password_reveal: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 proxy.enabled: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.reset_settle_by_other: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
+                auth.user_names: {value: any, default: any, set: false, in_effect: any, applies: now}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -7115,6 +7126,11 @@ paths:
         their ports and silences their discovery answers, on starts those of
         the Cubes whose own proxy_enabled is on; where -proxy fixes the
         listeners fixed_by says so and the value is only stored);
+        auth.user_names, any (the default), email or email_mx, which form a
+        new login name must have (UserCreate's name; checked where a name
+        is made: POST /api/v1/users, POST /api/v1/invitations, massimo user
+        add and rename, and a user a sign-in provider creates, never at a
+        sign-in; names that exist stay);
         auth.reset_settle_by_other, true or
         false, whether the finding of a reset of a second factor is settled
         by someone other than whoever made the reset, an owner excepted
@@ -9310,7 +9326,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: {type: string, description: "The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case does not matter", example: anna}
+        name: {type: string, maxLength: 254, description: "The login name: 1 to 254 of letters a to z, digits, '.', '_', '-', '@', '+' and the apostrophe, starting with a letter or a digit, case does not matter (400 user_name_bad). Where the setting auth.user_names is email or email_mx, an e-mail address: ASCII, one @, a domain with a dot, an international domain in its punycode form (400 user_name_not_email); with email_mx the server looks up that domain, which the caller gives, in DNS: an MX, else an A or AAAA record (400 user_name_no_mail_domain for a null MX or neither; 503 user_name_lookup_unanswered with Retry-After where DNS does not answer within 3 s or too many lookups are asked)", example: anna}
         display_name: {type: string, maxLength: 64}
         role: {type: string, description: "A role's key; viewer when absent, owner for the first owner"}
         password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
@@ -9923,6 +9939,7 @@ components:
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}
         bound_by_maker: {type: boolean, description: "The user was made by a scoped user, whose scope bounds its own (P4); an unscoped holder of users clears it with PUT"}
+        name_refused: {type: boolean, description: "In the users routes' answers: true where the setting auth.user_names would refuse the name were it made now, by its form alone (nothing is looked up), so that a holder of users who may not read the settings sees it; absent where it would not, and for an integration's user and the bootstrap owner. The user signs in as before"}
         scoped: {type: boolean, description: "The user has held a stay and stays scoped where none remains (D56-A); an unscoped holder of users clears it with PUT"}
         may:
           type: object

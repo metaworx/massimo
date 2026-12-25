@@ -1601,6 +1601,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_no_store` | 503 | – | the server has no store, so no users |
 | `user_unknown` | 404 | `user` | no user of that name |
 | `user_name_bad` | 400 | – | the name breaks the rule of a user's name; `error` names it |
+| `user_name_not_email` | 400 | – | a new name is no e-mail address, which the setting `auth.user_names` asks |
+| `user_name_no_mail_domain` | 400 | `domain` | `auth.user_names` is `email_mx` and the name's domain takes no mail: a null MX, or neither MX, A nor AAAA |
+| `user_name_lookup_unanswered` | 503 | `domain` | `email_mx`: DNS did not answer within 3 s, or too many lookups were asked; with `Retry-After` |
 | `user_display_name_long` | 400 | `max` | the display name is longer than `max` bytes |
 | `user_integration_no_way_in` | 403 | `user` | a key, a password or an identity for an integration's user |
 | `user_integration_guest` | 403 | `user` | an integration's guest, which its integration and holders of `integrations` or `users` change |
@@ -3244,7 +3247,9 @@ and a page or scanner that only reads a link redeems nothing.
    `400 stay_outside_yours` (a scoped one), `400 stay_local_bad` with `field`
    as `apartments[1].starts_local`, `409 stay_overlap` with `apartment`
    beside `user`, `400 scope_chain_too_deep`, and what `POST /api/v1/users`
-   refuses of the role.
+   refuses of the role and, for a guest that is made, of the name
+   (`auth.user_names`, "Users"); the domain is looked up last,
+   after the password is asked.
    A refusal of an entry's dates names the entry, as `apartments[1]: …`.
 
 No answer is kept for an `Idempotency-Key`: a retry is a new request,
@@ -3311,6 +3316,13 @@ which the provider says it verified (`email_verified`),
 and which binds the subject to the user from then on;
 else, where the provider creates users, a new user for an e-mail of its domains,
 with its role.
+Its name is made of `preferred_username` or the e-mail's local part,
+`-2`, `-3` added where it is taken;
+where `auth.user_names` is `email` or `email_mx` it is the verified e-mail itself,
+and where that is no address or is taken, no user is made (`refused`)
+and nothing is suffixed.
+Its domain is not looked up under `email_mx`:
+the provider has verified the mailbox.
 The browser goes back to the page with `#oidc=<code>`,
 a one-time code good for a minute,
 or with `#oidc-error=<reason>`
@@ -3484,8 +3496,37 @@ Block 10, part 10e; "The route modes"), which refuses before the handlers narrow
 {"name": "anna", "display_name": "Anna", "role": "operator", "password": "…"}
 ```
 
-`name` is the login name, 1 to 64 of letters, digits, `.`, `_`, `-` and `@`,
-kept in lower case; `role` is a role's key, `viewer` when absent;
+`name` is the login name, 1 to 254 of letters `a` to `z`, digits,
+`.`, `_`, `-`, `@`, `+` and `'`, starting with a letter or a digit,
+kept in lower case; a `+` in the `user=` of a query is written `%2B`.
+The setting `auth.user_names` may ask a form besides
+(`any`, the default, `email` or `email_mx`):
+under `email` the name is an e-mail address,
+ASCII with one `@` and a domain with a dot,
+an international domain in its punycode form (`400 user_name_not_email`);
+under `email_mx` the server also looks up, in DNS,
+**the domain the caller gives**: an MX record is accepted, else an A or AAAA;
+a null MX or a domain with neither is `400 user_name_no_mail_domain`
+and is logged at info,
+and DNS not answering within 3 seconds is `503 user_name_lookup_unanswered`
+with `Retry-After`.
+It goes to the server's own resolver, which may know internal names too
+(`nas.local`, the hosts file).
+The lookup is the last check before the user is written,
+and the server makes at most 4 at a time, one at a time for one user,
+and 30 a minute for one user
+(beyond that the same `503`);
+a resolver that runs past the 3 seconds keeps its place until it returns.
+The setting is checked where a name is made: here, at `POST /api/v1/invitations`
+for a guest that is made, by `massimo user add` and `user rename`,
+and for a user a provider creates (the form alone, no lookup:
+the provider has verified the mailbox); never at a sign-in,
+and a name that exists already stays as it is.
+The bootstrap `owner` and an integration's users are exempt.
+A holder of `users` may not read the settings:
+the users' answers carry `name_refused: true`
+on a name the setting would refuse by its form, nothing looked up.
+`role` is a role's key, `viewer` when absent;
 `password` may be absent for a user that logs in with keys only,
 or replaced by `record` and `ksf`, a password of version 2 (below),
 or by `"one_time_code": true`;
@@ -6639,6 +6680,9 @@ regular users beside it; the log says `keep-open setting removed`.
 An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
+`auth.user_names`, `any` by default (`email`, `email_mx`; "Users"),
+says which form a new login name must have; it applies at once
+(another value is `400 setting_choice_bad`).
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
 of a second factor is settled by someone other than whoever made the reset,
 an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
@@ -6734,6 +6778,7 @@ A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
 `auth.password_reveal`, `auth.reset_settle_by_other`
 and `proxy.enabled` `true` or `false`,
+`auth.user_names` `any`, `email` or `email_mx`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 `serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,

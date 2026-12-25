@@ -89,6 +89,11 @@ type userView struct {
 	// with false (PUT /api/v1/users/{name}); AP Apartments v1.4, Block 9.
 	BoundByMaker bool `json:"bound_by_maker"`
 	Scoped       bool `json:"scoped"`
+	// NameRefused says that the setting auth.user_names would refuse the
+	// user's name were it made now: its form alone. In the users routes'
+	// answers, for who may not read the settings (AP Apartments v1.6,
+	// Block 14).
+	NameRefused bool `json:"name_refused,omitempty"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,

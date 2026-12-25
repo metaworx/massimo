@@ -28,7 +28,7 @@ import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
-import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userUI, users } from "./store";
+import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userNames, userUI, users } from "./store";
 import { reveal } from "../shared/password";
 import { can, canManageUsersOf, isMe, me } from "../shared/me";
 import { takeRoles } from "./sendRoles";
@@ -245,6 +245,7 @@ export async function loadPasswordLogin(): Promise<void> {
     passwordReveal.value = !eye || eye.value !== "false";
     const settle = all["auth.reset_settle_by_other"];
     resetSettle.value = !settle || settle.value !== "false";
+    userNames.value = all["auth.user_names"]?.value || "any";
     const idle = all["auth.key_idle_days"];
     keyIdleDays.value = idle ? Number(idle.value) || 0 : 0;
   } catch {
@@ -324,6 +325,20 @@ export async function setResetSettle(on: boolean): Promise<void> {
     if (!stillSession(n)) return;
     resetSettle.value = on;
     usersMsg(t(on ? "users.resetSettleOn" : "users.resetSettleOff"), true);
+  } catch (e) {
+    if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
+  }
+}
+
+/** setUserNames writes which form a new login name must have (auth.user_names; AP Apartments v1.6, Block 14), saved at once, then reads the users again, whose marks follow it; refused, the choice stays as stored. */
+export async function setUserNames(value: string): Promise<void> {
+  const n = session();
+  try {
+    await api("PUT", "api/v1/settings", { "auth.user_names": value });
+    if (!stillSession(n)) return;
+    userNames.value = value;
+    usersMsg(t("users.userNamesSaved"), true);
+    await loadUsers();
   } catch (e) {
     if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
   }
