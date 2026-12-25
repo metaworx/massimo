@@ -9,6 +9,9 @@ package server
 
 import (
 	"context"
+	"slices"
+	"strings"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
@@ -50,6 +53,22 @@ func (rt *runtime) deviceRoom(rf string) uint8 {
 	return 0
 }
 
+// ofDeletion reports whether an event's line is one of room's deletion,
+// or of a device that left with it: the request's change line, the
+// list's line, and the lines of a device the metadata no longer holds.
+func (rt *runtime) ofDeletion(ev event, room uint8) bool {
+	if ev.deletion || slices.ContainsFunc(ev.ListChanges, func(c listChange) bool { return c.What == "room_deleted" && c.Room == room }) {
+		return true
+	}
+	if ev.Device == "" && ev.Serial == "" {
+		return false
+	}
+	md := rt.client.Snapshot().Metadata()
+	return md != nil && !slices.ContainsFunc(md.Devices, func(d cube.DeviceMeta) bool {
+		return d.RFAddress.String() == ev.Device || ev.Serial != "" && d.Serial == ev.Serial
+	})
+}
+
 // serialRoom is deviceRoom by the device's serial number.
 func (rt *runtime) serialRoom(serial string) uint8 {
 	if md := rt.client.Snapshot().Metadata(); md != nil {
@@ -62,10 +81,29 @@ func (rt *runtime) serialRoom(serial string) uint8 {
 	return 0
 }
 
+// deviceRoomOf is deviceRoom of the Cube and device a path names; 0
+// where either is unknown.
+func (s *Server) deviceRoomOf(sn, name string) uint8 {
+	s.mu.RLock()
+	rt := s.cubes[strings.ToLower(sn)]
+	s.mu.RUnlock()
+	if rt == nil {
+		return 0
+	}
+	rf, err := deviceOf(rt, name)
+	if err != nil {
+		return 0
+	}
+	return rt.deviceRoom(rf.String())
+}
+
 // refreshRooms reads each Cube's rooms from the store again, after a
 // restore that the server goes on from without a restart: the rows it
-// knows may be gone, or others.
+// knows may be gone, or others. The restore is done whether or not its
+// client still waits, so the read does not end with the request.
 func (s *Server) refreshRooms(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	s.mu.RLock()
 	rts := make([]*runtime, 0, len(s.cubes))
 	for _, rt := range s.cubes {
@@ -74,10 +112,12 @@ func (s *Server) refreshRooms(ctx context.Context) {
 	s.mu.RUnlock()
 	for _, rt := range rts {
 		if rt.storeID.Load() != 0 {
+			rt.vwt.sync.Lock()
 			rt.vwt.mu.Lock()
-			rt.vwt.roomIDs = nil // none carried over: a row's id may be another room's now
+			rt.vwt.roomIDs, rt.vwt.goneRooms = nil, nil // none carried over: a row's id may be another room's now
 			rt.vwt.mu.Unlock()
-			s.syncRooms(ctx, rt)
+			s.syncRoomsLocked(ctx, rt)
+			rt.vwt.sync.Unlock()
 		}
 	}
 }

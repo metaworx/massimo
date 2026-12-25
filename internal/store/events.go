@@ -176,9 +176,9 @@ type EventQuery struct {
 	upTo int64
 
 	RoomID int64 // 0: any room's and none's; else a room's rows (rooms.id)
-	// Setpoints keeps the setpoint changes alone, the rows with a SetBy;
-	// NoProgram, with it or without, leaves out the week programme's
-	// ("program").
+	// Setpoints keeps the setpoint changes alone, the rows with a SetBy.
+	// NoProgram leaves out the week programme's ("program"), and with or
+	// without Setpoints every row that is no setpoint change.
 	Setpoints bool
 	NoProgram bool
 }

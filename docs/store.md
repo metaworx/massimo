@@ -871,6 +871,10 @@ Notes on the tables:
   (the room it left, or a command's), else none.
   A room's number is used again, so a line that comes late,
   such as a "not confirmed" of a deleted room, can carry the new room of that number.
+  A room that the Cube's list no longer holds is on no line but those of its deletion
+  and of the devices that left with it.
+  Where a number is removed and used again before the server has read the list between,
+  the new room keeps the old one's row, as it keeps its uid and settings.
   It also adds `set_by`, who or what changed a setpoint,
   on the row of a setpoint change alone; nothing writes it yet.
   A page of setpoint changes carries the literal term `set_by IS NOT NULL`,

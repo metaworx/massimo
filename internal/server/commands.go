@@ -159,6 +159,9 @@ func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, 
 			}
 		}
 	}
+	if ev.room == 0 {
+		ev.room = cmd.LogRoom
+	}
 	o.rt.emit(ev)
 }
 

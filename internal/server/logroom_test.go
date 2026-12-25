@@ -10,6 +10,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,7 +122,7 @@ func TestLogRoomOfADeviceThatLeft(t *testing.T) {
 	two := roomRow(t, r.st, cubeID, 2)
 	o := r.s.newObserver(r.rt).(*stepObserver)
 	o.stepEvent(engine.Command{Key: "of-a-room", RoomID: 2}, 0, 0, "acknowledged", "info", nil)
-	o.stepEvent(engine.Command{Key: "of-a-gone-device", Target: 0x0b0b0b, RoomID: 2}, 0, 0, "acknowledged", "info", nil)
+	o.stepEvent(engine.Command{Key: "of-a-gone-device", Target: 0x0a0b0b, RoomID: 2}, 0, 0, "acknowledged", "info", nil)
 	for _, key := range []string{"of-a-room", "of-a-gone-device"} {
 		waitRoomRow(t, r.st, cubeID, "command", key, two, summaryIs("key", key))
 	}
@@ -164,17 +165,149 @@ func TestLogRoomOfAFailedResend(t *testing.T) {
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
 	r.s.syncRooms(gone, r.rt)
-	if got := r.rt.roomRowID(3); got != three {
+	if got := r.rt.roomRowID(3, false); got != three {
 		t.Errorf("room 3 after a failed sync: row %d, want %d", got, three)
 	}
 	// After a restore without a restart the rows are read again.
 	r.rt.vwt.mu.Lock()
 	r.rt.vwt.roomIDs = map[uint8]int64{3: three + 1000, 200: 1}
 	r.rt.vwt.mu.Unlock()
-	r.s.refreshRooms(t.Context())
-	if got, none := r.rt.roomRowID(3), r.rt.roomRowID(200); got != three || none != 0 {
+	r.s.refreshRooms(gone) // the restore's client has left
+	if got, none := r.rt.roomRowID(3, false), r.rt.roomRowID(200, true); got != three || none != 0 {
 		t.Errorf("after the refresh: rows %d and %d, want %d and none", got, none, three)
 	}
+}
+
+// A sync and a refresh wait for one that is under way, so that rows read
+// before a restore are not written after it.
+func TestLogRoomSyncsOneAtATime(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored(), quiet())
+	firstConnected(t, r.ts)
+	for name, f := range map[string]func(){
+		"syncRooms":    func() { r.s.syncRooms(t.Context(), r.rt) },
+		"refreshRooms": func() { r.s.refreshRooms(t.Context()) },
+	} {
+		r.rt.vwt.sync.Lock()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f()
+		}()
+		select {
+		case <-done:
+			t.Errorf("%s did not wait", name)
+		// Built by hand, not through testkit.Never: nothing marks the end of the window, a short one that a slow host only passes.
+		case <-time.After(200 * time.Millisecond):
+		}
+		r.rt.vwt.sync.Unlock()
+		<-done
+	}
+}
+
+// A room the Cube's list does not hold is on the lines of its deletion
+// and of the devices that left with it alone; a number in the list has
+// its own row or none.
+func TestLogRoomOfARoomNotListed(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored(), quiet())
+	firstConnected(t, r.ts)
+	// The recorded list holds room 6 and no room 9.
+	for _, c := range []struct {
+		name       string
+		live, gone map[uint8]int64
+		room       uint8
+		deletion   bool
+		want       int64
+	}{
+		{"listed", map[uint8]int64{6: 1}, map[uint8]int64{6: 2}, 6, true, 1},
+		{"used again, not yet read", nil, map[uint8]int64{6: 2}, 6, true, 0},
+		{"removed, a deletion's", nil, map[uint8]int64{9: 2}, 9, true, 2},
+		{"removed, another line", nil, map[uint8]int64{9: 2}, 9, false, 0},
+		{"removed and not yet read, a deletion's", map[uint8]int64{9: 1}, nil, 9, true, 1},
+		{"removed and not yet read, another line", map[uint8]int64{9: 1}, nil, 9, false, 0},
+	} {
+		r.rt.vwt.mu.Lock()
+		r.rt.vwt.roomIDs, r.rt.vwt.goneRooms = c.live, c.gone
+		r.rt.vwt.mu.Unlock()
+		if got := r.rt.roomRowID(c.room, c.deletion); got != c.want {
+			t.Errorf("%s: row %d, want %d", c.name, got, c.want)
+		}
+	}
+	// The request's change line of a deletion is marked as one.
+	cubeID := r.rt.storeID.Load()
+	six := roomRow(t, r.st, cubeID, 6)
+	r.rt.vwt.mu.Lock()
+	r.rt.vwt.roomIDs, r.rt.vwt.goneRooms = nil, map[uint8]int64{9: six}
+	r.rt.vwt.mu.Unlock()
+	r.s.logChange(&auditInfo{action: "room.delete", target: "room:9", sn: r.rt.cubeSerial(), started: time.Now(), p: &principal{}})
+	waitRoomRow(t, r.st, cubeID, "change", "the deletion's change line", six, summaryIs("action", "room.delete"))
+
+	listed := r.rt.client.Snapshot().Metadata().Devices[0]
+	for _, c := range []struct {
+		name string
+		ev   event
+		want bool
+	}{
+		{"the change line", event{deletion: true}, true},
+		{"the list's line", event{ListChanges: []listChange{{What: "room_deleted", Room: 9}}}, true},
+		{"another room's list line", event{ListChanges: []listChange{{What: "room_deleted", Room: 8}}}, false},
+		{"a device that left", event{Device: "0a0b0b"}, true},
+		{"its change line", event{Serial: "MEQ0000999"}, true},
+		{"a device still listed", event{Device: listed.RFAddress.String()}, false},
+		{"its change line, listed", event{Serial: listed.Serial}, false},
+		{"a room's line", event{room: 9}, false},
+	} {
+		if got := r.rt.ofDeletion(c.ev, 9); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A removed device's change line and the step of its deletion carry the
+// room it was in.
+func TestLogRoomOfARemoval(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored(), confirming(time.Hour, 0))
+	cubeID := r.rt.storeID.Load()
+	two := roomRow(t, r.st, cubeID, 2)
+	if code, out := do(t, r.ts, "DELETE", confirmBase+"/devices/0a0204", ""); code != 200 {
+		t.Fatalf("remove: %d %v", code, out)
+	}
+	waitRoomRow(t, r.st, cubeID, "change", "the removal's change line", two, summaryIs("action", "device.remove"))
+	waitRoomRow(t, r.st, cubeID, "command", "the deletion's step", two, summaryIs("key", "delete:0a0204"))
+}
+
+// A restore through its route on a server that cannot restart reads the
+// rooms again.
+func TestLogRoomAfterARestore(t *testing.T) {
+	t.Parallel()
+	r, keyFile := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	testkit.Eventually(t, "the rooms read", func() bool { return r.rt.roomRowID(2, false) != 0 })
+	cubeID := r.rt.storeID.Load()
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	if code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	json.Unmarshal([]byte(text), &made)
+	two := roomRow(t, r.st, cubeID, 2)
+	// Rows the server knows that the restored store may not hold.
+	r.rt.vwt.mu.Lock()
+	r.rt.vwt.roomIDs = map[uint8]int64{2: two + 1000}
+	r.rt.vwt.mu.Unlock()
+	body, _ := json.Marshal(map[string]any{"key_file": string(keyFile), "scopes": []string{"cubes"}})
+	code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret", string(body))
+	if code != 200 || !strings.Contains(text, `"started": false`) {
+		t.Fatalf("restore: %d %s", code, text)
+	}
+	two = roomRow(t, r.st, cubeID, 2)
+	r.rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), room: 2, Summary: map[string]any{"outcome": "after"}})
+	waitRoomRow(t, r.st, cubeID, "disagree", "a line after the restore", two, summaryIs("outcome", "after"))
 }
 
 // A room setpoint's change and command lines and its not confirmed line

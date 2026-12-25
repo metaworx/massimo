@@ -51,6 +51,9 @@ type Command struct {
 	// software does before configuration writes.
 	RoomID uint8
 	Wakeup bool
+	// LogRoom is the room a command concerns where RoomID does not say
+	// it, for the server's log alone; the queue does not read it.
+	LogRoom uint8
 	// WakeTarget sends z: for the Target device itself, after the room's
 	// wakeup: a room's wakeup reaches only the devices whose C line names
 	// the room (the test Cube, firmware 1.1.3, 2026-11-26,

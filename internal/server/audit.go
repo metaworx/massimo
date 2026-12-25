@@ -285,6 +285,9 @@ type auditInfo struct {
 	commandID   int64
 	commandUUID string
 	skip        bool
+	// room is the room of the device the path names, as the request
+	// found it, for the log's room_id of one removed by it.
+	room uint8
 	// sn is the Cube the path names; changes and subject what a handler
 	// tells the log's change line (auditChange, auditSubject).
 	sn      string
@@ -453,6 +456,7 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
+		a.room = s.deviceRoomOf(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
 		a.body = s.readAhead(r)
@@ -720,6 +724,7 @@ func (s *Server) logChange(a *auditInfo) {
 	if room, ok := strings.CutPrefix(a.target, "room:"); ok {
 		if n, err := strconv.Atoi(room); err == nil && n >= 1 && n <= 255 {
 			ev.room = uint8(n)
+			ev.deletion = a.action == "room.delete"
 		}
 	}
 	sn := a.sn
@@ -733,6 +738,9 @@ func (s *Server) logChange(a *auditInfo) {
 		if ev.Serial != "" {
 			// A device's own change line names it by its serial alone.
 			ev.room = rt.serialRoom(ev.Serial)
+			if ev.room == 0 {
+				ev.room = a.room // it has left the list since
+			}
 		}
 		s.emitBy(rt, ev)
 		return

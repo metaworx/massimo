@@ -905,6 +905,8 @@ type event struct {
 	// room_id is set from it (remember, eventRoom)
 	// (AP Apartments v1.1, Block 1).
 	room uint8
+	// deletion marks the change line of a room's deletion (ofDeletion).
+	deletion bool
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -969,7 +971,8 @@ const logSize = 500
 func (rt *runtime) remember(ev event) {
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
 		se := storedEvent(id, ev)
-		se.RoomID = rt.roomRowID(rt.eventRoom(ev))
+		room := rt.eventRoom(ev)
+		se.RoomID = rt.roomRowID(room, rt.ofDeletion(ev, room))
 		rt.store.AddEvent(se)
 		return
 	}
