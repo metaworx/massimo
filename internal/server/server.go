@@ -761,6 +761,9 @@ type runtime struct {
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
+	// judge runs the checks of congruence.go, for the code that has the
+	// runtime alone (watchStructure).
+	judge func()
 	// clock is the server's clock of the radio health checks
 	// (Server.checkNow).
 	clock func() time.Time
@@ -785,7 +788,9 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 	}
 }
 
-// lockConfig takes the Cube's lock of the configuration writes, so that
+// lockConfig takes the Cube's lock of the configuration writes, the week
+// programmes, the copies of a room's settings and the re-sent
+// configurations among them, so that
 // one at a time is merged into the devices' configurations, sent and
 // recorded as on its way (writtenConfig): two merged into the same
 // configuration would each put the other's change back, since a 0x11 or

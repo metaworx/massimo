@@ -52,7 +52,7 @@ object Link {
     private val blanks = setOf(0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0)
     private val quad = Regex("""((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])""")
     private val own = setOf("localhost", "localhost.localdomain", "localhost6", "localhost6.localdomain6", "ip6-localhost", "ip6-loopback")
-    private val nodes = Regex("""[A-Za-z0-9._-]{1,64}""")
+    internal val nodes = Regex("""[A-Za-z0-9._-]{1,64}""")
     private val hashes = Regex("""[A-Za-z0-9_-]{43}""")
     private val digits = Regex("""[0-9]+""")
 

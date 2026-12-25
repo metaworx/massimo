@@ -94,8 +94,8 @@ export interface CardServer {
  * (login.status's server, contract version 5; AP MobileApp, D62-A): the
  * address it was opened at in full, https://host:port with its path but
  * the last slash, the name left out where it is that address or its host
- * and port, as a server added by its address is named (connect.js
- * saveNew); null in a browser, from an app before version 5, and for an
+ * and port, as a server added by its address is named (saveNew
+ * of src/connect/add.ts); null in a browser, from an app before version 5, and for an
  * address that is not one.
  */
 export function serverOf(st: AppLoginStatus | null): CardServer | null {

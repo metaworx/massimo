@@ -5864,7 +5864,11 @@ A device's room for the Cube is the room byte of its C line, not the room list's
 a previous owner's unlisted devices, their C lines in two rooms,
 made the Cube discard those rooms' commands.
 So at every complete greeting, every C line and every change of the room list,
-and when the Cube gains or loses a device's state,
+when the Cube gains or loses a device's state,
+when a structure change's lines are answered,
+after each re-read of a written device's C line,
+when a device put into a room has been given its settings
+and when a pending programme or a structure change's hold runs out,
 the server compares the two, which costs no radio time,
 and gives a device, and each room a finding concerns, `mismatches`,
 a list of what it found, absent where nothing:
@@ -5887,12 +5891,29 @@ A device's `mismatches` are those of its `device`, a room's those of its `room`
 or of either side.
 Left out are the hidden devices and those parked in room 255,
 and the rooms they alone make up; the device of a removal,
-placement or move through the API, and the rooms it concerns,
+placement or move through the API, or of a repair, and the rooms it concerns,
 from the change's start until the device's C line follows,
 5 minutes at most after its end (the Cube changes a C line only once the device
-acknowledged); for `programme` and `temperatures`,
-a room with a member whose configuration write the server still follows (see the
-re-reads after writes, above); and the whole Cube while a restore runs.
+acknowledged); and the whole Cube while a restore runs.
+
+A room's thermostats are on their way while the server still follows a
+configuration write to one of them (see the re-reads after writes, above),
+a programme written to one is pending (10 minutes at most),
+a structure change that concerns the room is left out as above,
+or a device put into the room is being given the room's settings.
+They are compared all the same,
+but their `programme` and `temperatures` findings change only one way:
+none is new,
+and one is cleared as soon as the room's thermostats agree in that kind,
+that is, where the room has two or more, every one of them was judged
+and none differs.
+A device that agrees by itself does not clear its finding
+while another differs or is not judged,
+since a write reaches the members one by one.
+While a structure change's lines are still being sent,
+nothing of its devices and rooms is found or cleared.
+What the server still follows, pends and holds it does not keep over a restart:
+a room half written then is judged as its thermostats' C lines stand.
 
 ```json
 "mismatches": [{"finding": "room", "device": "0a010a", "name": "Living room radiator", "room": 1, "room_name": "Living room",
@@ -6552,6 +6573,8 @@ which only radiator thermostats store in full, are decided among them;
 without one, they are the wall thermostat's boost settings
 and the original software's window-open minutes, descaling and valve limits.
 The device keeps its own temperature offset and display mode.
+The room's settings are those with the writes still on their way,
+as for `PUT …/devices/{rf}/config`.
 A hidden device is neither linked with the device nor given anything,
 nor taken for the room's state or settings.
 A room without another thermostat the Cube holds a valid state for
@@ -6680,7 +6703,11 @@ Write a thermostat's settings.
 Every field is optional and merged into the device's current configuration,
 the writes still on their way to it (`confirmation` `pending`) counted as written;
 one reported not confirmed no longer counts.
-A Cube's configuration writes, a device's and a room's, run one after the other:
+A Cube's configuration writes run one after the other:
+a device's, a room's, a week programme, the copy of a room's settings
+and the repair that re-sends a configuration.
+What a copy or that repair sent counts as written too,
+until the device shows it, for ten minutes at most:
 
 ```json
 {"comfort_temp": 21, "eco_temp": 17, "max_setpoint": 30.5, "min_setpoint": 4.5,
@@ -7334,7 +7361,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
 | `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
-| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
+| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 

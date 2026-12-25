@@ -113,6 +113,7 @@ type confirmWrite struct {
 // confirmations are a Cube's writes not confirmed yet, in the order of
 // their answers.
 type confirmations struct {
+	sent   []sentNote // what copies and repairs set, the oldest first (noteSent)
 	mu     sync.Mutex
 	within time.Duration
 	writes []*confirmWrite
@@ -345,8 +346,16 @@ func (rt *runtime) beginConfirm(w *confirmWrite, devices []cube.RFAddress) strin
 
 // replaceLocked drops what w, a newer write, replaces of the open writes
 // to rf: those of its kind, or for a configuration write the fields it
-// sets; and a write left with no device.
+// sets, those a copy or a repair sent too (noteSent); and a write left
+// with no device.
 func (c *confirmations) replaceLocked(w *confirmWrite, rf cube.RFAddress) {
+	if w.byConfig {
+		for _, n := range c.sent {
+			if n.rf == rf {
+				maps.DeleteFunc(n.want, func(f string, _ any) bool { _, set := w.want[f]; return set })
+			}
+		}
+	}
 	c.writes = slices.DeleteFunc(c.writes, func(o *confirmWrite) bool {
 		switch {
 		case o.byConfig && w.byConfig:
@@ -369,6 +378,7 @@ func (c *confirmations) replaceLocked(w *confirmWrite, rf cube.RFAddress) {
 func (c *confirmations) forget(rf cube.RFAddress) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.sent = slices.DeleteFunc(c.sent, func(n sentNote) bool { return n.rf == rf })
 	c.writes = slices.DeleteFunc(c.writes, func(w *confirmWrite) bool {
 		delete(w.open, rf)
 		return len(w.open) == 0

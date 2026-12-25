@@ -1473,10 +1473,10 @@ button.subtle { color: var(--muted); }
 .float.confirm-warning .confirm-text, .float.confirm-error .confirm-text { position: relative; padding-left: 28px; }
 .confirm-text > .confirm-mark { position: absolute; top: 1px; left: 0; stroke-width: 2.1; color: var(--warn-mark); }
 .confirm-error .confirm-text > .confirm-mark { color: var(--bad); }
-/* A confirmation's amber button (white is a button's own, the accent
-   .primary): the card's colour on --warn reads as --warn's text does on a
+/* A confirmation's amber button, a sheet's too (white is a button's own, the
+   accent .primary): the card's colour on --warn reads as --warn's text does on a
    card, so in every colour scheme. */
-.float-foot button.amber { background: var(--warn); color: var(--card); border-color: var(--warn); }
+.float-foot button.amber, .sheet-card button.amber { background: var(--warn); color: var(--card); border-color: var(--warn); }
 /* The "Change" forms in it, of a key and of a linked account (shared/tokens.tsx, identities.tsx). */
 .float.token-change-box { width: min(360px, calc(100vw - 32px)); }
 .float.identity-change-box { width: min(320px, calc(100vw - 32px)); }
@@ -2818,7 +2818,7 @@ massimo-week-program { display: contents; }
 .no-sync .dev-group > .col-cell { background: none; }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }
 
-/* The apps' connect page (connect.html, connect.js, docs/app.md): the
+/* The apps' connect page (connect.html, ui/src/connect/, docs/app.md): the
    list's ☰ in the header at the logo's right, where a server's page has
    its ☰; the servers, each a row whose wide button opens it, its name,
    its address and what the probe found, the cog its settings under it;
@@ -2827,7 +2827,7 @@ massimo-week-program { display: contents; }
    MobileApp, D92-A), phone first. */
 .connect-top > .brand { flex: 0 1 auto; margin-right: auto; }
 .connect-main { display: grid; gap: 16px; max-width: 1100px; }
-/* the ☰'s first row, the app's version (ui/src/listmenu.tsx), with its
+/* the ☰'s first row, the app's version (ui/src/connect/listmenu.tsx), with its
    copy icon at the row's end */
 .servers-menu .menu-version { margin: 2px 4px 0 10px; }
 .servers-menu .menu-version #menu-version { min-width: 0; overflow-wrap: anywhere; }
@@ -2835,7 +2835,7 @@ massimo-week-program { display: contents; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-/* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
+/* a server's row: its head (ui/src/connect/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
 /* the row's frame is the head's (AP AppPages v1.4, Block 21, F12): one border, one radius, one fill round the open button and the ⋯, which have none of their own; the open button fills the head, the ⋯ is its right end, as tall as the row, set apart by a hairline, its button centred in it. The corners are the parts', not the head's overflow, so that the ⋯'s tooltip (data-tip) and its list are never cut. The open button shows its hover by its name's colour, as the room's name does (a tint behind the address and badges would lower their contrast); the ⋯ tints, hovered or open, inside the frame. */
 .server-head { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
@@ -2854,7 +2854,7 @@ massimo-week-program { display: contents; }
 .menu.nav-menu.servers-menu { position: relative; flex: none; }
 .cert-value { overflow-wrap: anywhere; }
 .server-row > .server-panel { flex-basis: 100%; }
-/* a server's settings in three sections (ui/src/connection.tsx, AP
+/* a server's settings in three sections (ui/src/connect/connection.tsx, AP
    MobileApp D111-A): the head, the server's name and ✕; the row of tabs
    as System settings' page row looks (.page-link), never folded to icons,
    their names alone, the one shown filled, the three on one line at a
@@ -2875,7 +2875,7 @@ massimo-week-program { display: contents; }
 .server-tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn-mark); box-shadow: 0 0 0 2px var(--card); }
 .server-cert .cert-address { margin: 0 0 10px; }
 /* Info's two parts, Server and Certificate, each under its heading
-   (connect.js settingsPanel, ui/src/connection.tsx, AP MobileApp v1.7, D163-A) */
+   (ui/src/connect/infosection.tsx, AP MobileApp v1.7, D163-A) */
 .server-info-head { margin: 0 0 8px; }
 /* one name column for Server's list and Certificate's, so that their values start alike */
 @media (min-width: 481px) {
@@ -2886,31 +2886,34 @@ massimo-week-program { display: contents; }
 .server-app-link-fold > summary { cursor: pointer; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
-   apart from the form by a rule (connect.js fillTakeOn, D164-C; drawn by
+   apart from the form by a rule (settingspanel.tsx TakeOn, D164-C; drawn by
    the shared TypedConfirm, AP AppPages v1.1, Block 7) */
 .server-take-on-host { display: contents; }
 .server-take-on { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .server-take-on-warning { font-weight: 600; }
 .server-panel .server-take-on .field { margin-bottom: 0; }
 .server-panel .field { margin-bottom: 12px; }
-.found-server { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.found-name { font-weight: 600; overflow-wrap: anywhere; }
-.found-where { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-/* Add at the row's end, also where the row shows no address (connect.js showWhere) */
-.found-add { margin-left: auto; }
+/* two columns: the text (.list-row-text) and Add, which never takes a line
+   of its own (AP AppPages v2.2, Block 31, D58-A) */
+.found-server { display: flex; align-items: center; gap: 10px; }
+.found-name { font-weight: 600; }
+/* Add at the row's end, also where the row shows no address (ui/src/connect/list.ts showWhere) */
+.found-add { flex: none; }
 .found-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 14px; }
 .found-line > :empty { display: none; }
 .add-form .field { margin-bottom: 8px; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* the comparison of the sign-in sheet (ui/src/connect/signin.tsx): its one field is as wide as the sheet */
+#signin-shown { display: block; width: 100%; box-sizing: border-box; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
-/* A fingerprint with its copy icon (connect.js fingerprintCopy; Info's, a
+/* A fingerprint with its copy icon (ui/src/connect/trust.ts fingerprintCopy; Info's, a
    fact of the list, connect.tsx Fingerprint): the icon beside the
    fingerprint, which breaks after its colons only. */
 .fp-row .copy-pair, .server-info .kv .copy-pair { display: flex; align-items: flex-start; }
 .fp-row .copy-pair > .tls-fp, .server-info .kv .copy-pair > .tls-fp { overflow-wrap: normal; }
-/* a CA key's fingerprint is base64, with no colons to break after (connect.js keyForm) */
+/* a CA key's fingerprint is base64, with no colons to break after (ui/src/connect/trust.ts keyForm) */
 .fp-row .copy-pair > .tls-fp.ca-key, .server-info .kv .copy-pair > .tls-fp.ca-key { word-break: break-all; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 /* the sheets that wait behind the open one (AP AppPages v2.2, Block 33; src/shared/sheetwait.tsx): the message pile's frames behind the sheet, as behind its front card, their steps (6 and 12 px) showing above the sheet and to its right. A modal dialog clips what lies outside it, so the room is 12 px of the dialog's own padding above and to the right, which the dialog takes as one sheet waits, and the dialog is 12 px wider for it where its max-width allows, so that the text keeps its column; on a phone it does not (the dialog is at its max-width), the column is 12 px narrower, and a text may take one more line; the dialog is then bare and its .sheet-card, in the flow so that it scrolls with the sheet's text, takes the sheet's look and lies over the frames. Nothing waiting, .sheet-card has no style of its own and the sheet is as it was */
