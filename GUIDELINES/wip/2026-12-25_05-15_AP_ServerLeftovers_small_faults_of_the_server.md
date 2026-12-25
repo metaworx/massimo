@@ -1,9 +1,9 @@
-# AP ServerLeftovers v1.0: Small faults of the server
+# AP ServerLeftovers v1.1: Small faults of the server
 
 ## TL;DR
 
 Six small faults of the server that retired plans left open,
-fixed on `maint/0.19` and merged up into `main`.
+fixed on `maint/0.19` and merged up through `maint/0.20` into `main`.
 
 - added or restored Cube: nobody named → the user who did it
 - unreadable store at a stream or ticket: silent refusal → logged, still refused
@@ -13,9 +13,8 @@ fixed on `maint/0.19` and merged up into `main`.
   → judged by its own entry, no claim after a restart
 - repair and restore preview: wakeups free → 3 points each;
   what a run is refused for stays as it is
-- a write no device ever shows: room checks off until a restart
-  → warnings back past the deadline;
-  an unshown setpoint is warned of, not healed
+- a setpoint no device ever shows: room checks off until a restart
+  → warnings back past the deadline, nothing sent
 - `maint/0.17` and `maint/0.18` have all six, and are left
 
 ### Blocks
@@ -32,7 +31,8 @@ fixed on `maint/0.19` and merged up into `main`.
 ### Decisions
 
 - **D1-A** (the owner, 2026-12-25).
-  The fixes go to `maint/0.19` and upward;
+  The fixes go to `maint/0.19` and upward,
+  through `maint/0.20` into `main`;
   `maint/0.17` and `maint/0.18` are left,
   since none of them is a security fix or loses data.
 - **D2-A.** `store.AddCube` takes `by` as `UpdateCube` and `RemoveCube` do,
@@ -56,52 +56,55 @@ fixed on `maint/0.19` and merged up into `main`.
   The room checks leave a room out only while a write to it is pending
   or its re-send runs;
   a write past its deadline no longer holds them off.
-  **The plan narrows this for setpoint writes (D8-D):**
+  **D8-D narrows this for setpoint writes:**
   the checks look and warn again, but send nothing to the room.
-  As decided, they could send an older setpoint over a newer wish
+  As first decided, they could send an older setpoint over a newer wish
   to real heating devices (D8, and the Analysis).
+  For every other write it is done: AP ConfigWrites v1.4 (#933).
 
-### Open, for the plan's signal
+### Decided at the plan gate
 
-The plan is written for D4-A, D6-B and D8-D.
+The owner, 2026-12-25, PLAN++: the run goes with D4-A, D6-B and D8-D.
+The other options are not taken; their cost stays here.
 
 **D4. A first report after a reset that an earlier run sent.**
 The log line says "at the device's next report"
 only where `next_report` is true.
 
-- **A (recommended).** `next_report` is false
+- **A (taken).** `next_report` is false
   for a reset this run did not send.
   The server cannot know what the device reported while it was stopped,
   and false gives the neutral wording,
   "back N min after the automatic reset", which claims nothing.
-- **B.** Seed the fact from the log's state lines since the reset.
+- **B** (not taken). Seed the fact from the log's state lines since the reset.
   Cost: a second read of the log at the start, and still a guess,
   since no line exists for a report made while the server was stopped.
-- **C.** Leave it. Cost: the line may claim a next report that was not one.
+- **C** (not taken). Leave it.
+  Cost: the line may claim a next report that was not one.
 
 **D6. The new estimate in the previews, and a repair's refusal.**
 The 1.25 a radiogram is an average over configuration writes
 that each had a wakeup before them (Analysis),
 so a sum with 3 a wakeup counts part of the wakeup twice.
 
-- **B (recommended).** The preview shows the new figure (D5-A);
+- **B (taken).** The preview shows the new figure (D5-A);
   the refusal keeps today's figure, 1.25 a radiogram, and its threshold,
   so no repair that runs today is refused.
   The sum errs high, which suits a preview, and the documents say so.
   Cost: two figures; the refusal's text names the smaller one.
-- **A.** One figure for both.
+- **A** (not taken). One figure for both.
   Cost: unlinking and re-linking a room of five RTs and WTs
   (55 radiograms, 10 wakeups: 68.75 → 98.75 %) is never run again,
   and a re-link of seven (56 and 7: 70 → 91 %) only up to 3 % duty cycle,
   today up to 24 %; a room of three: unlink and re-link up to 45 %,
   today 63 %. The refusal stands at 95 %.
-- **C.** The preview keeps today's figure in `duty_cost_pct`
+- **C** (not taken). The preview keeps today's figure in `duty_cost_pct`
   and names beside it the wakeups and a range,
   from that figure to that figure plus 3 a wakeup.
   Cost: a new field and new texts in every language on a released line,
   not the one sum D5-A asked for, and a range that reads as bounds
   while it is none: a radiogram to a sleeping RT was read at 8 to 11.
-  B is recommended over it for that reason:
+  B was preferred for that reason:
   no reading bounds the cost, so one figure, called high and unmeasured,
   claims less.
 
@@ -109,27 +112,53 @@ so a sum with 3 a wakeup counts part of the wakeup twice.
 A write past its deadline may still be on its way or be the newest wish,
 and the room checks' idea of the room may be older (Analysis).
 
-- **D (recommended).** While a setpoint write to an RT or WT of the room
+- **D (taken).** While a setpoint write to an RT or WT of the room
   is open past its deadline, the checks report (`disagree`, `drift`)
-  and send nothing; every other late write no longer counts.
+  and send nothing; no other late write holds them (so since #933).
   No older state goes over a newer wish, and the warnings come back.
   Cost: a room with an RT or WT that never shows a setpoint
   is warned of, not healed, until that write is shown or replaced by one
   that is; today nothing at all is said.
   A state held for a newcomer may run out in that time.
-- **A.** Send past it only what the newest unshown write asked for,
+- **A** (not taken). Send past it only what the newest unshown write asked for,
   for a day, with a disagreement's wait started again.
   Cost: a newer write one device showed, or a turn of the wheel,
   is overruled; a proxy client's room write is undone a day later;
   more code, a comparison and a clock.
-- **B.** D7-A alone. Cost: the same, without the day,
+- **B** (not taken). D7-A alone. Cost: the same, without the day,
   and also an older state sent over a write still queued in the Cube.
-- **C.** Keep today's pause. Cost: the fault stays;
+- **C** (not taken). Keep today's pause for a setpoint.
+  Cost: the fault stays;
   one silent device keeps its room without any warning until a restart.
+
+### Open, new with v1.1
+
+The plan is written for D9-A.
+
+**D9. A late setpoint's room after AP ConfigWrites v1.4.**
+Its D8-A, merged after this plan's facts were first read (#933),
+lets the checks run past every late write but a setpoint,
+and keeps that one holding them off:
+"since it has a re-send and a report of its own,
+and the checks would report the room a second time".
+D7-A with D8-D says the opposite for the report.
+
+- **A (recommended).** Block 6 as decided: report and send nothing.
+  The second line says another thing, that the room's RTs and WTs differ,
+  or that one does not follow its programme.
+  Cost: a room may get the `disagree` warning beside the `unconfirmed` one.
+- **B.** Report drift alone while a setpoint is late, no disagreement.
+  Cost: a disagreement from another cause is not reported meanwhile.
+- **C.** Keep the setpoint's pause as #933 has it, and build from Block 6
+  only the dropped older send (`Wanted`).
+  Cost: a room with a deaf RT or WT keeps having no warning of either kind
+  until a restart.
 
 ### Not in this plan
 
 - `maint/0.17` and `maint/0.18` (D1-A).
+- Late configuration, lock and display writes: AP ConfigWrites v1.4 (#933)
+  already lets the room checks run past them, from 0.17 on.
 - An automatic re-link, a repair of one device,
   and a repair to the room's state.
 - A measurement of what a repair really costs:
@@ -146,12 +175,11 @@ and the room checks' idea of the room may be older (Analysis).
 
 ## Analysis
 
-`path:line` is on `maint/0.19` as read on 2026-12-25.
-`main` had not yet taken the last upward merge of `maint/0.19`:
-its `confirm.go`, `confirm_config.go`, `repair_api.go`, `resend.go`
-and `cubelan/snapshot.go` differ;
-`drift.go`, `errorwatch.go`, `auth.go`, `restore_api.go` and `store/cubes.go`
-are the same.
+`path:line` is on `maint/0.19` as read again on 2026-12-25.
+`maint/0.20` and `main` hold the same code at every place named here;
+their differences to `maint/0.19` are in `config_api.go`,
+`docs/api-v1.md`, the OpenAPI file, `docs/testing.md` and one comment.
+`feat/0.21` was not in `main` yet (#934); it changes some of these files.
 Everything here was read, nothing was run.
 
 ### Open plans
@@ -164,12 +192,14 @@ for the names of the code changed here.
   Block 2 adds log lines only, and its merge is by hand but small.
 - AP HouseSettings changes `restore_api.go` and `repair_api.go`
   and needs Block 5's estimate, in a new file, so no file is added twice.
-- AP SetpointHistory (on `feat/0.21`) changes `confirm.go`, `drift.go`,
-  `resend.go` and `cubelan/times.go`. It edits `resendRoom`
-  and `sendOnceMore`, which Block 6 changes too:
-  that upward merge is by hand.
-- AP ConfigWrites names the pause of Block 6, see there.
-- AP ServerTrust, AP HeatSource and AP SetpointModes
+  Its Block 1 (#926) is on `feat/0.21` and estimates no radio cost.
+- AP SetpointHistory's Block 2 (#912) is on `feat/0.21`:
+  it changes `log.go`, `server.go`, `confirm.go`, `drift.go`, `resend.go`
+  and two `AddCube` test calls (`internal/store/setpoints_test.go`).
+  Its later blocks edit `resendRoom`, `sendOnceMore` and
+  `cubelan/times.go`.
+- AP ConfigWrites v1.4 changed Block 6's ground (#933), see there.
+- AP NewRoom, AP ServerTrust, AP HeatSource and AP SetpointModes
   change nothing that collides.
 
 ### A Cube added or restored
@@ -235,7 +265,7 @@ Lines: `maint/0.17` and `maint/0.18` have the fault.
 
 The ids of the lines kept in memory start at
 `s.started.UnixMicro()` (`internal/server/server.go:1072`),
-"far above the store's" (`logRing`, `log.go`; `docs/api-v1.md:7554`).
+"far above the store's" (`logRing`, `log.go`; `docs/api-v1.md:7564`).
 A box without a clock chip that starts before its clock is set
 starts near 1970: after 40 seconds the seed is 4 × 10^7,
 a number the store's ids reach.
@@ -302,7 +332,7 @@ Lines: `maint/0.17` and `maint/0.18` have the fault.
 
 `radioCostPct = 1.25` (`internal/server/restore_api.go:46-48`)
 is multiplied by the radiograms alone:
-in `planView` (`restore_api.go:449`) and in `repairView`
+in `planView` (`restore_api.go:450`) and in `repairView`
 (`repair_api.go:297`), which counts the wakeups (`:276-281`)
 and shows them but gives them no cost.
 The same figure decides a repair's refusal (`repairRefused`, `:331`).
@@ -346,31 +376,29 @@ its planned `3 × wakeups + 1.25 × radiograms` is the same formula.
 
 ### The room checks behind a write nobody shows
 
-`roomLeftOut` (`internal/server/drift.go:735-765`) adds `leftOutConfirming`
-while `rt.roomConfirmation(room)` is not nil (`:761`),
-that is, while any write to a visible RT or WT of the room is open
-(`confirm.go:672-677`).
-A write past its deadline stays open, marked `late`,
-until its devices show it, a newer write of its kind replaces it,
+`roomLeftOut` (`internal/server/drift.go:748-766`) adds `leftOutConfirming`
+while `rt.roomConfirming(room)` is true (`:762`; `confirm.go:682-697`):
+a write to a visible RT or WT of the room is open,
+and it is pending, or it is a setpoint.
+A setpoint past its deadline stays open, marked `late`,
+until its devices show it, a newer setpoint replaces it,
 the device is deleted or `serve` restarts.
-So one deaf device keeps its room out of the checks:
+So one deaf device still keeps its room out of the checks:
 no disagreement and no programme drift is reported or healed.
-This is documented (`docs/api-v1.md`, "The room checks"),
-and AP ConfigWrites v1.2 names it under "Not in this plan":
-"The room checks pause for a configuration write not confirmed
-until a later write clears it, as before this plan."
-D7-A changes it.
+The other writes were mended by AP ConfigWrites v1.4, Block 6 (#933),
+which kept the setpoint on purpose (its D8-A, quoted in D9).
 
 **Checked against AP ConfigWrites.**
 
 - Its D3-A: a write reported not confirmed no longer counts as on its way
-  for the next configuration write. Block 6 takes the same line for the checks.
-- Its D5-A: what a copy or a repair sent is not reported,
-  so that one silent new device does not pause the room checks.
-  That stays as it is; those writes are no confirmation writes.
-- Its merged blocks (#892, #900, #904; `lockConfig`, `writtenConfig`,
-  `noteSent`, `settleLocked`) change when a write ends,
-  not what the room checks read. Block 6 changes none of them.
+  for the next configuration write.
+- Its D5-A: what a copy or a repair sent is not reported.
+  That stays; those writes are no confirmation writes.
+  The comment of `sentNote` (`confirm_config.go:205`) still says
+  that any write not confirmed pauses the room checks.
+- Its D8-A: kept for the settings, programmes, locks and displays;
+  its tests (`drift_pause_test.go`) stay green.
+  For the setpoint D7-A and D8-D change it (D9).
 
 **Which state ends the pause.**
 Not the confirmation's `state`: `mergeConfirmation` answers `unconfirmed`
@@ -408,7 +436,7 @@ A setpoint can be undone. RTs and WTs A, B and C, B deaf:
   is the room's state, and sending it undoes the one RT that obeyed.
   B's and C's writes are late setpoint writes: under D8-D nothing is sent.
 - **The check's own send waits without a test.** `resendRoom`
-  (`drift.go:1035`) queues at low priority with no `Wanted`,
+  (`drift.go:1036`) queues at low priority with no `Wanted`,
   so a person's write asked for meanwhile runs first and the older state
   follows it. D8-D alone does not close this:
   `Wanted` asks `askedSince` for a setpoint asked for since the check
@@ -420,6 +448,8 @@ Once every late setpoint is shown or replaced, the room is judged as today.
 `TestUnconfirmedRoomCommandResent` (`resend_test.go`)
 and `TestAutoTemperatureEndsAtSwitchPoint` (`confirm_test.go`),
 their comments, and the comment of `confirmWrite.ended` (`confirm.go`).
+`TestUnconfirmedRoomCommandResentBehindTheHold`,
+`TestUnconfirmedConfigDoesNotPause`, `TestPendingConfigPauses`,
 `TestDisagreeStartsAgainOnceTheWriteConfirms`
 and `TestRoomChecksWaitForAPendingWrite` stay green.
 
@@ -440,21 +470,21 @@ Lines: `maint/0.17` and `maint/0.18` have the fault.
 
 ### How the plan runs
 
-Each block is built on a branch of its own cut from `origin/maint/0.19`
-(never a branch named `maint/*`), in a pull request into `maint/0.19`.
-The coordinating session merges a pull request of this plan
-once it is open and green (the owner, 2026-12-25:
-"you as coordinator merge open and green PRs
-and tell the subagents to continue"),
-then merges `maint/0.19` upward into `main` with a `merge:` commit;
-a conflict or a new caller that only `main` has is solved in that merge.
+The coordinating session runs the plan with one building sub-agent,
+one pull request per block from a branch of its own into the block's line,
+`maint/0.19` for all six (the branch never named `maint/*`).
+It merges each once it is green and merges upward,
+`maint/0.19` into `maint/0.20`, then `maint/0.20` into `main`,
+each with a `merge:` commit (the owner, 2026-12-25);
+what a merge needs by hand is under each block, "Upward".
+Focused tests run locally at `nice -n 10`, the suites on CI.
+The commit of this revision rides with Block 1's pull request.
 The coordinating session decides the line of each fix,
 and asks the session "RELEASES" where it is unsure.
 0.17 and 0.18 were checked and are left (D1-A);
 each pull request says which lines were checked.
-Builders are Sonnet sub-agents, reviewers Opus sub-agents;
-the session coordinates and verifies.
-Every commit cites `AP ServerLeftovers v1.0, Block <n>`, is signed,
+Reviewers are Opus sub-agents, the builder a Sonnet sub-agent.
+Every commit cites `AP ServerLeftovers v1.1, Block <n>`, is signed,
 and ends with `Assisted-by: claude-code:<model-id>` and no `Co-Authored-By`.
 Nothing is sent to a real Cube; tests use the fake Cube.
 The blocks do not depend on each other.
@@ -462,7 +492,8 @@ No route is added, so `TestOpenAPICoversRoutes` needs nothing new.
 
 ### Block 1: Who added a Cube
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change.**
 
@@ -493,6 +524,12 @@ No route is added, so `TestOpenAPICoversRoutes` needs nothing new.
     - A Cube added or restored is recorded as changed by the user who did
       it, not by nobody or by whoever removed it.
 
+**Upward:** 0.19 into 0.20 and 0.20 into `main`: nothing by hand,
+the callers are the same three.
+Once `feat/0.21` is in `main`, its two calls in
+`internal/store/setpoints_test.go` get the argument (`go vet` finds them),
+in that merge or in #934's, whichever comes second.
+
 **Verification:**
 
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/store/ \
@@ -507,7 +544,8 @@ The whole suite is CI's.
 
 ### Block 2: Store errors and unknown levels are said
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change.**
 
@@ -562,6 +600,9 @@ watch, `docs/testing.md`, "The watcher"):
     - A stream, ticket or push refused because the store cannot be read is
       now logged as an error, as is a log line of an unknown level.
 
+**Upward:** nothing by hand; `auth.go`, `onbehalf.go` and `eventline.go`
+are the same on all these lines and on `feat/0.21`.
+
 **Verification:**
 
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/ \
@@ -572,7 +613,8 @@ The whole suite is CI's.
 
 ### Block 3: A floor for the ring ids
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change.**
 
@@ -607,6 +649,9 @@ and never below 2^50, from which a box whose clock is not set yet counts".
     - On a box that starts before its clock is set, the ids of the log lines
       kept in memory no longer overlap the stored ones.
 
+**Upward:** nothing by hand expected; `feat/0.21` changes `log.go`
+and `server.go` at other places, and not the ring's paragraph.
+
 **Verification:**
 
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/ \
@@ -617,7 +662,8 @@ The whole suite is CI's.
 
 ### Block 4: The first report after a reset
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change.**
 
@@ -673,6 +719,10 @@ The whole suite is CI's.
     - The log says an error came back "at the device's next report" only
       where it was that report, also with a busy server or after a restart.
 
+**Upward:** nothing by hand expected. `feat/0.21` changes the pump
+in `server.go` near the call of `watchErrors`:
+keep its lines and pass `e.Entry`.
+
 **Verification:**
 
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/ \
@@ -685,7 +735,8 @@ The whole suite is CI's.
 
 ### Block 5: Wakeups in the previews
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change.**
 
@@ -741,6 +792,10 @@ The whole suite is CI's.
     - A repair's and a restore's preview count 3 % of the radio budget for
       each wakeup, beside 1.25 % a radiogram.
 
+**Upward:** `docs/api-v1.md` and the OpenAPI file differ on 0.20
+at other places; run `make api-types` in each merge and commit
+what it writes (`TestGeneratedFileCurrent` holds it).
+
 **Verification:**
 
     MASSIMO_ENV_FILE=/dev/null nice -n 10 go test ./internal/server/ \
@@ -752,7 +807,8 @@ The whole suite is CI's.
 
 ### Block 6: The room checks return after a deadline
 
-**Line:** `maint/0.19`.
+**Line:** `maint/0.19`; `maint/0.20` and `main` have the fault
+and get the fix by the merges; 0.17 and 0.18 have it and are left.
 
 **Change** (as D7-A, narrowed by D8-D).
 
@@ -760,17 +816,19 @@ The whole suite is CI's.
   - `confirmations` gets a count of re-sends under way per room.
   - `confirmStep` raises it where it marks a write late that has
     `sent != nil` and is no re-send, under the same lock.
-  - `rt.writePending(room)`: true for an open write to a visible RT or WT
-    of the room that is not `late`, or a re-send under way.
-  - `rt.setpointUnshown(room)`: true for an open `late` `writeSetpoint`
-    on a visible RT or WT of the room, a re-send's own included.
+  - `rt.roomConfirming(room)` (#933): no late write counts any more,
+    a setpoint neither; a re-send under way counts.
+    Its comment follows.
+  - `rt.setpointUnshown(room)`, new beside it: true for an open `late`
+    `writeSetpoint` on a visible RT or WT of the room,
+    a re-send's own included.
   - The comment of `ended` follows.
 - `internal/server/resend.go`:
   every path of `resendUnconfirmed` that sends nothing lowers the count;
   the sending path lowers it when `sendOnceMore` returns
   (a `defer` around the goroutine, which covers its own recursion).
 - `internal/server/drift.go`:
-  - `roomLeftOut` adds `leftOutConfirming` for `rt.writePending(room)`;
+  - `roomLeftOut` stays as it is, on `rt.roomConfirming`;
     the constant's comment: "a write to it is pending, or its re-send runs".
   - `pause` takes the reasons and the time:
     for `leftOutConfirming`, a disagreement reported and not yet re-sent
@@ -789,14 +847,16 @@ The whole suite is CI's.
     in `resend.go` does, and leaves the disagreement to ask again
     ten minutes later.
   - The head comment and `pause`'s say the new rule.
-- `internal/server/confirm_config.go`: `sentNote`'s comment no longer says
-  that an unconfirmed write pauses the room checks.
+- `internal/server/confirm_config.go`: `sentNote`'s comment says
+  that the checks pause while a write is pending.
 - `roomConfirmation` and what the API shows stay as they are.
 
 **Tests** (with `startDrift`, `resendOptions`, `r.check`, `r.checkWhile`,
 `r.dueNow`, `r.clock.add`, `r.holdQueue`, `r.queueHeld`,
 `SetDeaf` of the fake Cube; `docs/testing.md`, "A write's deadline"):
 
+- `TestUnconfirmedConfigDoesNotPause` and `TestPendingConfigPauses`
+  stay green.
 - `TestUnconfirmedRoomCommandNotResent/superseded`, extended:
   after `not_resent`, checks ten minutes apart report `differ`
   and send nothing (two radiograms in all, as before).
@@ -808,8 +868,6 @@ The whole suite is CI's.
   reported, and nothing sent, also after 25 hours.
 - `TestRoomChecksSendOnceTheWriteShows`: the deaf member hears again
   and shows the setpoint; ten minutes later the re-send goes.
-- `TestRoomChecksHealBesideALateLock`: a late key lock to a deaf member,
-  the room differing: reported and healed. Fails without the fix.
 - `TestRoomCheckResendSuperseded`: the check's command held by the rig's
   gate, a newer room PUT behind it: only the newer one is sent,
   `not_resent`, `superseded`. Without `Wanted` both go.
@@ -826,18 +884,25 @@ The whole suite is CI's.
 
 **Documents:** `docs/api-v1.md`:
 
-- "The room checks": a room is left out while a write to it is pending
-  or its re-send runs, no longer while one is only not confirmed;
-  while a setpoint to one of its RTs or WTs is not confirmed,
-  the checks report and send nothing;
-  a setpoint asked for before the check's own command is sent drops it.
+- "The room checks": "while a write to it is open and while a setpoint
+  to it is not confirmed" becomes: while a write to it is pending
+  or its re-send is on its way; the sentences on a write not confirmed
+  take in the setpoint: while one to an RT or WT of the room is not
+  confirmed, the checks report and send nothing.
+  A setpoint asked for before the check's own command is sent drops it.
 - "Writes confirmed by the devices": past its deadline a write stays
   reported and no longer stops the room checks' reports.
 
 **CHANGELOG:** `CHANGELOG.d/0.19/Fixed/room-checks-after-deadline.md`:
 
-    - The room checks report a room again once a change is past its deadline,
-      and never send an older setpoint over a newer one.
+    - The room checks report a room again once a setpoint is past its
+      deadline, and never send an older setpoint over a newer one.
+
+**Upward:** 0.19 into 0.20: nothing by hand but `docs/api-v1.md`'s
+line numbers. Into `main` with `feat/0.21` in it, by hand:
+`resendRoom`'s event lines carry `room: r.room` there,
+the new `not_resent` line too, and AP SetpointHistory's later blocks
+may have edited `resendRoom` and `sendOnceMore` by then.
 
 **Verification:**
 
@@ -850,12 +915,12 @@ The whole suite is CI's.
 
 ## Proposed commit message
 
-Registration:
+This revision (it rides with Block 1's pull request):
 
-    chore(aps): +ServerLeftovers v1.0
+    chore(aps): ServerLeftovers v1.1, the gate's decisions and 0.20
 
-    Six small faults of the server that retired plans left open, fixed on
-    maint/0.19 and merged upward.
+    The open decisions are taken, the upward path runs through maint/0.20,
+    and the room checks' block follows AP ConfigWrites v1.4.
 
 One summary per block:
 
@@ -864,9 +929,13 @@ One summary per block:
 - `fix(server/log): A box without a clock numbers its ring above the store`
 - `fix(server/errorwatch): Only a reset's first report is called the next one`
 - `fix(api): A repair's and a restore's preview count their wakeups`
-- `fix(server): The room checks come back once a write is past its deadline`
+- `fix(server): A room with a setpoint not confirmed is warned of again`
 
 ## Change History
 
+- v1.1 (2026-12-25): the gate's D4-A, D6-B and D8-D taken (PLAN++);
+  upward through `maint/0.20`, with each block's merge notes;
+  Block 6 narrowed to the setpoint after AP ConfigWrites v1.4 (#933),
+  and D9 asked.
 - v1.0 (2026-12-25): first revision.
   From small items that retired plans left open, checked against the code.
