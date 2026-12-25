@@ -229,8 +229,10 @@ class Sessions(
             val was = checked.remove(s.id) ?: if (replaced) heldAsChecked(s) else null
             wasKey = was?.keyId?.takeIf { it > 0 } ?: made[s.id] ?: 0
             if (keyId > 0 && token != null) made[s.id] = keyId else made.remove(s.id)
-            // in the same step as the swap, so that no check's record of the one replaced outlives it
-            if (replaced) runCatching { left?.unhold(s.id) }
+            // in the same step as the swap, so that no check's record of the one replaced outlives it, nor that of one
+            // whose sealed token no longer opened, which the swap finds none of
+            val stale = old == null && token != null && runCatching { left?.held(s.id)?.code }.getOrNull() != RevokeCode.of(token)
+            if (replaced || stale) runCatching { left?.unhold(s.id) }
             // D166-A: what the one held was owed goes with it; the one put in its place is judged at its check, which
             // names its user (D168-A, D169-C)
             if (old != token) runCatching { left?.untrade(s.id, 0) }
@@ -688,7 +690,12 @@ class Sessions(
      * (`DELETE /api/v1/users/{name}/tokens/{id}`), then signs that session
      * out: Turn off without the prompt (AP MobileApp, F6); a session made
      * from that key ended with it, and is forgotten without a logout
-     * (D100-A). [Revoke.BY_KEY]
+     * (D100-A). A server answers another user's session `404` where that
+     * user is limited to an apartment, so a `404` means revoked already for
+     * a session of the login's own user alone (AP Apartments, Block 16): one
+     * known to be another's is not used, and one no check of this run has
+     * named is asked whose it is on a `404`.
+     * [Revoke.BY_KEY]
      * where it cannot, the session forgotten where the server refused it;
      * [keyOf] gives a login kept without its key's id the session's key
      * first.
@@ -696,6 +703,10 @@ class Sessions(
     fun revokeWithSession(s: Server, url: String, kept: KeptLogin): Revoke {
         val token = held(s) ?: return Revoke.BY_KEY
         if (kept.keyId <= 0 || !s.has(url)) return Revoke.BY_KEY
+        // the user a check of this run named, which alone settles what a 404 means: the record as held may be of a session before
+        val named = synchronized(checked) { if (held(s) == token) checked[s.id]?.user?.takeIf { it.isNotEmpty() } else null }
+        val known = knownUser(s, token)
+        if (known != null && !sameUser(known, kept.user)) return Revoke.BY_KEY
         try {
             api.revoke(url, s.pin, token, kept.user, kept.keyId)
         } catch (e: ServerApi.Refused) {
@@ -703,7 +714,7 @@ class Sessions(
             return Revoke.BY_KEY
         } catch (e: ServerApi.Failed) {
             when (e.status) {
-                HttpURLConnection.HTTP_NOT_FOUND -> Unit // revoked already
+                HttpURLConnection.HTTP_NOT_FOUND -> if (named == null && !sessionOf(s, url, token, kept.user)) return Revoke.BY_KEY // else revoked already
                 HttpURLConnection.HTTP_FORBIDDEN -> return Revoke.BY_KEY // the session is another user's
                 else -> {
                     log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
@@ -717,6 +728,23 @@ class Sessions(
         if (madeFrom(s) == kept.keyId) forget(s.id) else signOut(s, url)
         return Revoke.REVOKED
     }
+
+    // knownUser is the user of the session [token] held for [s], as its check
+    // or its record as held names it, null where neither does.
+    private fun knownUser(s: Server, token: String): String? =
+        synchronized(checked) { if (held(s) == token) (checked[s.id] ?: heldAsChecked(s))?.user else null }?.takeIf { it.isNotEmpty() }
+
+    // sessionOf asks at [url] whether the session [token] is [user]'s
+    // (`GET /api/v1/me`); false too where the server does not say.
+    private fun sessionOf(s: Server, url: String, token: String, user: String): Boolean =
+        try {
+            sameUser(api.whoami(url, s.pin, token).user, user)
+        } catch (e: IOException) {
+            false
+        }
+
+    // sameUser compares two names as the server looks a user up: trimmed, in lower case.
+    private fun sameUser(a: String, b: String): Boolean = a.trim().lowercase() == b.trim().lowercase()
 
     // madeFrom is the key the session held for [s] was made from, as its
     // check or its making found it, else as its record as held says (a

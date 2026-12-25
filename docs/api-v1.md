@@ -551,7 +551,7 @@ whatever the role holds; an unscoped principal meets none of it.
 |------|--------|-------------------------|
 | `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
-| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
 | `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
@@ -3405,6 +3405,8 @@ Block 10, part 10e; "The route modes"), which refuses before the handlers narrow
   and its own account is `/api/v1/me/profile`
   ("Your own profile"); the stay routes keep `400 stay_outside_yours`
   for its own name, as for every user it did not make.
+  The three key routes on the own name are the exception
+  ("Your own profile"), for a scoped principal with or without `guests`.
 
 `POST /api/v1/users` creates one:
 
@@ -3647,6 +3649,19 @@ Since the route modes (AP Apartments v1.5, Block 10, part 10e),
 a scoped user meets `/api/v1/users/{name}/…` as `404 user_unknown` for its own name;
 a guest then changes its password, sets up a second factor,
 links a provider or ends a session here.
+
+Three routes are the exception (AP Apartments v1.6, Block 16, D69-A):
+`GET` and `POST /api/v1/users/{name}/tokens`
+and `DELETE /api/v1/users/{name}/tokens/{id}`
+on a scoped user's own name run as their twins here,
+with the same handlers, asks, refusals and audit rows.
+The app makes, lists and revokes its keys by them,
+so that an app installed before works for a scoped user too.
+The name is compared as above, and is the only one:
+another user's name answers as before.
+A call through an integration, `PUT …/tokens/{id}`,
+`POST …/tokens/{id}/rekey` and every other route on the own name
+keep their `404`.
 
 | Route | Its original |
 |---|---|

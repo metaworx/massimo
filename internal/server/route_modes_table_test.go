@@ -3,6 +3,17 @@
 
 package server
 
+// ownKeyTable is the exception to the 404 of a scoped user's own name under
+// /users/{name} (AP Apartments v1.6, Block 16, part 16c, D69-A), written out
+// by hand like modeTable: TestOwnKeyRoutes holds the server's list to it, and
+// the walk (TestRouteModes) calls every route under /users/{name} on the own
+// name, so that a route added to the exception fails both.
+var ownKeyTable = []string{
+	"GET /api/v1/users/{name}/tokens",
+	"POST /api/v1/users/{name}/tokens",
+	"DELETE /api/v1/users/{name}/tokens/{id}",
+}
+
 // modeTable is every /api route with the mode AP Apartments v1.5, Block 10
 // (part 10e) gives it, written out by hand from the plan's table and kept
 // apart from the registration, so that asserting a mode is not the

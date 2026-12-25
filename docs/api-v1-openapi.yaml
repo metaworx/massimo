@@ -1388,7 +1388,8 @@ paths:
         integrations an integration's users but those stored as owner.
         For a scoped holder of guests (a maker) only the users it made, not even its own user; every
         /users/{name}/... route answers for such a user alone and 404 user_unknown, as for a name that does
-        not exist, for any other.
+        not exist, for any other, but for the three key routes on its own name (GET, POST
+        /users/{name}/tokens, DELETE /users/{name}/tokens/{id}; D69-A).
       responses:
         "200":
           description: The users by name
@@ -1914,6 +1915,10 @@ paths:
       summary: The user's sessions and API keys
       x-capability: users
       x-mode: maker
+      description: |
+        A scoped user reaches this route on its own name, with or without
+        guests, as GET /api/v1/me/profile/tokens (AP Apartments v1.6, Block
+        16, D69-A), but not through an integration.
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
         "200":
@@ -1933,6 +1938,8 @@ paths:
       x-capability: users
       x-mode: maker
       description: >-
+        A scoped user reaches this route on its own name as POST
+        /api/v1/me/profile/tokens (D69-A), but not through an integration.
         Where the caller has a second factor, or its role requires one, the
         token must have passed it (403 2fa_needed_for_key; AP
         SecondFactor v1.2, Block 5), and the key made has then passed it too.
@@ -2078,6 +2085,9 @@ paths:
         token (MASSIMO_API_TOKEN, from_settings in the list) is 409, as
         DELETE /api/v1/me/token answers it: it is changed or removed in
         the settings file, since the next start would not add it back.
+        A scoped user reaches this route on its own name as DELETE
+        /api/v1/me/profile/tokens/{id} (D69-A), but not through an
+        integration.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
