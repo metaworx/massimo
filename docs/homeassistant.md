@@ -62,7 +62,8 @@ What Massimo provides for it, and for every other integration:
 
 - **An API key under the role `integration`**
   ([store.md](store.md) section 6; [api-v1.md](api-v1.md), "Authentication").
-  An approval gives it, unless the approver takes some out,
+  An owner's approval of a new integration gives it,
+  unless the owner takes some out,
   every capability of that role:
   `read`, `preferences`, `notifications`, `setpoint`, `lock`, `configure`,
   `rename`, `structure`, `pair`, `discover`, `backup`, `restore`, `repair`,
