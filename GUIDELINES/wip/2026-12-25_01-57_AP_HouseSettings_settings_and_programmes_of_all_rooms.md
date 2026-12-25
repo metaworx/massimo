@@ -1,4 +1,4 @@
-# AP HouseSettings v1.9: Programmes and settings of all rooms
+# AP HouseSettings v2.0: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -64,6 +64,31 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
+
+### Chosen while building Block 4 (the builder's, for the owner to see)
+
+- A virtual wall thermostat's `temp_method` and `rf_address` stay free:
+  the server alone holds them.
+- Where the stored run cannot be read, a settings write answers the store's
+  error, not `config_locked`: there is no run id to name.
+- Retry takes `room_id` or all rooms; Undo takes the whole run.
+- `force` now means: sent although the device shows the value, or the Cube
+  holds it as written, already.
+  It no longer passes the check for a later change.
+- Undo sets `force` for a field that was `sending`, `sent`, `unconfirmed`,
+  `partial` or `unknown`.
+- A field cut off or not yet seen is `unknown` in the new run until its
+  device has been read; it is counted in the plan's cost.
+- The plan of a Retry or an Undo lists in `changed` what it leaves alone;
+  an Undo keeps those fields in its run as `skipped`, so that it says so.
+- The sends of the last hour carry over to the Cube's next run,
+  a new Send too, for the ceiling.
+- After a split for the ceiling, the rest waits its 10 minutes again,
+  as before.
+- A run that is over is held after a restart, so `GET` shows it.
+- The LAN proxy asks for the lock without holding it: a client's line
+  passed on at the very moment a run registers goes before the run's first
+  command, which then judges by what the device shows.
 
 Settled by default:
 
@@ -501,6 +526,9 @@ a setpoint passing, the proxy, right after a restart),
 abort, then undo, restores the C lines;
 every locked route answers 409 and a setpoint passes.
 
+**Built** (not merged): the lock, Retry and Undo, against the fake Cube.
+The hardware trial below is open.
+
 **Trial on hardware, only on the owner's go,** on the test Cube:
 a room's week, a temperature, a valve value, with readings before and after;
 whether one wakeup serves all members of a room-addressed day;
@@ -794,9 +822,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    docs(api): The run routes say how a stored run ends and is resumed
+    feat(api): A settings run locks its Cube's settings and can be retried and undone
 
-    AP HouseSettings v1.9, Block 3. The API's text follows the review's changes: an integration's user, the wait after a start, a clock ahead, a half day and an abort the store does not take.
+    AP HouseSettings v2.0, Block 4. While a Cube's run is going, nobody writes settings past it, and a run that is over can be taken up again or taken back, also after a restart.
 
     Assisted-by: claude-code:claude-sonnet-5-6
 
@@ -828,3 +856,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   of the checkpoint, the end written until stored, a clock ahead judged
   after the wait, the integration's user, `force`, and what Block 4 uses.
 - **v1.9** (2026-12-25): from Block 3 on into main.
+- **v2.0** (2026-12-25): Block 4 as built: the lock, Retry and Undo,
+  and the choices made while building it.
