@@ -11,7 +11,7 @@ nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
 import pytest
 
-from helpers import (assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until, answer_all, first_tile,
+from helpers import (assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until, answer_all, first_tile, pause_clock,
                      days_ahead, config_tab, tell_next)
 
 OK = '{"ok": true, "devices": []}'
@@ -580,6 +580,44 @@ def test_house_reads_the_switch_points_again(page, case, reads):
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
         page.evaluate("state.rooms.forEach((r) => { roomUI(r).awaiting = null; })")
+
+
+@pytest.mark.clock
+def test_house_takes_a_switch_point_a_minute_off_as_come(page, case, reads):
+    """The server cuts the Cube's time to the second, so a read often finds it
+    exactly a minute before a switch point: from that moment on the House
+    panel's choice names it no more, as the form opens and with the read that
+    is timed for it."""
+    ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
+    nxt = {rid: tell_next(page, reads, rid) for rid in ids}
+    first = page.locator("#house-rooms .check:not(.check-all) input").first
+    both = {"time": "22:00\u201306:00"}
+
+    def tell(now):
+        for rid in ids:
+            nxt[rid][:] = ["2031-03-05 22:00" if rid == ids[0] else "2031-03-06 06:00", now]
+
+    try:
+        pause_clock(page)  # no time passes between a read and what shows it
+        tell("2031-03-05 21:59:00")
+        page.locator("#house-eco").click()
+        page.locator("#house-rooms .check-all input").check()
+        first.uncheck()
+        switch_says(page, "room.presetUntilTime", {"time": "06:00"})  # the reads are in
+        first.check()
+        switch_says(page, "room.presetUntilSwitch")
+        page.locator("#house-panel .form-cancel").click()
+
+        tell("2031-03-05 21:58:59")  # a second earlier: not yet
+        page.locator("#house-eco").click()
+        switch_says(page, "room.presetUntilTime", both)
+        tell("2031-03-05 21:59:00")
+        page.clock.run_for(1_100)
+        switch_says(page, "room.presetUntilSwitch")
+        page.locator("#house-panel .form-cancel").click()
+    finally:
+        for rid in ids:
+            reads.clear("**/rooms/%d/program" % rid)
 
 
 def test_boost_from_the_room_menu(page, case):
