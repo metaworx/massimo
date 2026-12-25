@@ -249,6 +249,7 @@ type configRun struct {
 	mu         sync.Mutex
 	state, why string
 	aborted    bool
+	endFor     string // why it is to end, set by end
 	sends      []runSend
 	lastSend   time.Time     // the start until something was sent
 	left       time.Duration // the time since then that does not count as idle
@@ -325,6 +326,16 @@ func (run *configRun) live() bool {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	return run.state == runRunning || run.state == runWaiting
+}
+
+// end ends a live run as interrupted for why: it sends no more.
+func (run *configRun) end(why string) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if run.state == runRunning || run.state == runWaiting {
+		run.endFor = why
+		run.cancel()
+	}
 }
 
 // abort ends a live run's waiting and marks it aborted; false where the
@@ -769,10 +780,13 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 	}
 	run.mu.Lock()
-	aborted := run.aborted
+	aborted, endFor := run.aborted, run.endFor
 	run.mu.Unlock()
-	if aborted {
+	switch {
+	case aborted:
 		state, why = runAborted, ""
+	case endFor != "":
+		state, why = runInterrupted, endFor
 	}
 	if server.Err() != nil && run.kept.id != 0 && state == runInterrupted && why == whyStopped {
 		// The server stops: the run stays live in the store and goes on

@@ -3,7 +3,7 @@
 
 package server
 
-// The settings lock (AP HouseSettings v2.0, Block 4): while a Cube's
+// The settings lock (AP HouseSettings v1.13, Block 4): while a Cube's
 // settings run is running or waiting, nobody writes its settings, its
 // week programmes or its key locks past it: not the API, and so not the
 // page, an API key or an integration, and not a client of the LAN proxy.

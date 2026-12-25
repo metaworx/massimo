@@ -3,7 +3,7 @@
 
 package server
 
-// The settings lock of a settings run (AP HouseSettings v2.0, Block 4).
+// The settings lock of a settings run (AP HouseSettings v1.13, Block 4).
 
 import (
 	"context"

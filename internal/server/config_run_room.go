@@ -932,7 +932,9 @@ func (u *roomUnit) judge() {
 		// Only proof of a later write: another value on its way, or one the
 		// device showed neither before the send nor at the plan.
 		replaced := coming != nil && !sameValue(coming, o.f.new) ||
-			known && !shown && !partial && was != nil && !sameValue(now, o.f.old) && !sameValue(now, was)
+			known && !shown && !partial && was != nil && !sameValue(now, o.f.old) && !sameValue(now, was) &&
+				// A day the device shows the first half of is on its way.
+				(!isLongDay(o.f.new) || judgeRestart(o.f.old, was, o.f.new, now, false) == cutChanged)
 		u.run.mu.Lock()
 		switch {
 		case replaced:

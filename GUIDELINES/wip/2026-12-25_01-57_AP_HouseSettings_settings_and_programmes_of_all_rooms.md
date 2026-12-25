@@ -1,4 +1,4 @@
-# AP HouseSettings v2.0: Programmes and settings of all rooms
+# AP HouseSettings v1.13: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -419,8 +419,13 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
    an abort whose commit fails stops the run in memory and answers an error.
 3. **Start:**
    - The starter's real user is kept (`real_user_id`), so a resumed run's
-     setpoint changes are still said to be theirs; a restore of the server
-     empties it, and they are then a user's, none named.
+     setpoint changes are still said to be theirs.
+   - A restore of users or integrations ends the live runs (`interrupted`,
+     `starter`), as the starter's ids may be another's after it.
+   - A day the device shows the first radiogram of is on its way, not changed.
+   - Accepted: where the old day has 7 points or fewer, somebody's newer day
+     that shares the run's first 7 points cannot be told from the run's own
+     half, and is sent again after a restart.
    - The store is looked at until read once per Cube, so no new run is taken up;
      `GET` and `DELETE` look too and answer its error.
    - A row's `id` is `AUTOINCREMENT`: a run set live again keeps its uuid,
@@ -843,7 +848,7 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
     feat(api): A settings run locks its Cube's settings and can be retried and undone
 
-    AP HouseSettings v2.0, Block 4. While a Cube's run is going, nobody writes settings past it, and a run that is over can be taken up again or taken back, also after a restart.
+    AP HouseSettings v1.13, Block 4. While a Cube's run is going, nobody writes settings past it, and a run that is over can be taken up again or taken back, also after a restart.
 
     Assisted-by: claude-code:claude-sonnet-5-6
 
@@ -877,5 +882,6 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.9** (2026-12-25): from Block 3 on into main.
 - **v1.10** (2026-12-25): Block 3 after its second review.
 - **v1.11** (2026-12-25): a stored run keeps who asked for it.
-- **v2.0** (2026-12-25): Block 4 as built: the lock, Retry and Undo,
+- **v1.12** (2026-12-25): Block 3 after its third review.
+- **v1.13** (2026-12-25): Block 4 as built: the lock, Retry and Undo,
   and the choices made while building it.

@@ -985,7 +985,8 @@ Notes on the tables:
   a call through an integration keeps its user's identity, level
   and installation id, which `commands` does not.
   A run's `id` is never given out twice (`AUTOINCREMENT`).
-  `real_user_id` is the starter's real user, empty after a restore of the server.
+  `real_user_id` is the starter's real user.
+  A restore of users or integrations ends the live runs (`interrupted`, `starter`).
   A removed Cube's run is ended (`interrupted`); a deleted row's run goes
   with it (`ON DELETE CASCADE`).
   The command a live run names is not dropped at a start.
@@ -4687,3 +4688,10 @@ and `massimo store info` only counts them.
 The one reader is the app's instrumented tests
 (`app/android/app/src/androidTest/kotlin/ch/metaworx/massimo/Host.kt`),
 within one test on a fresh server.
+
+**The schema's other names**,
+with the next migration that makes the table again anyway:
+`cubes.first_seen`, `auth_failures.window_start` and `locked_until`
+beside the `*_at` names; `enabled` beside `disabled`;
+`log.device` beside `rf_address`; and the backups' other columns.
+They are names alone, so no migration is made for them.

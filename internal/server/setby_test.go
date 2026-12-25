@@ -24,7 +24,6 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
-	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 var sbDevices = []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206}
@@ -787,44 +786,32 @@ func setByASettingsRun(t *testing.T, restored bool) {
 }
 
 // A settings run resumed after a restart moves a setpoint for the user who
-// started it; after a restore of the server's store for a user unnamed.
+// started it.
 func TestSetByAResumedSettingsRun(t *testing.T) {
 	t.Parallel()
-	for name, restored := range map[string]bool{"the starter's": false, "after a restore of the server's store": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			// The ceiling holds the run over the restart.
-			r := byRig(t, sbDevices, radiatorDay(t, evening...), quick(nil), settled(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
-			token := userToken(t, r.st, "anna", "owner")
-			autoAt(t, r, 0x0a0204, 21)
-			body := changes([3]string{"2", "", `{"program":` + weekAt(23.5) + `}`})
-			code, text := callAPI(t, r.ts, "POST", confirmBase+"/config/plan", token, body)
-			var v configPlanView
-			if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
-				t.Fatalf("plan: %d %s", code, text)
-			}
-			if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+v.Plan, token, body); code != 202 {
-				t.Fatalf("run: %d %s", code, text)
-			}
-			r.stop()
-			want, command := "anna", true
-			if restored {
-				if _, err := storekit.Raw(t, r.st).Exec(`UPDATE config_runs SET real_user_id = NULL`); err != nil {
-					t.Fatal(err)
-				}
-				want, command = "", false
-			}
-			from := r.lines.Mark()
-			after := startedAgain(t, r, r.st, confirming(time.Hour, 0), settled(nil))
-			r.fc.SetDuty(0)
-			r.fc.Drop() // the next greeting reports the free budget
-			after.lines = r.lines
-			r.lines.AwaitN(t, from, "the week to the room", 7, cubewatch.Type('s'))
-			ev := stateOf(t, after, token, 0x0a0204, "", 23.5)
-			isBy(t, ev, setByUser, want)
-			if (ev.Command != 0) != command {
-				t.Errorf("command %d, %+v", ev.Command, ev.Summary)
-			}
-		})
+	// The ceiling holds the run over the restart.
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), quick(nil), settled(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	token := userToken(t, r.st, "anna", "owner")
+	autoAt(t, r, 0x0a0204, 21)
+	body := changes([3]string{"2", "", `{"program":` + weekAt(23.5) + `}`})
+	code, text := callAPI(t, r.ts, "POST", confirmBase+"/config/plan", token, body)
+	var v configPlanView
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("plan: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+v.Plan, token, body); code != 202 {
+		t.Fatalf("run: %d %s", code, text)
+	}
+	r.stop()
+	from := r.lines.Mark()
+	after := startedAgain(t, r, r.st, confirming(time.Hour, 0), settled(nil))
+	r.fc.SetDuty(0)
+	r.fc.Drop() // the next greeting reports the free budget
+	after.lines = r.lines
+	r.lines.AwaitN(t, from, "the week to the room", 7, cubewatch.Type('s'))
+	ev := stateOf(t, after, token, 0x0a0204, "", 23.5)
+	isBy(t, ev, setByUser, "anna")
+	if ev.Command == 0 {
+		t.Errorf("command %d, %+v", ev.Command, ev.Summary)
 	}
 }

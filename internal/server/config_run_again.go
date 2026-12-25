@@ -3,7 +3,7 @@
 
 package server
 
-// Retry and Undo of a Cube's settings run (AP HouseSettings v2.0, Block 4),
+// Retry and Undo of a Cube's settings run (AP HouseSettings v1.13, Block 4),
 // planned and started through the plan and run routes with
 // {"of": "<run id>", "action": "retry"|"undo"}. Retry continues the run
 // under its id and sends what is not confirmed; Undo is a new run of the

@@ -77,6 +77,9 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 		if err != nil || !ok {
 			return !ok, err
 		}
+		if key.Kind != store.TokenAPI {
+			return true, nil // the id is not the key's any more
+		}
 		ok, err = may(key)
 		if err != nil || !ok {
 			return !ok, err
@@ -98,6 +101,9 @@ func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, error) 
 	key, ok, err := st.LiveToken(ctx, run.tokenID)
 	if err != nil || !ok {
 		return !ok && err == nil, err
+	}
+	if key.Kind != store.TokenAPI {
+		return true, nil
 	}
 	p, err := s.principalFor(ctx, key, now)
 	var refused *forbiddenError

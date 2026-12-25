@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
-from helpers import OPERATOR_PASSWORD, commit_field, frames, message_line, pause_clock, Refusal, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
+from helpers import OPERATOR_PASSWORD, commit_field, frames, message_line, pause_clock, Refusal, settled, show_view, sign_out, slide_choice, wait_rooms, wait_until, sign_in, own_page
 
 
 def fresh(new_context):
@@ -37,7 +37,7 @@ def test_settings_follow_the_user(page, new_context, case):
     commit_field(page.locator("#poll-input"), "30")
     page.locator("#scheme-select").select_option("contrast")
     page.locator("input[data-device-only=theme]").check(force=True)
-    page.locator("#theme-select").select_option("dark")
+    slide_choice(page.locator("#theme-select"), "dark")
     ui = wait_server(page, lambda ui: ui.get("poll") == 30 and ui.get("scheme") == "contrast")
     assert ui["poll"] == 30 and ui["scheme"] == "contrast", "the poll and the scheme are on the server"
     assert ui["theme"] == "system", "the mode kept for this device stays off the server"
@@ -71,6 +71,8 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
     commit_field(page.locator("#poll-input"), "45")
     assert wait_until(page, "localStorage.getItem('massimo.poll') === '45'", 5), "the guest's poll in the browser"
+    speed = page.locator("#reading-speed-select")
+    assert slide_choice(speed, "slow") == "slow" and page.evaluate("localStorage.getItem('massimo.readingSpeed')") == "slow", "and its sliding switch's"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
     assert not writes, f"none was sent: {writes}"
 
@@ -235,3 +237,18 @@ def test_a_failed_push_of_the_settings_is_taken_back_by_a_later_one_that_works(p
     assert message_line(page) == other, "another message took the line"
     works(34)
     assert message_line(page) == other, "a push that works leaves another message alone"
+
+
+@pytest.mark.clock
+def test_a_switch_goes_back_where_the_push_is_refused_as_not_sent(page, watch):
+    """A sliding switch shows what holds: a push of its choice that meets a 401 is taken back, and the switch with it."""
+    assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
+    show_view(page, "prefs")
+    speed = page.locator("#reading-speed-select")
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+    pause_clock(page)  # the push waits a second of the page's clock: what is chosen is read before it goes, however long the host takes
+    assert slide_choice(speed, "slow") == "slow" and not refusal.sent
+    page.clock.run_for(1100)
+    assert wait_until(page, "state.settings.readingSpeed === 'medium'", 5), f"taken back: {refusal.sent}"
+    assert slide_choice(speed) == "medium", "and the switch with it"

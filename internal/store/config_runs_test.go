@@ -34,8 +34,8 @@ func TestRestoreKeepsAConfigRun(t *testing.T) {
 	if err != nil || !ok || !run.Live() || len(run.Values) != 1 {
 		t.Errorf("run %v %v %+v", ok, err, run)
 	}
-	if !run.Forgotten || run.RealUserID != 0 {
-		t.Errorf("the starter kept over a restore: %+v", run)
+	if run.RealUserID != 7 {
+		t.Errorf("the starter lost over a restore of the Cubes: %+v", run)
 	}
 	var fk int
 	if err := s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
@@ -132,5 +132,38 @@ func TestReplaceConfigRunNewRow(t *testing.T) {
 	got, _, err := s.ConfigRunOf(ctx, c.ID)
 	if err != nil || !got.Live() || got.Values[0].State != "waiting" {
 		t.Errorf("%v %+v", err, got)
+	}
+}
+
+// A restore of users or integrations ends a live run, whose starter's ids
+// may be somebody else's after it; other scopes leave it.
+func TestRestoreScopesAndAConfigRun(t *testing.T) {
+	t.Parallel()
+	for _, scope := range RestoreScopes {
+		if scope == ScopeIdentity {
+			continue // the node's and tenant's ids alone
+		}
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			b := newRestoreBox(t)
+			s := b.s
+			from := backupDir(t, s)
+			now := time.Now()
+			if _, err := s.ReplaceConfigRun(ctx, ConfigRun{UUID: "run", CubeID: b.cubes[0].ID, Kind: "send", State: ConfigRunWaiting, Started: now, Alive: now}); err != nil {
+				t.Fatal(err)
+			}
+			if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{scope}, Source: from, TakeKey: true}); err != nil {
+				t.Fatalf("%v %+v", err, rep)
+			}
+			run, ok, err := s.ConfigRunOf(ctx, b.cubes[0].ID)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			ends := scope == ScopeUsers || scope == ScopeIntegrations
+			if ends && (run.Live() || run.State != "interrupted" || run.Why != "starter" || run.Ended.IsZero()) || !ends && !run.Live() {
+				t.Errorf("run %s %s, ended %v", run.State, run.Why, run.Ended)
+			}
+		})
 	}
 }

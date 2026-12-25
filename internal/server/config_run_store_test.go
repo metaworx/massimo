@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
@@ -1033,4 +1035,130 @@ func TestConfigRunNotReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	after.awaitRun(runDone, "", unitConfirmed)
+}
+
+// A day whose two radiograms the Cube took, and of which the device shows
+// the first alone, is on its way: it is not said to be changed.
+func TestConfigRunHalfADayShown(t *testing.T) {
+	t.Parallel()
+	for name, late := range map[string]time.Duration{"the second later": 1500 * time.Millisecond, "the second never": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var armed atomic.Bool
+			r := startServer(t, confirming(3*time.Second, 0, 2*time.Second), quick(func(o *runTimes) { o.silent = time.Second }), withFake(func(fc *fakecube.Server) {
+				var seen atomic.Int32
+				fc.DiscardIf = func(m cube.Message) bool {
+					if m.Type == 's' && armed.Load() && seen.Add(1) == 2 {
+						fc.ApplyAfter = late
+					}
+					return false
+				}
+			}))
+			if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204/program", "", `{"monday":`+longDay(18, 9)+`}`); code != 200 {
+				t.Fatalf("the day before: %d %s", code, text)
+			}
+			testkit.Eventually(t, "the day before shown", func() bool {
+				_, on := r.rt.valueOnWay(0x0a0204, "program.monday")
+				return !on
+			})
+			armed.Store(true)
+			r.startRun(changes([3]string{"2", "0a0204", `{"program":{"monday":` + longDay(21, 9) + `}}`}))
+			want := unitConfirmed
+			if late == time.Hour {
+				want = unitUnconfirmed
+			}
+			dropped := time.Now()
+			testkit.Eventually(t, "the room "+want, func() bool {
+				// The C lines come with a greeting alone.
+				// Built by hand, not through testkit.Eventually: this paces the reconnects within one.
+				if time.Since(dropped) > time.Second {
+					r.fc.Drop()
+					dropped = time.Now()
+				}
+				rooms := r.ran().Rooms
+				if len(rooms) == 1 && rooms[0].State == unitSkipped {
+					t.Fatalf("nobody changed the day: skipped %s", rooms[0].Why)
+				}
+				return len(rooms) == 1 && rooms[0].State == want
+			})
+		})
+	}
+}
+
+// A key's id that names a session since is not the key.
+func TestConfigRunStarterKeyIsASession(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ctx := t.Context()
+	u, err := r.st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOwner}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, gone := range map[string]bool{store.TokenAPI: false, store.TokenSession: true} {
+		tok, _, err := r.st.AddToken(ctx, u.ID, kind, "k", time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.s.starterGone(ctx, &configRun{userID: u.ID, tokenID: tok.ID}); err != nil || got != gone {
+			t.Errorf("%s: gone %v %v", kind, got, err)
+		}
+	}
+}
+
+// A restore of the integrations goes on without a restart: the run ends,
+// stored and in memory, and sends nothing more.
+func TestConfigRunAndAnIntegrationsRestore(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Store.AddServerBackupKey(t.Context(), store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	r := startServer(t, rooms(), withOptions(o), runTimesFor(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	if code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	testkit.DecodeInto(t, text, &made)
+	body := changes([3]string{"2", "0a0204", `{"eco_temp":17}`})
+	code, text = callAPI(t, r.ts, "POST", confirmBase+"/config/plan", "secret", body)
+	var plan configPlanView
+	if code != 200 {
+		t.Fatalf("plan: %d %s", code, text)
+	}
+	testkit.DecodeInto(t, text, &plan)
+	if code, text = callAPI(t, r.ts, "POST", runPath+"?plan="+plan.Plan, "secret", body); code != 202 {
+		t.Fatalf("run: %d %s", code, text)
+	}
+	restore, _ := json.Marshal(map[string]any{"key_file": string(k.File(at)), "scopes": []string{"integrations"}})
+	from := r.lines.Mark()
+	code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret", string(restore))
+	if code != 200 || !strings.Contains(text, `"started": false`) {
+		t.Fatalf("restore: %d %s", code, text)
+	}
+	var v ran
+	testkit.Eventually(t, "the run over", func() bool {
+		getJSON(t, r.ts, "secret", runPath, &v)
+		return v.State != runWaiting && v.State != runRunning
+	})
+	if v.State != runInterrupted || v.Why != whyStarter {
+		t.Errorf("run %s %s", v.State, v.Why)
+	}
+	testkit.Eventually(t, "the end stored", func() bool { return !r.rt.runs.current().unstored() })
+	if kept := r.keptRun(); kept.State != runInterrupted || kept.Why != whyStarter {
+		t.Errorf("stored %s %s", kept.State, kept.Why)
+	}
+	r.fc.SetDuty(0)
+	r.fc.Drop()
+	testkit.Eventually(t, "the budget free", func() bool { return r.rt.client.Connected() && r.rt.client.Budget().DutyCyclePct == 0 })
+	r.lines.HasNot(t, from, "a radio command of the ended run", cubewatch.Type('s', 'z'))
 }

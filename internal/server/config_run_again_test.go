@@ -3,7 +3,7 @@
 
 package server
 
-// Retry and Undo of a settings run (AP HouseSettings v2.0, Block 4).
+// Retry and Undo of a settings run (AP HouseSettings v1.13, Block 4).
 
 import (
 	"context"

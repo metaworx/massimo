@@ -4,7 +4,7 @@
 package server
 
 // The codes of the refusals of a settings run and its plan (AP
-// HouseSettings v2.0, Blocks 2 and 4), declared as errcodes.go declares its
+// HouseSettings v1.13, Blocks 2 and 4), declared as errcodes.go declares its
 // own.
 var (
 	codeConfigMinAboveMax       = errorCode("config_min_above_max", "device %s: the minimum temperature would be above the maximum", "device")

@@ -90,9 +90,10 @@ export function Foldable({ cls, ...fold }: {
  * a count), the name, a monospaced part (a serial), after (a sign of the
  * thing's state after its serial) and the badges, each left out where not
  * given. With menu, the panel's ⋯ (Dots; AP Dropdowns v1.3, Block 10), those
- * wrap in a span of their own, panel-head, and ⋯ follows it: the summary is
- * then a grid of the chevron, the head and ⋯ (style.css), so that ⋯ keeps the
- * top right whatever wraps. The menu takes Dots' keepFold, so that a click in
+ * wrap in a span of their own, panel-head, and ⋯ follows it: the span is a
+ * head row (head-row, style.css), the badges its end (head-end), with ⋯ over
+ * its top right, so that ⋯ keeps that place whatever wraps and badges that do
+ * not fit end under it. The menu takes Dots' keepFold, so that a click in
  * it does not fold the panel.
  */
 export function FoldHead({ before, name, mono, after, badges, menu }: {
@@ -110,12 +111,12 @@ export function FoldHead({ before, name, mono, after, badges, menu }: {
       {name && <span class="panel-name">{name}</span>}
       {mono && <span class="mono">{mono}</span>}
       {after}
-      {shown.length > 0 && <span class="panel-badges">{shown}</span>}
+      {shown.length > 0 && <span class={menu ? "panel-badges head-end" : "panel-badges"}>{shown}</span>}
     </>
   );
   return menu ? (
     <>
-      <span class="panel-head">{head}</span>
+      <span class="panel-head head-row">{head}</span>
       {menu}
     </>
   ) : head;

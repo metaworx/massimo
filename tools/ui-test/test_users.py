@@ -10,7 +10,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+from helpers import (ends_by_menu, TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
                      sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
@@ -55,16 +55,16 @@ PANEL_HEAD = """(sel) => {
     return {
         gap: key.left - name.right,
         sameLine: Math.abs(key.top - name.top) < 4,
-        // the badges end at the right edge of the head, which ⋯ (a role's menu, AP Dropdowns v1.3, Block 10) bounds where there is one
-        right: (head || s).getBoundingClientRect().right - badges.right,
+        // without a ⋯ the badges end at the right edge of the head; with one, null: ends_by_menu looks at them
+        right: s.querySelector(':scope > details.dots') ? null : (head || s).getBoundingClientRect().right - badges.right,
     };
 }"""
 
 
 def test_panel_heads(page, case):
     """A user's and a role's head (FoldHead of shared/fold.tsx): the name
-    and the login or key apart, the badges at the right edge (a role's, where
-    its ⋯ begins), and on the
+    and the login or key apart, the badges at the right edge (beside a ⋯
+    left of it, or under it and ending where it does), and on the
     signed-in owner's own panel the you badge first."""
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2 && "
@@ -72,7 +72,10 @@ def test_panel_heads(page, case):
     for sel in (".user-panel[data-name='operator']", ".role-panel[data-key='operator']", ".user-panel[data-name='owner']"):
         geo = page.evaluate(PANEL_HEAD, sel)
         assert geo["gap"] >= 6 or not geo["sameLine"], f"{sel}: the name and the key apart ({geo})"
-        assert geo["right"] <= 1, f"{sel}: the badges at the right edge ({geo})"
+        if geo["right"] is None:
+            ends_by_menu(page, page.locator(f"{sel} > summary > .panel-head"), sel)
+        else:
+            assert abs(geo["right"]) <= 1, f"{sel}: the badges at the right edge ({geo})"
     first = page.locator(".user-panel[data-name='owner'] .panel-badges > :first-child")
     assert "ok" in (first.get_attribute("class") or ""), "you is the first of the owner's badges"
     show_view(page, "tiles")
