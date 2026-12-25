@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"testing"
+
+	"go.metaworx.ch/massimo/internal/units"
+)
+
+const boilerDescription = `{"kind":"heat_source","lang":"de","labels":{"de":"Pelletsheizung","rm":"x"},
+	"fields":[{"key":"mode","role":"mode","type":"enum","writable":true,"options":[{"value":"Standby"},{"value":"Heizbetrieb"}]},
+	{"key":"fault","role":"fault","type":"bool"}]}`
+
+// unitBox is a store with an integration and its unit "boiler".
+func unitBox(t *testing.T) (*Store, Integration, Unit) {
+	t.Helper()
+	s := open(t, t.TempDir())
+	i := integrationOnly(t, s)
+	u, err := s.PutUnit(context.Background(), i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, i, u
+}
+
+// shown are the source keys Units lists.
+func shown(t *testing.T, s *Store) []string {
+	t.Helper()
+	us, err := s.Units(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{}
+	for _, u := range us {
+		out = append(out, u.SourceKey)
+	}
+	return out
+}
+
+// A put makes a unit and then changes it in place: the same id, the values
+// that still fit kept, the same description again no change.
+func TestPutUnit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	if u.UUID == "" || u.Kind != "heat_source" || !u.Available || len(u.State) != 0 || u.Version != 1 || len(u.Description.Labels) != 1 {
+		t.Fatalf("put %+v", u)
+	}
+	same, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil || same.ID != u.ID || same.Version != 1 {
+		t.Fatalf("the same again: %+v %v", same, err)
+	}
+	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby", "fault": true}, nil, i.UserID); err != nil {
+		t.Fatal(err)
+	}
+	less := `{"kind":"heat_source","lang":"de","fields":[{"key":"fault","role":"fault","type":"bool"}]}`
+	got, err := s.PutUnit(ctx, i.ID, "boiler", []byte(less), i.UserID)
+	if err != nil || got.ID != u.ID || got.Version != 3 || len(got.State) != 1 || got.State["fault"] != true {
+		t.Fatalf("a changed description: %+v %v", got, err)
+	}
+	if _, err := s.PutUnit(ctx, i.ID, "Boiler", []byte(less), 0); !errors.Is(err, units.ErrInvalid) {
+		t.Errorf("a source key that is none: %v", err)
+	}
+	if _, err := s.PutUnit(ctx, i.ID+100, "boiler", []byte(less), 0); !errors.Is(err, ErrNoIntegration) {
+		t.Errorf("an integration that is none: %v", err)
+	}
+	if by, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || !ok || by.SourceKey != "boiler" {
+		t.Errorf("by uuid: %+v %v %v", by, ok, err)
+	}
+	if got := shown(t, s); !slices.Equal(got, []string{"boiler"}) {
+		t.Errorf("units %v", got)
+	}
+}
+
+// A patch writes the changed values and the availability; one value refused
+// against the description writes nothing.
+func TestPatchUnitState(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	no := false
+	got, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID)
+	if err != nil || got.State["mode"] != "Standby" || got.Available || got.Version != 2 {
+		t.Fatalf("patch %+v %v", got, err)
+	}
+	if got, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID); err != nil || got.Version != 2 {
+		t.Fatalf("nothing changed: %+v %v", got, err)
+	}
+	for name, values := range map[string]map[string]any{
+		"a field that is none":    {"mode": "Heizbetrieb", "other": 1.0},
+		"an option that is none":  {"fault": true, "mode": "Aus"},
+		"a value of another type": {"mode": "Heizbetrieb", "fault": "yes"},
+	} {
+		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", values, nil, i.UserID); !errors.Is(err, units.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := s.PatchUnitState(ctx, i.ID, "other", nil, nil, 0); !errors.Is(err, ErrNoUnit) {
+		t.Errorf("a unit that is none: %v", err)
+	}
+	after, _ := s.Units(ctx)
+	if len(after) != 1 || after[0].Version != 2 || len(after[0].State) != 1 {
+		t.Errorf("after the refused patches: %+v", after)
+	}
+}
+
+// A command and a log row are read back with their unit, and lose it, not
+// themselves, when the unit goes.
+func TestUnitOfCommandAndLog(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, u := unitBox(t)
+	made, err := s.AddCommand(ctx, Command{UnitID: u.ID, Action: "unit.set"})
+	if err != nil || made.UnitID != u.ID {
+		t.Fatalf("add %+v %v", made, err)
+	}
+	row, err := s.AddCommand(ctx, Command{Action: "unit.set", Request: json.RawMessage(`{"method":"POST"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCommandUnit(ctx, row.ID, u.ID, UnitRequest{Item: "fault", Value: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCommandState(ctx, row.ID, StateAcknowledged, 200, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.Command(ctx, row.ID)
+	if err != nil || got.UnitID != u.ID || got.Target != "unit:"+u.UUID || got.State != StateAcknowledged || got.CubeID != 0 ||
+		string(got.Request) != `{"item":"fault","method":"POST","value":false}` {
+		t.Fatalf("read back %+v %s %v", got, got.Request, err)
+	}
+	if err := s.SetCommandUnit(ctx, row.ID+100, u.ID, UnitRequest{}); !errors.Is(err, ErrNoCommand) {
+		t.Errorf("a command that is none: %v", err)
+	}
+	if err := s.SetCommandUnit(ctx, row.ID, u.ID+100, UnitRequest{}); !errors.Is(err, ErrNoUnit) {
+		t.Errorf("a unit that is none: %v", err)
+	}
+	if err := s.InsertEvent(ctx, Event{Kind: "unit_mode", Data: json.RawMessage(`{}`), UnitID: u.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := s.Events(ctx, EventQuery{}); err != nil || len(page) != 1 || page[0].UnitID != u.ID {
+		t.Fatalf("the log row: %+v %v", page, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM units WHERE id = ?`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.Command(ctx, row.ID); err != nil || !ok || got.UnitID != 0 {
+		t.Errorf("the command after its unit: %+v %v %v", got, ok, err)
+	}
+	if page, err := s.Events(ctx, EventQuery{}); err != nil || len(page) != 1 || page[0].UnitID != 0 {
+		t.Errorf("the log row after its unit: %+v %v", page, err)
+	}
+}
+
+// The integration's flag is written and read; disabling and revoking leave
+// its units unavailable and refuse further writes.
+func TestIntegrationAndItsUnits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, end := range map[string]func(*Store, string) error{
+		"disabled": func(s *Store, uuid string) error {
+			_, err := s.SetIntegration(ctx, uuid, func(i *Integration) error { i.State = IntegrationDisabled; return nil }, 0)
+			return err
+		},
+		"revoked": func(s *Store, uuid string) error {
+			_, err := s.RevokeIntegration(ctx, uuid, 0)
+			return err
+		},
+	} {
+		s, i, _ := unitBox(t)
+		if i.UnitsToIntegrations {
+			t.Fatal("the flag is on for a new integration")
+		}
+		set, err := s.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.UnitsToIntegrations = true; return nil }, 0)
+		if err != nil || !set.UnitsToIntegrations {
+			t.Fatalf("the flag: %+v %v", set, err)
+		}
+		if us, _ := s.Units(ctx); len(us) != 1 || !us[0].Available {
+			t.Fatalf("an active integration's units: %+v", us)
+		}
+		if err := end(s, i.UUID); err != nil {
+			t.Fatal(err)
+		}
+		if us, _ := s.Units(ctx); len(us) != 1 || us[0].Available {
+			t.Errorf("%s: its units %+v", name, us)
+		}
+		if rows(t, s, "units WHERE available = 0") != 1 {
+			t.Errorf("%s: the unit's row is not marked unavailable", name)
+		}
+		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); !errors.Is(err, ErrNoIntegration) {
+			t.Errorf("%s: a put: %v", name, err)
+		}
+		yes := true
+		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", nil, &yes, 0); !errors.Is(err, ErrNoIntegration) {
+			t.Errorf("%s: a patch: %v", name, err)
+		}
+	}
+}
+
+// A unit reads as available only while its integration is active, whatever
+// its row says.
+func TestUnitAvailableOnlyWhileActive(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	// past setIntegration, which marks the row
+	if _, err := s.db.ExecContext(ctx, `UPDATE integrations SET state = ? WHERE id = ?`, IntegrationDisabled, i.ID); err != nil {
+		t.Fatal(err)
+	}
+	us, err := s.Units(ctx)
+	if err != nil || len(us) != 1 || us[0].Available {
+		t.Errorf("listed %+v %v", us, err)
+	}
+	if got, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || !ok || got.Available {
+		t.Errorf("read %+v %v %v", got, ok, err)
+	}
+	if rows(t, s, "units WHERE available = 1") != 1 {
+		t.Error("the row changed")
+	}
+}
+
+// A row whose stored text does not read is left out of the list, which
+// still has the others, and a read of it returns its error.
+func TestUnitsSkipsARowThatDoesNotRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	if _, err := s.PutUnit(ctx, i.ID, "second", []byte(boilerDescription), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"description", "state"} {
+		if _, err := s.db.ExecContext(ctx, `UPDATE units SET description = ?, state = '{}' WHERE id = ?`, boilerDescription, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE units SET `+column+` = '{' WHERE id = ?`, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := shown(t, s); !slices.Equal(got, []string{"second"}) {
+			t.Errorf("%s: listed %v", column, got)
+		}
+		if _, ok, err := s.UnitByUUID(ctx, u.UUID); ok || !errors.Is(err, errUnitText) {
+			t.Errorf("%s: the read: %v %v", column, ok, err)
+		}
+	}
+}
+
+// A put repairs a row whose stored text does not read: the new description
+// and an empty state.
+func TestPutUnitRepairsARowThatDoesNotRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	for _, column := range []string{"description", "state"} {
+		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE units SET `+column+` = '{' WHERE id = ?`, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
+			t.Fatalf("%s: the put: %v", column, err)
+		}
+		got, ok, err := s.UnitByUUID(ctx, u.UUID)
+		if err != nil || !ok || got.ID != u.ID || len(got.State) != 0 || len(got.Description.Fields) != 2 {
+			t.Errorf("%s: read back %+v %v %v", column, got, ok, err)
+		}
+	}
+}
+
+// restoreUnits is a box with an integration, its unit, a unit command and a
+// unit's log row, and its backup.
+func restoreUnits(t *testing.T) (*Store, Integration, Unit, string) {
+	t.Helper()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	if _, err := s.AddCommand(ctx, Command{UnitID: u.ID, Action: "unit.set"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertEvent(ctx, Event{Kind: "unit_mode", Data: json.RawMessage(`{}`), UnitID: u.ID}); err != nil {
+		t.Fatal(err)
+	}
+	return s, i, u, backupDir(t, s)
+}
+
+// restore runs a restore of scopes and checks that no reference is left
+// without its row.
+func restore(t *testing.T, s *Store, from string, scopes ...string) RestoreReport {
+	t.Helper()
+	rep, err := s.Restore(context.Background(), RestoreSelection{Scopes: scopes, Source: from})
+	if err != nil {
+		t.Fatalf("restore %v: %v %+v", scopes, err, rep.Missing)
+	}
+	var fk int
+	if err := s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+		t.Errorf("restore %v: %d references to missing rows %v", scopes, fk, err)
+	}
+	return rep
+}
+
+// The units alone replace those of the box they are of; into a box without
+// their integration they are refused as missing, and with it they come.
+func TestRestoreUnits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u, from := restoreUnits(t)
+	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), 0); err != nil {
+		t.Fatal(err)
+	}
+	restore(t, s, from, ScopeUnits)
+	got, _ := s.Units(ctx)
+	if len(got) != 1 || got[0].UUID != u.UUID || got[0].ID != u.ID || len(got[0].State) != 0 {
+		t.Errorf("units alone: %+v", got)
+	}
+	if rows(t, s, "commands WHERE unit_id IS NOT NULL") != 1 || rows(t, s, "log WHERE unit_id IS NOT NULL") != 1 {
+		t.Error("the live command or log row lost its unit")
+	}
+
+	// The backup's row says available; the integration revoked since wins.
+	if _, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+		t.Fatal(err)
+	}
+	restore(t, s, from, ScopeUnits)
+	if got, _ = s.Units(ctx); len(got) != 1 || got[0].Available || rows(t, s, "units WHERE available = 1") != 1 {
+		t.Errorf("units alone after a revoke: %+v", got)
+	}
+
+	other := open(t, t.TempDir())
+	rep, err := other.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUnits}, Source: from})
+	if !errors.Is(err, ErrRestoreMissing) || len(rep.Missing) != 1 || rep.Missing[0].Table != "integrations" || rep.Missing[0].By != "units" {
+		t.Fatalf("units without integrations: %v %+v", err, rep.Missing)
+	}
+	restore(t, other, from, ScopeIntegrations, ScopeUnits)
+	got, _ = other.Units(ctx)
+	if len(got) != 1 || got[0].UUID != u.UUID {
+		t.Fatalf("integrations with units: %+v", got)
+	}
+	back, ok, err := other.IntegrationByID(ctx, got[0].IntegrationID)
+	if err != nil || !ok || back.UUID != i.UUID {
+		t.Errorf("the unit's integration: %+v %v %v", back, ok, err)
+	}
+}
+
+// The integrations alone keep the row of one they remove, marked removed,
+// since its units name it: the units stay in the table and no read shows
+// them (D6-C).
+func TestRestoreIntegrationsKeepsTheUnitsOfARemovedOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	from := backupDir(t, s) // before the integration
+	i := integrationOnly(t, s)
+	u, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore(t, s, from, ScopeIntegrations)
+	if rows(t, s, "integrations WHERE deleted_at IS NOT NULL") != 1 || rows(t, s, "units WHERE deleted_at IS NULL") != 1 {
+		t.Fatal("the integration's row or its unit went")
+	}
+	if got := shown(t, s); len(got) != 0 {
+		t.Errorf("units listed: %v", got)
+	}
+	if _, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || ok {
+		t.Errorf("the unit read: %v %v", ok, err)
+	}
+}
+
+// The history keeps the unit of a command and of a log row where the units
+// are restored or here already, and clears it where not.
+func TestRestoreHistoryAndUnits(t *testing.T) {
+	t.Parallel()
+	same, _, _, from := restoreUnits(t)
+	// the history alone on the box, where the units are already
+	restore(t, same, from, ScopeHistory)
+	for _, tb := range []string{"commands", "log"} {
+		if kept := rows(t, same, tb+" WHERE unit_id IS NOT NULL"); kept != 1 {
+			t.Errorf("here already: %s: %d rows with a unit, want 1", tb, kept)
+		}
+	}
+	for name, c := range map[string]struct {
+		scopes []string
+		kept   int
+	}{
+		"without units": {[]string{ScopeIntegrations, ScopeHistory}, 0},
+		"with units":    {[]string{ScopeIntegrations, ScopeUnits, ScopeHistory}, 1},
+	} {
+		s := open(t, t.TempDir())
+		restore(t, s, from, c.scopes...)
+		for _, tb := range []string{"commands", "log"} {
+			if all, kept := rows(t, s, tb), rows(t, s, tb+" WHERE unit_id IS NOT NULL"); all == 0 || kept != c.kept {
+				t.Errorf("%s: %s: %d rows, %d with a unit, want %d", name, tb, all, kept, c.kept)
+			}
+		}
+	}
+}
+
+// Migration 0306 is additive, and its down part drops the units table, the
+// unit of a command and of a log row and the integrations' flag, taking the
+// file back to 305.
+func TestAdditiveMigration0306Units(t *testing.T) {
+	t.Parallel()
+	clock := fixedClock()
+	at := formatTime(clock())
+	additiveMigration(t, 305, 306, "0306_units", func(ctx context.Context, db *sql.DB) {
+		for _, q := range []string{
+			`INSERT INTO integrations (uuid, kind, created_at, updated_at) VALUES ('i-1', 'homeassistant', '` + at + `', '` + at + `')`,
+			`INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at)
+				SELECT 'u-1', id, 'boiler', 'heat_source', '{}', '` + at + `', '` + at + `' FROM integrations`,
+			`INSERT INTO commands (uuid, unit_id, action, state, created_at, updated_at) SELECT 'c-1', id, 'unit.set', 'acknowledged', '` + at + `', '` + at + `' FROM units`,
+			`INSERT INTO log (uuid, time, kind, data, unit_id) SELECT 'l-1', '` + at + `', 'unit_mode', '{}', id FROM units`,
+		} {
+			if _, err := db.ExecContext(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}, []string{"units"})
+}

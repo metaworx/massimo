@@ -3744,6 +3744,7 @@
   "serverbackup.restore.scope.settings": "System settings, with the backups' targets and keys",
   "serverbackup.restore.scope.users": "Users and sign-in",
   "serverbackup.restore.scope.integrations": "Integrations",
+  "serverbackup.restore.scope.units": "Heating units from integrations",
   "serverbackup.restore.scope.apartments": "Apartments, with their rooms and stays",
   "serverbackup.restore.scope.history": "History: the audit and the log",
   "serverbackup.restore.count": "{restored} rows from the backup, {removed} of this server's go",

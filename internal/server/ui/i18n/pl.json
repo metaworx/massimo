@@ -3873,6 +3873,7 @@
   "serverbackup.restore.scope.settings": "Ustawienia systemu, z celami i kluczami kopii",
   "serverbackup.restore.scope.users": "Użytkownicy i logowanie",
   "serverbackup.restore.scope.integrations": "Integracje",
+  "serverbackup.restore.scope.units": "Urządzenia grzewcze z integracji",
   "serverbackup.restore.scope.apartments": "Apartamenty, z ich pokojami i pobytami",
   "serverbackup.restore.scope.history": "Historia: audyt i dziennik",
   "serverbackup.restore.count": "{restored} wierszy z kopii, {removed} z tego serwera znika",

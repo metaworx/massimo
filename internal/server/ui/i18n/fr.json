@@ -3746,6 +3746,7 @@
   "serverbackup.restore.scope.settings": "Paramètres système, avec les cibles et les clés des sauvegardes",
   "serverbackup.restore.scope.users": "Utilisateurs et connexion",
   "serverbackup.restore.scope.integrations": "Intégrations",
+  "serverbackup.restore.scope.units": "Installations de chauffage des intégrations",
   "serverbackup.restore.scope.apartments": "Logements, avec leurs pièces et leurs séjours",
   "serverbackup.restore.scope.history": "Historique : l'audit et le journal",
   "serverbackup.restore.count": "{restored} lignes de la sauvegarde, {removed} de ce serveur disparaissent",

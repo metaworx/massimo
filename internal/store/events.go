@@ -132,6 +132,9 @@ type Event struct {
 	// DeviceID is the device's life the row belongs to, the devices.id;
 	// 0 for none (migration 0300).
 	DeviceID int64
+	// UnitID is the unit the row belongs to, the units.id; 0 for none
+	// (migration 0306).
+	UnitID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
 	// ReadRoomID is the room a row of a windowed page is read by, which is
@@ -384,8 +387,8 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, unit_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -404,7 +407,7 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 				realID = e.EffectiveUserID
 			}
 			if _, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(at), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis, nullID(e.RoomID), nullID(e.DeviceID)); err != nil {
+				nullID(e.EffectiveUserID), nullID(realID), string(e.Data), nullID(e.CommandID), vis, nullID(e.RoomID), nullID(e.DeviceID), nullID(e.UnitID)); err != nil {
 				return err
 			}
 		}
@@ -728,14 +731,15 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 	out := []Event{}
 	for rows.Next() {
 		var e Event
-		var cubeID, userID, realID, commandID, roomID, deviceID, readRoom sql.NullInt64
+		var cubeID, userID, realID, commandID, roomID, deviceID, unitID, readRoom sql.NullInt64
 		var at sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID, &readRoom); err != nil {
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID, &unitID, &readRoom); err != nil {
 			return nil, fmt.Errorf("store: events: %w", err)
 		}
 		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64
 		e.RoomID, e.DeviceID, e.ReadRoomID = roomID.Int64, deviceID.Int64, readRoom.Int64
+		e.UnitID = unitID.Int64
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -844,7 +848,7 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 		read = effectiveRoom
 	}
 	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id,
-		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
+		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), unit_id, ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
 }
 

@@ -23,7 +23,7 @@ HELD = {"uuid": "01930000-0000-7000-8000-000000000001", "time": "2026-11-20T02:3
         "files": {"env": True, "tls": 2}, "recipients": [{"label": "laptop", "fingerprint": "placeholder"}]}
 PLAN = {"backup": {"uuid": HELD["uuid"], "time": HELD["time"], "trigger": "scheduled", "label": "", "version": "v0.18.0", "schema": 100},
         "identity": {"this_box": False, "fingerprint": "SHA256:placeholder", "node": "node", "answers": True}, "migrated": False,
-        "scopes": ["settings", "users", "integrations", "cubes", "apartments", "history"], "serials": [],
+        "scopes": ["settings", "users", "integrations", "units", "cubes", "apartments", "history"], "serials": [],
         "cubes": [{"serial": "KEQ0000000", "name": "Upstairs", "live": False}], "env": True, "tls": 2, "files": [],
         "report": {"tables": [], "missing": [], "cleared": [], "removed": [], "secrets_lost": 0, "cubes": []}, "refused": "",
         "restart": {"available": True, "by": "systemd", "blocked": ""}}

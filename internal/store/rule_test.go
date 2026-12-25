@@ -36,6 +36,7 @@ var contentColumns = map[string][]string{
 	"audit":       {"detail", "remote"},
 	"backups":     {"note"},
 	"backup_data": {"data"}, // the backups' files (migration 0024)
+	"units":       {"description", "state"},
 	"commands":    {"request", "result"},
 	// the second factor's sealed secret and the sealed key of its
 	// recovery codes (migration 0201)

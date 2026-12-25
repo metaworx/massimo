@@ -4059,7 +4059,7 @@ export interface ServerRestoreRequest {
    */
   identity_key?: string;
   /**
-   * settings, users, integrations, cubes (every Cube of the backup),
+   * settings, users, integrations, units, cubes (every Cube of the backup),
    * cube:<serial>, apartments, history, or all; each item may list several,
    * separated by commas
    */

@@ -3746,6 +3746,7 @@
   "serverbackup.restore.scope.settings": "Impostazioni di sistema, con le destinazioni e le chiavi dei backup",
   "serverbackup.restore.scope.users": "Utenti e accesso",
   "serverbackup.restore.scope.integrations": "Integrazioni",
+  "serverbackup.restore.scope.units": "Impianti di riscaldamento delle integrazioni",
   "serverbackup.restore.scope.apartments": "Appartamenti, con le loro stanze e i loro soggiorni",
   "serverbackup.restore.scope.history": "Cronologia: l'audit e il registro",
   "serverbackup.restore.count": "{restored} righe dal backup, {removed} di questo server spariscono",

@@ -664,7 +664,8 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
     room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
-    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL  -- migration 0300: the device's life the row belongs to; NULL: none
+    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL, -- migration 0300: the device's life the row belongs to; NULL: none
+    unit_id    INTEGER REFERENCES units (id) ON DELETE SET NULL    -- migration 0306: the unit of the row; NULL: none
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -681,6 +682,8 @@ CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
 -- migration 0300: a page of a room's rows
 CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
+-- migration 0306: a unit's rows
+CREATE INDEX log_unit_time ON log (unit_id, time) WHERE unit_id IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -777,12 +780,28 @@ CREATE TABLE integrations (                     -- migration 0021
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
     merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
-    key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
+    key_from         TEXT,                            -- migration 0108: the ranges its key is held to; NULL for anywhere
+    units_to_integrations INTEGER NOT NULL DEFAULT 0  -- migration 0306: 1, other integrations see its units
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
     -- and <uuid>:<subject>
 );
+
+CREATE TABLE units (                            -- migration 0306: a unit an integration provides
+    id             INTEGER PRIMARY KEY,
+    uuid           TEXT    NOT NULL UNIQUE,
+    integration_id INTEGER NOT NULL REFERENCES integrations (id) ON DELETE RESTRICT,
+    source_key     TEXT    NOT NULL,               -- the source's key; unique with integration_id among the rows not removed
+    kind           TEXT    NOT NULL,               -- heat_source, …
+    description    TEXT    NOT NULL,               -- JSON as validated, the source's labels included
+    state          TEXT    NOT NULL DEFAULT '{}',  -- JSON: field key to value
+    available      INTEGER NOT NULL DEFAULT 1      -- 0: the source says so, or its integration is disabled
+    -- and created_at, updated_at, updated_by (ON DELETE SET NULL), version,
+    -- deleted_at, origin
+);
+CREATE UNIQUE INDEX units_source ON units (integration_id, source_key) WHERE deleted_at IS NULL;
+-- and commands.unit_id (REFERENCES units ON DELETE SET NULL), migration 0306
 
 CREATE TABLE user_identities (                  -- migration 0016, made again by 0021 and 0024
     id           INTEGER PRIMARY KEY,
@@ -1956,6 +1975,22 @@ it loses which users were bound, which were flagged scoped,
 which roles were guest roles and the makers' copies,
 and every scoped user is disabled,
 the guests that existed before the upgrade among them.
+`0306_units.sql` (AP HeatSource v1.3, Block 1)
+adds the table `units`, `commands.unit_id`, `log.unit_id`
+and `integrations.units_to_integrations` (off),
+additively, keeping `min_reader` 305.
+The units are in a restore scope of their own, `units`
+("Restore by scope", section 7).
+A unit keeps its integration (`ON DELETE RESTRICT`),
+so a restore of `integrations` alone keeps the row of one it removes,
+marked removed: its units stay in the table,
+no list or read of the store shows them,
+and the restore repairs nothing.
+A unit reads as available only while its integration is active,
+whatever its row says, since a restore can bring back one that says so.
+The down part, `0306_units.down.sql`, drops the table and the three columns,
+taking the file back to 305;
+it loses the units, and which commands and log rows were a unit's.
 
 Rules:
 
@@ -3675,6 +3710,14 @@ the maximum and the call's level all allow (docs/api-v1.md,
 `provider_id` NULL for an integration's: a store of a 0.15.0 alpha,
 once migrated, is not for that alpha again,
 although `min_reader` stays 1 (D10-C), since only the alphas had the table.
+An integration may provide units (`units`, migration 0306),
+such as a heating unit, keyed by its own key for each.
+An integration that is disabled, a revoked one among them,
+has its units marked unavailable in the same transaction,
+and only an active integration's units are written.
+Its units go to other integrations only where
+`units_to_integrations` is on.
+
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,
 is the address a trusted reverse proxy serves it at,
@@ -4383,11 +4426,21 @@ a table added later is placed there, or a restore would leave it out.
 | `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_bounds`, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
+| `units` | `units`: the units the integrations provide, with their descriptions and states; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
 | `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
-| `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
+| `history` | `audit`, `log` (with its `room_id`, `device_id` and `unit_id`, set to NULL where the rooms, devices or units are gone), the commands of no Cube, the units' among them (with their `unit_id`, likewise) | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+The units' commands and log rows are the history's, as those of no Cube are.
+A restore of `integrations` alone may remove an integration that has units:
+its row then stays, marked removed, since the units name it,
+and its units stay in the table, left out of every list and read;
+the restore repairs nothing.
+A unit reads as available only while its integration is active,
+whatever its row says, since a restore can bring back one that says so.
+Restore `units` with `integrations` to have the backup's units instead.
 
 ##### A backup from before the box's key
 

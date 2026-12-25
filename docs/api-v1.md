@@ -10403,7 +10403,7 @@ held in memory for the request alone, never written, and kept by no audit row,
 
 `accounts_confirm` is for a restricted backup alone, below.
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
-`scopes` of `settings`, `users`, `integrations`,
+`scopes` of `settings`, `users`, `integrations`, `units`,
 `cubes` (every Cube of the backup), `cube:<serial>`, `apartments`, `history` and `all`;
 `take_identity` the backup's node id and tenant id,
 this box keeping its own without (the key file is no part of it:

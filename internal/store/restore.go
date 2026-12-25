@@ -67,6 +67,10 @@ const (
 	// ScopeIntegrations is the integrations with their users, their
 	// identities and their keys.
 	ScopeIntegrations = "integrations"
+	// ScopeUnits is the units the integrations provide, each with its
+	// description and state (AP HeatSource, Block 1). Their commands and log
+	// rows are ScopeHistory's.
+	ScopeUnits = "units"
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
@@ -85,7 +89,7 @@ const (
 )
 
 // RestoreScopes are the scopes, in the order a restore names them.
-var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
+var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeUnits, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
 
 // The errors of a restore refused.
 var (
@@ -239,6 +243,10 @@ var scopeTables = []scopeTable{
 	{table: "tokens", scope: ScopeIntegrations, where: `kind = 'api' AND user_id IN (` + integrationIDs + `)`, null: []string{"parent_id"}},
 	{table: "preferences", scope: ScopeIntegrations, where: `user_id IN (` + integrationIDs + `)`},
 	{table: "push_subscriptions", scope: ScopeIntegrations, where: `user_id IN (` + integrationIDs + `) AND token_id IN (` + apiTokenIDs + `)`, keepLive: true},
+
+	// no match: buildMap joins each match column on its own, so source_key
+	// would match a unit of another integration; units are joined by uuid
+	{table: "units", scope: ScopeUnits},
 
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},

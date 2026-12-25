@@ -76,7 +76,7 @@ func TestServerRestoreAPI(t *testing.T) {
 	other, _ := serverbackup.GenerateKey(serverbackup.KindX25519)
 	call("/restore/plan", body(map[string]any{"key_file": string(other.File(at))}), 422)
 	plan := call("/restore/plan", body(map[string]any{"key_file": keyFile}), 200)
-	if id := plan["identity"].(map[string]any); id["this_box"] != true || plan["refused"] != "" || len(plan["scopes"].([]any)) != 6 {
+	if id := plan["identity"].(map[string]any); id["this_box"] != true || plan["refused"] != "" || len(plan["scopes"].([]any)) != 7 {
 		t.Fatalf("plan %v", plan)
 	}
 	if _, ok := plan["env_refused"]; !ok || plan["tls_refused"] == nil {

@@ -7759,7 +7759,7 @@ paths:
       summary: Restore scopes of a server backup, then restart; the owner's alone
       x-capability: owner
       description: |
-        The scopes (settings, users, integrations, cubes, cube:<serial>,
+        The scopes (settings, users, integrations, units, cubes, cube:<serial>,
         apartments, history, all), each replaced whole in one transaction, a pinned
         local backup taken first; opaque.key with users, the backup's
         node.key and node id with take_identity, the env file with env and
@@ -11396,7 +11396,7 @@ components:
         scopes:
           type: array
           items: {type: string}
-          description: settings, users, integrations, cubes (every Cube of the backup), cube:<serial>, apartments, history, or all; each item may list several, separated by commas
+          description: settings, users, integrations, units, cubes (every Cube of the backup), cube:<serial>, apartments, history, or all; each item may list several, separated by commas
         take_identity: {type: boolean, description: Take the backup's node id and tenant id; this box keeps its own without. The key file comes with users and sign-in}
         env: {type: boolean, description: Put the backup's env file where this server reads its own; this box's line of MASSIMO_KEY_IN_BACKUPS stays}
         tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}

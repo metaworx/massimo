@@ -3744,6 +3744,7 @@
   "serverbackup.restore.scope.settings": "Systemeinstellungen, mit den Zielen und Schlüsseln der Sicherungen",
   "serverbackup.restore.scope.users": "Benutzer und Anmeldung",
   "serverbackup.restore.scope.integrations": "Integrationen",
+  "serverbackup.restore.scope.units": "Heizanlagen aus Integrationen",
   "serverbackup.restore.scope.apartments": "Wohnungen, mit ihren Räumen und Aufenthalten",
   "serverbackup.restore.scope.history": "Verlauf: das Audit und das Protokoll",
   "serverbackup.restore.count": "{restored} Zeilen aus der Sicherung, {removed} dieses Servers fallen weg",

@@ -3745,6 +3745,7 @@
   "serverbackup.restore.scope.settings": "Systeeminstellingen, met de doelen en sleutels van de back-ups",
   "serverbackup.restore.scope.users": "Gebruikers en aanmelden",
   "serverbackup.restore.scope.integrations": "Integraties",
+  "serverbackup.restore.scope.units": "Verwarmingsinstallaties uit integraties",
   "serverbackup.restore.scope.apartments": "Appartementen, met hun kamers en verblijven",
   "serverbackup.restore.scope.history": "Geschiedenis: de audit en het logboek",
   "serverbackup.restore.count": "{restored} rijen uit de back-up, {removed} van deze server verdwijnen",

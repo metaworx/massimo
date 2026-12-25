@@ -266,6 +266,21 @@ func oldCube(t *testing.T, s *Store, serial string) int64 {
 	return id
 }
 
+// oldCommand adds a finished command of a Cube, a step where parent is not
+// 0, with SQL that every schema since 0002 takes, and returns its id:
+// AddCommand names the columns of the newest schema.
+func oldCommand(t *testing.T, s *Store, cubeID, parent int64, action, target string) int64 {
+	t.Helper()
+	now := s.nowText()
+	res, err := s.db.Exec(`INSERT INTO commands (uuid, parent_id, cube_id, action, target, state, status, created_at, updated_at, finished_at)
+		VALUES (?, ?, ?, ?, ?, 'acknowledged', 200, ?, ?, ?)`, newUUID(), nullID(parent), cubeID, action, target, now, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
 // oldUser adds a user without a password with SQL that every schema
 // version takes, and returns its id.
 func oldUser(t *testing.T, s *Store, name, role string) int64 {

@@ -76,7 +76,7 @@ const KEY_FILE_MAX = 64 * 1024;
  * The scopes the dialog offers by name, in the server's order (store.RestoreScopes), the Cubes between the two lists: each Cube is offered by its
  * serial (cube:<serial>), after the scopes that come before them and before those that come after (AP Apartments, Block 4: apartments follow the cubes).
  */
-export const SCOPES_BEFORE_CUBES = ["settings", "users", "integrations"] as const;
+export const SCOPES_BEFORE_CUBES = ["settings", "users", "integrations", "units"] as const;
 export const SCOPES_AFTER_CUBES = ["apartments", "history"] as const;
 
 /** The restore's dialog, for the backup it is open for, null while it is closed. */
@@ -93,7 +93,7 @@ export const rs = live({
   file: null as { name: string; text: string } | null,
   /** The plan of every scope, as the key opened the backup. */
   plan: null as ServerRestorePlan | null,
-  /** The scopes ticked: settings, users, integrations, apartments, history and cube:<serial>. */
+  /** The scopes ticked: settings, users, integrations, units, apartments, history and cube:<serial>. */
   scopes: [] as string[],
   /** The backup's identity ticked. */
   identity: false,

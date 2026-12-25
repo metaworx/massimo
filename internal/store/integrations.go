@@ -96,6 +96,9 @@ type Integration struct {
 	// (key_from, migration 0108; AP KeyLife v1.3, D25-A, D44-A), given to
 	// the key it collects; nil for anywhere.
 	KeyFrom []netip.Prefix
+	// UnitsToIntegrations says whether other integrations see this one's
+	// units (migration 0306; AP HeatSource, D3-A).
+	UnitsToIntegrations bool
 }
 
 // integrationColumns are the columns scanIntegration reads, of
@@ -107,7 +110,7 @@ const integrationColumns = `g.id, g.uuid, g.kind, g.name, g.instance_id, g.pendi
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':' AND u.deleted_at IS NULL), 0),
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':system' AND u.deleted_at IS NULL), 0),
 	g.state, g.request_code, g.request_expires_at, g.request_remote, g.key_issued_at,
-	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version, g.key_from`
+	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version, g.key_from, g.units_to_integrations`
 
 // integrationName matches the name of an integration's user:
 // <integrations.uuid>:, its own, <uuid>:system, and <uuid>:<subject>,
@@ -126,7 +129,7 @@ func scanIntegration(row scanner) (Integration, error) {
 	var expires, issued, created, updated, keyFrom sql.NullString
 	if err := row.Scan(&i.ID, &i.UUID, &i.Kind, &i.Name, &i.InstanceID, &i.PendingInstance, &i.URL, &i.AppVersion, &caps, &i.DisplayName,
 		&i.UserID, &i.SystemUserID, &i.State, &i.RequestCode, &expires, &i.RequestRemote, &issued,
-		&i.MergedInto, &created, &updated, &i.Version, &keyFrom); err != nil {
+		&i.MergedInto, &created, &updated, &i.Version, &keyFrom, &i.UnitsToIntegrations); err != nil {
 		return Integration{}, err
 	}
 	i.KeyFrom = parsePrefixes(keyFrom)
@@ -563,8 +566,10 @@ func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (s
 }
 
 // SetIntegration changes an integration's DisplayName (its own user's
-// display name), MaxCaps and State (active or disabled) with change; Name
-// is the one the integration reports, which change does not set.
+// display name), MaxCaps, UnitsToIntegrations and State (active or
+// disabled) with change; Name is the one the integration reports, which
+// change does not set. Where the state is disabled, the integration's units
+// are marked unavailable in the same transaction (AP HeatSource, H1).
 func (s *Store) SetIntegration(ctx context.Context, uuid string, change func(*Integration) error, by int64) (Integration, error) {
 	i, _, err := s.setIntegration(ctx, uuid, change, by, nil)
 	return i, err
@@ -604,9 +609,15 @@ func (s *Store) setIntegration(ctx context.Context, uuid string, change func(*In
 	defer tx.Rollback()
 	now := s.nowText()
 	raw, _ := json.Marshal(normalCaps(i.MaxCaps))
-	if _, err := tx.ExecContext(ctx, `UPDATE integrations SET max_caps = ?, state = ?, updated_at = ?, updated_by = ?, origin = ?,
-		version = version + 1 WHERE id = ?`, string(raw), i.State, now, nullID(by), s.nodeID, i.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE integrations SET max_caps = ?, state = ?, units_to_integrations = ?, updated_at = ?, updated_by = ?, origin = ?,
+		version = version + 1 WHERE id = ?`, string(raw), i.State, i.UnitsToIntegrations, now, nullID(by), s.nodeID, i.ID); err != nil {
 		return Integration{}, false, fmt.Errorf("store: integration %s: %w", uuid, err)
+	}
+	if i.State == IntegrationDisabled {
+		if _, err := tx.ExecContext(ctx, `UPDATE units SET available = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+			WHERE integration_id = ? AND available = 1`, now, nullID(by), s.nodeID, i.ID); err != nil {
+			return Integration{}, false, fmt.Errorf("store: integration %s: its units: %w", uuid, err)
+		}
 	}
 	if display != was.DisplayName {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
