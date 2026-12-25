@@ -7793,6 +7793,9 @@ or `server`, the room check's own write.
 claimed only where the setpoint stood at the old temperature when the write
 was sent).
 Its `command` is that request's; a row of the server's own write has none.
+What a settings run sends counts as the request's that started it,
+however much later it is sent;
+after a restore of the server's store without a restart it is `user` alone.
 The server decides it from what it sent in the last five minutes,
 when it sees the change, and only for a value that was asked, once:
 a value the device has shown is spent for every request that asked it,

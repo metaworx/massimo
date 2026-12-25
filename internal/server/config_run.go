@@ -182,8 +182,13 @@ type configRun struct {
 	userID       int64
 	started      time.Time
 	command      string // the request's command, "" for none
-	units        []runUnit
-	cancel       context.CancelFunc // ends the waiting, at an abort
+	// asked is who started the run, for its radio lines: they are sent
+	// outside the request, and a setpoint they move is the starter's
+	// (asked.go). Under mu: a restore of the server's store forgets its
+	// rows (forgetRows).
+	asked  any
+	units  []runUnit
+	cancel context.CancelFunc // ends the waiting, at an abort
 
 	mu         sync.Mutex
 	state, why string
@@ -200,6 +205,23 @@ func (run *configRun) idleFor(now time.Time) time.Duration {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	return now.Sub(run.lastSend) - run.left
+}
+
+// starter is who the run's radio lines are asked by.
+func (run *configRun) starter() any {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	return run.asked
+}
+
+// forgetRows keeps of who started the run only that a user did: the user's
+// and the command's rows are of a store that is not the server's any more.
+func (run *configRun) forgetRows() {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if k, ok := run.asked.(*askedBy); ok {
+		run.asked = &askedBy{by: k.by}
+	}
 }
 
 // leaveOut has d not count as idle time.
@@ -658,7 +680,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now()
 	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
-		state: runRunning, lastSend: now}
+		asked: askedOf(r.Context()), state: runRunning, lastSend: now}
 	if pr := principalOf(r); pr.named() {
 		run.by = pr.user.Name
 	}
