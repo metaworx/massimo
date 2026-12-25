@@ -868,7 +868,7 @@ func (m *module) unscaledProblems() []unscaled {
 	return out
 }
 
-// readModule reads every Go file under cmd, internal, packaging and tools
+// readModule reads every Go file under app, cmd, internal, packaging and tools
 // (every build tag; a directory of another module is skipped, as
 // readHelpers skips it), the files of the project's own.
 func readModule(t *testing.T) *module {
