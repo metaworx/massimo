@@ -676,6 +676,26 @@ func (rt *runtime) roomConfirmation(room uint8) *view.Confirmation {
 	return rt.confirms.room(append(radiators, walls...))
 }
 
+// roomConfirming reports whether a write to a visible thermostat of the
+// room keeps the room checks off it: one still on its way, or a setpoint
+// not confirmed, which has its own re-send and report (resend.go).
+func (rt *runtime) roomConfirming(room uint8) bool {
+	radiators, walls := roomThermostats(rt, room)
+	members := append(radiators, walls...)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+		if w.late && w.what != writeSetpoint {
+			return false
+		}
+		return slices.ContainsFunc(members, func(rf cube.RFAddress) bool {
+			_, open := w.open[rf]
+			return open
+		})
+	})
+}
+
 // withConfirmations sets each device's confirmation, a virtual wall
 // thermostat's its room's, and returns devs.
 func (rt *runtime) withConfirmations(devs []view.Device) []view.Device {
