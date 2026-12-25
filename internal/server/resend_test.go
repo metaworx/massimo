@@ -313,16 +313,17 @@ func TestUnconfirmedRoomCommandNotResent(t *testing.T) {
 		}
 		r.fc.SetDeaf(0x0a0205, false) // the newer write is shown, and not sent again
 		asked := time.Now()
-		answered := make(chan int, 1)
+		answered := make(chan reply, 1)
 		go func() { // it waits in the queue behind the held re-send
-			code, _ := do(t, r.ts, "PUT", room2, `{"mode":"manual","temp":23}`)
-			answered <- code
+			answered <- tryDo(r.ts, "PUT", room2, `{"mode":"manual","temp":23}`)
 		}()
 		testkit.Eventually(t, "the newer write asked for", func() bool { return r.rt.confirms.askedSince(2, asked) })
 		release()
 		testkit.Eventually(t, "the newer write's answer", func() bool { return len(answered) == 1 })
-		if code := <-answered; code != 200 {
-			t.Fatalf("the newer write: %d", code)
+		if a := <-answered; a.err != nil {
+			t.Fatal(a.err)
+		} else if a.code != 200 {
+			t.Fatalf("the newer write: %d %v", a.code, a.out)
 		}
 		if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whySuperseded {
 			t.Fatalf("not re-sent: %+v", ev)
