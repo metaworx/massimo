@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.40.0)
+# Massimo — Project Contract (v1.41.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -377,8 +377,10 @@ the ones an agent trips over most come first:
   `docs/roadmap.md` and the session handover, `GUIDELINES/wip/HANDOVER.md`
   (a standing document: rewritten in place, never dated),
   at the end of a session by the coordinating session only,
-  but for a plan's items on the roadmap:
-  the session whose plan retires prunes them itself, at the retirement.
+  but for what is done on the roadmap:
+  each session prunes its plan's items itself, with the plan's retirement;
+  for a done item of no plan, or of a plan whose session is gone,
+  it asks the owner which session to send it to.
 - **Branches and pull requests**:
   develop on `main` through pull requests the owner merges;
   `release/alpha` is the release branch, only ever fast-forwarded,
