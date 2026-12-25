@@ -14,7 +14,9 @@ name: CI
 # this file, the Windows and macOS jobs only when they change their
 # platform's code or the announcement, and the Android app's jobs, its
 # build and its flows on an emulator, only when it changes the app, the
-# web UI's files it bundles, its scripts or the release's workflows, and
+# web UI's files it bundles, its scripts or the release's workflows, the
+# core, the server as a library for the apps, in a job of its own, App core,
+# only when it changes the core or a source it is built from, and
 # the server backup's targets against Samba and MinIO only when it
 # changes the targets, their test, the Go module or this file, and the
 # Debian package jobs and Race only when it changes a file they build, test
@@ -54,11 +56,11 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 'Run only these groups of jobs, words separated by spaces: go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site'
+        description: 'Run only these groups of jobs, words separated by spaces: go race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site'
         type: string
         default: ''
       skip:
-        description: 'Leave out these groups of jobs, words separated by spaces (not with only): go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site'
+        description: 'Leave out these groups of jobs, words separated by spaces (not with only): go race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site'
         type: string
         default: ''
 
@@ -146,7 +148,15 @@ jobs:
   # suites' work-directory helper (tools/workdir/), the action that builds
   # the bundle in the emulator job (.github/actions/ui-bundle/), or this
   # file, build.yml or release.yml; app=unneeded
-  # is carried as lan's is (AP MobileApp, D17-A). target, for Backup
+  # is carried as lan's is (AP MobileApp, D17-A). core, for the job App
+  # core (AP MobileApp, Block 1), is true for a push; for a pull request
+  # when it touches app/core/, the Makefile, the Go module, a Go file
+  # of a package the core imports (internal/serve/ and what that imports,
+  # the server's own Go files among them, not its tests, nor its page in
+  # internal/server/ui/) or what they embed (the store's migrations, the
+  # packaging's service files), the directories go.mod replaces, or this
+  # file. The record has no room for a word of its own: the job is skipped
+  # where tested is true, as Backup targets is. target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
@@ -213,6 +223,7 @@ jobs:
       ui: ${{ steps.what.outputs.ui }}
       lan: ${{ steps.what.outputs.lan }}
       app: ${{ steps.what.outputs.app }}
+      core: ${{ steps.what.outputs.core }}
       macos: ${{ steps.what.outputs.macos }}
       windows: ${{ steps.what.outputs.windows }}
       target: ${{ steps.what.outputs.target }}
@@ -244,7 +255,7 @@ jobs:
           ONLY: ${{ inputs.only }}
           SKIP: ${{ inputs.skip }}
         run: |
-          suite=true code=true site=false tested=false fp="" ui=true lan=true app=true macos=true windows=true target=true
+          suite=true code=true site=false tested=false fp="" ui=true lan=true app=true core=true macos=true windows=true target=true
           # The words a manual run leaves out, comma-padded (",go,race,": a
           # blank at either end of an output might not survive), for the jobs whose answer is no answer of their own: Vet and
           # test, Race, armv6, govulncheck, the Debian package, actionlint,
@@ -293,7 +304,7 @@ jobs:
                 echo "The words of this manual run are wrong, and no job runs: ${words}"
               } >>"$GITHUB_STEP_SUMMARY"
               {
-                for name in suite code site tested ui lan app macos windows target; do
+                for name in suite code site tested ui lan app core macos windows target; do
                   echo "${name}=false"
                 done
                 echo "left="
@@ -308,6 +319,7 @@ jobs:
                 ui) ui=false ;;
                 lan) lan=false ;;
                 android) app=false ;;
+                core) core=false ;;
                 macos) macos=false ;;
                 windows) windows=false ;;
                 targets) target=false ;;
@@ -389,8 +401,8 @@ jobs:
             # (--no-renames), which reach reads in its own job as well.
             listed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
             # The paths the filters below see: no markdown document (AP
-            # SteadyTests, D138-A). None of the six jobs they decide (UI,
-            # LAN, macOS, Windows, Android, Backup targets) runs, reads or
+            # SteadyTests, D138-A). None of the seven jobs they decide (UI,
+            # LAN, macOS, Windows, Android, App core, Backup targets) runs, reads or
             # ships a document: an embed pattern names none, and what the
             # jobs run is Python, Kotlin, shell and Go tests that open none
             # (the Go tests that read one run in Vet and test, which no
@@ -425,9 +437,23 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            # The app's paths, but for the core's sources, app/core/, which the
+            # app does not use before AP MobileApp's Block 7.
+            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect|listmenu\.tsx$|serverhead\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" | grep -v '^app/core/' || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
             [ -n "${appfiles}${bundled}" ] || app=false
+            # What the core (app/core) is built from, for the job App core
+            # (AP MobileApp, Block 1): the core's own files, the Makefile
+            # that binds it, the Go module, the packages it imports,
+            # internal/serve and what that imports, their embedded files
+            # (the store's migrations, the packaging's service files), the
+            # module directories go.mod replaces, and this file; not the
+            # tests, which the .aar does not hold, and not the server's
+            # page, internal/server/ui/, which the core embeds and no
+            # change of makes it build or differ between two paths
+            # (TestCICoreGateHoldsTheCoreSources checks the list).
+            corefiles="$(grep -E '^(app/core/|Makefile$|go\.(mod|sum)$|packaging/(embed\.go|env\.template)$|packaging/(systemd|launchd)/|third_party/(bytemare-ksf|rsc-qr)/|internal/store/migrations/|internal/(announce|applink|backup|battery|cause|certs|credits|cubeio|cubelan|devclock|engine|env|install|notify|password|protocol/cube|proxy|push|qrcode|roomorder|safefile|serve|server|serverbackup|sharedport|slogx|store|totp|update|view)/[^/]+$|\.github/workflows/ci\.yml$)' <<<"$changed" | grep -vE '_test\.go$|/testdata/' || true)"
+            [ -n "$corefiles" ] || core=false
             # The backup targets against real servers: the targets, their
             # harness, the Go module, which pins the SMB client, or this file.
             grep -qE '^(internal/serverbackup/|tools/target-test/|go\.(mod|sum)$|\.github/workflows/ci\.yml$)' <<<"$changed" || target=false
@@ -438,7 +464,7 @@ jobs:
           if [ "$windows_missed" = true ] && [ "$windows" = true ]; then
             say "Windows service did not run for this code before: it runs now."
           fi
-          echo "suite=${suite} code=${code} site=${site} tested=${tested} fp=${fp} ui=${ui} lan=${lan} app=${app} macos=${macos} windows=${windows} target=${target} left=${left} ui_done=${ui_done} lan_done=${lan_done} app_done=${app_done} fuzz_done=${fuzz_done} macos_done=${macos_done} windows_done=${windows_done}"
+          echo "suite=${suite} code=${code} site=${site} tested=${tested} fp=${fp} ui=${ui} lan=${lan} app=${app} core=${core} macos=${macos} windows=${windows} target=${target} left=${left} ui_done=${ui_done} lan_done=${lan_done} app_done=${app_done} fuzz_done=${fuzz_done} macos_done=${macos_done} windows_done=${windows_done}"
           # The answers as a table in the run's summary, with the reasons.
           {
             echo "### What to test"
@@ -471,6 +497,7 @@ jobs:
             job_row ui "$ui" "$ui_done" "UI test" ui
             job_row lan "$lan" "$lan_done" "LAN against avahi" lan
             job_row app "$app" "$app_done" "Android app and Android emulator" android
+            job_row core "$core" "$tested" "App core" core
             job_row macos "$macos" "$macos_done" "macOS LaunchDaemon" macos
             job_row windows "$windows" "$windows_done" "Windows service" windows
             job_row target "$target" "$tested" "Backup targets" targets
@@ -493,6 +520,7 @@ jobs:
             echo "ui=${ui}"
             echo "lan=${lan}"
             echo "app=${app}"
+            echo "core=${core}"
             echo "macos=${macos}"
             echo "windows=${windows}"
             echo "target=${target}"
@@ -1070,6 +1098,86 @@ jobs:
       - name: Backup targets
         run: make target-test
 
+  # The core, app/core, the server as a library for the apps (AP MobileApp,
+  # Block 1; GUIDELINES/project/CI.md, section 2): make app-core-android
+  # binds it with gomobile into an .aar, once in the checkout and once in a
+  # copy of the tree at another path (git archive, which holds no bundle,
+  # so that make ui makes it there), and the two must be the same bytes, so
+  # that a build of a tag elsewhere matches ours (the Makefile leaves the
+  # Go build information out, which names the tree's path). The job has the
+  # runner image's JDK 17 and its NDK (ANDROID_NDK_HOME), which changes
+  # with the image: it prints the NDK's version and the .aar's SHA-256, and
+  # on a difference it keeps both files as the artifact app-core-repro. No
+  # Gradle, no emulator and no cache of Gradle's or Go's: nothing of the app
+  # uses the .aar before Block 7.
+  # It runs where Vet and test does, not for code that passed before
+  # (tested=true), the Tested record having no room for a word of its own;
+  # on a pull request only where What to test answered core=true. Skipped by
+  # this condition, the check counts as passed.
+  appcore:
+    name: App core
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.core != 'false' && needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: JDK 17 and the Android NDK of the image
+        run: |
+          echo "JAVA_HOME=${JAVA_HOME_17_X64:?the runner image has no JDK 17}" >> "$GITHUB_ENV"
+          ndk="${ANDROID_NDK_HOME:?the runner image has no Android NDK}"
+          # The image's NDK changes with the image, and a build of a tag
+          # elsewhere is the same only with the same NDK.
+          rev="$(sed -n 's/^Pkg\.Revision *= *//p' "${ndk}/source.properties")"
+          echo "the NDK of the image: ${ndk}, revision ${rev:-unknown}"
+          {
+            echo "### The NDK of the runner image"
+            echo
+            echo "\`${ndk}\`, revision \`${rev:-unknown}\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # Go for the bundler, for gomobile and for the build itself; no cache,
+      # as the jobs that keep their own have none to save here.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false
+
+      - name: The core's .aar is the same, built at two paths
+        run: |
+          make app-core-android
+          other="${RUNNER_TEMP}/elsewhere-core/massimo"
+          mkdir -p "$other"
+          git archive HEAD | tar -x -C "$other"
+          make -C "$other" app-core-android
+          aar=app/android/core/core.aar
+          sha256sum "$aar" "${other}/${aar}"
+          if ! cmp -s "$aar" "${other}/${aar}"; then
+            mkdir -p app-core-repro
+            cp "$aar" app-core-repro/here.aar
+            cp "${other}/${aar}" app-core-repro/elsewhere.aar
+            echo "::error::the core's .aar differs between two paths, so a build of a tag elsewhere would not match ours (artifact app-core-repro)"
+            exit 1
+          fi
+          {
+            echo "### The core's .aar"
+            echo
+            echo "\`$(sha256sum "$aar" | cut -d' ' -f1)\`, $(stat -c %s "$aar") bytes, the same at both paths"
+          } >>"$GITHUB_STEP_SUMMARY"
+          # unzip fails where the .aar lacks the one it is asked for.
+          for f in classes.jar jni/armeabi-v7a/libgojni.so jni/arm64-v8a/libgojni.so jni/x86/libgojni.so jni/x86_64/libgojni.so; do
+            unzip -l "$aar" "$f"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: app-core-repro
+          path: app-core-repro/
+          if-no-files-found: ignore
+
   # The Android app (app/, AP MobileApp, Block 4): app/version.json against
   # its tag (packaging/app-version.sh), the debug build with its unit tests
   # and lint; the release APK built twice, at two paths, and compared byte
@@ -1087,9 +1195,11 @@ jobs:
   # alone and, ending early, would save setup-go's for every job.
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
-  # that found it not needed for the same code (app=unneeded). MobileApp's
-  # Block 1 adds make app-core-android before Gradle, here and in
-  # build.yml (GUIDELINES/project/CI.md, section 2).
+  # that found it not needed for the same code (app=unneeded). Nothing of
+  # the core's Go sources is in its filter: the job App core builds the
+  # core, and MobileApp's Block 7, which has the app carry it, adds
+  # make app-core-android before Gradle, here and in build.yml, and widens
+  # the filter (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
     needs: changes
@@ -1700,7 +1810,7 @@ jobs:
   # a read-only token, and the step's failure fails nothing.
   tests:
     name: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
-    needs: [ changes, reach, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
+    needs: [ changes, reach, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, appcore, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1837,7 +1947,7 @@ jobs:
   # The site's documents alone (What to test's site), pushed to main: no
   # build and so no Release, but the site is deployed (site.yml) once All
   # tests passed has succeeded, as release.yml's Site does for every other
-  # push, from the newest release's signed apt index and the rolling
+  # push, from the signed apt index made last and the rolling
   # suites'. pages and id-token to deploy; a pull request never does.
   deploy-site:
     name: Deploy site

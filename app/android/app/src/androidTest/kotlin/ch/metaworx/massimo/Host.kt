@@ -46,14 +46,34 @@ class Host(private val target: Target) {
         }
     }
 
+    /**
+     * send sends `<method> <path>` with the JSON [body], with [bearer] where one is given, and returns the status, the
+     * answer's object (empty for none) and the server's time (its `Date` header): a step a test makes at the server
+     * itself, as a user's second factor turned on.
+     */
+    fun send(method: String, path: String, body: JSONObject, bearer: String? = null): Triple<Int, JSONObject, Instant> {
+        val c = open(path, bearer, null)
+        try {
+            c.requestMethod = method
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = c.responseCode
+            val text = (if (code < HTTP_ERRORS) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return Triple(code, JSONObject(text.ifEmpty { "{}" }), Instant.ofEpochMilli(c.getHeaderFieldDate("Date", 0)))
+        } finally {
+            c.disconnect()
+        }
+    }
+
     // open is a connection for `GET <path>` with [bearer], and [proof] where given, over the pinned certificate.
-    private fun open(path: String, bearer: String, proof: String? = null): HttpsURLConnection {
+    private fun open(path: String, bearer: String?, proof: String? = null): HttpsURLConnection {
         val c = URL(target.url + path).openConnection() as HttpsURLConnection
         c.sslSocketFactory = ssl.socketFactory
         c.hostnameVerifier = pinned // the certificate is the pinned one, whatever names it holds
         c.connectTimeout = TIMEOUT_MS
         c.readTimeout = TIMEOUT_MS
-        c.setRequestProperty("Authorization", "Bearer $bearer")
+        if (bearer != null) c.setRequestProperty("Authorization", "Bearer $bearer")
         if (proof != null) c.setRequestProperty(KeyProof.HEADER, proof)
         return c
     }

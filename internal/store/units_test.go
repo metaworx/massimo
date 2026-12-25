@@ -465,6 +465,26 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 	}
 }
 
+// A line that waited for the writer while a restore removed the unit it
+// names is kept without it, as for its other references.
+func TestRestoreKeepsTheLineOfARemovedUnit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	from := backupDir(t, s)
+	added, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), i.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AddEvent(Event{Kind: "unit_mode", Data: json.RawMessage(`{}`), UnitID: added.ID})
+	restore(t, s, from, ScopeUnits)
+	startWriter(t, s)
+	flush(t, s)
+	if all, kept := rows(t, s, "log WHERE kind = 'unit_mode'"), rows(t, s, "log WHERE kind = 'unit_mode' AND unit_id IS NOT NULL"); all != 1 || kept != 0 {
+		t.Errorf("%d lines, %d with a unit, want 1 and 0", all, kept)
+	}
+}
+
 // Migration 0306 is additive, and its down part drops the units table, the
 // unit of a command and of a log row and the integrations' flag, taking the
 // file back to 305.

@@ -22,10 +22,10 @@ set -f
 # The groups and what each holds (the job names of ci.yml):
 #   go Vet and test; race Race; armv6 armv6 (ARM runner); ui UI test and its
 #   screenshots; lan LAN against avahi; targets Backup targets; android
-#   Android app and Android emulator; macos and windows Platforms' jobs;
-#   vuln govulncheck; deb Debian package; actionlint; uitypes UI types;
-#   site Site.
-WORDS=(go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site)
+#   Android app and Android emulator; core App core; macos and windows
+#   Platforms' jobs; vuln govulncheck; deb Debian package; actionlint;
+#   uitypes UI types; site Site.
+WORDS=(go race armv6 ui lan targets android core macos windows vuln deb actionlint uitypes site)
 
 only="${ONLY-}"
 skip="${SKIP-}"

@@ -74,8 +74,10 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
 ## A stolen key
 
 Whoever has the key file, `identity.key`, can pose as the server to every app
-that pinned its CA and, to a browser that installed the CA certificate,
-as any host inside the CA's limit.
+that pinned its CA, as any host, whatever its name, and, to a browser that
+installed the CA certificate, as any host inside the CA's limit:
+the app takes any certificate this CA's key signed, the name limit being
+for browsers and protecting nothing inside the app (docs/ca.md).
 With a copy of the store they also open the sealed secrets
 and can guess passwords without asking the server.
 Whoever took it with a backup or a copy of the data directory

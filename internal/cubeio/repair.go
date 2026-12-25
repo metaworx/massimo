@@ -229,7 +229,7 @@ type Temperatures struct {
 // repair sends what the report named. others counts the room's other
 // thermostats the Cube holds a valid state for; false, and nothing to
 // re-send, where it has none.
-func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden) (s RoomSettings, others int, ok bool) {
+func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (s RoomSettings, others int, ok bool) {
 	members := ConfigMembers(snap, room, skip)
 	for _, d := range members {
 		if d.RFAddress != rf && d.Type.IsThermostat() && snap.Config(d.RFAddress) != nil && !roomorder.Dead(snap, d.RFAddress) {
@@ -239,7 +239,7 @@ func RoomAgreement(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip v
 	if others == 0 {
 		return RoomSettings{}, 0, false
 	}
-	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, 0, nil)
+	s, ok = RoomConfig(snap, RoomMaster(snap, room), members, 0, config)
 	return s, others, ok
 }
 
@@ -297,16 +297,19 @@ type Resent struct {
 // them (CopyCommands). others counts the room's other thermostats the
 // Cube holds a valid state for. The error is a NoMajorityError where the
 // room has none; nothing is built where rf has the room's configuration
-// already.
-func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden) (cmds []engine.Command, sent Resent, a RoomSettings, others int, err error) {
-	c := snap.Config(rf)
+// already. The configurations are config's, snap.Config where it is nil.
+func ResendCommands(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, skip view.Hidden, config Configs) (cmds []engine.Command, sent Resent, a RoomSettings, others int, err error) {
+	if config == nil {
+		config = snap.Config
+	}
+	c := config(rf)
 	if c == nil {
 		return nil, Resent{}, RoomSettings{}, 0, fmt.Errorf("device %s has no configuration to re-send", rf)
 	}
 	if _, ok := temperaturesOf(c); !ok {
 		return nil, Resent{}, RoomSettings{}, 0, fmt.Errorf("device %s is a %s and has no configuration to re-send", rf, c.Type)
 	}
-	a, others, ok := RoomAgreement(snap, rf, room, skip)
+	a, others, ok := RoomAgreement(snap, rf, room, skip, config)
 	if !ok {
 		dead := 0
 		for _, d := range ConfigMembers(snap, room, skip) {

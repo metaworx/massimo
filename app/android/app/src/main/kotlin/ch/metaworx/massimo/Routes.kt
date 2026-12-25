@@ -8,8 +8,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -85,57 +89,143 @@ object Routes {
 
     /**
      * choose is the way to [s] now, asked with [probe], an address and where
-     * it is dialled instead: the box's own address at home where it proves
-     * to be the server's, the saved one before a learned one; else the
-     * public address at the reverse proxy's in the home network; else the
-     * public address itself; null where none does, or [s] can have no ways.
-     * All are asked at once, a later one taken where the ones before it have
-     * not answered within [graceMs] of it, as Addresses.pick does, and an
-     * address's certificate is checked by the probe before anything is
-     * routed there, so that no host that is not the box hears the public
-     * name of a box's way.
+     * it is dialled instead; null where none holds, or [s] can have no ways.
+     * The home ways are the box's own address, the saved one before a learned
+     * one, then the public address at the reverse proxy's; the public way is
+     * the public address itself. Which side is asked first is [net]'s
+     * (AP ServerTrust, D54-D): where it looks like home ([looksHome]), the
+     * home ways, and the public one [headMs] later; elsewhere the public one,
+     * and the home ways only where it fails or has said nothing for
+     * [fallbackMs]. The side not yet asked is asked at once where the other
+     * one fails. The first that has proven itself wins and the other side is
+     * dropped: a host that only takes a connection drops nothing. Among the
+     * home ways an earlier one is waited for [momentMs] after a later one.
+     * An address's certificate is checked by the probe before anything is
+     * routed there, so that no host that is not the box hears the public name
+     * of a box's way.
      */
-    fun choose(s: Server, probe: (String, String?) -> ProbeResult, graceMs: Long = Addresses.GRACE_MS): Route? {
+    fun choose(
+        s: Server,
+        probe: (String, String?) -> ProbeResult,
+        net: Net? = null,
+        headMs: Long = HEAD_MS,
+        fallbackMs: Long = FALLBACK_MS,
+        momentMs: Long = MOMENT_MS,
+    ): Route? {
         val pub = publicUrl(s) ?: return null
-        val ways = buildList {
+        val home = buildList {
             (listOfNotNull(saved(s)) + learned(s)).forEach { u -> add(Way(u, null) { home(s, it) }) }
             proxies(s).forEach { v -> add(Way(pub, v) { public(s, it, v) }) }
-            add(Way(pub, null) { public(s, it, null) })
         }
+        val ways = home + Way(pub, null) { public(s, it, null) }
         val pool = Executors.newCachedThreadPool()
         try {
-            val done = ExecutorCompletionService<Int>(pool)
-            val got = arrayOfNulls<ProbeResult>(ways.size)
-            val asked = ways.mapIndexed { i, w ->
-                done.submit {
-                    got[i] = runCatching { probe(w.url, w.via) }.getOrElse { ProbeResult(w.url, ok = false, error = it.message) }
-                    i
-                }
-            }
+            val atHome = home.isNotEmpty() && looksHome(s, home.mapNotNull { host(it.via ?: it.url) }, net, pool)
+            val done = ExecutorCompletionService<Pair<Int, ProbeResult>>(pool)
+            val asked = mutableListOf<Future<*>>()
             val answered = BooleanArray(ways.size)
+            var running = 0
+            fun ask(side: List<Int>) = side.forEach { i ->
+                val w = ways[i]
+                running++
+                asked.add(done.submit(Callable { i to runCatching { probe(w.url, w.via) }.getOrElse { ProbeResult(w.url, ok = false, error = it.message) } }))
+            }
+            val first = if (atHome) home.indices.toList() else listOf(ways.lastIndex)
+            var rest = (ways.indices - first.toSet()).takeIf { it.isNotEmpty() }
+            ask(first)
+            var until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(if (atHome) headMs else fallbackMs)
             var best = -1
             var route: Route? = null
-            var until = 0L
-            var left = ways.size
-            // while one before the best so far may still answer
-            while (left > 0 && (best < 0 || (0 until best).any { !answered[it] })) {
-                val next = if (best < 0) done.take() else done.poll(until - System.nanoTime(), TimeUnit.NANOSECONDS) ?: break
-                val i = next.get()
-                left--
+            var won: Route? = null
+            // until a way has won, or every way asked has failed and none is left to ask
+            while (won == null && (running > 0 || rest != null) && !(best >= 0 && (0 until best).all { answered[it] })) {
+                val next = if (best < 0 && rest == null) done.take() else done.poll(until - System.nanoTime(), TimeUnit.NANOSECONDS)
+                if (next == null) { // the time is up: the home way that holds, or the side not asked yet
+                    if (best >= 0) break
+                    ask(rest.orEmpty())
+                    rest = null
+                    continue
+                }
+                val (i, r) = next.get()
+                running--
                 answered[i] = true
-                val r = ways[i].judge(got[i]) ?: continue
-                if (best < 0) until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(graceMs)
-                if (best < 0 || i < best) {
-                    best = i
-                    route = r
+                val way = ways[i].judge(r)
+                if (way == null) {
+                    if (running == 0 && best < 0 && rest != null) { // the side asked has failed as a whole
+                        ask(rest.orEmpty())
+                        rest = null
+                    }
+                } else if (i == ways.lastIndex) {
+                    if (best < 0) won = way // a home way proven first keeps it
+                } else {
+                    if (best < 0) until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(momentMs)
+                    if (best < 0 || i < best) {
+                        best = i
+                        route = way
+                    }
+                    rest = null // the public one is not asked once a home way holds
                 }
             }
             asked.forEach { it.cancel(true) }
-            return route
+            return won ?: route
         } finally {
             pool.shutdownNow()
         }
     }
+
+    // looksHome reports whether [net] looks like home for [s]: a home way has answered on one of its ranges with its
+    // gateway before, or one of its ranges holds one of [hosts], the home ways', each resolved first and waited for no
+    // longer than RESOLVE_MS: a name that does not resolve is not home.
+    private fun looksHome(s: Server, hosts: List<String>, net: Net?, pool: ExecutorService): Boolean {
+        val facts = net?.facts ?: return false
+        if (facts.keys().any(s.homeNets::contains)) return true
+        if (facts.ranges.isEmpty()) return false
+        val resolved = hosts.distinct().map { h -> pool.submit(Callable { net.addresses(h).any(facts::holds) }) }
+        val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RESOLVE_MS)
+        return resolved.any { runCatching { it.get(until - System.nanoTime(), TimeUnit.NANOSECONDS) }.getOrDefault(false) }
+    }
+
+    private fun host(url: String): String? = runCatching { URI(url).host?.removePrefix("[")?.removeSuffix("]") }.getOrNull()
+
+    /**
+     * atStart is where [s] is opened at the app's start: by the way [choose]
+     * takes, where it has ways ([routes]), else at the address Addresses.pick
+     * takes, which is handed what the ways were answered and asks only what
+     * they did not, so that no address is waited for twice. The way, null for
+     * none, and the page's address, null where nothing answers.
+     */
+    fun atStart(
+        s: Server,
+        routes: Boolean,
+        probe: (String, String?) -> ProbeResult,
+        choose: ((String, String?) -> ProbeResult) -> Route?,
+    ): Pair<Route?, String?> {
+        val answers = ConcurrentHashMap<String, ProbeResult>()
+        val way = if (routes) choose { u, via -> probe(u, via).also { if (via == null) answers[u] = it } } else null
+        return way to if (way != null) publicUrl(s) else Addresses.pick(s, { answers[it] ?: probe(it, null) })
+    }
+
+    const val HEAD_MS = 50L
+    private const val FALLBACK_MS = 1000L
+    private const val MOMENT_MS = 250L
+    private const val RESOLVE_MS = 300L
+}
+
+/**
+ * homeHeadStartMs is the head start chooseWay gives the home ways where the network looks like home: the instrumented
+ * tests of the way at home raise it, so that no race decides them; nothing else writes it.
+ */
+@Volatile
+internal var homeHeadStartMs = Routes.HEAD_MS
+
+/**
+ * chooseWay is Routes.choose of [s] on [net], which is kept with the server where a way at home answered on it (D54-D).
+ * A store that cannot be written loses that memory, not the way, which has proven itself.
+ */
+internal fun ServerStore.chooseWay(s: Server, net: Net?, probe: (String, String?) -> ProbeResult): Route? {
+    val way = Routes.choose(s, probe, net, headMs = homeHeadStartMs)
+    if (way?.home == true && net != null) runCatching { homeNet(s.id, s.node, net.facts.keys()) }
+    return way
 }
 
 /**
@@ -152,6 +242,9 @@ internal fun tellRefusal(refusedOn: Route?, late: Boolean, chosen: Route?): Bool
 interface Net {
     /** key tells one network from another. */
     val key: Any
+
+    /** facts are its addresses and gateways, none for a network that says nothing of itself. */
+    val facts: NetFacts get() = NetFacts()
 
     /** addresses are the addresses of [host] on this network. */
     fun addresses(host: String): Array<InetAddress>

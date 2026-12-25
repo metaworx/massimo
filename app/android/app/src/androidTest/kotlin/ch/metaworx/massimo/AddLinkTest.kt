@@ -13,7 +13,8 @@ import org.junit.Test
 
 /**
  * A link adds a server without a fingerprint to compare, after asking (AP
- * ServerTrust, Block 10): the app's own component is started with the link,
+ * ServerTrust, Block 10; the password then confirms it, AP AppPages v2.2,
+ * Block 31): the app's own component is started with the link,
  * as the app's host, not verified here, would hand it over. A link holds no
  * loopback address, so it names the servers at 10.0.2.2, the emulator's name
  * for the host's loopback (tools/app-emulator/servers.sh).
@@ -28,7 +29,9 @@ class AddLinkTest : EmulatorTest() {
         assertEquals("no server before the answer", 0, servers().length())
 
         page.click("#link-add")
-        Wait.until("the server added") { servers().length() == 1 }
+        confirmByPassword()
+        signedIn(Target(at(t), t.fp))
+        toList()
         val s = servers().getJSONObject(0)
         assertEquals(at(t), s.getString("lan"))
         assertEquals("the CA pinned, from the link's fingerprint and the certificate shown", ca, s.getString("ca_fingerprint"))
@@ -37,15 +40,18 @@ class AddLinkTest : EmulatorTest() {
     }
 
     @Test
-    fun aLinkOfAnotherCaOrAnotherNodeAsksTheTrustQuestion() {
+    fun aLinkOfAnotherCaOrAnotherNodeAddsNothing() {
         val t = Rig.a
-        for ((what, link) in listOf("another CA" to link(t, nodeOf(t), caOf(Rig.b)), "another node" to link(t, nodeOf(Rig.b), caOf(t)))) {
+        val cases = listOf(
+            Triple("another CA", link(t, nodeOf(t), caOf(Rig.b)), "t('connect.link.caOther', { address: new URL(${q(at(t))}).host })"),
+            Triple("another node", link(t, nodeOf(Rig.b), caOf(t)), "t('connect.link.unshown')"),
+        )
+        for ((what, link, said) in cases) {
             open(link)
             asked(t)
             page.click("#link-add")
-            page.waitFor("document.getElementById('fp-dialog').open", "the trust question, of $what")
-            page.click("#fp-cancel")
-            page.waitFor("!document.getElementById('fp-dialog').open", "the question answered")
+            page.waitFor(page.message(said, error = true), "the refusal of $what")
+            assertEquals("no trust question, of $what", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
             assertEquals("nothing added, of $what", 0, servers().length())
         }
     }
@@ -59,7 +65,7 @@ class AddLinkTest : EmulatorTest() {
 
         // at another address of the server than the one saved
         open(link(t, nodeOf(t), caOf(t)))
-        toast("connect.knownNotChanged")
+        toast("connect.knownNotChanged", JSONObject(before).getString("lan"))
         assertEquals("no question", "false", page.eval("document.getElementById('link-dialog').open", "the link's question"))
         assertEquals(1, servers().length())
         assertEquals("nothing of the server changed", JSONObject(before).getString("lan"), server(id).getString("lan"))
@@ -130,8 +136,9 @@ class AddLinkTest : EmulatorTest() {
         assertEquals(at(t), page.text("#link-addresses li"))
     }
 
-    private fun toast(key: String) {
-        page.waitFor(page.message("t(${q(key)}, { name: ${q(A)} })"), "the toast of $key")
+    // toast waits for the message of [key], with the saved server's name and the address it is saved at
+    private fun toast(key: String, address: String = "") {
+        page.waitFor(page.message("t(${q(key)}, { name: ${q(A)}, address: ${q(address)} })"), "the toast of $key")
     }
 
     private companion object {

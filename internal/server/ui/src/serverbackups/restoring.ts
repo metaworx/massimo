@@ -320,7 +320,7 @@ export async function openBackup(): Promise<boolean> {
   }
 }
 
-/** tick ticks a scope (settings, users, integrations, apartments, history or cube:<serial>) or takes it back, in the plan's order; the refusal shown goes. */
+/** tick ticks a scope (settings, users, integrations, units, apartments, history or cube:<serial>) or takes it back, in the plan's order; the refusal shown goes. */
 export function tick(scope: string, on: boolean): void {
   choiceSeq++;
   const order = [...SCOPES_BEFORE_CUBES, ...(rs.plan?.cubes || []).map((c) => "cube:" + c.serial), ...SCOPES_AFTER_CUBES];

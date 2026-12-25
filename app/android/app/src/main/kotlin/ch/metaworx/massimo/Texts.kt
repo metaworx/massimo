@@ -28,5 +28,8 @@ class BridgeException(
     fun message(texts: Texts): String = texts.get(text, *args)
 }
 
-/** Told is a failure in words that are the user's already: a probe's error, with the [code] the page reads, "" for none. */
-class Told(message: String, val code: String = "") : Exception(message)
+/**
+ * Told is a failure in words that are the user's already: a probe's error, with the [code] the page reads, "" for none, and
+ * the [params] it reads beside the code, the app's own data, null for none.
+ */
+class Told(message: String, val code: String = "", val params: JSONObject? = null) : Exception(message)

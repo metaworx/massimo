@@ -112,6 +112,9 @@ class Bridge(
         /** routes reports whether [s] is opened by one of its ways (Routes), its page at its public address. */
         fun routes(s: Server): Boolean = false
 
+        /** network is the phone's default network, which says whether it looks like home (D54-D), null for none. */
+        fun network(): Net? = null
+
         /** load loads [url], the page of [s] at [publicUrl], by [route]. */
         fun load(s: Server, publicUrl: String, route: Route, url: String) = open(url)
 
@@ -162,6 +165,9 @@ class Bridge(
     private var connect: Reply? = null
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
+
+    // the sign-in by which the password confirms a new server's CA (contract version 13; AP AppPages v2.2, Block 31)
+    private val signIn = SignIn(api, servers, sessions, proven)
 
     // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
     private val takeOn = TakeOn(servers, sessions, prober::probe, ::forgetLogin)
@@ -215,6 +221,9 @@ class Bridge(
         if (next !== o) current.compareAndSet(o, next)
     }
 
+    /** pageStarted drops the sign-in a page began, which the page now gone or loaded anew has no handle of (MainActivity's onPageStarted). */
+    fun pageStarted() = onIo(signIn.dropAll())
+
     /**
      * failed takes a main frame of [origin] that failed to load (MainActivity's
      * onReceivedError; AP MobileApp, D108-A): where it is the opened
@@ -232,6 +241,7 @@ class Bridge(
 
     /** close drops the app key a step still holds, as the activity goes (onDestroy). */
     fun close() {
+        onIo(signIn.dropAll())
         appKey.dropAll()
         takenCodes.clear()
     }
@@ -337,6 +347,62 @@ class Bridge(
                     answer.ok(null)
                 } else {
                     relay(answer) { JSONObject().put("match", linkKey.ask(url, node, ca)) }
+                }
+            }
+            // the sign-in at a server not trusted yet (contract version 13; AP AppPages v2.2, Block 31, D55-A): SignIn holds
+            // its state and order; KE3 leaves the phone only after the server's check passed, and the server is saved first
+            "signInStart" -> {
+                val url = string(args, 0)
+                val user = string(args, 1)
+                val ke1 = string(args, 2)
+                val node = args.opt(3) as? String ?: ""
+                val ca = args.opt(4) as? String ?: ""
+                if (listOf(url, user, ke1, ca).any { it.length > MAX_TOKEN } || user.isEmpty() || ke1.isEmpty() || node.length > ServerStore.MAX_TEXT) throw bad()
+                background(answer) {
+                    val started = signIn.start(url, user, ke1, node, ca)
+                    JSONObject().put("handle", started.handle).put("ke2", started.ke2).put("ksf", started.ksf)
+                }
+            }
+            "signInFinish" -> {
+                val handle = string(args, 0)
+                val ke3 = string(args, 1)
+                val name = args.opt(2) as? String ?: ""
+                val addresses = args.optJSONArray(3)?.let(::strings).orEmpty()
+                if (ke3.length > MAX_TOKEN || addresses.size > MAX_URLS) throw bad()
+                io.execute {
+                    val done: SignIn.Done
+                    try {
+                        done = signIn.finish(handle, ke3, name, addresses)
+                        val server = kept(null, done.server)
+                        answer.ok(ended(done).put("server", server))
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                        return@execute
+                    }
+                    if (done.user != null) learnHome(done.server.id, done.url)
+                }
+            }
+            "signInDrop" -> {
+                val handle = string(args, 0)
+                background(answer) {
+                    signIn.drop(handle)
+                    null
+                }
+            }
+            // the code of the second factor a sign-in's pending step asks for, as proofSecond's but for the session, which
+            // the app keeps and the page never sees; never over plain HTTP
+            "signInSecond" -> {
+                val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
+                val url = string(args, 1)
+                val pending = string(args, 2)
+                val code = string(args, 3)
+                if (s.opening(url) != url) throw BridgeException(R.string.err_open_url)
+                if (Origins.plain(url)) throw BridgeException(R.string.err_plain)
+                if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
+                relay(answer) {
+                    val done = takenCodes.relayed(s.id, code) { signIn.second(s, url, pending, code) }
+                    if (done.user != null) onIo { learnHome(s.id, url) }
+                    ended(done)
                 }
             }
             "takeLink" -> {
@@ -865,7 +931,7 @@ class Bridge(
             val now: Server
             val public = Routes.publicUrl(s)
             try {
-                way = Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() })
+                way = servers.chooseWay(s, host.network()) { u, via -> prober.probe(listOf(u), s.pin, via).single() }
                 now = servers.get(s.id) ?: s
                 if (public != null) host.take(public, way)
                 if (way != null) {
@@ -1147,6 +1213,13 @@ class Bridge(
     private fun proved(p: ServerApi.Proved): Any = when (p) {
         is ServerApi.Proved.Proof -> p.proof
         is ServerApi.Proved.Step -> p.step
+    }
+
+    // ended is a sign-in's end as the page gets it: the pending step, the user signed in, or `failed`.
+    private fun ended(done: SignIn.Done): JSONObject = when {
+        done.step != null -> JSONObject().put("step", done.step)
+        done.user != null -> JSONObject().put("user", done.user)
+        else -> JSONObject().put("failed", true)
     }
 
     // relay sends a proof's message in the background (D162-A): a refusal of
@@ -1530,7 +1603,10 @@ class Bridge(
         fun fail(e: Throwable) = post(
             JSONObject().put("id", id).put("error", message(e)).apply {
                 if (e is BridgeException && e.code.isNotEmpty()) put("code", e.code).put("params", e.params ?: JSONObject())
-                if (e is Told && e.code.isNotEmpty()) put("code", e.code)
+                if (e is Told && e.code.isNotEmpty()) {
+                    put("code", e.code)
+                    e.params?.let { put("params", it) }
+                }
             },
         )
 

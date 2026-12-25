@@ -28,7 +28,7 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
   --apt <dir>          the numbered suites as publish.sh built them, copied as they are
   --apt-index <file>   the signed index of a release (massimo-apt-index.tar.gz),
                        its pool fetched by pool.tsv and every package checked by its sum;
-                       "newest" takes it from the newest version tag's release with one
+                       "newest" takes it from the version tag's release whose index was made last
   --rolling-index <f>=<file>
                        the signed index of the rolling suite <f>, repeatable; default the one
                        of each rolling release there is, release/devel and release/nightly.
@@ -709,35 +709,34 @@ unpack_fdroid() { # <index tarball> <dir>
 	done
 }
 
-# newest_fdroid_index downloads the index of the numbered release whose index
-# was made last into <dir>, and prints its path; it prints nothing where no
-# release carries one. The time is the index asset's, not the release's (a
-# release's created_at is its commit's date): a re-run that makes the index
-# again makes it the newest, as F-Droid's app, which leaves aside an index
-# that is not newer than the one it has seen, would have it. A listing that
-# fails is an error, never "none".
-# Under the rolling profile (fd_profile rolling) the releases are the two
-# rolling ones, release/nightly and release/devel, and the asset is
-# massimo-fdroid-rolling-index.tar.gz: the index made last of the two wins,
-# whichever flavour it is of, for the same reason.
-newest_fdroid_index() { # <dir>
-	local rows tag tag_re='^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$' what="F-Droid index"
-	if [ "$FD_KIND" = rolling ]; then
-		tag_re='^release/(nightly|devel)$'
-		what="rolling F-Droid index"
-	fi
+# newest_index downloads, from the release whose asset of that name was made
+# last, that index into <dir>, and prints its path; it prints nothing where no
+# release carries one, and fails where the releases are not listed. The
+# releases looked at are those whose tag matches <tag regex>, a jq string's
+# content; the default is the numbered releases, the version tags.
+# The time is the index asset's, not the release's (a release's created_at is
+# its commit's date). Not the highest version: a run that attaches an index
+# again, an older release's among them, makes it the newest, as F-Droid's app,
+# which leaves aside an index not newer than the one it has seen, needs it,
+# and as apt's index, which holds every release, is the one made last.
+# For the rolling F-Droid repository the releases are the two rolling ones,
+# release/nightly and release/devel (rolling_newest, below): the index made
+# last of the two wins, whichever flavour it is of, for the same reason.
+newest_index() { # <asset> <what> <dir> [<tag regex>]
+	local asset=$1 what=$2 dir=$3 rows tag
+	local tag_re=${4:-'^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$'}
 	# shellcheck disable=SC2016
 	# The jq filter is single-quoted on purpose: its $t is jq's, not the shell's.
-	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("'"$tag_re"'")) | .tag_name as $t | .assets[] | select(.name == "'"$FD_INDEX_ASSET"'") | [.created_at, $t] | @tsv') || {
+	rows=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | select(.tag_name | test("'"$tag_re"'")) | .tag_name as $t | .assets[] | select(.name == "'"$asset"'") | [.created_at, $t] | @tsv') || {
 		echo "build.sh: the releases of $repo not listed" >&2
 		return 1
 	}
 	tag=$(printf '%s\n' "$rows" | sort -r | sed -n 1p | cut -f2)
 	[ -n "$tag" ] || return 0
 	echo "build.sh: the $what of $tag" >&2
-	mkdir -p "$1"
-	gh release download "$tag" --repo "$repo" --pattern "$FD_INDEX_ASSET" --dir "$1" >&2 &&
-		printf '%s\n' "$1/$FD_INDEX_ASSET"
+	mkdir -p "$dir"
+	gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$dir" >&2 &&
+		printf '%s\n' "$dir/$asset"
 }
 
 # 1. The apt repository: the numbered suites, from --apt's directory or a
@@ -747,14 +746,7 @@ if [ -n "$apt_dir" ]; then
 	cp -R "$apt_dir" "$site/apt"
 elif [ -n "$apt_index" ]; then
 	if [ "$apt_index" = newest ]; then
-		apt_index=""
-		for tag in $(gh release list --repo "$repo" --limit 100 --exclude-drafts --json tagName --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$"))'); do
-			apt_index=$(release_index "$tag" "$work/numbered-index")
-			if [ -n "$apt_index" ]; then
-				echo "build.sh: the apt index of $tag"
-				break
-			fi
-		done
+		apt_index=$(newest_index massimo-apt-index.tar.gz "apt index" "$work/numbered-index") || exit 1
 		if [ -z "$apt_index" ]; then
 			echo "build.sh: no release carries massimo-apt-index.tar.gz: no site without the apt repository"
 			exit 3
@@ -813,7 +805,7 @@ if [ -n "$fdroid_dir" ]; then
 	cp -R "$fdroid_dir" "$site/fdroid/repo"
 elif [ -n "$fdroid_index" ]; then
 	if [ "$fdroid_index" = newest ]; then
-		fdroid_index=$(newest_fdroid_index "$work/fdroid-index") || exit 1
+		fdroid_index=$(newest_index massimo-fdroid-index.tar.gz "F-Droid index" "$work/fdroid-index") || exit 1
 		if [ -z "$fdroid_index" ]; then
 			echo "::notice::build.sh: no release carries massimo-fdroid-index.tar.gz yet: the site has no F-Droid repository"
 		fi
@@ -867,7 +859,8 @@ rolling_check() (
 )
 rolling_newest() (
 	fd_profile rolling
-	newest_fdroid_index "$work/fdroid-rolling-index"
+	newest_index "$FD_INDEX_ASSET" "rolling F-Droid index" "$work/fdroid-rolling-index" \
+		'^release/(nightly|devel)$'
 )
 if [ -n "$fdroid_rolling_dir" ] || [ -n "$fdroid_rolling_index" ]; then
 	if [ -f "$fdroid_rolling_cert" ] && [ ! -s "$fdroid_rolling_qr" ]; then
