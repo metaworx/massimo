@@ -5006,6 +5006,20 @@ def config_tab(tile, tab):
     return form
 
 
+def tell_next(reads, rid):
+    """The room's next switch point as the programme's read tells it from
+    now on, a list of one that the test sets, "" for none."""
+    told = [""]
+
+    def with_next(body):
+        body.pop("next_switch", None)
+        if told[0]:
+            body["next_switch"] = told[0]
+        return body
+    reads.change("**/rooms/%d/program" % rid, with_next)
+    return told
+
+
 def first_thermostat_room(page):
     """The first room with a thermostat: {id, name}."""
     return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")

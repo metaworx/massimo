@@ -1105,6 +1105,7 @@
   "house.noComfort": "geen comforttemperatuur ingesteld",
   "house.auto": "auto",
   "house.tempUntil": "{temp} tot {until}",
+  "house.tempUntilTime": "{temp} tot {time}",
   "house.roomOk": "{room}: {what} ok",
   "house.roomDiscarded": "{room}: verworpen",
   "house.roomError": "{room}: {error}",

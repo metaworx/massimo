@@ -795,6 +795,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `first_thermostat_room`:
   the first room with a thermostat, its id and name.
   ("The helpers the test files shared")
+- `tell_next`:
+  the next switch point of a room's week programme,
+  as its programme's read tells it from then on.
 - `config_tab`:
   a tile's configuration open on a tab, its first form.
   ("The helpers the test files shared")

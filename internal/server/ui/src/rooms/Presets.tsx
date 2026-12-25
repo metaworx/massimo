@@ -12,7 +12,9 @@
  * (then Auto), which keeps the holiday. A choice closes the menu and sends
  * it (tiles.js sendPreset). The arrow keys move in the box, round at its
  * ends; Escape closes it alone, the focus back on its entry, and a tap
- * outside it or the focus moving out of it closes it too.
+ * outside it or the focus moving out of it closes it too. The House
+ * panel's Until {time} takes the next switch points and their words from
+ * here too (House.tsx, Block 6).
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -25,48 +27,70 @@ import { fmtSetpoint } from "../shared/setpoint";
 
 export type PresetName = "eco" | "comfort";
 
+/** NONE is what useNextSwitches knows while closed or before its read. */
+const NONE: { of: string; times: Record<number, string> } = { of: "", times: {} };
+
 /**
- * useNextSwitch is when the room's week programme next changes its
- * temperature (next_switch of GET …/rooms/{id}/program), "YYYY-MM-DD HH:MM"
- * of the Cube's clock, while open: read as it opens, and again a minute
- * after that time passed by the browser's clock, the Cube's running up to
- * 59 s behind. "" until it is read, where the server does not know it, and
- * where the read fails.
+ * useNextSwitches is, of each of the rooms by its id, when its week
+ * programme next changes its temperature (next_switch of GET
+ * …/rooms/{id}/program), "YYYY-MM-DD HH:MM" of the Cube's clock, while
+ * open: read as it opens, or as the rooms or the Cube change, and again a
+ * minute after the earliest of these times passed by the browser's clock,
+ * the Cube's running up to 59 s behind. A room has none until all are
+ * read, and "" where the server does not know it and where its read fails.
  */
-export function useNextSwitch(roomId: number, open: boolean): string {
-  const [next, setNext] = useState("");
+export function useNextSwitches(rooms: number[], open: boolean): Record<number, string> {
+  const of = open ? base() + " " + rooms.join(",") : "";
+  const [read, setRead] = useState(NONE);
   const [again, setAgain] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: again is not read, but listed so that the programme is read anew once its time passed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of stands for the rooms and their Cube; again is not read, but listed so that the programmes are read anew once a time passed.
   useLayoutEffect(() => {
-    if (!open) {
-      setNext("");
+    if (!of) {
+      setRead(NONE);
       return;
     }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const n = session();
-    api<ProgramWithTag>("GET", base() + "/rooms/" + roomId + "/program").then((p) => {
+    const reads = rooms.map((id) => api<ProgramWithTag>("GET", base() + "/rooms/" + id + "/program").then((p) => p.next_switch || "", () => ""));
+    Promise.all(reads).then((times) => {
       if (!live || !stillSession(n)) return;
-      const at = p.next_switch || "";
-      setNext(at);
-      const wait = Date.parse(at.replace(" ", "T")) + 60_000 - Date.now();
-      if (wait > 0) timer = setTimeout(() => setAgain((a) => a + 1), Math.min(wait, 2 ** 31 - 1));
-    }, () => {
-      if (live) setNext("");
+      setRead({ of, times: Object.fromEntries(rooms.map((id, i) => [id, times[i]])) });
+      const waits = times.map((at) => Date.parse(at.replace(" ", "T")) + 60_000 - Date.now()).filter((w) => w > 0);
+      if (waits.length) timer = setTimeout(() => setAgain((a) => a + 1), Math.min(...waits, 2 ** 31 - 1));
     });
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [roomId, open, again]);
-  return next;
+  }, [of, again]);
+  return read.of === of ? read.times : NONE.times;
 }
 
-/** untilSwitch is the text of the entry until the next switch point: its time, with the day where that is not today; without one where it is unknown. */
-function untilSwitch(next: string): string {
-  if (!next) return t("room.presetUntilSwitch");
-  if (next.slice(0, 10) === localDateTimeValue(new Date()).slice(0, 10)) return t("room.presetUntilTime", { time: next.slice(11) });
-  return t("room.presetUntilDate", { date: fmtUntil(next) });
+/** useNextSwitch is useNextSwitches of one room: its next switch point, "" where it has none to say. */
+export function useNextSwitch(roomId: number, open: boolean): string {
+  return useNextSwitches([roomId], open)[roomId] || "";
+}
+
+/** today says whether a switch point, "YYYY-MM-DD HH:MM" of the Cube's clock, is on the browser's today. */
+function today(at: string): boolean {
+  return at.slice(0, 10) === localDateTimeValue(new Date()).slice(0, 10);
+}
+
+/** switchTime is a switch point's time as the page names it: the clock time, with the day where that is not today. */
+export function switchTime(at: string): string {
+  return today(at) ? at.slice(11) : fmtUntil(at);
+}
+
+/**
+ * untilSwitch is the text of the choice until the next switch point: its
+ * time (switchTime), or, where the rooms it is for differ, from the first
+ * to the last; without a time where none is known (first "").
+ */
+export function untilSwitch(first: string, last = first): string {
+  if (!first) return t("room.presetUntilSwitch");
+  const time = switchTime(first) + (last === first ? "" : "–" + switchTime(last));
+  return today(first) ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: time });
 }
 
 /** arrows moves between the box's entries with ArrowDown and ArrowUp, round at the ends, and keeps the keys from More's own arrows. */

@@ -1106,6 +1106,7 @@
   "house.noComfort": "nessuna temperatura comfort configurata",
   "house.auto": "auto",
   "house.tempUntil": "{temp} fino a {until}",
+  "house.tempUntilTime": "{temp} fino a {time}",
   "house.roomOk": "{room}: {what} ok",
   "house.roomDiscarded": "{room}: scartato",
   "house.roomError": "{room}: {error}",

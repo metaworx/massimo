@@ -25,7 +25,8 @@ the room in Auto as the server has it (SET_MODE)."""
 import datetime
 import json
 
-from helpers import click_aside, hold, open_by_key, settled, toast_look, unhold, wait_held, wait_toast, wait_until, answer_all, open_problem_list
+from helpers import (click_aside, hold, open_by_key, settled, tell_next, toast_look, unhold, wait_held, wait_toast, wait_until, answer_all,
+                     open_problem_list)
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -137,20 +138,6 @@ def presets(page, rid):
     """The room's eco and comfort temperatures, as the page reads them
     (presetTemps: the room's entry's)."""
     return page.evaluate("(rid) => presetTemps(state.rooms.find((r) => r.id === rid))", rid)
-
-
-def tell_next(reads, rid):
-    """The room's next switch point as the programme's read tells it from
-    now on, a list of one that the test sets, "" for none."""
-    told = [""]
-
-    def with_next(body):
-        body.pop("next_switch", None)
-        if told[0]:
-            body["next_switch"] = told[0]
-        return body
-    reads.change("**/rooms/%d/program" % rid, with_next)
-    return told
 
 
 def open_box(tile, which):

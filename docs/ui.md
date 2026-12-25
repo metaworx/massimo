@@ -2124,10 +2124,33 @@ The form's choice of the five sets what it offers and its defaults:
 
 | Choice | Temperature | Duration |
 |--------|-------------|----------|
-| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently or until a date |
+| ECO, COMFORT | none: each room's own preset, as its tile's More has them | Permanently, until a date, or until the next switch point |
 | AUTO | none | none |
 | MANU | a field, the first room's setpoint | Permanently or until a date |
 | Holiday | a field, OFF (4.5) | until a date alone, a week ahead at 06:00 |
+
+**Permanently** is the duration chosen at first.
+ECO and COMFORT's third, **Until {time} (then Auto)**,
+sends each room ticked `auto` with its eco or comfort temperature,
+which holds it until that room's week programme next changes
+its temperature; the room is in Auto again from then on,
+and a holiday of the room ends at the send.
+{time} is the ticked rooms' next switch point by the Cube's clock,
+with the day where it is not today:
+one time where they share it, else the first and the last,
+as "17:00–22:00".
+A room whose switch point is unknown is passed over there,
+and where none of the ticked rooms has one, the choice reads
+**Until the next switch point (then Auto)**.
+It follows the rooms ticked.
+The switch points are read as the form opens,
+and again a minute after the earliest of them passed;
+a read that fails leaves that room without a time.
+Each room's line of the result names its own time,
+or "until the next switch point".
+Where another choice does not offer the duration chosen,
+**Permanently** is what it shows and sends,
+and ECO or COMFORT chosen again have their third back.
 
 Another choice in the form gives its defaults
 to a temperature and an end the user has not changed,
@@ -6491,7 +6514,8 @@ the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
 `Presets.tsx` MORE's Eco and Comfort with their boxes,
-and the next switch point they name (`useNextSwitch`),
+and the next switch point they name (`useNextSwitch`,
+`useNextSwitches` for the House panel's rooms),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,
