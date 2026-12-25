@@ -3141,6 +3141,7 @@
   "connect.link.addresses": "Seine Adressen, wie der Link sie angibt:",
   "connect.link.text": "Ein solcher Link kommt von deinem eigenen Massimo: von seiner Webseite, seiner App oder seiner Befehlszeile. Füge den Server nur hinzu, wenn du den Link selbst verlangt hast.",
   "connect.link.add": "Hinzufügen",
+  "connect.link.checking": "Der Link wird geprüft…",
   "connect.link.newer": "Dieser Link stammt von einem neueren Massimo, als diese App lesen kann. Aktualisiere die App.",
   "connect.link.none": "Der Link enthält keinen Server.",
   "connect.link.caOther": "Der Server unter {address} zeigt eine andere Zertifizierungsstelle als die im Link, darum wurde er nicht hinzugefügt. Erstelle den Link auf dem Server neu; stammt er von anderswo, füge ihn nicht hinzu.",

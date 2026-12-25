@@ -320,7 +320,7 @@ and **I sign in another way** takes the link or a fingerprint instead.
 
 On this phone itself the server is **This phone**,
 and it is not added a second time:
-**On this network** leaves it out,
+while it runs, **On this network** leaves it out,
 and its link, its QR code or its address asks whether to open **This phone**.
 
 What to know:

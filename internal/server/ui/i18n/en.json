@@ -3141,6 +3141,7 @@
   "connect.link.addresses": "Its addresses, as the link gives them:",
   "connect.link.text": "Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.",
   "connect.link.add": "Add",
+  "connect.link.checking": "Checking the link…",
   "connect.link.newer": "This link is from a newer Massimo than this app can read. Update the app.",
   "connect.link.none": "The link holds no server.",
   "connect.link.caOther": "The server at {address} shows a certificate authority other than the one in the link, so it was not added. Make the link again on the server itself; if it came from somewhere else, do not add it.",

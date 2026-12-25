@@ -3142,6 +3142,7 @@
   "connect.link.addresses": "De adressen, zoals de link ze geeft:",
   "connect.link.text": "Zo’n link komt van je eigen Massimo: de webpagina, de app of de opdrachtregel ervan. Voeg de server alleen toe als je er zelf om hebt gevraagd.",
   "connect.link.add": "Toevoegen",
+  "connect.link.checking": "De link wordt gecontroleerd…",
   "connect.link.newer": "Deze link komt van een nieuwere Massimo dan deze app kan lezen. Werk de app bij.",
   "connect.link.none": "De link bevat geen server.",
   "connect.link.caOther": "De server op {address} toont een andere certificeringsinstantie dan die in de link, dus is hij niet toegevoegd. Maak de link opnieuw op de server zelf; komt hij van elders, voeg hem dan niet toe.",

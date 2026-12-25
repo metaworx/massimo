@@ -1468,8 +1468,8 @@ An unknown `type` is ignored by the page.
   and the address on a line of its own, which breaks only where it is wider
   than the column.
   The found list holds one entry an address and one a server,
-  and never the phone's own ("The server on the phone",
-  "On its own phone"):
+  and not the phone's own while its server runs
+  ("The server on the phone", "On its own phone"):
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
   while one with TLS replaces one without
@@ -3471,10 +3471,15 @@ a server known with a CA is not saved over plain HTTP (`connect.knownPlain`).
   Neither sends anything the app holds,
   and the port is asked only while the server runs.
   Both are kept while the page lives;
-  an address that did not answer is asked again at the next status.
-- **On this network** leaves it out:
+  where the `node` or the CA did not come, the address is asked again,
+  at the next status or the next add, and a CA once known of that node stays.
+- **On this network** leaves it out
+  while the status says `running` or `starting`:
   a `found` service with its node is not offered,
   and one offered before the node was known is taken off the list once it is.
+  Entries are left out by the node alone,
+  so that an announcement that claims it
+  at another server's address hides nothing.
 - **A link, a QR code or an address typed** that turns out to be it,
   by the node the link names or the probe answers, or by the CA the link names
   or the certificate shows, adds nothing at that address:
@@ -3482,14 +3487,30 @@ a server known with a CA is not saved over plain HTTP (`connect.knownPlain`).
   or the name that entry has in the list,
   which saves it at the loopback address where it is not saved yet and opens it,
   as the card's button does.
-  Before it judges, the page waits for the status it reads at its start and,
-  where that says `starting`, for the start,
-  so that a link followed while the page loads is judged as one followed later.
   **Cancel** adds nothing.
+  One opening runs at a time,
+  so that the button and a second question of this kind save it once.
+- **When it judges.**
+  Before it judges, the page reads the status anew,
+  so that a link followed as the app comes back to the front
+  is not judged by the status of before,
+  waits for a start that is under way and asks who answers at the loopback,
+  at most 15 s in all;
+  then it goes on as though the server were not the phone's,
+  and a later add does not wait for that start again.
+  A typed address waits so before it is asked,
+  since the server answers nowhere before it runs.
+  A link is judged by what it names and again by what its addresses answered,
+  before any password,
+  so that a server that came to run while the link's question was open is found.
+  While a link another app sent waits, a message says that it is being checked
+  (`connect.link.checking`).
 - **Where it does not run**
   (`off`, no owner, no add-on or one not signed as the app),
-  the page does not know it, unless it ran earlier while the page was open;
-  nothing answers at its addresses on the network then.
+  the page takes nothing for it:
+  what is announced with its node is offered,
+  since another device may have that node now (a backup restored there),
+  and a link or an address is added as any server's.
 - **An entry an earlier app made at its address on the network**
   is left as it is:
   a link or an address of the server says that the list has it,

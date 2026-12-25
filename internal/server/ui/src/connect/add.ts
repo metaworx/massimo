@@ -12,7 +12,7 @@
  */
 
 import { addressURLs, hasCA, hostOf, isPrivateHost, originOf, plainHTTP, plainOutside } from "./addresses";
-import { openOwn } from "./core";
+import { openOwn, ownServer } from "./core";
 import { addLink } from "./link";
 import { savedAt, shownName } from "./list";
 import { askSheet } from "./move";
@@ -52,8 +52,11 @@ import type { ProbeResult, Server, TrustSheet } from "./types";
 // own is the server on the phone, which openCore adds at the loopback address
 // the app gave (AP MobileApp v2.0, Block 7): plain HTTP at 127.0.0.1 never
 // leaves the phone, so it is added there with no question. Without own, what
-// answers that turns out to be that server is not added (openOwn).
+// answers that turns out to be that server is not added (openOwn), and a start
+// of it under way is waited for before anything is asked (ownServer).
 export async function addServer(urls: string[], { name, node, follow, typed, own }: { name?: string; node?: string; follow?: string; typed?: boolean; own?: boolean }): Promise<boolean> {
+  // the phone's own server answers at none of its addresses until it runs
+  if (!own) await ownServer();
   let results: ProbeResult[];
   try {
     results = (await conn.bridge!.probe(urls, "")) || [];

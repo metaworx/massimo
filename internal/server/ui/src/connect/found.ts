@@ -56,7 +56,7 @@ async function takeHeardName(s: Server, name: string): Promise<Server> {
 // onFound takes a server discovery found: a saved one by its node takes
 // the name heard where it is named by its address (takeHeardName), then
 // is noted for its LAN address (maybeMoveLan); any other is offered, but
-// for the phone's own (ownNode; AP MobileApp v2.3).
+// for the phone's own while it runs or starts (ownNode; AP MobileApp v2.3).
 export function onFound(svc: FoundService) {
   const url = svc && serviceURL(svc);
   if (!url) return;
@@ -67,10 +67,13 @@ export function onFound(svc: FoundService) {
     conn.seen = { ...conn.seen, [node]: url };
     conn.heard = { ...conn.heard, [node]: name };
   }
-  if (saved || (node && node === ownNode())) {
+  const own = !!node && node === ownNode();
+  if (saved || own) {
     // an entry left at this address, or for this node, is a server saved now
-    // (AP AppPages v2.2, Block 32, D43-A), or the phone's own
-    const left = (x: FoundServer) => x.node === node || x.url === url;
+    // (AP AppPages v2.2, Block 32, D43-A); the phone's own takes those of its
+    // node alone, so that an announcement that claims it at another server's
+    // address hides nothing
+    const left = (x: FoundServer) => x.node === node || (!own && x.url === url);
     if (conn.found.some(left)) conn.found = conn.found.filter((x) => !left(x));
     if (saved) takeHeardName(saved, name).then(maybeMoveLan);
     return;

@@ -3242,6 +3242,7 @@
   "connect.link.addresses": "Jego adresy, tak jak podaje je link:",
   "connect.link.text": "Taki link pochodzi z Twojego własnego Massimo: z jego strony, aplikacji lub wiersza poleceń. Dodaj serwer tylko wtedy, gdy sam o to prosiłeś.",
   "connect.link.add": "Dodaj",
+  "connect.link.checking": "Sprawdzanie linku…",
   "connect.link.newer": "Ten link pochodzi z nowszego Massimo, niż ta aplikacja potrafi odczytać. Zaktualizuj aplikację.",
   "connect.link.none": "Link nie zawiera żadnego serwera.",
   "connect.link.caOther": "Serwer pod {address} pokazuje inny urząd certyfikacji niż ten z linku, więc nie został dodany. Utwórz link ponownie na samym serwerze; jeśli pochodzi skądinąd, nie dodawaj go.",

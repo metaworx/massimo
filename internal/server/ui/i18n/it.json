@@ -3143,6 +3143,7 @@
   "connect.link.addresses": "I suoi indirizzi, come li dà il link:",
   "connect.link.text": "Un link del genere viene dal tuo Massimo: la sua pagina web, la sua app o la sua riga di comando. Aggiungilo solo se l’hai chiesto tu.",
   "connect.link.add": "Aggiungi",
+  "connect.link.checking": "Verifica del link…",
   "connect.link.newer": "Questo link viene da un Massimo più recente di quanto questa app sappia leggere. Aggiorna l’app.",
   "connect.link.none": "Il link non contiene alcun server.",
   "connect.link.caOther": "Il server a {address} mostra un’autorità di certificazione diversa da quella del link, quindi non è stato aggiunto. Crea di nuovo il link sul server stesso; se viene da altrove, non aggiungerlo.",

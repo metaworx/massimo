@@ -3143,6 +3143,7 @@
   "connect.link.addresses": "Ses adresses, telles que le lien les donne :",
   "connect.link.text": "Un tel lien vient de votre propre Massimo : sa page web, son application ou sa ligne de commande. Ne l’ajoutez que si vous l’avez demandé.",
   "connect.link.add": "Ajouter",
+  "connect.link.checking": "Vérification du lien…",
   "connect.link.newer": "Ce lien vient d’un Massimo plus récent que ce que cette application sait lire. Mettez l’application à jour.",
   "connect.link.none": "Le lien ne contient aucun serveur.",
   "connect.link.caOther": "Le serveur à {address} présente une autre autorité de certification que celle du lien : il n’a pas été ajouté. Recréez le lien sur le serveur même ; s’il vient d’ailleurs, ne l’ajoutez pas.",
