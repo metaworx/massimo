@@ -167,6 +167,11 @@ type Device struct {
 	// is, the device has transmitted since the Cube's last restart.
 	Reported bool   `json:"reported"`
 	State    *State `json:"state,omitempty"`
+	// ModeBeforeBoost is, for a thermostat in a boost, the mode it had
+	// when the boost began (cubelan.StateTimes): auto, manual or
+	// vacation. "" outside a boost and where the server did not see it
+	// begin; a virtual wall thermostat has none.
+	ModeBeforeBoost string `json:"mode_before_boost,omitempty"`
 	// OutOfDate marks a device the Cube has not heard for some minutes
 	// (its entry's valid bit cleared, 0x02 alone): Reported is false and
 	// State absent, and LastKnown holds the values of its last report,
@@ -368,6 +373,9 @@ func DeviceOf(snap *cubelan.Snapshot, rf cube.RFAddress, stale Staleness) Device
 		}
 		thermostat := d.Type.IsThermostat()
 		d.Stale = thermostat && now().Sub(changed) > stale.after(d.Type)
+		if thermostat && st.Valid && st.Mode == cube.ModeBoost {
+			d.ModeBeforeBoost = t.ModeBeforeBoost
+		}
 	}
 	return d
 }

@@ -89,6 +89,7 @@ SET = """([rid, by]) => {
     if (v.valve !== undefined) d.state.valve_pct = v.valve;
     if (v.eco !== undefined) d.eco_temp = v.eco;
     if (v.comfort !== undefined) d.comfort_temp = v.comfort;
+    if (v.before !== undefined) d.mode_before_boost = v.before || undefined;
     if (v.confirmation === null) delete d.confirmation;
     else if (v.confirmation) d.confirmation = Object.assign({ since: new Date().toISOString() }, v.confirmation);
     updateDevice(d);
@@ -197,6 +198,8 @@ class Told:
                 fields["eco_temp"] = v["eco"]
             if "comfort" in v:
                 fields["comfort_temp"] = v["comfort"]
+            if "before" in v:
+                fields["mode_before_boost"] = v["before"]
             if "confirmation" in v:
                 if v["confirmation"]:
                     v["confirmation"] = dict({"since": now}, **v["confirmation"])
@@ -1466,6 +1469,59 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         answer_all(held, DISCARDED)
         unhold(page, PUT, held)
         page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); u.hold = false; u.awaiting = null; }", rid)
+        told.close()
+
+
+def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, reads):
+    """In a boost the stepper and SET's list send auto where any boosting
+    thermostat of the room was in auto before it (mode_before_boost,
+    rooms.js stepperBody), else manual: all in manual or on holiday, or
+    none's known. All in the boost are asked, not the room thermostat
+    alone, and one not in the boost is not. Eco and Comfort take the same
+    mode (tiles.js presetBody). The states are told to the rooms' read as
+    well (Told)."""
+    told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
+    rid = told.rid
+    rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
+    assert len(rfs) > 1, "a second thermostat to differ"
+    room = "state.rooms.find((r) => r.id === %d)" % rid
+    held, sent = [], []
+    hold(page, PUT, "PUT", held, sent)
+
+    def answered_with(temp, mode, how):
+        assert wait_held(page, held), f"{how}: sent"
+        assert sent[-1] == {"mode": mode, "temp": temp}, f"{how}: {sent}"
+        answer_all(held, DISCARDED)
+        assert wait_until(page, "!roomUI(%s).sending" % room, 5), f"{how}: answered"
+
+    try:
+        # the room thermostat's mode before, the other's and its mode now,
+        # and the mode sent
+        for before, other, now, mode in (("auto", "auto", "boost", "auto"), ("auto", "manual", "boost", "auto"),
+                                         ("manual", "auto", "boost", "auto"), (None, "auto", "boost", "auto"),
+                                         ("manual", "manual", "boost", "manual"), ("vacation", "manual", "boost", "manual"),
+                                         (None, None, "boost", "manual"), ("manual", "auto", "manual", "manual")):
+            how = f"a boost from {before}, the other from {other} ({now})"
+            told.set({rf: {"setpoint": 20.5, "mode": "boost", "before": before} if rf == rfs[0]
+                      else {"setpoint": 20.5, "mode": now, "before": other} for rf in rfs})
+            assert wait_until(page, "((r) => roomState(r).mode === 'boost' && JSON.stringify(%s.map((rf) => "
+                              "((d) => [d.state.mode, d.mode_before_boost || null])(r.devices.find((d) => d.rf_address === rf)))) === %s)(%s)"
+                              % (json.dumps(rfs), json.dumps(json.dumps([["boost", before]] + [[now, other]] * (len(rfs) - 1), separators=(",", ":"))), room),
+                              5), how
+            assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": mode, "temp": 18}, f"Eco and Comfort, {how}"
+            assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
+            tile.hover()
+            tile.locator(".step-plus").click()
+            tile.locator(".pending-save").click()
+            answered_with(21, mode, f"the stepper, {how}")
+            assert wait_until(page, armed(sel), 5), "the chevron is on"
+            tile.locator(".set-open").click()
+            tile.locator(".set-item[data-value='22']").click()
+            answered_with(22, mode, f"SET's list, {how}")
+    finally:
+        answer_all(held, DISCARDED)
+        unhold(page, PUT, held)
+        page.keyboard.press("Escape")
         told.close()
 
 

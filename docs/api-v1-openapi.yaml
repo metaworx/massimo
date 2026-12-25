@@ -7381,6 +7381,7 @@ components:
         unlisted: {type: boolean, description: Paired but not assigned to a room}
         reported: {type: boolean, description: The Cube holds state for the device (it transmitted since the Cube restarted)}
         state: {$ref: "#/components/schemas/State"}
+        mode_before_boost: {type: string, enum: [auto, manual, vacation], description: "Read-only. A radiator or wall thermostat in a boost: the mode it had when the boost began. A device out of date right before the boost counts with its last report's mode. Present only where state.mode is boost and the server saw the boost begin; absent for a boost it saw first at a connect or after a held connection resumed, or with no state right before it, and for a virtual wall thermostat"}
         out_of_date: {type: boolean, description: "The Cube marks the device's entry out of date, as after some minutes of silence: reported is false and state absent, last_known holds its last report. Present when true"}
         last_known: {$ref: "#/components/schemas/State"}
         received:

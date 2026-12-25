@@ -220,26 +220,38 @@ function shownModes(room) {
   return [...new Set(room.devices.filter((d) => isThermostat(d) && d.state && d.state.mode).map((d) => d.state.mode))];
 }
 
+// modeBeforeBoost is the mode a write of the tile takes in a boost, which
+// it ends: auto where any boosting thermostat of the room was in auto
+// before it (mode_before_boost), else manual: where all were in manual or
+// on holiday, or the server saw none's boost begin (D16-C). All in the
+// boost are asked, not the room thermostat alone, as a boost can change
+// which one that is.
+function modeBeforeBoost(room) {
+  const auto = room.devices.some((d) => isThermostat(d) && d.state && d.state.mode === "boost" && d.mode_before_boost === "auto");
+  return auto ? "auto" : "manual";
+}
+
 // writeState is what a write of the tile keeps of the room, its mode and
 // a holiday's until: those of the tile's latest write the Cube took,
 // while its thermostats do not all show it yet (awaitMembers), as a
 // device's mode lags its setpoint; else the room thermostat's. A wait no
 // longer names them once every thermostat shows one mode that is neither
 // the one waited for nor one from before that write: another was set
-// since.
+// since. In a boost the mode is the one from before it (modeBeforeBoost).
 function writeState(room) {
   const want = roomUI(room).awaiting;
   if (want) {
     const modes = shownModes(room);
     if (!(modes.length === 1 && modes[0] !== want.mode && !want.was.includes(modes[0]))) return want;
   }
-  return roomState(room) || {};
+  const s = roomState(room) || {};
+  return s.mode === "boost" ? { mode: modeBeforeBoost(room) } : s;
 }
 
 // stepperBody is the setpoint body of temp, the stepper's value or one
 // chosen in SET's list: in Auto, until the next switch point, where the
-// room is in Auto (writeState), else in Manual, which also ends a holiday
-// or a boost. The Hold switch is not asked: it is More's.
+// room is in Auto (writeState), else in Manual, which also ends a holiday.
+// The Hold switch is not asked: it is More's.
 function stepperBody(room, temp) {
   return { mode: writeState(room).mode === "auto" ? "auto" : "manual", temp };
 }

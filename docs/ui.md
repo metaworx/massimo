@@ -1054,7 +1054,14 @@ Every room has a tile:
   holding it until the next switch point of its week programme,
   and the result line says "until the next switch point";
   any other room gets it in Manual,
-  which ends a holiday or a boost.
+  which ends a holiday.
+  In a boost the temperature ends the boost
+  and goes in Auto where any thermostat of the room in the boost
+  was in Auto before it,
+  else in Manual:
+  where they were in Manual or on holiday,
+  and where the server saw none's boost begin,
+  as a server started during the boost did not.
   The mode is that of the tile's latest write the Cube took
   while the room's thermostats do not all show it yet, for five minutes at most,
   else the room thermostat's,
@@ -1139,7 +1146,8 @@ Every room has a tile:
     shown under each (OFF for 4.5 °C), and keep the room's mode:
     in Auto until the next switch point,
     in Manual held, on holiday until the holiday's end;
-    the mode is the one the chevrons' value keeps.
+    the mode is the one the chevrons' value keeps,
+    in a boost too, which ends with it.
   - **Hold (Manual)**, a switch shown while the room is in Auto:
     on, Eco and Comfort put the room into Manual, holding the temperature.
     It stays as set for the tile until the page is loaded again.

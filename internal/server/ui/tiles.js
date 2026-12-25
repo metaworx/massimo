@@ -30,9 +30,9 @@ async function presetTemps(room) {
 // presetBody is the setpoint body that sets temp and keeps the room's
 // mode (D99), taken as the stepper takes it (writeState): in Auto until
 // the next switch point, or in Manual where the tile's Hold switch is on;
-// Manual and a boost hold it, a holiday keeps its end. A room whose
-// thermostats differ takes its room thermostat's mode, and no Hold, which
-// it does not show.
+// Manual holds it, a holiday keeps its end, and a boost ends, in the mode
+// from before it. A room whose thermostats differ takes its room
+// thermostat's mode, and no Hold, which it does not show.
 function presetBody(room, temp) {
   const s = writeState(room);
   if (s.mode === "auto") return roomModes(room).length <= 1 && roomUI(room).hold ? { mode: "manual", temp } : { mode: "auto", temp };

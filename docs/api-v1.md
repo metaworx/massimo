@@ -3961,6 +3961,28 @@ Thermostats carry `mode` (`auto`, `manual`, `vacation`, `boost`), `setpoint`,
 its entries carry none),
 `valve_pct` for radiator thermostats, `until` for vacation mode;
 shutter contacts carry `window_open`.
+A radiator or wall thermostat in a boost has, beside `state`,
+`mode_before_boost`, read-only:
+the mode it had when the boost began, `auto`, `manual` or `vacation`.
+A device the Cube marked out of date right before the boost
+counts with its last report's mode.
+It is absent outside a boost,
+and where the server did not see the boost begin:
+it had no state of the device right before it,
+or saw the boost first at a connect,
+as a server started during a boost does,
+or after a lost connection it held resumed.
+It is dropped too where a connect or such a resumption finds a boost
+more than 60 minutes, the longest boost, after the one seen began.
+The server keeps it in memory alone.
+As a device's mode lags its setpoint,
+a boost started right after a change of mode,
+before the device reported that,
+can name the mode from before the change.
+So can a later boost after a held connection resumed,
+where the first device list to arrive then was an old answer,
+made before the change.
+A virtual wall thermostat has none.
 A radiator or wall thermostat's entry, beside `state`,
 carries `comfort_temp` and `eco_temp`,
 its comfort and eco temperatures from its configuration (its C line,
