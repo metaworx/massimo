@@ -305,7 +305,7 @@ and removes it where an earlier install put it,
 `-no-start` only enables.
 With several Cubes each needs its own `MASSIMO_CUBE_<SERIAL>_PROXY` address on the box,
 see [Install by hand](packaging/README.md#install-by-hand).
-Afterwards the settings are in `/etc/massimo/env` (readable by `massimo` only),
+Afterwards the settings are in `/etc/massimo/env` (readable by `_massimo` only),
 the state in `/var/lib/massimo`, the log in `/var/log/massimo/serve.log` (JSON,
 rotated by `serve` itself, readable by the group `adm`) and in the journal:
 

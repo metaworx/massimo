@@ -1912,7 +1912,9 @@ The request carries nothing but the channel name,
 the helper reads nothing else the `_massimo` user can write (in particular
 not `/etc/massimo/env`),
 and the release must verify against the compiled-in key,
-so a compromised server can at most install the newest signed release.
+so a compromised server can at most install the newest signed release
+of any channel: the helper follows the channel the request names,
+`devel` and `nightly` included.
 Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
 ```bash
@@ -1939,7 +1941,9 @@ The rolling key signs the `devel` and `nightly` builds:
 which only `main` can use;
 its public half is `internal/update/rolling-key.pem`,
 and a binary accepts it for those two flavours alone,
-so that a key `main` can reach signs nothing a box on `alpha` or above takes.
+so that a box that follows `alpha` or above takes nothing signed with it,
+unless it is switched to `devel` or `nightly`,
+which a request to the update helper can do ("From the web UI").
 `RELEASE_BRANCH_DEPLOY_KEY`, in `signing` too,
 is the private half of a deploy key with write access,
 with which the release fast-forwards `release/<flavour>`;
