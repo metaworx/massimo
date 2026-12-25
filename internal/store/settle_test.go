@@ -355,7 +355,7 @@ func TestSetSettlerOnce(t *testing.T) {
 		x.AddEvent(say(x.a, "backup", i%2*LevelWarn, settledDoc{}))
 	}
 	wg.Wait()
-	flush(t, x.Store)
+	testkit.Eventually(t, "the lines written", func() bool { return x.FlushEvents(t.Context()) == nil })
 	refused := slices.DeleteFunc(errs, func(err error) bool { return !errors.Is(err, ErrSettlerSet) })
 	if len(refused) != 3 {
 		t.Errorf("%d of 4 settlers refused, want 3: %v", len(refused), refused)
