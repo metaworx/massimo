@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1844,4 +1845,33 @@ func TestReachedAfterTheContextEnds(t *testing.T) {
 		t.Fatalf("the result %+v, reached %v", res, cubeio.Reached(cmd, res))
 	}
 	r.lines.Await(t, from, "the 0x22 sent", func(m cube.Message) bool { return m.String() == cmd.Lines[0].String() })
+}
+
+// GET …/rooms/{id}/program names when the programme's temperature next
+// changes, by the Cube's clock (the recorded greeting's, 2026-11-03
+// 19:51), and nothing for a programme that never changes it.
+func TestRoomProgramNextSwitch(t *testing.T) {
+	r := startServer(t)
+	week := func(points string) string {
+		days := []string{"saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"}
+		for i, d := range days {
+			days[i] = strconv.Quote(d) + ":" + points
+		}
+		return "{" + strings.Join(days, ",") + "}"
+	}
+	const path = confirmBase + "/rooms/6/program"
+	for _, c := range []struct {
+		points string
+		want   any
+	}{
+		{`[{"temp":17,"until":"22:00"},{"temp":21,"until":"24:00"}]`, "2026-11-03 22:00"},
+		{`[{"temp":17,"until":"06:00"},{"temp":17,"until":"24:00"}]`, nil},
+	} {
+		if code, out := do(t, r.ts, "PUT", path, week(c.points)); code != 200 {
+			t.Fatalf("programme %s: %d %v", c.points, code, out)
+		}
+		if code, out := do(t, r.ts, "GET", path, ""); code != 200 || out["next_switch"] != c.want {
+			t.Errorf("programme %s: %d, next_switch %v, want %v", c.points, code, out["next_switch"], c.want)
+		}
+	}
 }

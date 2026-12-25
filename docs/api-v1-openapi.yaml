@@ -3519,7 +3519,7 @@ paths:
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
       responses:
         "200":
-          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending and program_consistent
+          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending, program_consistent and next_switch
           headers:
             ETag: {description: "The programme's tag, quoted", schema: {type: string}}
           content:
@@ -8977,6 +8977,7 @@ components:
             etag: {type: string, description: "The tag over every thermostat of the room's programme, as If-Match takes it"}
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
+            next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
     DeviceDetail:
       allOf:
         - {$ref: "#/components/schemas/Device"}

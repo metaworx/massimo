@@ -3331,6 +3331,13 @@ export interface ProgramWithTag extends WeekProgram {
   pending?: boolean;
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
+  /**
+   * Read-only. A room's programme alone, a virtual wall thermostat's among
+   * them: when its temperature next changes, a time of the Cube's clock,
+   * looking a week ahead. Omitted where the Cube's time is unknown or the
+   * programme never changes
+   */
+  next_switch?: string;
 }
 
 export interface DeviceDetail extends Device {

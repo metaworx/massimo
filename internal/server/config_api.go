@@ -1253,11 +1253,18 @@ func (s *Server) getRoomProgram(w http.ResponseWriter, r *http.Request) error {
 }
 
 // writeRoomProgram answers a GET of a room's programme (programOfRoom),
-// 404 where the room has no thermostat.
+// with the next switch point by the Cube's clock where that is known and
+// the programme changes its temperature at all; 404 where the room has no
+// thermostat.
 func writeRoomProgram(w http.ResponseWriter, rt *runtime, room uint8) error {
 	rp, ok := rt.programOfRoom(room)
 	if !ok {
 		return noThermostat(rt, http.StatusNotFound, room)
+	}
+	if cubeNow, ok := rt.client.Snapshot().CubeClock(time.Now()); ok {
+		if at, ok := roomorder.NextSwitch(&rp.prog, cubeNow); ok {
+			rp.next = at.Format("2006-01-02 15:04")
+		}
 	}
 	return writeProgram(w, rp)
 }

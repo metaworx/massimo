@@ -27,17 +27,12 @@ async function presetTemps(room) {
   return { eco: cfg.eco_temp, comfort: cfg.comfort_temp };
 }
 
-// presetBody is the setpoint body that sets temp and keeps the room's
-// mode (D99), taken as the stepper takes it (writeState): in Auto until
-// the next switch point, or in Manual where the tile's Hold switch is on;
-// Manual holds it, a holiday keeps its end, and a boost ends, in the mode
-// from before it. A room whose thermostats differ takes its room
-// thermostat's mode, and no Hold, which it does not show.
-function presetBody(room, temp) {
+// holidayEnd is the end of the room's holiday, "YYYY-MM-DD HH:MM", where
+// a write of the tile takes the room as on holiday (writeState), else ""
+// (also in a boost, which ends a holiday).
+function holidayEnd(room) {
   const s = writeState(room);
-  if (s.mode === "auto") return roomModes(room).length <= 1 && roomUI(room).hold ? { mode: "manual", temp } : { mode: "auto", temp };
-  if (s.mode === "vacation" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s.until || "")) return { mode: "vacation", temp, until: s.until };
-  return { mode: "manual", temp };
+  return s.mode === "vacation" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s.until || "") ? s.until : "";
 }
 
 // presetLabel names a preset's write by the body it sends, its
@@ -51,9 +46,12 @@ function presetLabel(which, body) {
 }
 
 // sendPreset sets the room to its eco or comfort temperature (which,
-// presetTemps) in the room's mode, from the More menu, whose summary the
-// tile gives the focus back to (ui/src/rooms/Tile.tsx).
-function sendPreset(room, which) {
+// presetTemps) as the entry chosen under More's Eco or Comfort says
+// (ui/src/rooms/Presets.tsx): in mode "manual" permanently, in "auto"
+// until the next switch point of the week programme, or in "vacation"
+// until until, the end of the room's holiday, which holiday mode then
+// keeps; a toast says so once the Cube took that write.
+function sendPreset(room, which, mode, until) {
   leaveEditing(room);
   return tileWrite(room, which, async () => {
     const what = t(which === "eco" ? "room.eco" : "room.comfort");
@@ -71,8 +69,12 @@ function sendPreset(room, which) {
       showTileResult(room.id, t("result.error", { label: what, error: t(which === "eco" ? "house.noEco" : "house.noComfort") }), false);
       return null;
     }
-    const body = presetBody(room, temp);
-    return setpointRequest(room, body, presetLabel(which, body));
+    const body = mode === "vacation" ? { mode, temp, until } : { mode, temp };
+    const res = await setpointRequest(room, body, presetLabel(which, body));
+    if (res && !res.discarded && mode === "vacation") {
+      showToast(t("room.holidayStill", { until: fmtUntil(until) }), { title: room.name, key: "holiday|" + room.id }); // components.js
+    }
+    return res;
   });
 }
 

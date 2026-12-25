@@ -83,8 +83,8 @@ function received(d, field) {
 // list, pending and timer a stepper value waiting to be sent, vacation
 // and confirm the holiday form and the deletion's question, config the
 // configuration open (ui/src/rooms/Config.tsx, which keeps the rest),
-// sending the write running (tileWrite), hold the Hold switch, result the
-// result line (showTileResult), awaiting and awaitTimer a setpoint
+// sending the write running (tileWrite), result the result line
+// (showTileResult), awaiting and awaitTimer a setpoint
 // written to the room that its thermostats do not all show yet
 // (awaitMembers).
 function roomUI(room) {
@@ -252,7 +252,6 @@ function writeState(room) {
 // stepperBody is the setpoint body of temp, the stepper's value or one
 // chosen in SET's list: in Auto, until the next switch point, where the
 // room is in Auto (writeState), else in Manual, which also ends a holiday.
-// The Hold switch is not asked: it is More's.
 function stepperBody(room, temp) {
   return { mode: writeState(room).mode === "auto" ? "auto" : "manual", temp };
 }

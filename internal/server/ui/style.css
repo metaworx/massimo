@@ -1898,7 +1898,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .mode-group { display: inline-flex; flex-wrap: wrap; gap: 8px; flex: 1 1 0; }
 .mode-row .mode-group > button.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 /* More (ui/src/rooms/Tile.tsx More): a mode button whose menu drops down, Eco,
-   Comfort, the Hold switch and Holiday…, its items those of a menu */
+   Comfort and Holiday…, its items those of a menu */
 .mode-group .more-sum {
   display: inline-flex;
   align-items: center;
@@ -1924,8 +1924,13 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .more-sum.busy { opacity: 0.75; cursor: progress; }
 .more-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 180px; max-width: min(300px, calc(100vw - 32px)); }
 .mode-row .more-menu .menu-items button { font-weight: 400; letter-spacing: normal; padding: 8px 10px; }
-.more-menu .switch { padding: 8px 10px; border-radius: 6px; color: var(--fg); }
-.more-menu .switch:hover { background: var(--card-head); }
+/* Eco and Comfort open a box of their own under them (shared/float.tsx),
+   which reaches past the list: it does not scroll, three entries fit any
+   window (popup.ts keeps 160 px of a box). */
+.more-menu .menu-items { overflow: visible; }
+.more-menu .menu-items button > .ni.preset-caret { margin-left: auto; width: 14px; height: 14px; }
+.more-menu .preset-box { padding: 6px; }
+.preset-box .float-body { display: flex; flex-direction: column; }
 .more-temp { font-family: inherit; }
 .more-temp:empty { display: none; }
 .tile-tools { margin-left: auto; display: inline-flex; gap: 4px; }

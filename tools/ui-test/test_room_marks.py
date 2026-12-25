@@ -516,6 +516,7 @@ def test_the_rooms_presets_over_a_wall_thermostats(page, case, reads):
         hold(page, PUT, "PUT", held, sent)
         try:
             tile.locator(".more-menu .menu-comfort").click()
+            tile.locator(".preset-box:not(.hidden) .preset-manual").click()
             assert wait_held(page, held), "Comfort sends"
             assert sent[-1]["temp"] == 21, f"the room's comfort sent: {sent}"
             answer_all(held, PENDING)
@@ -1341,8 +1342,8 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
 def test_the_stepper_and_set_keep_the_mode(page, case, reads):
     """The stepper and SET's list send the room's mode (rooms.js
     stepperBody): a room in auto the temperature in auto, until the next
-    switch point, which the result line says, More's Hold switched on or
-    not; a room in manual, or on holiday, in manual. Where the
+    switch point, which the result line says; a room in manual, or on
+    holiday, in manual. Where the
     thermostats differ, the room thermostat's mode. A MANU or AUTO the
     Cube took names the mode while the thermostats do not all show it,
     whatever they show meanwhile, and a boost it took ends that. The
@@ -1386,9 +1387,6 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         states("auto")
         assert step() == {"mode": "auto", "temp": 21}, f"auto stays auto: {sent}"
         result_says("label.presetAuto", 21)
-        page.evaluate("roomUI(%s).hold = true" % room)
-        assert step() == {"mode": "auto", "temp": 21}, f"with Hold on too: {sent}"
-        page.evaluate("roomUI(%s).hold = false" % room)
         tile.locator(".set-open").click()
         tile.locator(".set-item[data-value='22']").click()
         assert wait_held(page, held), "the choice sends"
@@ -1433,8 +1431,7 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         assert step() == {"mode": "manual", "temp": 17.5}, f"set otherwise since: the state's mode: {sent}"
 
         # AUTO, then MANU at the temperature shown, before any report: MANU
-        # waits, through AUTO's report coming after it; Eco and Comfort take
-        # its mode as the stepper does.
+        # waits, through AUTO's report coming after it.
         states("manual")
         press(".mode-auto", PENDING)
         press(".mode-manual", PENDING)
@@ -1444,19 +1441,19 @@ def test_the_stepper_and_set_keep_the_mode(page, case, reads):
         told.set({rfs[0]: {"setpoint": 20.5, "mode": "auto"}})
         assert step() == {"mode": "manual", "temp": 21}, f"AUTO's report after MANU: {sent}"
         states("auto")
-        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "manual", "temp": 18}, "Eco and Comfort keep the MANU waited for"
+        assert page.evaluate("holidayEnd(%s)" % room) == "", "no holiday to keep"
 
-        # A holiday the Cube took: Eco and Comfort keep its end before the
-        # thermostats show it.
+        # A holiday the Cube took: Eco and Comfort offer to keep its end
+        # before the thermostats show it.
         page.evaluate("() => { sendRoomSetpoint(%s, { mode: 'vacation', temp: 15, until: '2027-01-02 10:00' }, 'h', 'vacation'); }" % room)
         assert wait_held(page, held), "the holiday is sent"
         answer_all(held, PENDING)
         assert wait_until(page, "!roomUI(%s).sending" % room, 5), "answered"
-        assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": "vacation", "temp": 18, "until": "2027-01-02 10:00"}, "the holiday kept"
+        assert page.evaluate("holidayEnd(%s)" % room) == "2027-01-02 10:00", "the holiday's end offered"
     finally:
         answer_all(held, DISCARDED)
         unhold(page, PUT, held)
-        page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); u.hold = false; u.awaiting = null; }", rid)
+        page.evaluate("(rid) => { const u = roomUI(state.rooms.find((r) => r.id === rid)); u.awaiting = null; }", rid)
         told.close()
 
 
@@ -1465,9 +1462,9 @@ def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, read
     thermostat of the room was in auto before it (mode_before_boost,
     rooms.js stepperBody), else manual: all in manual or on holiday, or
     none's known. All in the boost are asked, not the room thermostat
-    alone, and one not in the boost is not. Eco and Comfort take the same
-    mode (tiles.js presetBody). The states are told to the rooms' read as
-    well (Told)."""
+    alone, and one not in the boost is not. Eco and Comfort offer no
+    holiday's end, a boost having ended it (tiles.js holidayEnd). The states
+    are told to the rooms' read as well (Told)."""
     told, sel, tile = set_room(page, reads, case.lang, 23, 20.5, two=True)
     rid = told.rid
     rfs = [d["rf"] for d in told.room["devices"]]  # the room thermostat first
@@ -1496,7 +1493,7 @@ def test_the_stepper_and_set_in_a_boost_take_the_mode_before_it(page, case, read
                               "((d) => [d.state.mode, d.mode_before_boost || null])(r.devices.find((d) => d.rf_address === rf)))) === %s)(%s)"
                               % (json.dumps(rfs), json.dumps(json.dumps([["boost", before]] + [[now, other]] * (len(rfs) - 1), separators=(",", ":"))), room),
                               5), how
-            assert page.evaluate("presetBody(%s, 18)" % room) == {"mode": mode, "temp": 18}, f"Eco and Comfort, {how}"
+            assert page.evaluate("holidayEnd(%s)" % room) == "", f"Eco and Comfort, {how}"
             assert wait_until(page, "!roomUI(%s).sending" % room, 5), "no write runs"
             tile.hover()
             tile.locator(".step-plus").click()

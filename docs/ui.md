@@ -1778,7 +1778,6 @@ Every room has a tile:
   that is neither its own nor one from before it, as another was set since;
   a change back to a mode from before it cannot be told from a late report.
   Another tab does not see the write that waits.
-  More's **Hold (Manual)** switch does not change this.
 - **SET's list** opens under SET's value
   at a tap or a click on the small chevron under it, or Enter or Space there;
   the chevron stands exactly under the value's ° (under the last letter of OFF).
@@ -1848,16 +1847,32 @@ Every room has a tile:
   **MORE** opens a menu, at ArrowDown and Alt+ArrowDown too,
   the focus then on its first item;
   the arrow keys move in it, Escape closes it:
-  - **Eco** and **Comfort** set the room's eco or comfort temperature,
+  - **Eco** and **Comfort**, the room's eco or comfort temperature,
     its presets as SET's mark has them,
-    shown under each (OFF for 4.5 °C), and keep the room's mode:
-    in Auto until the next switch point,
-    in Manual held, on holiday until the holiday's end;
-    the mode is the one the chevrons' value keeps,
-    in a boost too, which ends with it.
-  - **Hold (Manual)**, a switch shown while the room is in Auto:
-    on, Eco and Comfort put the room into Manual, holding the temperature.
-    It stays as set for the tile until the page is loaded again.
+    shown under each (OFF for 4.5 °C).
+    A click or a tap on one, or Enter or Space there,
+    opens a box under it that says how long the temperature is to stay,
+    the menu staying open:
+    - **Permanently (Manu)** puts the room into Manual, holding it;
+    - **Until 17:00 (then Auto)** sends it in Auto,
+      held until the next switch point of the room's week programme:
+      its time by the Cube's clock, with the day where that is not today,
+      read as MORE opens and again once it has passed;
+      "Until the next switch point (then Auto)" where it is not known,
+      as for a programme that never changes its temperature;
+    - **Until 6 Jan, 09:30 (then Auto)**, in a holiday only:
+      the temperature until the holiday's end, holiday mode kept,
+      and once the Cube took it a message under the room's name says
+      "Holiday mode is still on until …".
+      Each other entry, and **AUTO** and **MANU**, end the holiday.
+    A choice closes the menu and sends it.
+    Whether the room is on holiday is taken as the chevrons' value takes the mode:
+    by the tile's latest write the Cube took while the thermostats do not all show it,
+    else by the room thermostat;
+    a boost has ended a holiday.
+    The arrow keys move between the box's entries, round at its ends,
+    Escape closes the box alone, the focus back on Eco or Comfort,
+    and a click or a tap outside it, or Tab out of it, closes it too.
   - **Holiday…** opens the holiday form:
     a temperature kept until a date and time, then back to Auto.
   A room on holiday has MORE pressed, saying until when:
@@ -5935,7 +5950,7 @@ caption inside takes the caption's look.
 | `Caption` | `caption.tsx` | the caption, the fourth level of the headers (AP UiCleanup, Block 8, "Headers and their levels"): the small title over a list or a set of fields, in a group, a panel, a form or a box, an `h4` of the class `caption` (0.9 rem, weight 600, no line; its place is the context's, in `style.css`), or with `group` an `h5` for one that stands under a group's title; used by a room's configuration (**Radiator thermostats of the room**, **Devices**, the week program's day copy, the copy's choices), the users inside an Integrations panel, a repair's name, the sections of the help of the messages; the plain scripts write the same `h4.caption`; it reads no global of the web page | `title` (its text), `group` (an `h5`), `cls` (a class of the caller's, besides `caption`), `id` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `icon` (the summary shows an icon or a character and no word: its tooltip is the page's, `data-tip`, and it has no `title`; ☰, Sections, ⋯ and the Cube choice at its narrow widths), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
-| `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
+| `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; for an item with a floating box of its own, `buttonRef` (the box's button) and `box` (`{ id, open }`, which gives it `aria-haspopup`, `aria-expanded` and `aria-controls`), with `keepOpen`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
 | `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.serverHead`, AP AppPages v1.2, Block 12; Block 14), whose ⋯ sits in the row's frame instead (AP AppPages v1.4, Block 21), a server backup key's first line (the device rows', the device head's, the key's and Your devices' through `ListRow`, AP Dropdowns v1.5, Block 19), and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `ListRow`, `RowHead` | `listrow.tsx` | a list row's head as one part (AP Dropdowns v1.5, Block 19; D54-A, D55-B): the head's left to right, the icon (a sprite symbol in a `span` of the class `iconCls`; with an `iconLabel` the span is an image named by it: its `title`, `aria-label` and `role="img"`, as the device row's type icon; without one, or with the empty text, the icon is decorative, the span `aria-hidden="true"` with no role, `title` or `aria-label`, which a screen reader skips and axe's `role-img-alt` has no image to ask a name for, as the app's server row's (AP Dropdowns v1.5, Block 19; D60-A), so that its button's name begins with the server's name; the same span either way, the attributes alone differ; no `icon`, none drawn), the who (`title`, then `badges`; a `title` given as a text, which is the plain code's, is drawn in a `span` of the classes `titleCls` and `list-row-title`, a node is drawn as it is and never wrapped, so that the five rows' markup is as it was) and the menu **⋯** (`Dots` of the caller's `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`; no item, no ⋯), which is always the head's right-most item, stated once in style.css (`.list-row-head`, `.list-row-who`, `.list-row-icon`); the sub-line (`sub`) under the head, a sibling of it (a text in a `span` of the classes `subCls` and `list-row-sub`, as the title); with `main` `"button"` and `onOpen` the icon, the title, the sub-line and the badges are ONE `button` (`openCls`, `.list-row-open`) with ⋯ beside it, outside it, so that the sub-line is phrasing content there; `headCls` and `whoCls` beside the part's own. `RowHead` is the head alone, and the sub-line after it where the head is plain; `ListRow` is the root, the head and what follows it as children: `as` (`div`, `li` or `form`), `cls` (the root's classes, first, the part's `list-row` after them), `rootRef`, `rootProps` (its other attributes: `data-…`, a form's `onSubmit` and `useForm`'s props but the ref), and the row's focus, `useHandover` with `dots` (the head's own ⋯ where not given) and `fallback`, and `useFocusReturn` for `focusBack`, so that no row keeps its own selector. A redraw is an update in place: every slot keeps its place, so that the same nodes, the focus on ⋯ and an open ⋯ stay. The app's server row (`serverhead.tsx`, AP AppPages, Block 14, D27-D: `main` `"button"`, its own `Dots` items and hand-over), the device row (`rooms/Devices.tsx`), a device's head in a room's settings (`rooms/ConfigDevices.tsx`), a server backup key's row (`serverbackups/Keys.tsx`), a device of Your devices (`notify/Notify.tsx`, whose head gained `div.notify-device-head`) and a target's state (`TargetState`, `serverbackups/Targets.tsx`, whose who gained `span.sb-target-what`; it has no ⋯) draw it, each with the classes it had. | `icon`, `iconCls`, `iconLabel`, `title`, `titleCls`, `badges`, `sub`, `subCls`, `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`, `main`, `onOpen`, `openCls`, `headCls`, `whoCls`; `ListRow`: `as`, `cls`, `rootRef`, `rootProps`, `dots`, `fallback`, `focusBack`, the row's children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
@@ -6308,6 +6323,8 @@ across its close too, and the timer of an open window's next state by the clock;
 the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
+`Presets.tsx` MORE's Eco and Comfort with their boxes,
+and the next switch point they name (`useNextSwitch`),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,

@@ -6772,6 +6772,16 @@ else the first of the order; its tag `etag` (also the `ETag` header),
 under its room's tag;
 a virtual wall thermostat's is its room's.
 
+A room's programme, a virtual wall thermostat's among them,
+carries `next_switch`, read-only:
+when its temperature next changes, `"2026-12-24 17:00"` by the Cube's clock,
+looking a week ahead;
+a switch point between two equal temperatures is no change,
+and midnight is one where the next day starts at another temperature.
+It is omitted where the Cube's time is unknown
+or the programme never changes,
+and is no part of the tag.
+
 **The programme's tag.**
 An editor that read a programme sends its tag back with its write,
 in `If-Match` (quoted, `W/` taken, `*` for any),

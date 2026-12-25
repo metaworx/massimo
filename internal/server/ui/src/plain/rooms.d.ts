@@ -21,7 +21,7 @@ declare global {
    * open, a stepper value waiting to be sent and its timer, the holiday
    * form and the deletion's question shown, the configuration open
    * (rooms/Config.tsx, which keeps the rest itself), the write running,
-   * the Hold switch, the result line, and a setpoint written to the room
+   * the result line, and a setpoint written to the room
    * that its thermostats do not all show yet, with the timer that ends
    * its wait (awaitMembers).
    */
@@ -33,7 +33,6 @@ declare global {
     confirm: boolean;
     config: boolean;
     sending: string | null;
-    hold: boolean;
     result: { text: string; ok: boolean; state?: boolean } | null;
     awaiting: { mode: string; was: string[]; setpoint?: number; until?: string } | null;
     awaitTimer: number | null;

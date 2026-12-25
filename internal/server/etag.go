@@ -117,6 +117,10 @@ type roomProgram struct {
 	etag       string
 	pending    bool
 	consistent bool
+	// next is when prog's temperature next changes, "YYYY-MM-DD HH:MM"
+	// of the Cube's clock; a room's answer alone sets it
+	// (writeRoomProgram), "" where it is unknown.
+	next string
 }
 
 // programTag is the tag of a list of programmes, in their order.
@@ -217,8 +221,8 @@ func (rt *runtime) programOfDevice(rf cube.RFAddress, c *cube.DeviceConfig) (roo
 }
 
 // writeProgram answers a GET of a programme: its days, the source, the
-// tag in the body and in the ETag header, pending and
-// program_consistent.
+// tag in the body and in the ETag header, pending, program_consistent
+// and, where rp has one, next_switch.
 func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	days, err := json.Marshal(rp.prog)
 	if err != nil {
@@ -230,6 +234,9 @@ func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	out["etag"] = rp.etag
 	out["pending"] = rp.pending
 	out["program_consistent"] = rp.consistent
+	if rp.next != "" {
+		out["next_switch"] = rp.next
+	}
 	w.Header().Set("ETag", quoteTag(rp.etag))
 	writeJSON(w, http.StatusOK, out)
 	return nil
