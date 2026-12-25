@@ -198,7 +198,7 @@ def test_eco_and_comfort_open_their_entries(page, case, reads):
     Permanently sends the temperature in Manual, the next one in Auto, until
     the next switch point, which the entry names as the programme's read
     gives it when More opens: the time today, with the day another day, and
-    without one where it is unknown. Outside a holiday there is no third
+    without one where it is unknown. Outside a holiday there is no holiday's
     entry, in Manual too. More turns while the write runs. A second click on
     Eco closes its box, the menu staying open."""
     modes = Modes(page, reads)
@@ -259,11 +259,12 @@ def test_eco_and_comfort_open_their_entries(page, case, reads):
 
 
 def test_a_holiday_can_be_kept(page, case, reads):
-    """In a holiday the box has a third entry, until the holiday's end,
-    which sends the temperature with that end; once the Cube took it a
-    message named after the room says that holiday mode is still on until
-    then, and none where the Cube discarded it. After Permanently, before
-    the thermostats show it, the holiday is not offered any more."""
+    """In a holiday the box's Until entry is the holiday's end's, which sends
+    the temperature with that end; once the Cube took it a message named
+    after the room says that holiday mode is still on until then, and none
+    where the Cube discarded it. After Permanently, before the thermostats
+    show it, the holiday is not offered any more: the entry is the next
+    switch point's."""
     until = "%d-01-06 09:30" % (datetime.date.today().year + 1)
     modes = Modes(page, reads)
     modes.tell("vacation", until)
@@ -274,13 +275,13 @@ def test_a_holiday_can_be_kept(page, case, reads):
     nxt = tell_next(page, reads, rid)
     until_text = page.evaluate("fmtUntil(%r)" % until)
     said = page.evaluate("(u) => t('room.holidayStill', { until: u })", until_text)
-    three = [["room.presetPermanent", {}], ["room.presetUntilSwitch", {}], ["room.presetUntilDate", {"date": until_text}]]
+    kept = [["room.presetPermanent", {}], ["room.presetUntilDate", {"date": until_text}]]
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
         page.evaluate("clearToasts()")
         open_box(tile, "comfort")
-        entries(page, sel, three)
+        entries(page, sel, kept)
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         want = {"mode": "vacation", "temp": temps["comfort"], "until": until}
@@ -297,7 +298,7 @@ def test_a_holiday_can_be_kept(page, case, reads):
         assert choose(page, tile, "eco", "manual", held, sent) == {"mode": "manual", "temp": temps["eco"]}, f"permanently ends it: {sent}"
         answer_all(held, page=page, until=not_busy(sel), why="answered")
         open_box(tile, "eco")
-        entries(page, sel, three[:2])
+        entries(page, sel, [["room.presetPermanent", {}], ["room.presetUntilSwitch", {}]])
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
     finally:
@@ -374,6 +375,7 @@ def test_the_switch_point_is_read_again(page, case, reads):
         open_box(tile, "eco")
         entries(page, sel, until("22:00"))
         pause_clock(page)
+        page.clock.run_for(600)  # past the half second of the last change
         page.clock.set_system_time((page.evaluate("Date.now()") + 11_000) / 1000)
         nxt[1] = "2031-03-05 21:59:01"
         auto()
@@ -409,117 +411,105 @@ def test_the_switch_point_is_read_again(page, case, reads):
 
 
 @pytest.mark.clock
-def test_a_holiday_that_ended_is_not_kept(page, case, reads):
-    """The entry that keeps the holiday goes once the holiday's end has
-    passed by the Cube's clock: a press after it, the box still open, sends
-    nothing, and the entry goes."""
-    year = datetime.date.today().year + 1
-    until = "%d-01-06 09:30" % year
+def test_the_box_has_one_until_entry(page, case, reads):
+    """The box has Permanently, with an empty place, and one Until entry:
+    outside a holiday the next switch point's, with the clock; in a holiday
+    the holiday's end's, with the suitcase, also where the holiday comes
+    while the box is open, the focus then back on Eco. A press of the switch
+    point's entry whose read is out then sends nothing."""
     modes = Modes(page, reads)
-    modes.tell("vacation", until)
+    modes.tell("auto")
     rid = modes.rid
     tile, sel = tile_of(page, rid)
     nxt = tell_next(page, reads, rid)
-    nxt[1] = "%d-01-06 09:29:50" % year
-    two = [["room.presetPermanent", {}], ["room.presetUntilSwitch", {}]]
-    held, sent = [], []
+    nxt[:] = ["2031-03-05 22:00", "2031-03-05 20:00:00"]
+    permanently = ["room.presetPermanent", {}]
+    program = "**/rooms/%d/program" % rid
+    held, sent, reading = [], [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
-        open_box(tile, "comfort")
-        entries(page, sel, two + [["room.presetUntilTime", {"time": "09:30"}]])
-        # eleven seconds on, no timer run
-        page.clock.set_system_time((page.evaluate("Date.now()") + 11_000) / 1000)
-        nxt[1] = "%d-01-06 09:30:01" % year
-        tile.locator(".preset-box:not(.hidden) .preset-holiday").click()
-        entries(page, sel, two)
-        assert not sent, f"nothing sent for a holiday that ended: {sent}"
+        open_box(tile, "eco")
+        entries(page, sel, [permanently, ["room.presetUntilTime", {"time": "22:00"}]])
+        assert page.evaluate(ICONS, sel) == ["", "#icon-clock"], "the clock"
+
+        hold(page, program, "GET", reading, [], fallback=True)
+        tile.locator(".preset-box:not(.hidden) .preset-auto").click()
+        assert wait_held(page, reading), "the press reads the programme"
+        modes.tell("vacation", "2031-03-06 06:00")
+        entries(page, sel, [permanently, ["room.presetUntilTime", {"time": "06:00"}]])
+        assert page.evaluate(ICONS, sel) == ["", "#icon-suitcase"], "the suitcase"
+        assert wait_until(page, "document.activeElement.classList.contains('menu-eco')", 5), "the focus back on Eco"
+        # the same switch point, the holiday's end more than 24 hours on: the
+        # answer shows, and a press not dropped would send
+        nxt[1] = "2031-03-05 05:00:00"
+        reading[0].fallback()
+        entries(page, sel, [permanently, ["room.presetUntilDate", {"date": page.evaluate("fmtUntil('2031-03-06 06:00')")}]])
+        assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"nothing sent, the menu open: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
-        reads.clear("**/rooms/%d/program" % rid)
+        unhold(page, program, reading)
+        reads.clear(program)
 
 
 @pytest.mark.clock
-def test_one_entry_where_both_end_together(page, case, reads):
-    """The entry until the next switch point carries a clock, the holiday's a
-    suitcase, Permanently an empty place. Where both would end at the same
-    moment, the holiday's shows alone: after a press whose read says so,
-    which sends nothing and leaves the focus on Eco, where a second click at
-    the same spot, on the entry that moved up, does nothing; once a read while
-    the box is open says so, as the box opens, and where the holiday's end
-    comes to it while a press's read is out, which sends nothing."""
+def test_a_holiday_over_by_the_cube_clock_is_not_kept(page, case, reads):
+    """From a minute before the holiday's end by the Cube's clock the holiday
+    counts as over, and the box has the next switch point's entry, which
+    names no time where that point has come too: as the time comes while the
+    box is open, as it opens, and on a press that finds it come, which sends
+    nothing, leaves the focus on Eco, and lets a second click at the same
+    spot do nothing."""
     modes = Modes(page, reads)
-    end = "2031-03-06 06:00"
+    end = "2031-03-05 22:00"
     modes.tell("vacation", end)
     rid = modes.rid
     tile, sel = tile_of(page, rid)
     nxt = tell_next(page, reads, rid)
     permanently = ["room.presetPermanent", {}]
-    holiday = ["room.presetUntilTime", {"time": "06:00"}]
-
-    def both(time):
-        entries(page, sel, [permanently, ["room.presetUntilTime", {"time": time}], holiday])
-        assert page.evaluate(ICONS, sel) == ["", "#icon-clock", "#icon-suitcase"], "the icons"
-
-    def one():
-        entries(page, sel, [permanently, holiday])
-        assert page.evaluate(ICONS, sel) == ["", "#icon-suitcase"], "the holiday's entry alone"
-
-    program = "**/rooms/%d/program" % rid
-    held, sent, reading = [], [], []
+    holiday = [permanently, ["room.presetUntilTime", {"time": "22:00"}]]
+    after = [permanently, ["room.presetUntilTime", {"time": "06:00"}]]
+    held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
-        nxt[:] = ["2031-03-05 22:00", "2031-03-05 20:00:00"]
+        nxt[:] = ["2031-03-06 06:00", "2031-03-05 21:58:50"]  # 70 s before the end
         open_box(tile, "eco")
-        both("22:00")
-        nxt[:] = [end, "2031-03-05 22:00:30"]
-        spot = tile.locator(".preset-box:not(.hidden) .preset-auto").bounding_box()
+        entries(page, sel, holiday)
+        nxt[1] = "2031-03-05 21:59:01"
+        page.clock.run_for(10_500)
+        entries(page, sel, after)
+        assert page.evaluate(ICONS, sel) == ["", "#icon-clock"], "the clock"
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        nxt[:] = [end, "2031-03-05 21:59:30"]
+        open_box(tile, "comfort")
+        entries(page, sel, [permanently, ["room.presetUntilSwitch", {}]])
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        nxt[:] = ["2031-03-06 06:00", "2031-03-05 21:58:50"]
+        open_box(tile, "eco")
+        entries(page, sel, holiday)
+        spot = tile.locator(".preset-box:not(.hidden) .preset-holiday").bounding_box()
         x, y = spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2
         pause_clock(page)
+        page.clock.run_for(600)  # past the half second of the last change
+        # eleven seconds on, no timer run
+        page.clock.set_system_time((page.evaluate("Date.now()") + 11_000) / 1000)
+        nxt[1] = "2031-03-05 21:59:01"
         page.mouse.click(x, y)
-        one()
+        entries(page, sel, after)
         assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"nothing sent, the menu open: {sent}"
         assert wait_until(page, "document.activeElement.classList.contains('menu-eco')", 5), "the focus back on Eco"
-        assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).closest('button').className", [x, y]) == "preset-holiday", \
-            "the holiday's entry moved to the spot"
-        page.mouse.click(x, y)
-        assert tile.locator(".more-menu").get_attribute("open") == "", "the second click does nothing"
+        assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).closest('button').className", [x, y]) == "preset-auto", \
+            "the switch point's entry is at the spot"
+        page.mouse.click(x, y)  # at once
         page.clock.run_for(600)
         page.clock.resume()
-        assert not sent, f"nothing sent: {sent}"
-
-        nxt[:] = ["2031-03-06 05:00", "2031-03-05 22:00:30"]
-        page.clock.run_for(60_500)
-        both("05:00")
-        nxt[0] = end
-        page.clock.run_for(60_500)
-        one()
-        page.keyboard.press("Escape")
-        page.keyboard.press("Escape")
-
-        open_box(tile, "comfort")
-        one()
-        assert not sent, f"nothing sent: {sent}"
-        page.keyboard.press("Escape")
-        page.keyboard.press("Escape")
-
-        nxt[:] = ["2031-03-06 05:00", "2031-03-05 22:00:30"]
-        open_box(tile, "eco")
-        both("05:00")
-        hold(page, program, "GET", reading, [], fallback=True)
-        tile.locator(".preset-box:not(.hidden) .preset-auto").click()
-        assert wait_held(page, reading), "the press reads the programme"
-        modes.tell("vacation", "2031-03-06 05:00")
-        entries(page, sel, [permanently, ["room.presetUntilTime", {"time": "05:00"}]])
-        # the same switch point, told with its date from a day before: the
-        # answer shows, and a press not dropped would send
-        nxt[1] = "2031-03-05 00:00:00"
-        reading[0].fallback()
-        entries(page, sel, [permanently, ["room.presetUntilDate", {"date": page.evaluate("fmtUntil('2031-03-06 05:00')")}]])
-        assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"an entry that went sends nothing: {sent}"
+        assert not wait_held(page, held, 2), f"the second click sends nothing: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
-        unhold(page, program, reading)
-        reads.clear(program)
+        reads.clear("**/rooms/%d/program" % rid)
 
 
 def test_a_press_is_dropped_with_its_tile(page, case, reads):
@@ -563,8 +553,8 @@ ENDS = [("2031-03-05 20:00:00", "2031-03-06 06:00", True),
 
 
 def test_an_end_within_24_hours_is_its_time_alone(page, case, reads):
-    """The entries until the next switch point and until the holiday's end,
-    and the message after the holiday was kept, write an end within the next
+    """The entry until the next switch point or the holiday's end, and the
+    message after the holiday was kept, write an end within the next
     24 hours, by the Cube's clock, as its time of day alone, tomorrow's 06:00
     seen at 20:00 so, and a later one with its date, as any end where that
     clock is unknown."""
@@ -579,14 +569,12 @@ def test_an_end_within_24_hours_is_its_time_alone(page, case, reads):
         for now, end, alone in ENDS:
             text = ["room.presetUntilTime", {"time": end[11:]}] if alone else \
                 ["room.presetUntilDate", {"date": page.evaluate("fmtUntil(%r)" % end)}]
-            # the holiday's end; then the next switch point, beside a holiday to a later day
-            later = "2031-04-01 12:00"
-            far = ["room.presetUntilDate", {"date": page.evaluate("fmtUntil(%r)" % later)}]
-            for holiday, told, want in ((end, "", [["room.presetUntilSwitch", {}], text]), (later, end, [text, far])):
-                modes.tell("vacation", holiday)
+            # the holiday's end; then the next switch point, outside a holiday
+            for mode, holiday, told in (("vacation", end, ""), ("auto", None, end)):
+                modes.tell(mode, holiday)
                 nxt[:] = [told, now]
                 open_box(tile, "eco")
-                entries(page, sel, [["room.presetPermanent", {}], *want])
+                entries(page, sel, [["room.presetPermanent", {}], text])
                 page.keyboard.press("Escape")
                 page.keyboard.press("Escape")
 
@@ -594,7 +582,7 @@ def test_an_end_within_24_hours_is_its_time_alone(page, case, reads):
         nxt[:] = ["", "2031-03-05 20:00:00"]
         page.evaluate("clearToasts()")
         open_box(tile, "comfort")
-        entries(page, sel, [["room.presetPermanent", {}], ["room.presetUntilSwitch", {}], ["room.presetUntilTime", {"time": "06:00"}]])
+        entries(page, sel, [["room.presetPermanent", {}], ["room.presetUntilTime", {"time": "06:00"}]])
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         choose(page, tile, "comfort", "holiday", held, sent)

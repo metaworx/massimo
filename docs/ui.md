@@ -1860,40 +1860,46 @@ Every room has a tile:
     opens a box under it that says how long the temperature is to stay,
     the menu staying open:
     - **Permanently (Manu)** puts the room into Manual, holding it;
-    - **Until 17:00 (then Auto)** sends it in Auto,
-      held until the next switch point of the room's week programme,
-      read as MORE opens, every minute while it stays open
-      and right after that time;
-      "Until the next switch point (then Auto)" where it is not known,
-      as for a programme that never changes its temperature,
-      and from a minute before that time until the following one is read,
-      since the Cube's clock as the page knows it runs up to a minute behind.
-      A press reads it once more,
-      and where the entry would then name another time,
-      it follows and nothing is sent;
-    - **Until 01/06, 09:30 (then Auto)**, in a holiday only,
-      and until its end has passed:
-      the temperature until the holiday's end, holiday mode kept,
-      and once the Cube took it a message under the room's name says
-      "Holiday mode is still on until …".
-      Each other entry, and **AUTO** and **MANU**, end the holiday.
-    The entry until the next switch point carries a clock,
-    the holiday's a suitcase, as a holiday does elsewhere on the page;
-    where both would end at the same moment,
-    the box shows the holiday's alone, so that the mode stays as it is set,
-    also where that comes about while the box is open.
-    For half a second after the box's entries move
-    or come to mean another time,
-    a press in it does nothing,
-    and an entry that goes leaves the focus on Eco or Comfort,
-    so that a second press sends nothing that was not read.
+    - **Until {time or date} (then Auto)**, one entry:
+      what ends it depends on the room.
+
+    Outside a holiday that entry carries a clock and sends the temperature in Auto,
+    held until the next switch point of the room's week programme,
+    read as MORE opens, every minute while it stays open
+    and right after that time.
+    It says "Until the next switch point (then Auto)" where that is not known,
+    as for a programme that never changes its temperature.
+    A press reads the switch point once more,
+    and where the entry would then name another time,
+    it follows and nothing is sent.
+    While the room is on holiday the entry carries a suitcase,
+    as a holiday does elsewhere on the page, names the holiday's end
+    and sends the temperature until then, holiday mode kept;
+    once the Cube took it, a message under the room's name says
+    "Holiday mode is still on until …".
+    The next switch point is not offered then.
+    Permanently, and **AUTO** and **MANU**, end the holiday.
+    A holiday whose end the page does not know is offered none,
+    and the box is as outside a holiday.
+
+    Both ends are told by the Cube's clock,
+    whatever the browser's clock and time zone are.
+    Since that clock as the page knows it runs up to a minute behind,
+    an end counts as come from a minute before it:
+    the holiday then counts as over, and its entry gives way to the clock's,
+    and a switch point is no longer named,
+    "Until the next switch point (then Auto)" in its place
+    until the following one is read.
     An end within the next 24 hours is written as its time of day alone,
-    in both Until entries and in that message,
+    in the entry and in that message,
     tomorrow's 06:00 seen at 20:00 among them;
     a later one with its date, and every one with its date
     where the Cube's time is unknown.
-    Both are told by the Cube's clock,
-    whatever the browser's clock and time zone are.
+    For half a second after the box's entry is another
+    or comes to mean another time,
+    a press in it does nothing,
+    and an entry that goes leaves the focus on Eco or Comfort,
+    so that a second press sends nothing that was not read.
     Permanently and Until the next switch point write the whole room,
     so they end a holiday also where only another of its thermostats is on one,
     for which the box has no entry to keep it.

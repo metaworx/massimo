@@ -4,25 +4,24 @@
 /**
  * @file internal/server/ui/src/rooms/Presets.tsx
  *
- * Eco and Comfort in a tile's More menu (AP SetpointModes v1.0, Block 5):
+ * Eco and Comfort in a tile's More menu (AP SetpointModes v1.1, Block 5):
  * each an entry with its temperature that opens a box under it
  * (shared/float.tsx), which says how long the temperature is to stay:
- * Permanently (Manu); Until {time} (then Auto), the next switch point of
- * the room's week programme (useNextSwitch); and in a holiday Until {date}
- * (then Auto), which keeps the holiday, offered until its end has passed.
- * The first Until carries the clock, the holiday's the suitcase, and where
- * both would end at the same moment only the holiday's shows. A choice closes
- * the menu and sends it (tiles.js sendPreset). An end within the next 24
- * hours is written as its time of day alone, else with its date (soon). From
- * a minute before the switch point the entry names no time (named). Until
- * {time} reads the programme again first, and where the entry would name
- * another time, it follows and nothing is sent. For half a second after the
- * box's entries move or come to mean another time, a press in it does
- * nothing, and an entry that goes leaves the focus on Eco or Comfort, so
- * that a second press sends nothing that was not read. The arrow keys move
- * in the box, round at its ends; Escape closes it alone, the focus back on
- * its entry, and a tap outside it or the focus moving out of it closes it
- * too.
+ * Permanently (Manu), and one entry Until {time or date} (then Auto). In a
+ * holiday that is the holiday's end, with the suitcase, which keeps the
+ * holiday; outside one the next switch point of the room's week programme
+ * (useNextSwitch), with the clock. A choice closes the menu and sends it
+ * (tiles.js sendPreset). An end within the next 24 hours is written as its
+ * time of day alone, else with its date (soon). From a minute before an end
+ * by the Cube's clock it has come (come): the holiday counts as over, and
+ * the switch point's entry names no time. Until the switch point reads the
+ * programme again first, and where the entry would name another time, it
+ * follows and nothing is sent. For half a second after the box's entry is
+ * another or comes to mean another time, a press in it does nothing, and an
+ * entry that goes leaves the focus on Eco or Comfort, so that a second press
+ * sends nothing that was not read. The arrow keys move in the box, round at
+ * its ends; Escape closes it alone, the focus back on its entry, and a tap
+ * outside it or the focus moving out of it closes it too.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -48,21 +47,26 @@ const UNREAD: Switch = { next: "", now: "", read: 0 };
 /** cubeMs is a time of the Cube's clock in milliseconds, for differences: read as UTC, whatever the browser's time zone. */
 const cubeMs = (time: string) => Date.parse(time.replace(" ", "T") + "Z");
 
-/** passed says whether until, a time of the Cube's clock, has passed: by that clock as s read it, moved on since; false where it is unknown. */
-export function passed(until: string, s: Switch): boolean {
-  return !!s.now && cubeMs(until) <= cubeMs(s.now) + Date.now() - s.read;
+/**
+ * come says whether time, of the Cube's clock, has come as the box counts
+ * it: from a minute before it by that clock as s read it, moved on since.
+ * That clock runs up to a minute behind the Cube's own, which may have
+ * passed it already. False where the clock is unknown.
+ */
+export function come(time: string, s: Switch): boolean {
+  return !!s.now && cubeMs(time) - cubeMs(s.now) - (Date.now() - s.read) < 60_000;
 }
 
 /**
  * useNextSwitch is when the room's week programme next changes its
  * temperature (GET …/rooms/{id}/program), while open: read as it opens,
- * then every minute, and sooner where the time comes within a minute (the
- * entry then names none, named) or passes (a second after it).
- * UNREAD before the first answer; next and now "" where the server does not
- * know them and where the read fails. The second value reads it now and
- * gives what it says.
+ * then every minute, and sooner where what the box says changes before: as
+ * the switch point or end, the holiday's end ("" outside one), comes, and a
+ * second after the switch point. UNREAD before the first answer; next and
+ * now "" where the server does not know them and where the read fails. The
+ * second value reads it now and gives what it says.
  */
-export function useNextSwitch(roomId: number, open: boolean): [Switch, () => Promise<Switch>] {
+export function useNextSwitch(roomId: number, open: boolean, end: string): [Switch, () => Promise<Switch>] {
   const [seen, setSeen] = useState(UNREAD);
   const isOpen = useRef(open);
   isOpen.current = open;
@@ -84,22 +88,22 @@ export function useNextSwitch(roomId: number, open: boolean): [Switch, () => Pro
   }, [open, read]);
   useEffect(() => {
     if (!open || !seen.read) return;
-    const left = seen.next ? cubeMs(seen.next) - cubeMs(seen.now) : 0;
-    const timer = setTimeout(read, left >= 60_000 ? Math.min(left - 59_999, 60_000) : left > 0 ? left + 1000 : 60_000);
+    const due = [60_000];
+    if (seen.now) {
+      const left = (time: string) => cubeMs(time) - cubeMs(seen.now) - (Date.now() - seen.read);
+      // a millisecond past the moment it comes (come)
+      if (seen.next) due.push(left(seen.next) >= 60_000 ? left(seen.next) - 59_999 : left(seen.next) + 1000);
+      if (end) due.push(left(end) - 59_999);
+    }
+    const timer = setTimeout(read, Math.min(...due.filter((ms) => ms > 0)));
     return () => clearTimeout(timer);
-  }, [open, seen, read]);
+  }, [open, seen, read, end]);
   return [seen, read];
 }
 
-/**
- * named is the switch point the entry can name: "" where it is unknown, and
- * from a minute before it by the Cube's clock as s read it, moved on since.
- * That clock runs up to a minute behind the Cube's own, which may have
- * passed the point already; a read gives the following one.
- */
+/** named is the switch point the entry can name: "" where it is unknown, and once it has come (come), until a read gives the following one. */
 function named(s: Switch): string {
-  if (s.now && cubeMs(s.next) - cubeMs(s.now) - (Date.now() - s.read) < 60_000) return "";
-  return s.next;
+  return s.next && come(s.next, s) ? "" : s.next;
 }
 
 /**
@@ -139,7 +143,7 @@ function arrows(ev: KeyboardEvent) {
  * Preset is More's entry of the room's eco or comfort temperature (which,
  * temp as read, undefined before) with its box, open while open says: seen
  * and reread are the next switch point's (useNextSwitch), holiday the
- * holiday's end, "" outside one (holidayEnd) and once it has passed, off
+ * holiday's end, "" outside one (holidayEnd) and once it has come (come), off
  * keeps its buttons off while a write of the tile runs, tile is the tile,
  * whose menus a choice closes.
  */
@@ -179,8 +183,8 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
   };
   const shown = named(seen); // the time the switch point's entry says
   // chooseAuto sends the temperature until the switch point only where the
-  // entry still says the time it did, which may have come since, and the
-  // holiday does not end then now.
+  // entry still says the time it did, which may have come since, and no
+  // holiday's entry has taken its place.
   const chooseAuto = () => {
     if (!shown) return choose("auto"); // the entry names no time
     if (asking.current) return;
@@ -190,14 +194,14 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
     reread().then((s) => {
       if (asking.current !== mine) return;
       asking.current = null;
-      if (named(s) === shown && s.next !== latest.current.holiday && !latest.current.off && stillSession(n)) choose("auto");
+      if (named(s) === shown && !latest.current.holiday && !latest.current.off && stillSession(n)) choose("auto");
     });
   };
-  const together = !!holiday && seen.next === holiday; // the holiday's entry alone then: the mode stays as set
-  // For half a second after the box's entries moved or came to mean another
-  // time, a press in it does nothing: it was aimed at what was there before.
-  // The first time the switch point's entry names is what it meant before.
-  const until = together ? null : shown; // what that entry says, null where it is gone
+  // For half a second after the box's entry is another or comes to mean
+  // another time, a press in it does nothing: it was aimed at what was there
+  // before. The first time the switch point's entry names is what it meant
+  // before.
+  const until = holiday ? "" : shown; // the time the switch point's entry says, where it is there
   const quiet = useRef(0);
   const drawn = useRef({ open, until, holiday });
   useLayoutEffect(() => {
@@ -222,13 +226,14 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
       <div onKeyDown={arrows}>
         <Float button={button} id={id} cls="preset-box" align="left" open={open} onClose={close} focus="button:not(:disabled)" leave label={name}>
           <MenuItem cls="preset-manual" blank label={t("room.presetPermanent")} disabled={off} keepOpen onClick={press(() => choose("manual"))} />
-          {!together && (
-            <MenuItem cls="preset-auto" icon={<Icon symbol="icon-clock" cls="ni" />} label={shown ? untilText(shown, seen) : t("room.presetUntilSwitch")}
+          {/* keyed: an entry that takes the other's place is another button, so the focus does not stay on it */}
+          {!holiday && (
+            <MenuItem key="switch" cls="preset-auto" icon={<Icon symbol="icon-clock" cls="ni" />} label={shown ? untilText(shown, seen) : t("room.presetUntilSwitch")}
               disabled={off} keepOpen onClick={press(chooseAuto)} />
           )}
           {holiday && (
-            <MenuItem cls="preset-holiday" icon={<Icon symbol="icon-suitcase" cls="ni" />} label={untilText(holiday, seen)} disabled={off} keepOpen
-              onClick={press(() => (passed(holiday, seen) ? void reread() : choose("vacation", holiday)))} />
+            <MenuItem key="holiday" cls="preset-holiday" icon={<Icon symbol="icon-suitcase" cls="ni" />} label={untilText(holiday, seen)} disabled={off} keepOpen
+              onClick={press(() => (come(holiday, seen) ? void reread() : choose("vacation", holiday)))} />
           )}
         </Float>
       </div>
