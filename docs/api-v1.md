@@ -6950,6 +6950,8 @@ and where the user who started it, or the API key, may no longer send it
 of a call through an integration, the integration's own user, its link,
 its installation and its approval are needed too.
 The two hours leave out the wait after a start.
+A restore of the server's users or integrations ends it as `starter` too,
+as its user's and key's ids may be somebody else's afterwards.
 
 A run of a Cube with a row in a writable store is kept there
 and goes on after the server stops or is killed;

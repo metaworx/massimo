@@ -20,8 +20,9 @@ import (
 // The states of a run that is not over; every other state is one a run
 // does not leave.
 const (
-	ConfigRunRunning = "running"
-	ConfigRunWaiting = "waiting"
+	ConfigRunRunning     = "running"
+	ConfigRunWaiting     = "waiting"
+	configRunInterrupted = "interrupted"
 )
 
 // configRunLive selects the live runs; the states are written out, as in
@@ -46,11 +47,8 @@ type ConfigRun struct {
 	IdentityID      int64
 	Level, Instance string
 	// RealUserID is the real user of the starting call, 0 for a run of no
-	// user. Forgotten is set where a restore of the server's store has made
-	// the run's references to users and commands worthless. CommandID is
-	// the command's row, set by ConfigRunOf alone.
+	// user. CommandID is the command's row, set by ConfigRunOf alone.
 	RealUserID, CommandID int64
-	Forgotten             bool
 	Values                []ConfigRunValue
 }
 
@@ -129,7 +127,7 @@ func (s *Store) ReplaceConfigRun(ctx context.Context, r ConfigRun) (int64, error
 			VALUES (?, ?, ?, ?, ?, (SELECT id FROM commands WHERE uuid = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.UUID, r.CubeID, r.Kind, r.State, r.Why, r.Command, nullID(r.UserID), nullID(r.TokenID), nullID(r.IdentityID), r.Level, r.Instance,
 			formatTime(r.Started), optionalTime(r.Ended), formatTime(r.Alive), int64(r.Idle/time.Second),
-			sql.NullInt64{Int64: r.RealUserID, Valid: !r.Forgotten})
+			nullID(r.RealUserID))
 		if err != nil {
 			return err
 		}
@@ -220,7 +218,7 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 	}
 	r.UserID, r.TokenID, r.IdentityID = user.Int64, token.Int64, identity.Int64
-	r.RealUserID, r.CommandID, r.Forgotten = real.Int64, command.Int64, !real.Valid
+	r.RealUserID, r.CommandID = real.Int64, command.Int64
 	r.Started, r.Ended, r.Alive = parseTime(started), parseTime(ended), parseTime(alive)
 	r.Idle = time.Duration(idle) * time.Second
 	rows, err := s.db.QueryContext(ctx, `SELECT pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale, forced

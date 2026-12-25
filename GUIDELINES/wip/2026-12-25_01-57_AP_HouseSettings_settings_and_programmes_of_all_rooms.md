@@ -1,4 +1,4 @@
-# AP HouseSettings v1.11: Programmes and settings of all rooms
+# AP HouseSettings v1.12: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -385,8 +385,13 @@ Its pull request goes into main (`feat/0.21` is retired into it with #934).
    an abort whose commit fails stops the run in memory and answers an error.
 3. **Start:**
    - The starter's real user is kept (`real_user_id`), so a resumed run's
-     setpoint changes are still said to be theirs; a restore of the server
-     empties it, and they are then a user's, none named.
+     setpoint changes are still said to be theirs.
+   - A restore of users or integrations ends the live runs (`interrupted`,
+     `starter`), as the starter's ids may be another's after it.
+   - A day the device shows the first radiogram of is on its way, not changed.
+   - Accepted: where the old day has 7 points or fewer, somebody's newer day
+     that shares the run's first 7 points cannot be told from the run's own
+     half, and is sent again after a restart.
    - The store is looked at until read once per Cube, so no new run is taken up;
      `GET` and `DELETE` look too and answer its error.
    - A row's `id` is `AUTOINCREMENT`: a run set live again keeps its uuid,
@@ -804,17 +809,18 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    merge(HouseSettings/Block-3): Block 2's branch with main and who asked into the stored run
+    fix(api): A restore of users ends a settings run, and half a day is not changed
 
-    AP HouseSettings v1.11, Block 3. A stored run keeps its starter's real user, so that a resumed run's setpoint changes are still said to be that user's; a restore of the server's store forgets it.
+    AP HouseSettings v1.12, Block 3. A third review found a day called changed whose second radiogram was still on its way, and a run that could go on under another user's rights after a restore.
 
     Key changes:
-    - Migration 0301 has the real user; a restore of the server empties it.
-    - A resumed run asks its radio lines as its starter.
+    - A day the device shows the first radiogram of stays sent, and becomes unconfirmed where the rest never comes.
+    - A restore of users or integrations ends the live settings runs as their starter gone, in the store and in the running server.
+    - A key's id that names a session since is not the key.
 
     Tested against the fake Cube only, not on hardware.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.11::2026-12-25::Block 3, Change History::who asked for a stored run is kept
+    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.12::2026-12-25::Block 3, Change History::Block 3 after its third review
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -847,3 +853,4 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.9** (2026-12-25): from Block 3 on into main.
 - **v1.10** (2026-12-25): Block 3 after its second review.
 - **v1.11** (2026-12-25): a stored run keeps who asked for it.
+- **v1.12** (2026-12-25): Block 3 after its third review.

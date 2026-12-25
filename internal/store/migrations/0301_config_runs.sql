@@ -17,9 +17,9 @@
 -- A call through an integration for one of its users leaves identity_id
 -- (user_identities), its level and installation id, as commands keep none
 -- of them; forced is a value sent whatever the device shows.
--- real_user_id is the real user of the starting call, 0 for none, and
--- NULL once a restore of the server has replaced the rows the run
--- names: its radio lines are then asked by a user, none named.
+-- real_user_id is the real user of the starting call, NULL for none. A
+-- restore of the server's users or integrations ends the live runs, as
+-- their user and token ids may be somebody else's after it.
 -- started, ended and alive are times; idle is the seconds the run has sent
 -- nothing for, counted on the server's clock.
 --
