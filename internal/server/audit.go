@@ -314,7 +314,7 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"}}
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request", "confirm"}}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {
@@ -726,14 +726,21 @@ func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []st
 // auditBeside writes a row of its own, and its change line, for a change
 // a request made beside what its own row says, by the user u: a second
 // factor set up by a sign-in. The row has the request's address, time and
-// target, and in detail the cause, which is the request's action.
-func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
+// target, and in detail the cause, which is the request's action. subject,
+// where given, is what the change concerns (auditSubject), in the detail
+// too; the user else.
+func (s *Server) auditBeside(r *http.Request, action string, u store.User, subject ...map[string]any) {
 	st := s.opts.Store
 	a := auditOf(r)
 	if st == nil || a == nil {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"cause": a.action})
+	detail := map[string]any{"cause": a.action}
+	concerns := userSubject(u)
+	if len(subject) == 1 {
+		concerns, detail["subject"] = subject[0], subject[0]
+	}
+	raw, _ := json.Marshal(detail)
 	e := store.AuditEntry{Time: a.started, Remote: s.clientIP(r), Action: action, Target: a.target, Detail: raw, Result: store.ResultOK,
 		EffectiveUserID: u.ID, RealUserID: u.ID}
 	// The request's context may be over; the row is written anyway.
@@ -741,7 +748,7 @@ func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
 		s.log.Error("api: audit row not written", "action", action, "error", err)
 	}
 	line := *a
-	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, userSubject(u)
+	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, concerns
 	s.logChange(&line)
 }
 

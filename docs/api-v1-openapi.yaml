@@ -386,6 +386,18 @@ paths:
         every new one. A step that sets a factor up follows where the user
         has none and needs one, or had it reset; else the session, with
         setup_code after new_code.
+        That step also links an account at a provider in the password's
+        place. provider with redirect starts a sign-in there, answered as
+        POST /api/v1/login/oidc/{key} answers, at most five times a step
+        (409 2fa_provider_starts); the first start keeps the step for
+        eleven minutes from then. The provider's callback sends the page
+        back with #invite-back=<pending>&confirm=<code>, or
+        &error=<reason> (taken, group, denied, failed). resume answers the
+        step again with the user's name; confirm the account held, with the
+        step again; and confirm with link links it and ends the step as a
+        password does. An account another user has by then is 409
+        identity_taken and a provider gone or switched off 404
+        provider_unknown, and nothing is written.
       security: []
       requestBody:
         required: true
@@ -406,6 +418,8 @@ paths:
                   - {$ref: "#/components/schemas/SecondPasswordStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
                   - {$ref: "#/components/schemas/PasswordRegistered"}
+                  - {$ref: "#/components/schemas/OIDCStarted"}
+                  - {$ref: "#/components/schemas/SecondStepAccount"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
@@ -415,8 +429,17 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: >-
+            No such provider, or it is switched off (provider_unknown), or no account is held under confirm
+            (identity_link_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: No users yet, or no store
+          description: >-
+            No users yet, or no store; the account is another user's (identity_taken); or the step started five
+            sign-ins at a provider (2fa_provider_starts)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -426,6 +449,11 @@ paths:
             Retry-After:
               description: Seconds until the lockout ends
               schema: {type: integer}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: The provider's discovery document could not be read, or does not do
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -509,6 +537,9 @@ paths:
         have counted not verified), group (in none of the groups the
         provider admits) or disabled.
         A refusal counts as a failed sign-in of the address.
+        A sign-in that a password step started (POST /api/v1/login/second
+        with provider) goes back with #invite-back=<pending>&confirm=<code>
+        or &error=<reason> instead, and is no sign-in.
       security: []
       parameters:
         - {name: code, in: query, schema: {type: string}}
@@ -9455,13 +9486,40 @@ components:
         expires_at: {type: string, format: date-time, description: Five minutes from now}
     SecondPasswordStep:
       type: object
-      description: A sign-in by a one-time code in place of a password, waiting for a new password or new_code.
-      required: [second, pending, expires_at]
+      description: >-
+        A sign-in by a one-time code in place of a password, waiting for a new password, new_code or an account at
+        a provider.
+      required: [second, pending, expires_at, providers]
       properties:
         second: {type: string, enum: [password], description: A password is to be chosen}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
-        expires_at: {type: string, format: date-time, description: Five minutes after the code}
+        expires_at: {type: string, format: date-time, description: "Five minutes after the code; eleven after the first start at a provider"}
+        providers:
+          type: array
+          description: The providers switched on, as GET /api/v1/login/providers lists them; may be empty
+          items: {$ref: "#/components/schemas/LoginProvider"}
+        user: {type: string, description: "The user's login name; in the answer to resume and in step of SecondStepAccount alone"}
         invitation: {$ref: "#/components/schemas/SignInInvitation"}
+    SecondStepAccount:
+      type: object
+      description: The account a provider's sign-in came back with, held under the step until confirm with link.
+      required: [account, step]
+      properties:
+        account:
+          type: object
+          required: [provider, provider_name, email, name, username, subject, replaces]
+          properties:
+            provider: {type: string, description: "The provider's key"}
+            provider_name: {type: string}
+            email: {type: string, description: "As the provider says it; may be empty"}
+            name: {type: string, description: "As the provider says it; may be empty"}
+            username: {type: string, description: "The user name at the provider; may be empty"}
+            subject: {type: string, description: "The user id at the provider"}
+            replaces:
+              type: array
+              items: {$ref: "#/components/schemas/Identity"}
+              description: "The user's identities at the provider the link replaces"
+        step: {$ref: "#/components/schemas/SecondPasswordStep"}
     SignInInvitation:
       type: object
       description: >-
@@ -9550,7 +9608,9 @@ components:
             by: {type: string, description: "Who reset it; absent for the server's command line"}
     LoginSecond:
       type: object
-      description: "The pending step and one answer: code, skip, or after a code in place of the password new_code, request, record or password."
+      description: >-
+        The pending step and one answer: code, skip, or after a code in place of the password new_code, request,
+        record, password, provider, resume or confirm.
       required: [pending]
       properties:
         pending: {type: string}
@@ -9561,6 +9621,11 @@ components:
         record: {type: string, description: "At that step: the registration record, base64url, with ksf"}
         ksf: {type: string, description: The record's key stretching}
         password: {type: string, minLength: 8, maxLength: 64, description: "At that step: the password itself; 403 login_password_off where the password sign-in is off"}
+        provider: {type: string, description: "At that step: the key of a provider to sign in at, with redirect"}
+        redirect: {type: string, description: "With provider: the page's address, as in OIDCStart"}
+        resume: {type: boolean, description: "At that step: answer it again, with the user's name"}
+        confirm: {type: string, description: "At that step: the code of #invite-back=…&confirm=…; answers the account held"}
+        link: {type: boolean, description: "With confirm: link that account and end the step"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:
       type: object

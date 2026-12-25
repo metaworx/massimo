@@ -86,6 +86,16 @@ in this order:
    which may hold no administrative capability.
    It is off by default.
 
+A user who signs in for the first time with a one-time code,
+a guest's invitation among them,
+can also link an account at a provider on the step that asks a password:
+no password is set, and the account signs in from then on
+(docs/api-v1.md, "A provider at the password step").
+The account must be in an allowed group and be nobody else's.
+It replaces the user's other account at that provider, if there is one,
+which the page shows before the link.
+It needs nothing more at the provider than a sign-in does.
+
 Anyone else comes back to the sign-in card,
 which says, under the providers' buttons, why:
 the account is not known on this server,

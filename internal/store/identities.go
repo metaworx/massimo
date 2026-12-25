@@ -435,14 +435,34 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 	if subject == "" {
 		return Identity{}, fmt.Errorf("%w: no subject", ErrBadProvider)
 	}
-	d = CleanDetails(d)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	defer tx.Rollback()
+	i, err := s.linkIdentity(ctx, tx, userID, providerID, subject, d)
+	if err != nil {
+		return Identity{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Identity{}, fmt.Errorf("store: link: %w", err)
+	}
+	return i, nil
+}
+
+// IdentityLink is an account at a provider that the end of a sign-in links
+// to its user (CodeSignIn).
+type IdentityLink struct {
+	ProviderID int64
+	Subject    string
+	Details    IdentityDetails
+}
+
+// linkIdentity is what LinkIdentity writes, within tx.
+func (s *Store) linkIdentity(ctx context.Context, tx *sql.Tx, userID, providerID int64, subject string, d IdentityDetails) (Identity, error) {
+	d = CleanDetails(d)
 	var id, owner int64
-	err = tx.QueryRowContext(ctx, `SELECT id, effective_user_id FROM user_identities WHERE provider_id = ? AND subject = ? AND deleted_at IS NULL`, providerID, subject).Scan(&id, &owner)
+	err := tx.QueryRowContext(ctx, `SELECT id, effective_user_id FROM user_identities WHERE provider_id = ? AND subject = ? AND deleted_at IS NULL`, providerID, subject).Scan(&id, &owner)
 	switch {
 	case err == nil && owner != userID:
 		return Identity{}, ErrIdentityTaken
@@ -467,14 +487,7 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 		d.Email, d.Email, d.Name, d.Username, groupsText(d.Groups), now, now, now, s.nodeID, id); err != nil {
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
-	i, err := s.identity(ctx, tx, id)
-	if err != nil {
-		return Identity{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Identity{}, fmt.Errorf("store: link: %w", err)
-	}
-	return i, nil
+	return s.identity(ctx, tx, id)
 }
 
 // UpdateIdentity changes the e-mail, or the user id there, of one of a

@@ -15,6 +15,8 @@ package server
 //	                                    of the user's own account; the callback
 //	                                    sends the page back with #oidc-link-confirm=<code>
 //	                                    or #oidc-link-error=<reason>
+//	POST /api/v1/login/second           {pending, provider, redirect} → {url}, a link
+//	                                    at the first sign-in (signin_provider.go)
 //	GET, POST, DELETE /api/v1/users/{name}/identities/link/pending/{code}
 //	                                    the link come back: shown, stored, dropped
 //
@@ -107,6 +109,8 @@ type oidcStarted struct {
 	verifier string
 	redirect string // the page's address
 	linkUser int64  // a link of this user's, not a sign-in
+	step     string // a link for this pending step, not a sign-in
+	flow     int    // which of the step's starts this is
 	expires  time.Time
 }
 
@@ -346,19 +350,29 @@ func pageAddress(v string) (string, bool) {
 // none on a server without users.
 func (s *Server) loginProviders(w http.ResponseWriter, r *http.Request) error {
 	out := []map[string]string{}
-	if st := s.opts.Store; st != nil && s.authMode(r.Context()) == modeUsers {
-		list, err := st.Providers(r.Context())
-		if err != nil {
+	if s.opts.Store != nil && s.authMode(r.Context()) == modeUsers {
+		var err error
+		if out, err = s.enabledProviders(r.Context()); err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
-		}
-		for _, p := range list {
-			if p.Enabled {
-				out = append(out, map[string]string{"key": p.Key, "name": cmpOr(p.Name, p.Key)})
-			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// enabledProviders are the providers switched on, by key and name.
+func (s *Server) enabledProviders(ctx context.Context) ([]map[string]string, error) {
+	list, err := s.opts.Store.Providers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]string{}
+	for _, p := range list {
+		if p.Enabled {
+			out = append(out, map[string]string{"key": p.Key, "name": cmpOr(p.Name, p.Key)})
+		}
+	}
+	return out, nil
 }
 
 // cmpOr is the first of the strings that is not empty.
@@ -406,13 +420,13 @@ func (s *Server) oidcStartLogin(w http.ResponseWriter, r *http.Request) error {
 	if !ok || !p.Enabled {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
-	return s.oidcStartFlow(w, r, p, redirect, 0)
+	return s.oidcStartFlow(w, r, p, redirect, oidcStarted{})
 }
 
-// oidcStartFlow keeps a sign-in, or the link of the user linkUser,
-// started at the provider p and answers its authorization URL, with its
-// state, nonce and PKCE challenge.
-func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.AuthProvider, redirect string, linkUser int64) error {
+// oidcStartFlow keeps a sign-in, or the link what names (a user's, or a
+// pending step's), started at the provider p and answers its authorization
+// URL, with its state, nonce and PKCE challenge.
+func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.AuthProvider, redirect string, what oidcStarted) error {
 	ctx := r.Context()
 	d, err := s.oidcDiscover(ctx, p)
 	if err != nil {
@@ -420,8 +434,9 @@ func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.A
 		return refuseSaying(http.StatusBadGateway, fmt.Sprintf("provider %s: %v", p.Key, err), codeProviderUnreached, p.Key, err.Error())
 	}
 	now := time.Now()
-	started := &oidcStarted{provider: p.Key, nonce: randomID(), verifier: randomID() + randomID(), redirect: redirect, linkUser: linkUser,
-		expires: now.Add(oidcStartTTL)}
+	what.provider, what.nonce, what.verifier = p.Key, randomID(), randomID()+randomID()
+	what.redirect, what.expires = redirect, now.Add(oidcStartTTL)
+	started := &what
 	state, ok := s.oidc.start(started, now)
 	if !ok {
 		return passwordBusy(store.ErrBusy)
@@ -770,6 +785,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return fail(http.StatusBadRequest, "no sign-in started under this state, or it took too long; sign in again from the page")
 	}
+	if started.step != "" {
+		return s.oidcStepCallback(w, r, started)
+	}
 	ip := s.clientIP(r)
 	back := func(fragment string) error {
 		w.Header().Set("Cache-Control", "no-store")
@@ -911,7 +929,7 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	st := s.opts.Store
 	v := pendingLinkView{Provider: p.provider, ProviderName: p.provider, Subject: p.subject, Email: p.details.Email, Name: p.details.Name,
-		Username: p.details.Username, Groups: p.details.Groups, Replaces: []identityView{}, ExpiresAt: p.expires}
+		Username: p.details.Username, Groups: p.details.Groups, ExpiresAt: p.expires}
 	if v.Groups == nil {
 		v.Groups = []string{}
 	}
@@ -922,13 +940,21 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
-	for _, i := range list {
-		if i.ProviderID == p.providerID && i.Subject != p.subject {
-			v.Replaces = append(v.Replaces, viewIdentity(i))
-		}
-	}
+	v.Replaces = replacedBy(list, p.providerID, p.subject)
 	writeJSON(w, http.StatusOK, v)
 	return nil
+}
+
+// replacedBy are the identities of list that a link of the account subject
+// at the provider replaces (store.LinkIdentity); empty, not null, for none.
+func replacedBy(list []store.Identity, providerID int64, subject string) []identityView {
+	out := []identityView{}
+	for _, i := range list {
+		if i.ProviderID == providerID && i.Subject != subject {
+			out = append(out, viewIdentity(i))
+		}
+	}
+	return out
 }
 
 // confirmPendingLink handles POST /api/v1/users/{name}/identities/link/pending/{code}:
@@ -1012,7 +1038,7 @@ func (s *Server) oidcStartLink(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusNotFound, codeProviderUnknown, key)
 	}
 	auditSubject(r, map[string]any{"provider": p.Key, "user": u.Name})
-	return s.oidcStartFlow(w, r, p, redirect, u.ID)
+	return s.oidcStartFlow(w, r, p, redirect, oidcStarted{linkUser: u.ID})
 }
 
 // oidcFinishRequest is the body of POST /api/v1/login/oidc/finish.

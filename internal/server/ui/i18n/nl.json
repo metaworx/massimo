@@ -447,6 +447,7 @@
   "err.2fa_exists": "er is al een tweede factor: zet die eerst uit",
   "err.2fa_full_session": "geef eerst uw tweede factor: deze sessie heeft nog niet al uw rechten",
   "err.2fa_factor_lost": "deze tweede factor is niet meer leesbaar: hij moet worden gereset, door een beheerder of op de server",
+  "err.2fa_provider_starts": "hier zijn te veel aanmeldingen bij een provider gestart: kies een wachtwoord, of begin opnieuw met je code",
   "err.2fa_on_no_session": "je tweede factor staat aan, maar het aanmelden is mislukt: meld je opnieuw aan met een code uit je app en maak daarna in Mijn profiel nieuwe herstelcodes",
   "err.2fa_needed_for_key": "meld je aan met je tweede factor om een sleutel te maken",
   "err.2fa_none": "deze gebruiker heeft geen tweede factor",

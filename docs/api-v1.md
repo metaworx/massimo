@@ -1565,6 +1565,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_provider_starts` | 409 | – | the password step of a one-time-code sign-in started a sign-in at a provider five times already ("A provider at the password step") |
 | `2fa_choose_first` | 409 | – | a change that makes the caller need a second factor, by a session of a sign-in without a factor or a good one-time code ("A change that asks for confirmation") |
 | `2fa_affects` | 409 | – | a change that makes others need a second factor, without `second_factor=confirmed`; `affected` and `others` say whom |
 | `2fa_setup_code_needed` | 403 | – | a second factor set up without the one-time code that it takes |
@@ -3077,8 +3078,9 @@ The steps follow one another:
    Whoever has neither any more asks a manager to reset the factor too;
    the code the reset gives then signs in alone.
 2. **A password**: `{"second": "password", "pending": "…", "expires_at": "…"}`,
-   with `invitation` for a guest ("Invitations"),
-   answered with `pending` and one of:
+   with `invitation` for a guest ("Invitations") and `providers`
+   ("A provider at the password step"),
+   answered with `pending` and one of these, or a provider's account:
    - `"new_code": true`: no password; the session comes with `setup_code`,
      the next code, which stands in the password's place as this one did.
    - `request`, an OPAQUE registration request, answered
@@ -3109,6 +3111,51 @@ Else it is **limited** where the user needs a factor (D113-C):
 ("Unlocking a session"), and so does setting a factor up.
 A sign-in by a code sends no password, so it works where the password
 sign-in is off.
+
+#### A provider at the password step
+
+The password step carries `"providers": [{"key": "cloud", "name": "Nextcloud"}]`,
+the enabled ones as `GET /api/v1/login/providers` lists them
+(AP Apartments v1.6, Block 18).
+An account at one of them can be linked in the password's place,
+with these bodies of `POST /api/v1/login/second`:
+
+| Body, beside `pending` | Answer |
+|---|---|
+| `"provider": "cloud", "redirect": "https://…/"` | `{"url": "…", "expires_at": "…"}`, the provider's page, as `POST /api/v1/login/oidc/{key}` |
+| `"resume": true` | the password step again, with `user`, the login name; it extends nothing |
+| `"confirm": "…"` | `{"account": {"provider", "provider_name", "email", "name", "username", "subject", "replaces"}, "step": {…}}`, `step` as `resume` answers it |
+| `"confirm": "…", "link": true` | the end, as a password's: the session, or the step that sets a factor up |
+
+- **The start** keeps the step for **11 minutes** from the first one,
+  held to the same address.
+  A step starts at most **5** sign-ins (`409 2fa_provider_starts`);
+  a new start drops the account held, and the older flow's callback fails.
+  The provider must be there and switched on (`404 provider_unknown`).
+- **A link replaces** the user's other identity at that provider,
+  as in My profile: `replaces` lists it, to be shown before `link`.
+- **The callback** looks no user up, binds no e-mail, makes no session and
+  counts nothing against the address.
+  It sends the browser to the page with
+  `#invite-back=<pending>&confirm=<code>`, or with
+  `#invite-back=<pending>&error=<reason>`:
+  `denied`, `failed` (the step is gone, is asked from another address,
+  started another flow since, or the provider's answer did not do),
+  `group` (in none of the groups the provider admits)
+  or `taken` (the account is another user's).
+- **The account is stored only at the end**, in one transaction with the code
+  spent and the session made.
+  An account another user got meanwhile is `409 identity_taken`,
+  a provider gone or switched off `404 provider_unknown`:
+  nothing is written, the code stays good,
+  and the step asks its password again.
+  A confirm code the step does not hold is `404 identity_link_unknown`.
+- A guest whose role needs a second factor is led on to setting one up,
+  and the account is linked when that step ends.
+
+Neither `pending` nor the confirm code is written to the log or the audit log.
+The audit log has a row `identity.link` beside the sign-in's `login`;
+a start is `login.start`.
 
 ### Invitations: POST /api/v1/invitations
 
@@ -3266,7 +3313,9 @@ else, where the provider creates users, a new user for an e-mail of its domains,
 with its role.
 The browser goes back to the page with `#oidc=<code>`,
 a one-time code good for a minute,
-or with `#oidc-error=<reason>`:
+or with `#oidc-error=<reason>`
+(a flow that a password step started goes back with `#invite-back` instead,
+"A provider at the password step"):
 `denied` (at the provider), `failed` (its answer did not do),
 `refused` (no user here for the account),
 `noemail` (none found, and the provider sent no e-mail),
@@ -3274,7 +3323,7 @@ or with `#oidc-error=<reason>`:
 or a user would have been created for, is not marked verified),
 `group` (the account in none of the groups the provider admits)
 or `disabled` (the user is disabled or has expired).
-A refusal but `denied` counts as a failed sign-in of the address,
+A refusal of a sign-in but `denied` counts as a failed sign-in of the address,
 and is a `login_failed` line of the log,
 beside a warning with the provider, the account and the reason.
 A state is good once.

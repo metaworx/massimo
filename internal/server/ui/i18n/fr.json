@@ -448,6 +448,7 @@
   "err.2fa_exists": "il y a déjà un second facteur : désactivez-le d’abord",
   "err.2fa_full_session": "indiquez d’abord votre second facteur : cette session n’a pas encore tous vos droits",
   "err.2fa_factor_lost": "ce second facteur n’est plus lisible : il doit être réinitialisé, par un administrateur ou sur le serveur",
+  "err.2fa_provider_starts": "trop de connexions auprès d’un fournisseur ont été commencées ici : choisissez un mot de passe, ou recommencez avec votre code",
   "err.2fa_on_no_session": "votre second facteur est activé, mais la connexion a échoué : reconnectez-vous avec un code de votre application, puis créez de nouveaux codes de secours dans Mon profil",
   "err.2fa_needed_for_key": "connectez-vous avec votre second facteur pour créer une clé",
   "err.2fa_none": "cet utilisateur n’a pas de second facteur",

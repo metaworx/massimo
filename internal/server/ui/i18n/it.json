@@ -448,6 +448,7 @@
   "err.2fa_exists": "esiste già un secondo fattore: prima disattivalo",
   "err.2fa_full_session": "inserisci prima il tuo secondo fattore: questa sessione non ha ancora tutti i tuoi diritti",
   "err.2fa_factor_lost": "questo secondo fattore non è più leggibile: va reimpostato, da un amministratore o sul server",
+  "err.2fa_provider_starts": "qui sono stati avviati troppi accessi presso un provider: scegli una password, oppure ricomincia con il tuo codice",
   "err.2fa_on_no_session": "il secondo fattore è attivo, ma l’accesso non è riuscito: accedi di nuovo con un codice della tua app, poi crea nuovi codici di recupero in Il mio profilo",
   "err.2fa_needed_for_key": "accedi con il tuo secondo fattore per creare una chiave",
   "err.2fa_none": "questo utente non ha un secondo fattore",

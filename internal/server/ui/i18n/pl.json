@@ -453,6 +453,7 @@
   "err.2fa_exists": "drugi składnik już istnieje: najpierw go wyłącz",
   "err.2fa_full_session": "najpierw podaj drugi składnik: ta sesja nie ma jeszcze wszystkich twoich uprawnień",
   "err.2fa_factor_lost": "tego drugiego składnika nie można już odczytać: musi go zresetować administrator lub trzeba to zrobić na serwerze",
+  "err.2fa_provider_starts": "rozpoczęto tu zbyt wiele logowań u dostawcy: wybierz hasło albo zacznij od nowa od swojego kodu",
   "err.2fa_on_no_session": "drugi składnik jest włączony, ale logowanie się nie powiodło: zaloguj się ponownie kodem z aplikacji, a potem utwórz nowe kody odzyskiwania w Moim profilu",
   "err.2fa_needed_for_key": "zaloguj się z drugim składnikiem, aby utworzyć klucz",
   "err.2fa_none": "ten użytkownik nie ma drugiego składnika",

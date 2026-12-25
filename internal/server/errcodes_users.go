@@ -101,7 +101,9 @@ var (
 	code2FACodeWrong   = errorCode("2fa_code_wrong", "code is wrong")
 	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
 	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
-	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	// code2FAProviderStarts is the sixth sign-in at a provider of one step
+	code2FAProviderStarts = errorCode("2fa_provider_starts", "too many sign-ins at a provider were started here: choose a password, or start again with your code")
+	code2FAOnNoSession    = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 	// one refusal for a wrong, expired or void one-time code and for none,
 	// so that it says nothing about the user
 	code2FASetupCodeNeeded = errorCode("2fa_setup_code_needed", "give your one-time code to set a second factor up: ask whoever manages the users for one")

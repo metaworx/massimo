@@ -521,7 +521,7 @@ export interface SecondCodeStep {
 
 /**
  * A sign-in by a one-time code in place of a password, waiting for a new
- * password or new_code.
+ * password, new_code or an account at a provider.
  */
 export interface SecondPasswordStep {
   /** A password is to be chosen */
@@ -529,11 +529,44 @@ export interface SecondPasswordStep {
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
-   * Five minutes after the code
+   * Five minutes after the code; eleven after the first start at a provider
    * @format date-time
    */
   expires_at: string;
+  /**
+   * The providers switched on, as GET /api/v1/login/providers lists them; may
+   * be empty
+   */
+  providers: LoginProvider[];
+  /**
+   * The user's login name; in the answer to resume and in step of
+   * SecondStepAccount alone
+   */
+  user?: string;
   invitation?: SignInInvitation;
+}
+
+/**
+ * The account a provider's sign-in came back with, held under the step until
+ * confirm with link.
+ */
+export interface SecondStepAccount {
+  account: {
+    /** The provider's key */
+    provider: string;
+    provider_name: string;
+    /** As the provider says it; may be empty */
+    email: string;
+    /** As the provider says it; may be empty */
+    name: string;
+    /** The user name at the provider; may be empty */
+    username: string;
+    /** The user id at the provider */
+    subject: string;
+    /** The user's identities at the provider the link replaces */
+    replaces: Identity[];
+  };
+  step: SecondPasswordStep;
 }
 
 /**
@@ -685,7 +718,7 @@ export interface SecondSetupStep {
 
 /**
  * The pending step and one answer: code, skip, or after a code in place of the
- * password new_code, request, record or password.
+ * password new_code, request, record, password, provider, resume or confirm.
  */
 export interface LoginSecond {
   pending: string;
@@ -713,6 +746,19 @@ export interface LoginSecond {
    * password sign-in is off
    */
   password?: string;
+  /** At that step: the key of a provider to sign in at, with redirect */
+  provider?: string;
+  /** With provider: the page's address, as in OIDCStart */
+  redirect?: string;
+  /** At that step: answer it again, with the user's name */
+  resume?: boolean;
+  /**
+   * At that step: the code of #invite-back=…&confirm=…; answers the account
+   * held
+   */
+  confirm?: string;
+  /** With confirm: link that account and end the step */
+  link?: boolean;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys

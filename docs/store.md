@@ -3441,6 +3441,8 @@ migration 0201).
   with the factor stored or the next code made
   (`FinishCodeSignIn`, `internal/store/codesignin.go`):
   one code gives one session.
+  A code in place of the password may end with a provider's account
+  linked instead of a password, in the same transaction.
   `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
   a new code keeps both of the one it replaces, not its life.
   An invitation (`Invite`, `internal/store/invitations.go`; AP Apartments

@@ -108,10 +108,15 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 }
 
 // passwordStep is the answer of the step that asks the user u a new
-// password, whichever sign-in reaches it: for a guest, with who invited it
-// (invitationOf).
+// password, whichever sign-in reaches it: with the providers a user may
+// link in its place, and for a guest with who invited it (invitationOf).
 func (s *Server) passwordStep(r *http.Request, id string, p *pendingSecond, u store.User) map[string]any {
-	out := map[string]any{"second": "password", "pending": id, "expires_at": p.expires}
+	providers, err := s.enabledProviders(r.Context())
+	if err != nil {
+		s.log.Warn("api: the providers for the password step not read", "user", u.Name, "error", err)
+		providers = []map[string]string{}
+	}
+	out := map[string]any{"second": "password", "pending": id, "expires_at": p.expires, "providers": providers}
 	if inv := s.invitationOf(r, u); inv != nil {
 		out["invitation"] = inv
 	}
@@ -120,7 +125,8 @@ func (s *Server) passwordStep(r *http.Request, id string, p *pendingSecond, u st
 
 // passPassword takes the answer to the step that asks a new password:
 // new_code to stay with one-time codes, or a password, by the two halves of
-// its registration or as it is. A request is answered and nothing kept.
+// its registration or as it is, or an account at a provider
+// (signin_provider.go). A request is answered and nothing kept.
 // What follows is the step that sets a factor up, where the user has none
 // and needs one or had it reset, and else the end of the sign-in. The
 // caller holds factorMu.
@@ -148,7 +154,7 @@ func (s *Server) passPassword(r *http.Request, p *pendingSecond, u store.User, r
 		if err != nil {
 			return none, passwordFail(err)
 		}
-		p.password, p.keepCodes = &pw, false
+		p.password, p.keepCodes, p.identity = &pw, false, nil
 	case req.Password != "":
 		// A password sent as it is would not sign in where that is off.
 		if !st.PasswordLogin(ctx) {
@@ -161,9 +167,28 @@ func (s *Server) passPassword(r *http.Request, p *pendingSecond, u store.User, r
 		if err != nil {
 			return none, passwordFail(err)
 		}
-		p.password, p.keepCodes = &pw, false
+		p.password, p.keepCodes, p.identity = &pw, false, nil
+	case req.Provider != "":
+		return s.startAtStep(r, p, req)
+	case req.Resume:
+		return secondPassed{next: s.stepAgain(r, req.Pending, p, u)}, nil
+	case req.Confirm != "":
+		a, prov, err := s.heldStepAccount(r, p, req.Confirm)
+		if err != nil {
+			return none, err
+		}
+		if !req.Link {
+			next, err := s.accountAgain(r, req.Pending, p, u, a, prov)
+			if err != nil {
+				return none, err
+			}
+			return secondPassed{next: next}, nil
+		}
+		p.password, p.keepCodes, p.identity, p.account = nil, false, a, nil
+	case req.NewCode:
+		p.password, p.keepCodes, p.identity = nil, true, nil
 	default:
-		p.password, p.keepCodes = nil, true
+		return none, fail(http.StatusBadRequest, "this step does not take that answer")
 	}
 	setup := p.fromReset && !u.HasFactor
 	if !setup && !u.HasFactor {
