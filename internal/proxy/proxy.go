@@ -77,6 +77,12 @@ type Options struct {
 	// Hidden at every use, so that the list can change while the proxy
 	// runs.
 	HiddenList func() []cube.RFAddress
+	// Locked, when set, is asked before a radio command of a client that
+	// writes settings (week programme, temperatures, valve, display, key
+	// lock) whether the server has the settings locked, as while it sends
+	// a settings run; such a command is then answered as discarded and not
+	// sent. Setpoints and everything else pass.
+	Locked func() bool
 	// Virtual, when set, lists the rooms' virtual wall thermostats that
 	// clients see in place of the real wall thermostats (virtual.go);
 	// none while the Cube's setting proxy_virtual is off.
@@ -116,7 +122,7 @@ const (
 	EventConnected     = "proxy_connected"      // a client connected
 	EventDisconnected  = "proxy_disconnected"   // a client went
 	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected
-	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle
+	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, or locked settings
 	EventDeleted       = "proxy_deleted"        // devices a client deleted
 	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
 	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
@@ -522,6 +528,12 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 			return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
 		}
 	}
+	if m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked() {
+		b := p.opts.Client.Budget()
+		p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "duty_pct": b.DutyCyclePct, "why": "locked"}},
+			"proxy: settings locked while the server sends a settings run, answering client with a discard", "remote", remote, "command", m.String())
+		return []cube.Message{{Type: 'S', Data: fmt.Sprintf("%02x,1,%02x", b.DutyCyclePct, b.FreeMemorySlots)}}
+	}
 	vs := p.virtuals()
 	if m.Type == 's' && len(vs) > 0 {
 		routed, send := p.routeVirtual(m, vs, remote)
@@ -605,6 +617,21 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		return res.Replies[len(res.Replies)-1:]
 	}
 	return res.Replies
+}
+
+// writesSettings reports whether the s: command m writes a device's
+// settings: a week programme's day, temperatures, valve settings, the
+// display mode or the key lock.
+func writesSettings(m cube.Message) bool {
+	rc, err := cube.ParseRadioCommand(m.Data)
+	if err != nil {
+		return false
+	}
+	switch rc.Command {
+	case cube.RFSetWeekProgram, cube.RFSetTemperatures, cube.RFSetValveConfig, cube.RFSetDisplayMode, cube.RFLockControls:
+		return true
+	}
+	return false
 }
 
 // rfList is a list of radio addresses as text.

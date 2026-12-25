@@ -96,11 +96,11 @@ func (s *Server) storeRun(ctx context.Context, rt *runtime, run *configRun) erro
 	values := run.keptValues()
 	id, err := rt.store.ReplaceConfigRun(ctx, store.ConfigRun{UUID: run.id, CubeID: rt.storeID.Load(), Kind: run.kind,
 		State: run.state, Command: run.command, UserID: run.userID, TokenID: run.tokenID,
-		IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.started, Values: values})
+		IdentityID: run.identityID, Level: run.level, Instance: run.instance, Started: run.started, Alive: run.lastSend, Values: values})
 	if err != nil {
 		return err
 	}
-	run.kept = keptRun{id: id, values: map[int]store.ConfigRunValue{}, state: run.state, at: time.Now(), alive: run.started, judged: true}
+	run.kept = keptRun{id: id, values: map[int]store.ConfigRunValue{}, state: run.state, at: time.Now(), alive: run.lastSend, judged: true}
 	for _, v := range values {
 		run.kept.values[v.Pos] = v
 	}
@@ -174,10 +174,10 @@ func (run *configRun) unstored() bool {
 	return k.id != 0 && (k.state == runRunning || k.state == runWaiting)
 }
 
-// loadRun takes up the Cube's run the store holds as live, as a server
-// that starts again finds it: it waits, why restart, and goes on once the
-// Cube has been read again (resumeRun). It does nothing where the runtime
-// has a run already.
+// loadRun takes up the Cube's run the store holds. A live one, as a server
+// that starts again finds it, waits, why restart, and goes on once the
+// Cube has been read again (resumeRun); one that is over is held again, for
+// Retry and Undo. It does nothing where the runtime has a run already.
 //
 // It looks until it has read the store once, so that a greeting during a
 // request does not take the request's new row up: startConfigRun calls it
@@ -199,7 +199,7 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 		return false, err
 	}
 	rt.runs.loaded = true
-	if !ok || !r.Live() || rt.runs.current() != nil {
+	if !ok || rt.runs.current() != nil {
 		return true, nil
 	}
 	now := time.Now()
@@ -210,14 +210,42 @@ func (s *Server) loadRun(rt *runtime) (bool, error) {
 		run.by = u.Name
 	}
 	if err := s.loadUnits(rt, run, r.Values); err != nil {
+		if !r.Live() {
+			s.log.Error("settings run: over, and not read", "cube", rt.cubeSerial(), "error", err)
+			return true, nil
+		}
 		s.log.Error("settings run: not read, so it ends", "cube", rt.cubeSerial(), "error", err)
 		if err := rt.store.UpdateConfigRun(ctx, r.ID, store.ConfigRunUpdate{UUID: r.UUID, State: runInterrupted, Why: whyStopped, Ended: now, Idle: r.Idle}); err != nil {
 			s.log.Warn("settings run: not stored", "cube", rt.cubeSerial(), "error", err)
 		}
 		return true, nil
 	}
+	if !r.Live() {
+		run.state, run.why, run.resumed = r.State, r.Why, false
+		s.holdOver(rt, run)
+		return true, nil
+	}
 	rt.runs.adopt(run, func(abort, rtCtx context.Context, gen int) { s.runConfig(abort, rtCtx, rt, run, gen) })
 	return true, nil
+}
+
+// holdOver holds a run that is over, read from the store. A server killed
+// right after an abort may have left rows as being sent or waiting; one
+// killed before the run's command was finished left that to the next
+// start, which had dropped it as unfinished.
+func (s *Server) holdOver(rt *runtime, run *configRun) {
+	for _, u := range run.units {
+		u.settle()
+	}
+	run.cancel = func() {}
+	rt.runs.mu.Lock()
+	if rt.runs.run == nil {
+		rt.runs.run = run
+	}
+	rt.runs.mu.Unlock()
+	if c, ok, err := rt.store.CommandByUUID(context.Background(), run.command); err == nil && ok && c.State == store.StateDropped {
+		s.finishRun(run, run.state, run.why)
+	}
 }
 
 // loadUnits makes the run's units of the stored values, a room's in

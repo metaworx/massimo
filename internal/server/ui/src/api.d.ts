@@ -3159,11 +3159,16 @@ export interface ConfigPlan {
     rf_address: string;
     field: string;
   }[];
+  /** What a retry or an undo leaves alone, something else having changed it */
+  changed?: {
+    rf_address: string;
+    field: string;
+  }[];
 }
 
 export interface ConfigRun {
   id?: string;
-  kind?: "send";
+  kind?: "send" | "undo";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
   why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
   by?: string;

@@ -167,6 +167,8 @@ type runUnit interface {
 	wait(why string)
 	// stop marks what was not sent as not sent.
 	stop()
+	// settle gives a run read from the store as over its fields' ends.
+	settle()
 	// status is the unit's state for its events.
 	status() unitStatus
 	// view is the unit as GET /config/run shows it; false where the hidden
@@ -755,6 +757,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	run.set(state, why)
 	report()
 	_ = s.saveRun(rt, run, true)
+	s.reached("ended")
 	s.finishRun(run, state, why)
 	// What was sent is judged as the devices show it, a later write that
 	// replaced it included, until a new run takes this one's place, for as
@@ -764,6 +767,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	for over := time.Now(); rt.runs.latest(gen) && rtCtx.Err() == nil && server.Err() == nil &&
 		(run.unstored() || time.Since(over) < times.idle && slices.ContainsFunc(run.units, runUnit.confirming)); {
 		pause(rtCtx)
+		if !rt.runs.latest(gen) {
+			break
+		}
 		for _, u := range run.units {
 			u.judge()
 		}
@@ -857,20 +863,32 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if rt.restoring() != nil {
 		return refuse(http.StatusConflict, codeRestoreRunning)
 	}
-	p, err := s.planChanges(rt, req)
-	if err != nil {
-		return err
-	}
-	if p.hash != want {
-		return refuse(http.StatusConflict, codeConfigPlanChanged)
-	}
 	// A run the store holds is taken up first, and refuses this one.
 	kept, err := s.loadRun(rt)
 	if err != nil {
 		return storeFail(err)
 	}
-	if rt.runs.live() != nil {
+	if id, err := s.lockedBy(ctx, rt); err != nil {
+		return storeFail(err)
+	} else if id != "" {
 		return refuse(http.StatusConflict, codeConfigRunRunning)
+	}
+	var p runPlan
+	var old *configRun
+	var again againPlan
+	if req.Of != "" {
+		if old, err = s.runHeld(r, rt, req.Of); err != nil {
+			return err
+		}
+		if again, err = s.planAgain(rt, old, req.Action, uint8(req.RoomID)); err != nil {
+			return err
+		}
+		p = again.runPlan
+	} else if p, err = s.planChanges(rt, req); err != nil {
+		return err
+	}
+	if p.hash != want {
+		return refuse(http.StatusConflict, codeConfigPlanChanged)
 	}
 	user := userIDOf(r)
 	// A Cube with a row in the store keeps its configuration before the
@@ -883,7 +901,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now()
 	run := &configRun{id: restoreID(), kind: runKindSend, userID: user, started: now, command: commandOf(r.Context()),
-		state: runRunning, lastSend: now}
+		state: runRunning, lastSend: now, kept: keptRun{values: map[int]store.ConfigRunValue{}}}
 	if pr := principalOf(r); pr.named() {
 		run.by = pr.user.Name
 		if pr.token.Kind == store.TokenAPI {
@@ -893,11 +911,34 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 			run.identityID, run.level, run.instance = pr.actsFor.ID, pr.actsFor.LastLevel, pr.instance
 		}
 	}
-	for _, room := range p.rooms {
-		run.units = append(run.units, s.newRoomUnit(rt, run, room))
+	switch {
+	case old == nil:
+		for _, room := range p.rooms {
+			run.units = append(run.units, s.newRoomUnit(rt, run, room))
+		}
+	case req.Action == actionRetry:
+		// The same run, set going again: its id, kind and start.
+		run.id, run.kind, run.started = old.id, old.kind, old.started
+	default:
+		run.kind = runKindUndo
+	}
+	if old != nil {
+		if err := s.unitsAgain(rt, run, again); err != nil {
+			return err
+		}
+	}
+	// What the run before sent in the last hour still counts for the
+	// ceiling.
+	if before := rt.runs.current(); before != nil {
+		run.sends = before.recentSends(now)
 	}
 	if kept {
+		attach := func() {}
+		if old != nil {
+			attach = old.detach()
+		}
 		if err := s.storeRun(r.Context(), rt, run); err != nil {
+			attach()
 			return storeFail(err)
 		}
 	}
@@ -942,8 +983,8 @@ func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
 }
 
 // getConfigRun handles GET /config/run: the Cube's run, going or over, or
-// {"state": "none"} where there was none since the server started, but one
-// that was live then.
+// {"state": "none"} where it has none: a run over is read back from the
+// store after a restart, a run held in memory ends with the server.
 func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {

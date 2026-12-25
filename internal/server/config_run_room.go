@@ -57,8 +57,12 @@ type runField struct {
 	// device may never have shown.
 	was        any
 	state, why string
-	// force sends it although it has no longer the old value.
+	// force sends it although the device shows the new value, or the Cube
+	// holds it as written, already.
 	force bool
+	// afresh says that a Retry or an Undo decides about it only once its
+	// device has been read (cutAt).
+	afresh bool
 	// partial says that some of its radiograms reached the Cube and not
 	// all were accepted: it is sent again whole. resent says that it was
 	// sent again after a command cut off.
@@ -178,6 +182,30 @@ func (u *roomUnit) splitSlots() bool {
 	return !u.tight.IsZero() && u.run.lastRead.After(u.tight)
 }
 
+// settle gives the fields of a run that is over, as read from the store,
+// an end: what was being sent is cut off, what waited is not sent.
+func (u *roomUnit) settle() {
+	u.stop()
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for _, f := range u.fields {
+		if f.state == unitSending {
+			f.state = unitUnknown
+		}
+	}
+}
+
+// noteSilent notes the members the Cube holds no state for now, which the
+// room does not wait for.
+func (u *roomUnit) noteSilent() {
+	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for _, rf := range silent {
+		u.silent[rf] = true
+	}
+}
+
 func (u *roomUnit) stop() {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
@@ -289,11 +317,21 @@ func (u *roomUnit) resolve(now time.Time) {
 			continue
 		}
 		u.run.mu.Lock()
+		if f.afresh {
+			u.decideAfresh(f, shown)
+			u.run.mu.Unlock()
+			continue
+		}
 		var verdict cutVerdict
 		if f.afterRestart {
 			verdict = judgeRestart(f.old, f.was, f.new, shown, f.partial)
 		} else {
 			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
+		}
+		// A value to be sent although the device shows it is not confirmed by
+		// that where nothing of this run has gone out.
+		if verdict == cutConfirmed && f.afterRestart && f.force && f.attempts == 0 {
+			verdict = cutResend
 		}
 		switch verdict {
 		case cutConfirmed:
@@ -305,7 +343,9 @@ func (u *roomUnit) resolve(now time.Time) {
 			case f.restarted: // once after a restart at most
 				f.state, f.sentAt, f.stale = unitUnconfirmed, now, false
 			default:
-				f.state, f.restarted = unitWaiting, true
+				// Where nothing of the run has gone out, this is no
+				// resend.
+				f.state, f.restarted = unitWaiting, f.attempts > 0
 				// Half a day is sent again whole.
 				f.partial = f.partial || !sameValue(shown, f.old)
 			}
@@ -315,6 +355,27 @@ func (u *roomUnit) resolve(now time.Time) {
 		f.cutAt, f.askedAt, f.afterRestart = time.Time{}, time.Time{}, false
 		u.run.mu.Unlock()
 	}
+}
+
+// decideAfresh decides, under run.mu, about a field of a Retry or an Undo
+// whose device has been read now and shows shown. It is no resend after a
+// cut: nothing of this run has gone out.
+func (u *roomUnit) decideAfresh(f *runField, shown any) {
+	switch judgeRestart(f.old, f.was, f.new, shown, f.partial) {
+	case cutConfirmed:
+		f.state = unitConfirmed
+		if f.force {
+			f.state = unitWaiting
+		}
+	case cutChanged:
+		f.state, f.why = unitSkipped, skipChanged
+	default:
+		// Sent although the Cube may hold it as written: the C line says the
+		// device has it not. Half a day is sent again whole.
+		f.partial = f.partial || isLongDay(f.new) && !sameValue(shown, f.old) && !sameValue(shown, f.was)
+		f.state, f.force = unitWaiting, true
+	}
+	f.cutAt, f.askedAt, f.afresh = time.Time{}, time.Time{}, false
 }
 
 // cut are the fields whose device is still to be read after a cut.
@@ -358,15 +419,15 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 		case !holds || !slices.Contains(here, o.rf):
 			o.state, o.why = unitSkipped, skipGone
 		// A field sent in part may show neither value, but not another's.
-		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
+		case o.partial && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) ||
 			cur != nil && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged && isLongDay(o.f.new)):
 			o.state, o.why = unitSkipped, skipChanged
-		case sameValue(cur, o.f.new):
+		case sameValue(cur, o.f.new) && !o.force:
 			o.state = unitSent // on its way by another write
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {
 				o.state = unitConfirmed
 			}
-		case !o.partial && !o.force && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was):
+		case !o.partial && !sameValue(cur, o.f.new) && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was):
 			o.state, o.why = unitSkipped, skipChanged
 		default:
 			if want[o.rf] == nil {
@@ -831,6 +892,9 @@ func (u *roomUnit) judge() {
 	}
 	u.run.mu.Unlock()
 	times := u.s.opts.run.withDefaults()
+	if u.rt.client.Snapshot().Hello() == nil {
+		return // a run held again after a restart, before the Cube is read
+	}
 	for _, o := range fields {
 		u.run.mu.Lock()
 		sentAt, stale, askedAt := o.f.sentAt, o.f.stale, o.f.askedAt

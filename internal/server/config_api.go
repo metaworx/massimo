@@ -335,6 +335,14 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		roomID = &id
 	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat() && made == 0
+	// A move that would copy the room's settings writes settings, which a
+	// run locks; asked under the structure lock, which a run's
+	// registration takes too.
+	if withCopy && roomID != nil && (idx < 0 || int(md.Devices[idx].RoomID) != *roomID) {
+		if err := s.checkUnlocked(ctx, rt); err != nil {
+			return err
+		}
+	}
 	if withCopy && req.RoomID != nil {
 		// From before the change until the copy is sent: the room's
 		// members are on their way (congruence.go).
@@ -867,7 +875,7 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -939,7 +947,7 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -1246,7 +1254,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	defer cancel()
 	// Held from the tag's check until what was sent is recorded, so that a
 	// repair neither overwrites it nor misses it (lockConfig).
-	unlock, err := rt.lockConfig(ctx)
+	unlock, err := s.lockSettings(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -1296,7 +1304,7 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := writeContext(r, 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockConfig(ctx) // as setDeviceProgram holds it
+	unlock, err := s.lockSettings(ctx, rt) // as setDeviceProgram holds it
 	if err != nil {
 		return err
 	}

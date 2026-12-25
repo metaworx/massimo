@@ -22,7 +22,6 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
-	"go.metaworx.ch/massimo/internal/view"
 )
 
 // cubeWall is the Cube's clock at now, read as this host's local time,
@@ -236,12 +235,7 @@ func (u *roomUnit) resume(readAt time.Time) {
 	here := append(radiators, walls...)
 	// Which members were silent when the run began is not stored: those
 	// silent now are not waited for.
-	silent := view.Silent(u.rt.client.Snapshot(), u.room, nil)
-	u.run.mu.Lock()
-	for _, rf := range silent {
-		u.silent[rf] = true
-	}
-	u.run.mu.Unlock()
+	u.noteSilent()
 	type open struct {
 		rf cube.RFAddress
 		f  *runField
@@ -270,7 +264,7 @@ func (u *roomUnit) resume(readAt time.Time) {
 			f.state, f.why, f.cutAt = unitSkipped, skipGone, time.Time{}
 		case cut:
 			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
-		case f.state == unitWaiting && shows:
+		case f.state == unitWaiting && shows && !(f.force && f.attempts == 0):
 			f.state = unitConfirmed
 		}
 		u.run.mu.Unlock()

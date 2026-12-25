@@ -49,6 +49,14 @@ func (rt *runtime) proxyEvent(pe proxy.Event) {
 	rt.emit(ev)
 }
 
+// proxyLocked reports whether the Cube's settings are locked for the
+// proxy's clients: by a settings run, and where the store cannot say
+// whether there is one.
+func (s *Server) proxyLocked(rt *runtime) bool {
+	id, err := s.lockedBy(context.Background(), rt)
+	return err != nil || id != ""
+}
+
 // proxyCommand is the proxy's Command for the Cube: a commands row for
 // the client's line, before it is queued, and its outcome after; none
 // for a Cube without a row in the store.

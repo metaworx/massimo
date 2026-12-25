@@ -2531,6 +2531,11 @@ func (s *Server) setDeviceLock(w http.ResponseWriter, r *http.Request) error {
 	m := cube.CmdLockControls(cube.Target{RFAddress: rf}, *req.Locked)
 	ctx, cancel := writeContext(r, 2*time.Minute)
 	defer cancel()
+	unlock, err := s.lockSettings(ctx, rt)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	res := rt.sendWrite(ctx, engine.Command{Key: "lock:" + rf.String(), Priority: engine.PriorityHigh, Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: []cube.Message{m}})
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
