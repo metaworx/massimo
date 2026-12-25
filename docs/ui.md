@@ -1560,7 +1560,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   it comes over the very connection in question,
   and a man in the middle would pass the server's along, or rewrite it.
   In the apps neither line asks for the comparison:
-  the app pinned the fingerprint when the server was added (`docs/app.md`).
+  the app pinned the certificate or the box's CA when the server was added
+  (`docs/app.md`).
   Through a reverse proxy neither line shows:
   `/healthz` says nothing of the box's certificate there
   (`docs/api-v1.md`, "GET /healthz"; a proxy that adds no forwarding header
@@ -5158,8 +5159,9 @@ and pulling the list down in the app does what it does;
 the card that adds a server, shown while the list is empty or from the ☰,
 with × and closed once a server is added: the servers on the network,
 searched for as it opens, and an address typed;
-and the fingerprint of a self-signed certificate,
-compared with the server's log or `massimo tls show` before it is trusted.
+and, for a new server whose certificate the phone does not trust,
+the sheet where the password confirms it, or else its link or fingerprint
+(docs/app.md, "The sign-in at a new server").
 A server's settings take the focus themselves, not a field,
 so that a phone's keyboard stays closed:
 a head with the server's name and ✕, and three sections switched by tabs,
