@@ -78,17 +78,19 @@ brew services start massimo-alpha</code></pre>
 <!-- END FDROID -->
 
 <h3>Windows: the service</h3>
-<p>Download <code>massimo-windows-amd64.exe</code> from the <a href="https://github.com/metaworx/massimo/releases">releases page</a>. Then, in PowerShell opened with "Run as administrator", in that folder, with a settings file <code>.env</code> next to it (an empty one will do, see <a href="https://massimo.metaworx.ch/#settings">The first settings</a>):</p>
-<pre><code>.\massimo-windows-amd64.exe install -dry-run -settings .env
-.\massimo-windows-amd64.exe install -settings .env</code></pre>
+<p>Download <code>massimo-windows-amd64.exe</code> from the <a href="https://github.com/metaworx/massimo/releases">releases page</a>. Then, in PowerShell opened with "Run as administrator", in that folder:</p>
+<pre><code>.\massimo-windows-amd64.exe install -dry-run
+.\massimo-windows-amd64.exe install</code></pre>
 <p>This installs the service <code>massimo</code> and its firewall rule; the web UI's button and <code>massimo update</code> install the next release. The binary is not code-signed: one downloaded with a browser meets SmartScreen's "Unknown publisher" when started from Explorer. Details: <a href="https://github.com/metaworx/massimo#windows">Windows</a>.</p>
+<p>A new service is not started until it has an owner: create one with <code>&amp; "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add &lt;name&gt; -role owner</code>, then <code>sc.exe start massimo</code>, or start it and create the owner in the web UI. With <code>-settings .env</code> on both lines it copies your settings file (<a href="https://massimo.metaworx.ch/#settings">The first settings</a>) and starts at once.</p>
 
 <h3>Linux and macOS: the binary as a service</h3>
-<p>Every release carries one binary per platform, with <code>SHA256SUMS</code> and a signed manifest, on the <a href="https://github.com/metaworx/massimo/releases">releases page</a>; <a href="https://github.com/metaworx/massimo#installing">Installing</a> says which binary fits which box. As root, in the folder with the binary (here the one for a 64-bit Raspberry Pi) and a settings file <code>.env</code> (an empty one will do, see <a href="https://massimo.metaworx.ch/#settings">The first settings</a>):</p>
+<p>Every release carries one binary per platform, with <code>SHA256SUMS</code> and a signed manifest, on the <a href="https://github.com/metaworx/massimo/releases">releases page</a>; <a href="https://github.com/metaworx/massimo#installing">Installing</a> says which binary fits which box. As root, in the folder with the binary (here the one for a 64-bit Raspberry Pi):</p>
 <pre><code>chmod +x massimo-linux-arm64
-sudo ./massimo-linux-arm64 install -dry-run -settings .env
-sudo ./massimo-linux-arm64 install -settings .env</code></pre>
+sudo ./massimo-linux-arm64 install -dry-run
+sudo ./massimo-linux-arm64 install</code></pre>
 <p>This installs a systemd service on Linux, a LaunchDaemon on a Mac; the web UI's button and <code>massimo update</code> install the next release. Details: <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#install-with-massimo-install">Install with massimo install</a>.</p>
+<p>A new service is not started until it has an owner: create one with <code>sudo -u _massimo /usr/local/bin/massimo user add &lt;name&gt; -role owner</code>, then <code>sudo systemctl start massimo</code> (on a Mac <code>sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist</code>), or start it and create the owner in the web UI. With <code>-settings .env</code> on both lines it copies your settings file (<a href="https://massimo.metaworx.ch/#settings">The first settings</a>) and starts at once.</p>
 
 <h3 id="from-source">From source</h3>
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_build.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->

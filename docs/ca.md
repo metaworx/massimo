@@ -25,7 +25,8 @@ the box's short name, the private, link-local and loopback addresses,
 and the names and addresses added with `MASSIMO_LOCAL_NAMES`
 (and with `MASSIMO_TLS_NAMES` with `-tls off` and `self-signed`).
 System settings → **System info** shows the limit,
-as `massimo tls show` does on the box.
+as `sudo -u _massimo massimo tls show` does on a Linux box
+(other systems: "Get the certificate, and check it").
 
 Inside that limit, a browser with the CA installed takes any certificate
 the CA's key signed.
@@ -81,12 +82,21 @@ Behind a reverse proxy there is no download:
 the browser sees the proxy's certificate there, not the box's.
 
 Or take it from the box, without the network in between,
-as the service's user on a Linux or macOS service,
-and copy the file to the device:
+as the service's user, and copy the file to the device:
 
 ```sh
 sudo -u _massimo massimo tls ca > ca.crt
 ```
+
+That is for Linux.
+The other `massimo tls` commands on this page are run the same way.
+On macOS after `massimo install`, name the program in full,
+`/usr/local/bin/massimo`, which sudo's `PATH` there lacks.
+Under Homebrew there is no such user:
+name its settings and data,
+`massimo -env "$(brew --prefix)/etc/massimo/env" -data "$(brew --prefix)/var/massimo" tls ca ca.crt`.
+On Windows, in PowerShell opened with "Run as administrator":
+`& "C:\Program Files\Massimo\massimo.exe" -env "C:\ProgramData\Massimo\env" -data "C:\ProgramData\Massimo" tls ca ca.crt`.
 
 **Check the fingerprint before you install it.**
 Whoever stands between the box and the browser while the file is downloaded

@@ -352,6 +352,9 @@ server {
 The trailing slash of `proxy_pass` strips the prefix.
 `client_max_body_size 8g` is the server's own limit on an uploaded backup, 8 GiB;
 at nginx's default of 1 MB, nginx refuses a larger backup with 413.
+nginx keeps the whole upload in its temporary directory first
+(`client_body_temp_path`), which needs the room;
+`proxy_request_buffering off;` beside it passes the upload straight on.
 On the box: `massimo serve -trusted-proxies 127.0.0.1`.
 
 ### A Raspberry Pi with the Debian package and a DNS-validated certificate

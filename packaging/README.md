@@ -76,7 +76,7 @@ Every release on <https://github.com/metaworx/massimo/releases> has the binaries
 `SHA256SUMS`, a signed manifest and the build record, `massimo-build.txt`;
 `sha256sum -c SHA256SUMS --ignore-missing` checks a download,
 and `gh attestation verify <file> -R metaworx/massimo` that the project's
-release workflow built it (README.md, "Installing").
+release workflow built it (`gh` 2.67.0 or newer; README.md, "Installing").
 To build instead, pick the target for the board (all need a 32-bit or 64-bit
 Linux to match):
 
@@ -656,13 +656,26 @@ sudo apt update && sudo apt install massimo
 and `sudo apt install massimo=<version>` goes back to one of them.
 apt changes the program, not the store.
 An older release opens the store a newer one left,
-unless the newer one's migrations raised the schema version the file needs
-(its `min_reader`):
-then the older one refuses to start and names that schema version:
-install the newer release again, take the file back with
-`sudo systemctl stop massimo` and
-`sudo -u _massimo massimo store downgrade -to <N>`,
-and go back once more ("The store").
+unless a migration of the newer one changed what the file means
+(raised its `min_reader`).
+Then the older one refuses to start, and `journalctl -u massimo` says why:
+`<N>` below is the version in "this one is for version N",
+the older release's own, not the one the file needs.
+Install the newer release again, take the file back with it,
+and go back once more:
+
+```bash
+sudo apt install massimo
+sudo systemctl stop massimo
+sudo -u _massimo massimo store downgrade -to <N>
+sudo apt install massimo=<version>
+sudo systemctl start massimo
+```
+
+What the newer schema added is lost;
+the file as it was stays as `massimo.db.before-downgrade-<version>`
+("The store").
+
 `unattended-upgrades` upgrades Debian's own origins only;
 `"origin=Massimo";` in its `Unattended-Upgrade::Origins-Pattern` adds this repository.
 The package `massimo-archive-keyring` carries the key as
@@ -2042,17 +2055,19 @@ needs someone at it: there is no rollback for a reboot.
 ## Windows
 
 From a command prompt opened with "Run as administrator", in the folder
-holding `massimo-windows-amd64.exe` from a release and your settings (a
-`.env` as described in the main README):
+holding `massimo-windows-amd64.exe` from a release:
 
 ```bat
-massimo-windows-amd64.exe install -dry-run -settings .env
-massimo-windows-amd64.exe install -settings .env
+massimo-windows-amd64.exe install -dry-run
+massimo-windows-amd64.exe install
 ```
 
+With your own settings (a `.env` as described in the main README),
+add `-settings .env` to both lines.
+
 It installs the binary as `C:\Program Files\Massimo\massimo.exe`,
-the settings as `C:\ProgramData\Massimo\env` (without `-settings`,
-the template) with the log `serve.log` next to them,
+the settings as `C:\ProgramData\Massimo\env` (the commented template,
+or a copy of `-settings <.env>`) with the log `serve.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 since the settings hold the Cube keys.
 It creates the service `massimo` (Massimo in the Services console):
@@ -2114,15 +2129,17 @@ the service stays stopped: `sc.exe start massimo` brings it back.
 
 ## macOS
 
-On a Mac (macOS on Apple silicon or Intel),
-with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release and your
-settings in the current folder:
+On a Mac (macOS 12 Monterey or newer, on Apple silicon or Intel),
+with `massimo-darwin-arm64` or `massimo-darwin-amd64` from a release:
 
 ```sh
 chmod +x massimo-darwin-arm64
-sudo ./massimo-darwin-arm64 install -dry-run -settings .env
-sudo ./massimo-darwin-arm64 install -settings .env
+sudo ./massimo-darwin-arm64 install -dry-run
+sudo ./massimo-darwin-arm64 install
 ```
+
+With your own settings (a `.env` in the current folder),
+add `-settings .env` to both lines.
 
 The release binaries are ad-hoc signed (which Apple silicon requires),
 not notarized.
@@ -2142,11 +2159,13 @@ and in the update helper are the same everywhere:
 - the hidden system user and group `_massimo` (made with `dscl`,
   the first free ID from 400; it has no shell and no login),
   which runs the server;
-- the settings `/etc/massimo/env` (without `-settings`, the template),
+- the settings `/etc/massimo/env` (the template, or a copy of `-settings`),
   mode 0600, owned by `_massimo`;
   the service starts by the rule of "Install with `massimo install`",
   the owner made first with
-  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`;
+  `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+  then started with
+  `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 - the state `/var/lib/massimo` and the helper's status
   `/var/lib/massimo-update/status.json`;
 - the log `/var/log/massimo/serve.log`:

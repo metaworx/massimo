@@ -186,7 +186,7 @@ GitHub's build provenance says who built each file,
 the record and `SHA256SUMS` included:
 the project's release workflow, at which commit, on a GitHub runner,
 signed through Sigstore rather than with the project's keys
-(GitHub CLI `gh` 2.49.0 or newer):
+(GitHub CLI `gh` 2.67.0 or newer: an older one can report success without a match):
 
 ```bash
 gh attestation verify massimo-linux-amd64 -R metaworx/massimo
@@ -292,13 +292,20 @@ which is all a first start needs
 and stops where that file is missing),
 writes `massimo.service`,
 the update helper `massimo-update.path` and `.service` and the log rotation,
-enables them and starts the service,
-which listens on `:8099` on every interface.
-On the template's settings it only restarts a service that runs:
+and enables them.
+On the template's settings it does not start a new service:
 a server without users answers every device on the local network (see "Server"),
-so the first start is the owner's,
-after `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`
-or followed by the first-owner form of the web UI.
+so the first start is the owner's:
+
+```bash
+sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner
+sudo systemctl start massimo
+```
+
+or start it and create the owner in the web UI.
+With `-settings .env` it starts the service at once;
+a service that runs is restarted in any case.
+It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,
 and refuses a `.env` that `serve` cannot read before it writes anything
 ([Cube variables](#cube-variables)).
@@ -405,7 +412,9 @@ In PowerShell opened with "Run as administrator", in that folder:
 
 installs the binary as `C:\Program Files\Massimo\massimo.exe`,
 the settings as `C:\ProgramData\Massimo\env` (the commented template,
-and the first start is then the owner's, as on Linux;
+and the first start is then the owner's, as on Linux:
+`& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
+then `sc.exe start massimo`;
 with `-settings .env` on both lines, a copy of your `.env`)
 with the logs `serve.log` and `service.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
@@ -520,7 +529,9 @@ sudo ./massimo-darwin-arm64 install
 installs the Linux layout: the binary `/usr/local/bin/massimo`,
 the hidden user `_massimo`,
 the settings `/etc/massimo/env` (the commented template,
-and the first start is then the owner's, as on Linux;
+and the first start is then the owner's, as on Linux:
+`sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
+then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
 with `-settings .env` on both lines, a copy of your `.env`),
 the state `/var/lib/massimo`,
 the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
@@ -822,7 +833,10 @@ or the box's name in a router's own domain,
 is left out of the certificate and named in the log:
 add it to `-local-names` and the next start makes the CA certificate again
 with it, with the same key;
-`massimo tls self-signed` then puts it into the server's certificate.
+`massimo tls self-signed` then puts it into the server's certificate
+(the `massimo tls` commands here run as the service's user,
+`sudo -u _massimo massimo tls …`, on Linux;
+for macOS, Homebrew and Windows see [docs/ca.md](docs/ca.md)).
 A name taken out of the settings leaves the server certificate
 at the next start,
 but a CA certificate made again keeps what the one before permitted,
@@ -851,7 +865,7 @@ Windows, macOS, desktop Linux and Safari on iOS 27 or newer.
 **On Android use the app, and install no CA certificate.**
 System settings → **System info** shows the CA's fingerprint and its limit
 and offers the certificate for download (`/ca.crt`, without a sign-in),
-and `massimo tls ca massimo-ca.crt` writes it on the box
+and `sudo -u _massimo massimo tls ca > massimo-ca.crt` writes it on the box
 (`massimo tls show` prints its fingerprint, to compare before installing,
 and the names it may sign);
 [docs/ca.md](docs/ca.md) has the steps for each system.
@@ -1268,7 +1282,8 @@ sign-in, and makes a new CA certificate and push key; API keys stay.
 Then set the owner's password
 (`sudo -u _massimo massimo user passwd <name>`),
 and in every browser that installed the old CA certificate remove it and
-install the new one (`massimo tls ca <file>`).
+install the new one
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt`).
 The app follows by itself on the LAN,
 and a browser with notifications subscribes again when the page is next opened.
 **A copy of the old key file still opens the secrets of every backup and copy

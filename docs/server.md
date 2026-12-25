@@ -107,7 +107,9 @@ Afterwards:
 - **Browsers** that installed the old CA certificate
   ("Massimo box CA" and eight digits) do not trust the server any more.
   Remove that certificate from the browser or the system,
-  then install the new one (`massimo tls ca massimo-ca.crt`);
+  then install the new one
+  (`sudo -u _massimo massimo tls ca > massimo-ca.crt`;
+  other systems: [ca.md](ca.md), "Get the certificate, and check it");
   until it is removed, the old key still poses as hosts inside its limit.
   A browser without it warns once, as at the first visit.
 - **The app** follows by itself, by a statement the old CA key signed,
