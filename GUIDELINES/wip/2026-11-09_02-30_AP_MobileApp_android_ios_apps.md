@@ -1,11 +1,12 @@
-# AP MobileApp v2.3: the Android and iOS apps
+# AP MobileApp v2.4: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.3 records Blocks 1 and 7 as done, and that the phone's own server is never
-offered for adding on its own phone (D211-D).
+v2.4 records Blocks 1 and 7 as done, and that the phone's own server is never
+offered for adding on its own phone (D211-D), with the card's button opening an
+entry of it made before (D211-A).
 
 - on `main`: the Android client, its login bound to the phone, a signed APK on every
   release, our own F-Droid repositories
@@ -15,7 +16,8 @@ offered for adding on its own phone (D211-D).
   off (default), while the app is open, or always
 - its owner made and passwords reset in the app (D205-C, D206-C)
 - its certificate follows the phone's LAN address (D207-A, D208-A)
-- now: that server is offered for adding on no phone of its own (D211-D)
+- now: that server is offered for adding on no phone of its own (D211-D), and
+  the button opens an entry made before (D211-A)
 - next: the phone checks of Blocks 1 and 7
 - then: F-Droid's own (5), Play (6), push (11)
 - iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
@@ -96,6 +98,11 @@ How the built app behaves is `docs/app.md`'s, not this plan's.
   which is refused, as a server known with a CA is not saved over plain HTTP.
   Not taken: the button opening the saved entry (A), a second entry at the
   loopback (B), leaving it (C), an entry that is there by itself (E).
+  D211-A was taken beside it the same day.
+- **D211-A** (2026-12-25). The card's button also opens an entry of the phone's
+  own server saved under its LAN address, as `v0.20.0-alpha.1` allowed: it
+  makes no second entry and keeps the sign-in, and a server known with a CA is
+  still never reached over plain HTTP.
 
 ### Decided with v2.1
 
@@ -582,9 +589,6 @@ To do, each with its place:
 - the phone checks of the repositories: the link and the QR code,
   an update of a phone installed from GitHub, NeoStore and Droid-ify (Block 23),
   and the rolling repository (Block 24);
-- whether the card's button also opens an entry of the phone's own server saved
-  under its LAN address with `v0.20.0-alpha.1`, which D211-D leaves as it is
-  (D211-A would): asked;
 - the privacy page's new paragraphs and the add-on's store texts are read by the
   owner before a release carries them;
 - whether the announcement's retry and its joining of a later interface,
@@ -1156,6 +1160,8 @@ How it behaves is `docs/app.md`, "The server on the phone".
 6. The card and the dialogs on AP AppPages' connect page.
 7. The phone's own server is never offered for adding on its own phone
    (D211-D).
+8. The card's button also opens an entry of it saved under its LAN address
+   (D211-A).
 
 **Verification:**
 the Gradle tasks and CI's emulator tests;
@@ -1289,19 +1295,19 @@ with a key of its own, the nightly suggested and a devel app at every push to
 
 ## Proposed commit message
 
-The revision's registration, a commit of its own in the pull request of D211-D:
+The revision's registration, a commit of its own in the pull request of D211:
 
 ```
-chore(aps): +MobileApp v2.3
+chore(aps): +MobileApp v2.4
 
-AP MobileApp v2.3 records Blocks 1 and 7 as done, and D211-D: the phone's own server is never offered for adding on its own phone.
+AP MobileApp v2.4 records D211-A beside D211-D: the card's button also opens an entry of the phone's own server saved under its LAN address.
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.3: D211-D; Blocks 1 and 7 done; what is left open brought up to date.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.4: D211-A; Block 7's item 8; the question of it is no longer left open.
 
-An entry of the phone's own server under its LAN address made the card's button refuse, since a server known with a CA is not saved over plain HTTP.
+D211-D prevents new entries of that kind, and v0.20.0-alpha.1 allowed making them.
 
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.3::2026-12-25::TL;DR, Discussion, Implementation Plan, Proposed commit message, Change History::Blocks 1 and 7 done, D211-D
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.4::2026-12-25::TL;DR, Discussion, Implementation Plan, Proposed commit message, Change History::D211-A beside D211-D
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1315,6 +1321,9 @@ Blocks 1 and 7 are committed on their branches;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.4 (2026-12-25): after the owner's `EXEC D211-A too`.
+  The button also opens an entry made before D211-D. No NOTE to fold.
 
 - v2.3 (2026-12-25): after the owner's `EXEC D211-D`, the card's button having
   been found to refuse for a server added under its LAN address.
