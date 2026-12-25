@@ -4,10 +4,6 @@
 package ch.metaworx.massimo
 
 import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import com.sun.net.httpserver.HttpsConfigurator
-import com.sun.net.httpserver.HttpsServer
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,7 +18,6 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.security.KeyPair
 import java.security.KeyStore
@@ -81,77 +76,11 @@ class TrustTest {
 
     private val notes = Notes()
 
-    private class Seen(val path: String, val headers: Map<String, String>)
-
-    // Site is a server on the loopback, over TLS with [leaf] and the CA after
-    // it in the chain, or over plain HTTP without one.
-    private inner class Site(val leaf: TestCerts.Made?, ca: TestCerts.Made? = box, host: String = "127.0.0.1") {
-        val seen: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
-        val routes = mutableMapOf<String, (HttpExchange) -> Unit>()
-        private val server: HttpServer
-        val base: String
-        val origin: String get() = base.removeSuffix("/")
-        val fp: String get() = Fingerprint.of(leaf!!.cert.encoded)
-
+    // Site is the kit's TlsSite of this test's box and node, stopped after the test.
+    private inner class Site(leaf: TestCerts.Made?, ca: TestCerts.Made? = box, host: String = "127.0.0.1") : TlsSite(leaf, ca, host, box, NODE) {
         init {
-            val address = InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0)
-            server = if (leaf == null) {
-                HttpServer.create(address, 0)
-            } else {
-                val store = KeyStore.getInstance("PKCS12").apply { load(null, null) }
-                val chain = listOfNotNull(leaf.cert, ca?.cert).toTypedArray<java.security.cert.Certificate>()
-                store.setKeyEntry("server", leaf.key, PASSWORD, chain)
-                val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, PASSWORD) }
-                HttpsServer.create(address, 0).apply {
-                    httpsConfigurator = HttpsConfigurator(SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) })
-                }
-            }
-            server.createContext("/") { e ->
-                val path = e.requestURI.path
-                seen.add(Seen(path, e.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString(",") }))
-                val route = routes[path]
-                if (route == null) send(e, 404, "{}") else route(e)
-            }
-            server.start()
-            base = "${if (leaf == null) "http" else "https"}://$host:${server.address.port}/"
-            routes["/healthz"] = { send(it, 200, JSONObject().put("ok", true).put("node_id", NODE).toString()) }
             sites.add(this)
         }
-
-        fun send(e: HttpExchange, status: Int, body: String) {
-            val bytes = body.toByteArray()
-            e.responseHeaders.add("Connection", "close")
-            e.sendResponseHeaders(status, bytes.size.toLong())
-            e.responseBody.use { it.write(bytes) }
-        }
-
-        fun redirect(path: String, status: Int, to: String) {
-            routes[path] = { e ->
-                e.responseHeaders.add("Location", to)
-                send(e, status, "")
-            }
-        }
-
-        // answers gives the signed answer naming [kind]: the certificate shown, or the origin asked
-        // [key] is the CA's public key the answer carries, "" for an older server's answer without one
-        fun answers(kind: String = "cert", node: String = NODE, by: TestCerts.Made = signer, key: String = box.ca) {
-            routes["/api/v1/server-proof"] = { e ->
-                val asked = JSONObject(e.requestBody.readBytes().toString(Charsets.UTF_8))
-                val value = if (kind == "cert") fp else asked.getString("origin")
-                val answer = TestCerts.answer(by, asked, node, kind, value)
-                send(e, 200, (if (key.isEmpty()) answer else answer.put("ca_key", key)).toString())
-            }
-        }
-
-        fun states(vararg statements: JSONObject) {
-            routes["/api/v1/key-statements"] = { send(it, 200, JSONObject().put("statements", JSONArray(statements.toList())).toString()) }
-        }
-
-        fun paths(): List<String> = synchronized(seen) { seen.map { it.path } }
-
-        fun sent(header: String): Boolean = synchronized(seen) { seen.any { header in it.headers } }
-
-        fun stop() = server.stop(0)
     }
 
     @After
@@ -1246,7 +1175,7 @@ class TrustTest {
         // as the bridge's linkKey keeps what it proved, and its save takes it
         val key = api().linkKey(site.base, NODE)
         assertEquals(hash, CaTrust.fingerprintOf(key))
-        proven.linked(NODE, hash, key)
+        proven.linked(NODE, hash, key, "https://box.example.invalid/")
         val store = ServerStore(File(tmp.root, "linked.json"), now = { "2026-12-22T10:00:00Z" })
         val saved = store.save(JSONObject().put("name", "Home").put("node", NODE).put("lan", lan.base).put("remote", site.base))
         assertEquals("not pinned by the save alone", "", saved.ca)
@@ -1275,12 +1204,12 @@ class TrustTest {
         assertEquals(saved, store.pinLinked(saved, hash, Proven()))
         // a key kept for another node or another hash is not this link's
         val proven = Proven()
-        proven.linked("another", hash, box.ca)
-        proven.linked(NODE, CaTrust.fingerprintOf(other.ca), other.ca)
+        proven.linked("another", hash, box.ca, "https://box.example.invalid/")
+        proven.linked(NODE, CaTrust.fingerprintOf(other.ca), other.ca, "https://box.example.invalid/")
         assertEquals(saved, store.pinLinked(saved, hash, proven))
         assertEquals("", store.get(saved.id)!!.ca)
         // a record that holds something pinned already, or another node, takes none
-        proven.linked(NODE, hash, box.ca)
+        proven.linked(NODE, hash, box.ca, "https://box.example.invalid/")
         val pinnedFp = store.save(JSONObject().put("name", "Pinned").put("node", NODE).put("remote", "https://pinned.example.invalid/")).also { store.trust(it.id, Fingerprint.of(byteArrayOf(1))) }
         assertFalse(store.confirm(pinnedFp.id, NODE, box.ca))
         assertFalse("another node", store.confirm(saved.id, "another", box.ca))
@@ -1341,9 +1270,9 @@ class TrustTest {
         val held = store.save(JSONObject().put("name", "Held").put("node", "$NODE-held").put("remote", "https://held.example.invalid/"))
         val before = store.list()
         val proven = Proven()
-        proven.linked(NODE, hash, box.ca)
-        proven.linked("$NODE-held", hash, box.ca)
-        proven.linked("$NODE-other", otherHash, other.ca)
+        proven.linked(NODE, hash, box.ca, "https://box.example.invalid/")
+        proven.linked("$NODE-held", hash, box.ca, "https://box.example.invalid/")
+        proven.linked("$NODE-other", otherHash, other.ca, "https://box.example.invalid/")
         // an id, even of a record, and a `link_ca` for a node nobody proved the key for, another hash or no node
         badCall { store.saveLinked(input(NODE).put("id", held.id), hash, proven) }
         badCall { store.saveLinked(input(NODE).put("id", "gone"), hash, proven) }
@@ -1365,7 +1294,7 @@ class TrustTest {
         badCall { store.saveLinked(input(NODE), hash, proven) }
         assertEquals(2, store.list().size)
         // a node a record with a CA has is as well refused
-        proven.linked(NODE, hash, box.ca)
+        proven.linked(NODE, hash, box.ca, "https://box.example.invalid/")
         badCall { store.saveLinked(input(NODE), hash, proven) }
         assertEquals(2, store.list().size)
     }

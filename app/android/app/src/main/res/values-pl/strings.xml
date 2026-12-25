@@ -41,6 +41,7 @@
     <string name="err_server">Serwer nie odpowiedział zgodnie z oczekiwaniem: %1$s</string>
     <string name="err_internal">Coś poszło nie tak w aplikacji: %1$s</string>
     <string name="probe_unreachable">Nieosiągalny: %1$s</string>
+    <string name="probe_no_name">Nie można znaleźć serwera po nazwie: sprawdź połączenie telefonu z internetem.</string>
     <string name="probe_timeout">Brak odpowiedzi w ciągu czterech sekund.</string>
     <string name="probe_not_massimo">To nie jest serwer Massimo.</string>
     <string name="probe_status">Serwer odpowiedział statusem %1$d.</string>

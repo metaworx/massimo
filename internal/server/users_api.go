@@ -63,6 +63,9 @@ type userRequest struct {
 	// D56-A); true is refused.
 	BoundByMaker *bool `json:"bound_by_maker"`
 	Scoped       *bool `json:"scoped"`
+	// EndOthers ends the user's other sessions and API keys once the
+	// user's own new password is stored (PUT only; AP ServerTrust, D70-A).
+	EndOthers bool `json:"end_others,omitempty"`
 }
 
 func decodeUser(r *http.Request) (userRequest, error) {
@@ -817,6 +820,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if req.EndOthers {
+		return fail(http.StatusBadRequest, endOthersAlone)
+	}
 	ctx := r.Context()
 	p := principalOf(r)
 	if req.BoundByMaker != nil || req.Scoped != nil {
@@ -1078,6 +1084,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
+	// end_others goes with one's own new password alone, and is refused
+	// before anything is written, never ignored (AP ServerTrust, D70-A).
+	if req.EndOthers && !(a.self && req.setsNewPassword()) {
+		return fail(http.StatusBadRequest, endOthersAlone)
+	}
 	ctx := r.Context()
 	p := principalOf(r)
 	// Without mayManage a principal changes its own name and password,
@@ -1229,9 +1240,19 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	k := kindFor(u)
 	asked := false
+	// ending is what ending the others left (end_others), nil where it
+	// was not asked.
+	var ending map[string]any
 	// upgrading says that the password set is the one the sign-in just
 	// checked, moved to version 2, so that the date it was set stays.
 	upgrading := false
+	// checked is the password that one's own change expects the user to
+	// have still when it writes: the one its proof, current_password or
+	// the session's mark was checked against, or none for a first
+	// password. nil where the caller may set the password whatever it is.
+	var checked *store.PasswordState
+	// refused is the answer where the password has changed since that check.
+	var refused error
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser; a user that has one
@@ -1245,13 +1266,20 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch {
 		case proof != "":
-			spent, ok := s.redeemOwn(r, proof, u.ID, s.askNow())
-			if !ok {
-				return refuse(http.StatusForbidden, codePasswordProofWrong)
+			spent, ok, err := s.redeemOwn(r, proof, u.ID, s.askNow())
+			if err != nil {
+				return userFail(err)
 			}
-			s.provedOwn(r, spent.entered())
-			asked = true
-			upgrading = spent.upgrade
+			refused = refuse(http.StatusForbidden, codePasswordProofWrong)
+			if !ok {
+				return refused
+			}
+			state := spent.password
+			s.provedOwn(r, spent.entered(), state)
+			asked, checked = true, &state
+			// a record alone: a password as typed may be any, an
+			// ordinary change
+			upgrading = spent.upgrade && req.Record != nil
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
 			// A guess of the current password counts as a failed sign-in
 			// does, for the address and the user, so that a bearer cannot
@@ -1261,13 +1289,15 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
 				return err
 			}
-			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
+			state, err := st.CheckPasswordState(ctx, u.Name, req.CurrentPassword)
+			refused = refuse(http.StatusForbidden, codePasswordCurrentWrong)
+			if err != nil {
 				if errors.Is(err, store.ErrBadPassword) {
 					s.limiter.fail(ctx, userKey)
 					if s.limiter.fail(ctx, addrKey) {
 						s.logLockout(ip, "logins")
 					}
-					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
+					return refused
 				}
 				return passwordFail(err)
 			}
@@ -1276,19 +1306,43 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err := s.currentCode(w, r, u, req.Code); err != nil {
 				return err
 			}
-			s.provedOwn(r, s.askNow())
-			asked = true
+			s.provedOwn(r, s.askNow(), state)
+			asked, checked = true, &state
+		case !a.all:
+			// A first password: there is none to give, and the write
+			// expects none still.
+			state := store.NoPassword
+			checked, refused = &state, refuse(http.StatusForbidden, codePasswordCurrentWrong)
+		}
+		if h := s.opts.passwordChecked; h != nil && checked != nil {
+			h(u.Name)
 		}
 	}
 	if !asked {
+		var by *store.PasswordState
 		switch {
 		case gives:
-			err = s.asks(r, k)
+			by, err = s.asksBy(r, k)
 		case setsPassword && (req.Record != nil || *req.Password != ""):
-			err = s.asksWayIn(r, k)
+			by, err = s.asksWayInBy(r, k)
+		case setsPassword && a.self:
+			// One's own password removed asks nothing; a mark it has
+			// still holds the write to the password it is of.
+			if p.named() && p.token.Kind == store.TokenSession {
+				_, state, ok, merr := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
+				if merr != nil {
+					return userFail(merr)
+				}
+				if ok {
+					by = &state
+				}
+			}
 		}
 		if err != nil {
 			return err
+		}
+		if setsPassword && a.self && checked == nil && by != nil {
+			checked, refused = by, s.passwordNeeded(ctx, u)
 		}
 	}
 	// A switched key let through by askManage alone is judged again on the
@@ -1299,47 +1353,123 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if p.named() {
 		by = p.user.ID
 	}
+	writePassword := func() error {
+		var written store.PasswordState
+		var err error
+		if req.Record != nil {
+			rec, rerr := req.record()
+			if rerr != nil {
+				return rerr
+			}
+			set := st.SetOpaqueRecordIf
+			if upgrading {
+				set = st.UpgradeOpaqueRecordIf
+			}
+			written, err = set(ctx, u.Name, rec, req.KSF, checked, by)
+		} else {
+			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
+		}
+		switch {
+		case errors.Is(err, store.ErrPasswordChanged):
+			// A mark this request made, the password's and that of a code
+			// given beside it, was by a password that is gone.
+			if asked && p.named() && p.token.Kind == store.TokenSession {
+				s.forgetMarks(p.token.ID)
+			}
+			return refused
+		case err != nil:
+			return passwordFail(err)
+		}
+		switch {
+		case upgrading:
+			// The same password stored anew: what was asked with it stands.
+			s.passwordUpgraded(*checked, written)
+		case checked != nil && p.named() && p.token.Kind == store.TokenSession:
+			// The session that wrote its own password stays marked.
+			s.marks.follow(p.token.ID, *checked, written)
+		}
+		return nil
+	}
+	// A user without users writes a password that may be refused first, so
+	// that a refused request changes nothing. Any other write stays after
+	// the fields, whose refusals (the last owner) then leave the password as
+	// it was; a holder of users' own, proved by the old password, is
+	// conditional there too.
+	first := checked != nil && !a.all
+	if setsPassword && first {
+		if err := writePassword(); err != nil {
+			return err
+		}
+		// The password is stored: the fields, and the ending of the others
+		// that was asked, follow whether or not the client still waits.
+		ctx = context.WithoutCancel(ctx)
+	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
-		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
-			// Key only's rule on the user as the write reads it, before the
-			// name, role or state is written: a refusal leaves them as they
-			// were (a factor set up since the check above, say).
-			if keyOnlyCheck != nil {
-				if err := keyOnlyCheck(*c); err != nil {
+		// The write is held to the row the change was judged on: where
+		// another has changed meanwhile what that judging rests on, the
+		// write gives up, the change is judged again on the new row, outside
+		// the store's transaction, and written once more, or not at all.
+		// Nothing in the transaction may read the store: it holds the
+		// store's one connection.
+		rests := req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self
+		judged := u
+		write := func() (store.User, error) {
+			if h := s.opts.writeJudged; h != nil {
+				h()
+			}
+			return st.UpdateUser(ctx, judged.Name, func(c *store.User) error {
+				// Key only's rule on the user as the write reads it, before the
+				// name, role or state is written: a refusal leaves them as they
+				// were (a factor set up since the check above, say).
+				if keyOnlyCheck != nil {
+					if err := keyOnlyCheck(*c); err != nil {
+						return err
+					}
+				}
+				if rests && !judgedAlike(*c, judged) {
+					judged = *c
+					return errJudgeAgain
+				}
+				if err := mayEnable(*c); err != nil {
 					return err
 				}
+				if req.DisplayName != nil {
+					c.DisplayName = strings.TrimSpace(*req.DisplayName)
+				}
+				if req.Role != nil {
+					c.Role = *req.Role
+				}
+				if req.Disabled != nil {
+					c.Disabled = *req.Disabled
+				}
+				if setEnd {
+					c.ExpiresAt = end
+				}
+				return nil
+			}, by, own)
+		}
+		written, err := write()
+		if errors.Is(err, errJudgeAgain) {
+			// Another change since the check above, an owner's making the
+			// user an owner, say, leaves what the caller may change of it
+			// smaller; and a user disabled or demoted since is not undone
+			// unasked.
+			if !a.mayManage(judged) {
+				return a.manageFail(judged, "users")
 			}
-			// Asked again of the user as the write reads it: another change
-			// since the check above, an owner's making it an owner, say,
-			// leaves what the caller may change of it smaller.
-			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
-				return a.manageFail(*c, "users")
-			}
-			if err := mayEnable(*c); err != nil {
+			if err := mayEnable(judged); err != nil {
 				return err
 			}
-			// What gives access judged again on the row written: a user
-			// disabled or demoted since the read is not undone unasked.
-			if !passed && givesTo(*c) {
-				if err := s.asks(r, kindFor(*c)); err != nil {
+			if !passed && givesTo(judged) {
+				if err := s.asks(r, kindFor(judged)); err != nil {
 					return err
 				}
-				passed = true
 			}
-			if req.DisplayName != nil {
-				c.DisplayName = strings.TrimSpace(*req.DisplayName)
-			}
-			if req.Role != nil {
-				c.Role = *req.Role
-			}
-			if req.Disabled != nil {
-				c.Disabled = *req.Disabled
-			}
-			if setEnd {
-				c.ExpiresAt = end
-			}
-			return nil
-		}, by, own)
+			written, err = write()
+		}
+		if errors.Is(err, errJudgeAgain) {
+			return fail(http.StatusConflict, "the user was changed meanwhile, more than once: try again")
+		}
 		if errors.Is(err, store.ErrNoRole) {
 			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 		}
@@ -1350,6 +1480,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
 		s.streamNudge.nudge()
+		u = written
 	}
 	if clears {
 		// A scope widens: the user's own streams, and its makers', look again
@@ -1370,20 +1501,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		s.streamNudge.nudge()
 	}
 	if setsPassword {
-		if req.Record != nil {
-			rec, err := req.record()
-			if err != nil {
-				return err
-			}
-			set := st.SetOpaqueRecord
-			if upgrading {
-				set = st.UpgradeOpaqueRecord
-			}
-			err = set(ctx, u.Name, rec, req.KSF, by)
-			if err != nil {
-				return passwordFail(err)
-			}
-		} else if keyOnly {
+		switch {
+		case first: // written above
+		case keyOnly:
 			// the rule asked again of the user as the write reads it: a role
 			// changed, or a second factor set up, since the check above
 			// leaves what the caller may remove smaller, as UpdateUser's
@@ -1400,8 +1520,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				auditChange(r, "setup_code", true, false)
 			}
 			s.log.Info("password removed, keys only", "user", u.Name, "second_factor", took.Factor, "setup_code", took.Code, "remote", s.clientIP(r))
-		} else if err := st.SetPassword(ctx, u.Name, *req.Password, by); err != nil {
-			return passwordFail(err)
+		default:
+			if err := writePassword(); err != nil {
+				return err
+			}
 		}
 		if !a.self && !keyOnly {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
@@ -1414,6 +1536,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if !keyOnly {
 			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
 		}
+		// The password is stored: a sign-in begun and a proof given with the
+		// old one are refused from now on, by the store (ErrPasswordChanged),
+		// and a session made before is there to end. Then the others end
+		// where that was asked, of one's own new password alone (checked
+		// above), which cannot undo it.
+		if req.EndOthers {
+			ending = s.endOthersOfOwnPassword(r, u)
+		}
 		if u, _, err = st.User(ctx, u.Name); err != nil {
 			return userFail(err)
 		}
@@ -1422,6 +1552,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
+	if ending != nil {
+		writeJSON(w, http.StatusOK, withOwnCode(endedWith(v, ending), own))
+		return nil
+	}
 	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
 }
@@ -1787,11 +1921,14 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	// The key passed the second factor where the token that makes it did
 	// (D61-A).
 	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: manages, BindKey: bind, Factor: p.token.Factor}
-	if p.named() && p.token.Kind == store.TokenAPI {
+	if p.named() {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
 	var tok store.Token
 	var secret string
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	if refused := s.byOwnFactor(r.Context(), p, func() {
 		tok, secret, err = st.AddKey(r.Context(), u.ID, opts)
 	}); refused != nil {
@@ -2015,13 +2152,20 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers,
+		By: principalOf(r).token}
 	if setEnd {
 		life.Expires = &end
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	got, err := st.SetTokenLife(r.Context(), id, life)
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
+	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}
@@ -2147,10 +2291,16 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	// (AP SecondFactor, D61-A).
 	var got store.Token
 	var secret string
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
 	if refused := s.byOwnFactor(r.Context(), p, func() {
-		got, secret, err = st.RekeyToken(r.Context(), id, manages, p.token.Factor)
+		got, secret, err = st.RekeyTokenAs(r.Context(), p.token, id, manages, p.token.Factor)
 	}); refused != nil {
 		return refused
+	}
+	if errors.Is(err, store.ErrBearerEnded) {
+		return bearerEnded()
 	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above

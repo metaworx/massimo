@@ -19,6 +19,12 @@ declare global {
   function t(key: string, params?: Record<string, string | number>): string;
   /** t() of a text with tags (<b>, <i>, <code>, <br>), in parts, as a message at the page's foot takes it. */
   function tTags(key: string, params?: Record<string, string | number>): TagPart[];
+  /** t() with elements among params, for a link inside a sentence: the text in parts, each element in its placeholder's place. */
+  function tNodes(key: string, params?: Record<string, string | number | Node>): (Node | string)[];
+  /** Applies a setting, "auto" or a language code, once English and the language are loaded; rejected where the language cannot be loaded. */
+  function setLanguage(setting: string): Promise<void>;
+  /** Fills the static texts of a document or template: the data-i18n texts and attributes. */
+  function applyI18n(root: Document | Element): void;
   /** The plural form of a key for n, {n} filled. */
   function tn(key: string, n: number, params?: Record<string, string | number>): string;
   /** The languages the settings offer, by their own name. */

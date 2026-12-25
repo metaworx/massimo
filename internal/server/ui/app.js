@@ -672,14 +672,27 @@ function refusalParams(params, serial, code) {
 // holds, one a sign-in since replaced, forgets nothing. The app forgets
 // it too (setToken, login.js). In a browser the stored token goes only
 // where it is still the one refused: another tab's sign-in may have stored
-// its own since, ending the one this page held (AP MobileApp, D68-A).
+// its own since, ending the one this page held (AP MobileApp, D68-A). It
+// says whether the page held the token and dropped it.
 function dropToken(sentWith) {
-  if (!sentWith || sentWith !== state.token) return;
+  if (!sentWith || sentWith !== state.token) return false;
   if (!appBridge() && readStored("massimo.token") !== sentWith) {
     state.token = null;
-    return;
+    return true;
   }
   setToken(null);
+  return true;
+}
+
+// dropRefused is dropToken for a 401 whose answer code says why: a session
+// that an exchange of its handover token took over at the home address is
+// session_moved, which the sign-in's card says once (noteMoved, login.js,
+// AP ServerTrust, Block 17, D63-A). A 401 of a token the page no longer
+// holds says nothing, as it drops nothing. text is the page's own words of
+// the refusal.
+function dropRefused(sentWith, code, text) {
+  const dropped = dropToken(sentWith);
+  if (dropped && code === "session_moved") noteMoved(text);
 }
 
 // sentAgain reports whether a request that met a 401 is sent again once
@@ -824,7 +837,7 @@ async function api(method, path, body, headers, again, unlocked = false) {
       if (!sentAgain(method, path)) throw lateNotSent();
       return api(method, path, body, headers, again);
     }
-    dropToken(e.sentWith);
+    dropRefused(e.sentWith, e.code, e.message);
     if (!sentAgain(method, path)) throw notSent();
     if (await askLogin()) return again ? again() : api(method, path, body, headers); // login.js
     throw new Error(t("api.badToken"));
@@ -876,7 +889,14 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
       if (!sentAgain(method, path)) throw lateNotSent();
       return apiRaw(method, path, body, contentType, proof);
     }
-    dropToken(sentWith);
+    let refused = null;
+    try {
+      refused = JSON.parse(await resp.clone().text());
+    } catch (e) {
+      // not JSON: no code
+    }
+    const code = (refused && typeof refused.code === "string" && refused.code) || "";
+    dropRefused(sentWith, code, code ? refusalError(resp, refused, path).message : "");
     if (!sentAgain(method, path)) throw notSent();
     if (await askLogin()) return apiRaw(method, path, body, contentType, proof); // login.js
     throw new Error(t("api.badToken"));
@@ -1053,9 +1073,11 @@ const helpOpen = new Set(); // keys of the explanations shown
 let helpSeq = 0;
 
 // helpParts returns a labelled button that toggles the explanation of a
-// setting (help.<key> in the translation table), and the explanation,
-// hidden until asked for. An open explanation stays open when its tile
-// is drawn again.
+// setting (help.<key> in the translation table), the explanation,
+// hidden until asked for, and show, which puts both in a state. An open
+// explanation stays open when its tile is drawn again, and a press on
+// the button of one card's head shows or hides it in every head of the
+// same key.
 function helpParts(key, label) {
   const text = textEl("p", t("help." + key), "help-text");
   text.id = "help-" + key + "-" + ++helpSeq;
@@ -1072,8 +1094,11 @@ function helpParts(key, label) {
     if (on) helpOpen.add(key);
     else helpOpen.delete(key);
     show(on);
+    for (const slot of document.querySelectorAll("[data-help]")) {
+      if (slot.dataset.help === key) slot.showHelp(on);
+    }
   });
-  return { btn, text };
+  return { btn, text, show };
 }
 
 // initHelpSlots puts a help button into every element of the page with
@@ -1085,6 +1110,7 @@ function initHelpSlots() {
     const h = helpParts(slot.dataset.help, t(slot.dataset.helpLabel || ""));
     if (slot.helpText) slot.helpText.remove();
     slot.helpText = h.text;
+    slot.showHelp = h.show;
     clear(slot);
     slot.appendChild(h.btn);
     slot.parentElement.appendChild(h.text);
@@ -1414,7 +1440,7 @@ function scopeApartments() {
 
 // cubeless says whether the page reads no Cube route for who is in (AP Apartments v1.5, Block 10, part 10a): where a stay or its maker bounds the
 // user (me.scope is not null), it asks for nothing under api/v1/cubes (the list and its poll, a Cube's time zone, its rooms, its ticket
-// and its stream), for api/v1/system or for api/v1/app-link, and reads the log through api/v1/log; the apartment's view and its stream are
+// and its stream) or for api/v1/system, and reads the log through api/v1/log; the apartment's view and its stream are
 // what it has. The rule's one home: ui/src/shared/me.ts cubelessOf is its twin for the parts, and each place that would read a Cube route
 // asks one of them first.
 function cubeless() {

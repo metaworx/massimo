@@ -1238,10 +1238,31 @@ var errBadToken = errors.New("missing or wrong token")
 // v1.4, D64-A).
 var errEndedToken = fmt.Errorf("%w: ended", errBadToken)
 
+// errMovedToken is a session that an exchange of its handover token ended
+// (store.TokenEnding, Moved; AP ServerTrust, Block 17, D63-A): an
+// errEndedToken in everything but the code it is refused with,
+// 401 session_moved, which only a request that presents that very token
+// is told: nobody's guess hits its hash.
+var errMovedToken = fmt.Errorf("%w: moved", errEndedToken)
+
+// movedError is errMovedToken with the id of the session it ended, for the
+// log line of its use again: it is errMovedToken to errors.Is.
+type movedError struct{ id int64 }
+
+func (e movedError) Error() string { return errMovedToken.Error() }
+func (e movedError) Unwrap() error { return errMovedToken }
+
 // guessed reports whether a token's refusal is a guess, which counts
 // toward the lockout: a token nobody holds, and not one that ended.
 func guessed(why error) bool {
 	return errors.Is(why, errBadToken) && !errors.Is(why, errEndedToken)
+}
+
+// bearerEnded refuses a request whose token ended between its admission
+// and its write, in errBadToken's words, as the same request would be
+// refused now.
+func bearerEnded() error {
+	return refuse(http.StatusUnauthorized, codeTokenWrong)
 }
 
 // forbiddenError is the refusal (refuse) of a token whose user may not
@@ -1288,7 +1309,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 	if err := s.keyFromRefused(ctx, tok, from); err != nil {
 		return nil, err
 	}
-	if tok.BindKey != "" && !s.keyProofs.ok(keyIDOf(tok), tok.BindKey, proof, s.proofNow()) {
+	if tok.BindKey != "" && !s.keyProofs.ok(keyIDOf(tok), tok.BindKey, proof, s.proofTime(ctx)) {
 		why := "missing"
 		if proof != nil {
 			why = "wrong or of another window"
@@ -1315,12 +1336,15 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 // errBadToken. A store that cannot tell is logged, and the token counts
 // as a guess, so that an error never lifts the lockout.
 func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) error {
-	ended, err := s.opts.Store.TokenEnded(ctx, hash, now)
+	end, id, err := s.opts.Store.TokenEnding(ctx, hash, now)
 	if err != nil {
 		logFailed(ctx, s.log, slog.LevelError, "api: ended tokens not read", err)
 		return errBadToken
 	}
-	if ended {
+	switch end {
+	case store.Moved:
+		return movedError{id: id}
+	case store.Ended:
 		return errEndedToken
 	}
 	return errBadToken
@@ -1575,7 +1599,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	// D161-C).
 	proof, hasProof := readKeyProof(r)
 	if hasProof && mode == modeUsers {
-		if err := proofClockOff(proof, s.proofNow()); err != nil {
+		if err := proofClockOff(proof, s.proofTime(ctx)); err != nil {
 			if proof.hasD {
 				s.log.Debug("api: a phone's clock off", "remote", from.ip, "phone_correction", proof.d)
 			}
@@ -1664,6 +1688,17 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		case why != nil && !errors.Is(why, errBadToken):
 			logFailed(ctx, s.log, slog.LevelError, "api: token not resolved", why)
 			writeError(w, http.StatusInternalServerError, "authentication failed; see the log")
+		case errors.Is(why, errMovedToken) && !guess:
+			// a session an exchange ended, its own token sent again: the
+			// same status as token_wrong, so that a client that reads the
+			// status alone ends its session as before; counts nothing. The
+			// owner may trace a relay: the address and the session's id,
+			// never a token.
+			var moved movedError
+			if errors.As(why, &moved) {
+				s.log.InfoContext(ctx, "api: a session taken over at the home address is used again", "remote", ip, "token", moved.id)
+			}
+			writeRefusal(w, refuse(http.StatusUnauthorized, codeSessionMoved))
 		default:
 			if guess && s.limiter.fail(ctx, key) {
 				s.logLockout(ip, "tokens")

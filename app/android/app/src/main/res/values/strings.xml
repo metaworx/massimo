@@ -44,6 +44,7 @@
     <string name="err_server">The server did not answer as expected: %1$s</string>
     <string name="err_internal">Something went wrong in the app: %1$s</string>
     <string name="probe_unreachable">Not reachable: %1$s</string>
+    <string name="probe_no_name">The server\'s name cannot be looked up: check the phone\'s internet connection.</string>
     <string name="probe_timeout">No answer within four seconds.</string>
     <string name="probe_not_massimo">This is not a Massimo server.</string>
     <string name="probe_status">The server answered with status %1$d.</string>

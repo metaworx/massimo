@@ -704,6 +704,14 @@ The page never offers it the list of all apartments: it is shown its own.
   The same happens when the server ends the page's streams because the stays changed.
   A guest may sign in before and after its stay,
   to see its own settings and its stays.
+- **At home.**
+  A guest reaches the server at home as anyone does:
+  its page offers **Open at home address** ("At home, in a browser"),
+  and the app learns the server's address in the home network.
+  An app that has the server's address at home alone
+  may ask the guest whether to use the public one when away from home.
+  To that end the server tells a guest its addresses, at home and public,
+  and its name in the home network.
 
 ### The proxy on a shared LAN
 
@@ -772,6 +780,7 @@ A browser that shows the server at its public address may lose it,
 for one where the internet is down and you are at home.
 The sign in the header's pile then turns red,
 and its list offers **Open at home address**,
+to a guest as to anyone,
 where the server knows its address in your home network.
 It opens the server there in a new tab.
 

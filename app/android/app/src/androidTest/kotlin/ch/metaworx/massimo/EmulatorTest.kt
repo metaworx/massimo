@@ -91,7 +91,7 @@ abstract class EmulatorTest {
     /**
      * add keeps the server [t] in the app under [name], asked [ask], as
      * the Add card keeps one once its certificate is trusted (the case
-     * aServerIsAddedAndItsCertificateTrusted goes through the card), not
+     * aServerIsAddedAndItsCertificateConfirmedByThePassword goes through the card), not
      * opened at start, and reads the list again; it returns the server's id.
      */
     protected fun add(t: Target, name: String, ask: String = "start"): String {
@@ -199,6 +199,20 @@ abstract class EmulatorTest {
     }
 
     /**
+     * confirmByPassword answers the connect page's sheet that confirms a new server by the suite's user and password,
+     * which adds it and opens its page.
+     */
+    protected fun confirmByPassword() {
+        page.waitFor("!!document.getElementById('signin-dialog') && document.getElementById('signin-dialog').open && !!document.getElementById('login-user')", "the sign-in that confirms the server")
+        // named, never shown: the script holds the password
+        page.eval(
+            "document.getElementById('login-user').value = ${q(Rig.user)}; document.getElementById('login-password').value = ${q(Rig.password)}; " +
+                "document.getElementById('login-form').requestSubmit(); 1",
+            "the sheet's submit",
+        )
+    }
+
+    /**
      * signIn signs in on the card of [t], named [name], with the
      * password; with [keep] the switch keeps the login by fingerprint, and
      * the finger passes its prompt.
@@ -283,7 +297,7 @@ abstract class EmulatorTest {
 
         /**
          * LIST_READY is true once the connect page has started and drawn
-         * the list it read (connect.js init, renderServers): a row per
+         * the list it read (init of src/connect/start.ts, followList): a row per
          * server, or the Add card where there is none, which the markup
          * hides until then.
          */

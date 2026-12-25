@@ -108,6 +108,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a wait that stays written by hand: a pace, a window with no end, a product's own timer | the comment `// Built by hand, not through <helper>: <reason>`, the helper the closest one the site skips; `TestUnscaledWaits` of `tools/helpers` fails a wait by a literal that has neither the scale nor the comment | "Still written by hand" |
 | a port the test holds, or an address a product takes alone | `testkit.Listen(t)`, `testkit.Ports`; `testkit.FreeAddr(t)` | "Ports" |
 | a dead address, where a dial is to be refused | `testkit.RefusedAddr(t)` | "Ports" |
+| a product that stopped listening, where a dial of its port is not to be asserted | `testkit.Closed(t, ln)`; `ports.Closed(t, addr)` of `testkit.Ports` | "Ports" |
 | a fake Cube of the test's own, and the lines it received | `cubewatch.Start(t, …)`, `cubewatch.Lines(fc)`, `cubewatch.Except('l')` | "The kit"; "The watcher" |
 | a smarthost to send mail to, its refusals, its silence, and what it took | `smtpfake.Start(t, smtpfake.Options{…})`, `s.Messages()`, `s.Lines`, `s.Gate` | "The kit" |
 | a Cube that goes and comes back on its address, or whose error flags last | `fc.Pause()`, `fc.Resume()`; `fc.KeepErrors(true)` | "Ports"; "The kit" |
@@ -521,6 +522,7 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.FreeUDPAddr(t)` | a UDP address the product opens by itself and shares, where a socket at port 0 can be given a port another test's holds: the server's `Options.DiscoveryAddr`, which the rig sets from `127.0.0.1:0` | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
+| Go | `testkit.Closed(t, ln)`, `testkit.Ports.Closed(t, addr)` | a test that a product stopped listening: it asks the listener the product was handed or opened, never a dial of the freed port that is to be refused, which another package's test, running beside this one, can take and answer | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Scripts | `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]` of `tools/workdir/workdir.sh` | a script that starts a program in the background and stops it later, never with a `&` of its own around a subshell or a function: in `<dir>`, with a clean environment, its output in `<log>`, and `$!` the program's own PID, so that its `kill` stops the program | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
@@ -545,10 +547,10 @@ the soak finds a flaky test that the runs of its pull request did not.
 |-------|-------|---------------|---------|
 | UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own, the deadlines of a test's own and the users and Cubes removed in a `finally`, and per file of the suite the literal timeouts of 1000 ms or more, and the names a test file imports from another test file, each against its list, whose counts may fall and may not rise; and two functions of two files of the suite that are copies of each other, unless `copies.txt` lists the pair with its reason | "The old idioms counted"; "A helper taken from a test file, or copied"; "The page's state written"; "Data removed under the page" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
-| Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
+| Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `app`, `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
-| Go | `TestNoHandMadeRequests` of `tools/helpers` (`go test ./tools/helpers`) | a request built by hand: a call of `http.NewRequest`, `http.NewRequestWithContext`, `http.Get`, `http.Post` or `Get` on a call of `Client`, in a test file under `cmd`, `internal`, `packaging` and `tools`, fails unless the comment directly above it reads `// Built by hand, not through <helper>: <reason>`: the helper a function of `internal/testkit` (`testkit.Request`) or of a test file of the same package (`callWith`), the reason not empty; the comment is the allowance and there is no list file, and the core's own files (`internal/testkit/request*.go`) are the one exception; a form in a string or a comment is no site, `httptest.NewRequest` (a request for a handler) and `Get` on a client of the test's own are not read, and a reason's truth is for review | "Which helper do I need?"; "The authors' rule"; "Still written by hand" |
+| Go | `TestNoHandMadeRequests` of `tools/helpers` (`go test ./tools/helpers`) | a request built by hand: a call of `http.NewRequest`, `http.NewRequestWithContext`, `http.Get`, `http.Post` or `Get` on a call of `Client`, in a test file under `app`, `cmd`, `internal`, `packaging` and `tools`, fails unless the comment directly above it reads `// Built by hand, not through <helper>: <reason>`: the helper a function of `internal/testkit` (`testkit.Request`) or of a test file of the same package (`callWith`), the reason not empty; the comment is the allowance and there is no list file, and the core's own files (`internal/testkit/request*.go`) are the one exception; a form in a string or a comment is no site, `httptest.NewRequest` (a request for a handler) and `Get` on a client of the test's own are not read, and a reason's truth is for review | "Which helper do I need?"; "The authors' rule"; "Still written by hand" |
 | Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` or `time.Now().Sub(start) > d`, also through a variable assigned from either, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
@@ -639,12 +641,13 @@ or a row names one that is gone):
 | `testkit.HeadersOnly()`, `testkit.OpenBody()` | the answer's headers and no more: the body unread and closed at once, within 5 s scaled, for a stream whose end the test does not wait for; the body unread and open, for `testkit.StreamWatch`, closed at the test's end (`Request`) or by its caller (`TryRequest`) |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.Closed(t, ln)` | whether a listener is closed, asked of its own socket, at once and without taking a deadline or a connection from an accept in progress: the check that a product stopped listening, where a dial of its port would not show it, since the freed port is another program's to take; a kept port's listener is closed where the product closed it ("Ports") |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
 | `testkit.FreeUDPAddr(t)` | a UDP address of the loopback where no socket is, for a product that opens a socket there by the address alone and shares it: in FreeAddr's range, below those the system picks from for a socket at port 0, and none twice in the process ("Ports") |
 | `testkit.UnderFIPSOnly(t)` | whether the top-level test runs under `GODEBUG=fips140=only`; where it does not, it runs the test again in a process of its own under it, fails where that run does not pass, and returns false, the caller then returning; skips with `-short` |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.HoldAsRename(t, path)` | Windows only: holds the file as a rename does for its moment, so that `os.Open` is refused with a sharing violation until the returned function or the test's end lets go |
-| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
+| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Closed(t, addr)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); whether the product closed the listener of the last listen (`Closed`), the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
 | `testkit.FileTemplate(name, build, check)`, `testkit.WriteNew(path, b)` | a file built once per test binary and copied for each test, and the copy's write ("The store's template") |
@@ -858,6 +861,13 @@ and five streams' questions every 30 ms kept that connection busy.
 On a loaded runner their keep-alives came seconds apart,
 and `TestStreamEndsWithItsInstallation` failed 11 of 14 runs of the package;
 the question asked once has nothing in its way.
+
+A date the code under test compares with the real clock is never a literal:
+it is future when written and past some day later,
+and the test then fails with no change to the code
+(`TestUserCommands` gave a guest an end date written out).
+The test takes the day from the clock, as `time.Now().UTC().Add(48 * time.Hour)`,
+or pins the code's clock.
 
 ## The scale
 
@@ -1528,6 +1538,11 @@ the server's start included: the same for every test,
 which waits for none of it again.
 With `withCubes` it waits for nothing:
 no Cube, and not the store's writer, which `Run` may not have started yet.
+`Run` starts the writer before it starts a listener or a Cube:
+the writer is registered when `Run` has started it,
+so that a flush or a read of the log waits for it from then on,
+and the events queued before `Run` are written before the first Cube is dialled
+(`TestRunWritesWhatWasQueuedBeforeIt`).
 The rig it returns:
 
 | Field | What it is |
@@ -1557,17 +1572,17 @@ The options:
 
 An event of the log is seeded by `seedEvent(t, st, cubeID, ev)`,
 in the function `seedStore` is given:
-it writes at once (`Store.InsertEvent`) and fails the test on an error.
-`st.AddEvent` only queues the event for the writer that `Run` starts after the seed.
-A watch that reads the log once, at the Cube's first greeting,
-as the slots' and the mismatches' do,
-finds the log without it if that greeting comes before the writer is up,
-and does not read again.
+it writes at once (`Store.InsertEvent`) and fails the test on an error,
+so that the seed does not depend on the start.
+`st.AddEvent` only queues the event for the writer that `Run` starts after the seed;
+`Run` writes it before the first Cube is dialled,
+so that a watch that reads the log once, at the Cube's first greeting,
+as the slots' and the mismatches' do, finds it there too.
 The writer prunes the events older than `log.keep_days`, 30 days, as it starts,
 the log's newest row excepted:
 a seed dated more than that before the real day takes `storeOn(clock)` too.
-An event the server emits after the start reaches the API's log
-only once the writer is up:
+An event the server emits after the start, a watch's at the first greeting,
+is queued by the pump, which the test's read can be ahead of ("The pump"):
 a test that reads one waits for it, as `waitSlotsEvents` does,
 and does not read the log once.
 
@@ -1838,6 +1853,17 @@ such as another package's tests under `make race`.
   The `server` package's start gives it to an `Options.DiscoveryAddr` of
   `127.0.0.1:0`, so that a test needs nothing but that address;
   a test that sends to its own discovery socket takes one from it.
+- **`testkit.Closed(t, ln)`** says whether a listener is closed.
+  A test that a product stopped listening asks the listener the product
+  was handed or opened, never a dial of its port that is to be refused:
+  a port the product has given up is nobody's,
+  so that another program, such as another package's tests,
+  can take it, and the dial then connects and says nothing of the product.
+  It asks the listener's own socket, and answers at once:
+  it takes no deadline and no connection from an accept in progress,
+  and it fails the test for a listener that gives no socket (a TLS listener).
+  `internal/serve`'s `TestCloseWithoutRun` asks the instance's listener,
+  and the server's `ports.Closed(t, addr)` the proxy's, as below.
 - **The server's proxies** listen through `testkit.Ports`,
   whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
   the `server` package's start with `listenOn(ports)`,
@@ -1856,6 +1882,11 @@ such as another package's tests under `make race`.
   `ports.Listens(addr)` counts the listens at an address:
   `TestProxyRetryStops` holds a port it never gives,
   and checks that a stopped slot tries it no more.
+  `ports.Closed(t, addr)` is whether the proxy closed the listener the last
+  listen at the address got, a `Keep`'s too, whose port stays the test's;
+  it fails the test for an address where no listen got a listener of the test:
+  `TestPutCube` checks that the old address of a moved proxy is closed
+  and was listened at once.
 - **The announcer** takes its two sockets through `options.listen`
   (`heldSockets` in `internal/announce`).
 - **The Cube goes and comes back** with `fc.Pause()` and `fc.Resume()`,
@@ -2005,8 +2036,8 @@ What stays, and the comment it carries:
 `go test ./tools/helpers` asks for the comment of a request built by hand
 (`TestNoHandMadeRequests`, the bullet above)
 and of a wait by a literal (`TestUnscaledWaits`).
-`TestUnscaledWaits` reads every test file under `cmd`, `internal`, `packaging`
-and `tools`, every build tag, a benchmark's function apart.
+`TestUnscaledWaits` reads every test file under `app`, `cmd`, `internal`,
+`packaging` and `tools`, every build tag, a benchmark's function apart.
 It reads these, and no others:
 
 - a call of `time.Sleep`, `time.After`, `time.AfterFunc`,

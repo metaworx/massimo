@@ -166,7 +166,7 @@ export interface MassimoParts {
   askCode: typeof askCode;
   /** The dialog that unlocks the session or sets a second factor up: true once done (signin/Unlock.tsx). */
   askUnlock: typeof askUnlock;
-  /** "Continue as <name>?" for a page opened with a session handed over: take runs on Continue (signin/Handover.tsx; login.js takeHandover). */
+  /** "Continue as <name>?" for a page opened with a session handed over: take runs on Continue; with refused, the box's words why not, instead (signin/Handover.tsx; login.js takeHandover). */
   askHandover: typeof askHandover;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;

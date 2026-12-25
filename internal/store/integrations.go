@@ -268,7 +268,20 @@ func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []stri
 // failed, as the keys are gone all the same (AP IntegrationLeftovers,
 // D39-A, D40-A).
 func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []string, attach string, by int64, fromRequest bool) (Integration, []RevokedKey, error) {
+	return s.ApproveIntegrationAs(ctx, Token{}, uuid, caps, attach, by, fromRequest)
+}
+
+// ApproveIntegrationAs is ApproveIntegrationFrom for a request let in
+// with the token bearer (the zero Token for none): the approval is what a
+// key is collected by, so the bearer is checked in the transaction that
+// writes it, and one that ended meanwhile approves nothing, ErrNoToken.
+func (s *Store) ApproveIntegrationAs(ctx context.Context, bearer Token, uuid string, caps []string, attach string, by int64, fromRequest bool) (Integration, []RevokedKey, error) {
 	if err := s.writable(); err != nil {
+		return Integration{}, nil, err
+	}
+	// read before the transaction, which holds the store's one connection
+	rule, err := s.rule(ctx, s.now())
+	if err != nil {
 		return Integration{}, nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -276,6 +289,9 @@ func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []
 		return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 	}
 	defer tx.Rollback()
+	if err := s.bearerLives(ctx, tx, rule, bearer); err != nil {
+		return Integration{}, nil, err
+	}
 	req, ok, err := s.integrationBy(ctx, tx, "uuid", uuid)
 	if err != nil {
 		return Integration{}, nil, err

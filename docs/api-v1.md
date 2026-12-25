@@ -165,9 +165,12 @@ those that are not an integration's, disabled ones included:
 
 - **Users**, a store with at least one regular user:
   every `/api` request carries `Authorization: Bearer <token>`,
-  a session from `POST /api/v1/login` (or made from a key by
-  `POST /api/v1/login/key`) or an API key from `POST /api/v1/users/{name}/tokens`;
+  a session from a sign-in (by OPAQUE, or by `POST /api/v1/login`
+  for a password of `auth_version` 1 only; or through a provider),
+  one made from a key by `POST /api/v1/login/key`,
+  or an API key from `POST /api/v1/users/{name}/tokens`;
   otherwise `401`.
+  A script takes an API key, not a password.
   The token names a user, the user's role grants capabilities,
   and every route needs one of them (the table below);
   a request without it is `403` with the message `capability "pair" required`.
@@ -312,7 +315,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
@@ -455,6 +458,11 @@ without it the headers are ignored, since anyone can set them,
 and behind a reverse proxy the limit then applies to the proxy as a whole
 (docs/reverse-proxy.md).
 
+A request with a body is checked when it arrives and again once its body has been read:
+a caller revoked, ended, disabled or demoted in between,
+or without a token on a server that has its first owner by then,
+is answered as that request would be now, and nothing is changed.
+
 The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
@@ -513,13 +521,24 @@ A scope that cannot be read refuses the request,
 it is never taken for no scope.
 An event stream ends at its next keep-alive
 where its caller's scope is not the one it opened with.
-Four routes narrow by what they answer ("The filtered routes", below):
-`GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`
-and `POST /api/v1/log/alerts/{id}/settle`.
+Five routes narrow by what they answer ("The filtered routes", below):
+`GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`,
+`GET /api/v1/log/alerts` and `POST /api/v1/log/alerts/{id}/settle`.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
 ("`me` and a scope", below).
+
+A scoped user takes its session to the box's home address as anyone does
+(AP Apartments v1.5, D67-C;
+"A session taken to the home address"):
+it reads `GET /api/v1/app-link`
+and is given a handover token by `POST /api/v1/me/handover`.
+By the first it learns every address the server has for a phone:
+the public ones, also where it came in by another,
+the box's own in the home network with its announced name,
+and the reverse proxy's there;
+with them the link and the code that add the server to the app.
 
 #### The route modes
 
@@ -531,12 +550,12 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (14) | no principal is read; the route as for anyone |
-| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid` (19, and the twins) | the route, its capability still asked; `me/stays` and a twin refuse a call through an integration (`403`) |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
-| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (156): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
+| `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -563,8 +582,8 @@ a guest's script that read `/api/v1/cubes` finds `404` from this version.
 
 #### The filtered routes
 
-Four routes answer a scoped principal from what its scope leaves them
-(AP Apartments v1.5, Block 10, part 10d);
+Five routes answer a scoped principal from what its scope leaves them
+(AP Apartments v1.5, Block 10, part 10d; AP HeatSource v1.3, Block 8);
 an unscoped principal's answers are as they were.
 A call through an integration for a user linked to a scoped user
 is scoped as that user is.
@@ -586,6 +605,9 @@ is scoped as that user is.
   Another's command, its own of a room outside its scope or of its account,
   and an id no command has answer one `404` (`command_unknown`),
   the same but for the id asked.
+- `GET /api/v1/demand` gives a scoped principal the calling rooms of its
+  scope, without `cube_serial`; `count`, `stale_count`, `lowest_setpoint`
+  and `highest_setpoint` are of those rooms alone ("GET /api/v1/demand").
 - `GET /api/v1/log` gives a scoped principal the rows of the rooms of its
   scope that were written during one of its own stays (AP Apartments v1.5,
   Block 12), and its own account's lines:
@@ -636,6 +658,7 @@ is scoped as that user is.
   else: another guest's, its maker's, an owner's and an integration's names
   are left out, each field on its own, and a name carries its display name
   alone.
+  Nor is it told that a restore removed a line's user (`user_lost`).
   `user=` is accepted for the reader itself and the users it made only;
   any other value, whether the name exists or not, is `400`, with one answer.
   `serial=` and `device=` given as a serial number are `400` as well
@@ -784,7 +807,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
-| `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
+| `PUT /api/v1/users/{name}/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
 | `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
@@ -802,7 +825,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/me/profile` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `POST /api/v1/me/profile/register` | – | always: it stores nothing |
 | `POST /api/v1/me/profile/second-factor` | always | – |
-| `PUT /api/v1/me/profile/second-factor` | – | always: its secret was asked for |
+| `PUT /api/v1/me/profile/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
 | `DELETE /api/v1/me/profile/second-factor` | always, from a session alone | – |
 | `POST /api/v1/me/profile/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/me/profile/second-factor/code` | always, from a session alone | – |
@@ -852,7 +875,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
 | `POST /api/v1/server-backup-targets/{uuid}/test` | – | always |
 | `POST /api/v1/server-backup-keys` | always | – |
-| `POST /api/v1/server-backup-keys/{uuid}/confirm` | – | always |
+| `POST /api/v1/server-backup-keys/{uuid}/confirm` | always | – |
 | `PUT /api/v1/server-backup-keys/{uuid}` | – | always |
 | `DELETE /api/v1/server-backup-keys/{uuid}` | – | always |
 | `POST /api/v1/server-backups/{id}/restore/plan` | – | always |
@@ -867,7 +890,9 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}` | an earlier start, a later end, an end or a start removed | a stay that shrinks or does not change |
 | `DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
 
-- **A session** is not asked within 5 minutes after a password was entered on it:
+- **A session** is not asked within 5 minutes after a password was entered on it,
+  while the user still has the password it had then
+  (the upgrade of its stored record to version 2 is no other password):
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
@@ -949,6 +974,9 @@ the command line on the box asks nothing either.
   again on the row it writes, and asked where a change made meanwhile,
   a user disabled say, makes it give; a setting,
   right before the settings are written.
+  A user's or a role's write gives up for that and is made once more,
+  so that nothing is asked while the store's transaction is open;
+  a user changed more than once meanwhile is `409`, its fields not written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -1207,10 +1235,21 @@ a value out of the range the original software offers:
 | `command_unwanted` | 502 | – | the command was no longer wanted when its turn came |
 | `cube_not_connected` | 502, 503 | – | the server's connection to the Cube is down: a command's result `502`; `503` for a request that needs the connection before it sends, as pairing, a removal, a repair, a backup or a restore |
 | `cube_busy` | 502 | – | another command is waiting for the Cube's reply |
-| `command_timed_out` | 502 | – | the command's time ran out before the Cube answered, waiting for the radio budget or its turn |
+| `command_timed_out` | 502 | – | the command's time ran out while it waited for the radio budget or its turn: it was withdrawn, and nothing of it is sent later |
 | `cube_no_reply` | 502 | – | the Cube left a line of the command unanswered within the reply timeout |
 | `command_failed` | 502 | `reason` | the command failed for another `reason`, the link's own words: the connection dropped, a reconnect failed |
 | `server_restarted` | 503 | – | a command's row the server's start dropped while its request ran; a replay of its `Idempotency-Key` answers it |
+
+A write has its time, two minutes, or five for a room's configuration,
+a week programme and a device's move, the wait for its turn included.
+One not begun by then is withdrawn;
+one the queue is sending by then is answered with the Cube's result.
+While the Cube has few free memory slots (under 5) or its duty cycle is used up,
+the queue holds radio commands for longer than that,
+so a write is refused then, not sent late.
+A client that goes away does not end its setpoint, key lock,
+configuration or week programme:
+it is still sent within its time, and confirmed.
 
 **A Cube added, changed or removed**
 (`POST /api/v1/cubes`, `PUT` and `DELETE /api/v1/cubes/{sn}`),
@@ -1496,7 +1535,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_proof_unvouched` | 403 | – | no signed answer for the way the request came: plain HTTP with no header of a trusted proxy, or a server without a store ("The signed answer") |
 | `server_proof_origin_foreign` | 403 | – | through a trusted proxy without certificate files, and the `origin` asked is none of the server's own host names; an address by number never is |
 | `server_proof_no_proxy_certificate` | 503 | – | through a trusted proxy, and there is no certificate to name: no file of `MASSIMO_PROXY_CERTS` gives a server certificate, and none did within the last seven days |
-| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
+| `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired (a session that a handover took over is `session_moved`); and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
 | `user_account_disabled` | 403 | `user` | the token's or the sign-in's user is disabled |
@@ -1527,7 +1566,8 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
 | `handover_refused` | 403 | – | a handover token is asked for by anything but a session of a sign-in: an API key, a session made from a key, an integration's call, or a session handed over |
 | `handover_gone` | 401 | – | the handover token is no longer good: unknown, used, replaced, past its four hours, emptied by a password change, or its session ended |
-| `handover_not_home` | 403 | – | a handover token is exchanged at the box's home address alone, directly, not through a proxy ("A session taken to the home address") |
+| `handover_not_home` | 403 | – | a handover token is exchanged from the home network only, at one of the box's home addresses, straight to the box, with no proxy between ("A session taken to the home address") |
+| `session_moved` | 401 | – | the token is the session's that an exchange of its handover token ended, taking it over at the home address; it is `token_wrong` in every other respect, same status, nothing counted against the address, and only a request that presents that token is told ("A session taken to the home address") |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
@@ -1773,7 +1813,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
-| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no host name or IP address of another computer |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no usable host name or IP address: malformed, the loopback, the unspecified address, an IPv6 link-local address or `localhost` ("GET /api/v1/app-link") |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -1851,7 +1891,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
-| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the release after 0.18.0-alpha.3 |
+| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,
@@ -1876,7 +1916,12 @@ and say "Update the app" below it.
 The answer is not signed, so the field only shows a message:
 nothing is allowed, loosened or hidden by it, and no step of a client asks it.
 `tls`, over TLS, describes the certificate the connection showed,
-and is absent over plain HTTP:
+and is absent over plain HTTP
+and to a request that came through a reverse proxy
+(as `GET /ca.crt` says it, "The CA certificate"):
+there the browser sees the proxy's certificate,
+so that the web page says nothing of the box's own,
+neither under its header nor on its sign-in card:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
 `self-signed` (the server's own certificate)
@@ -2190,6 +2235,25 @@ until the server is removed and added again.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 
+**`POST /api/v1/login` takes a password only for a user
+of `auth_version` 1.**
+A user whose password is of version 2 signs in by OPAQUE
+(`login/start` and `login/finish`, below) alone:
+this route answers them `401` `login_wrong`,
+deliberately the same as for a wrong password,
+and counts it as a failed sign-in, towards the lockout.
+Of version 2 is every password set by `massimo user add` or
+`massimo user passwd` on the box, and every one set from the web UI's pages,
+which register it by OPAQUE in the browser.
+A sign-in with a password on those pages also moves a user of version 1
+to version 2, so that a password that worked here can stop working.
+Of version 1 is a plain `password` sent to `POST /api/v1/users`,
+`PUT /api/v1/users/{name}` or the password step of `POST /api/v1/login/second`.
+**A script uses an API key**, not a password, as the bearer header:
+`massimo user token <name> -label <label>` on the box,
+or `POST /api/v1/users/{name}/tokens`.
+
+For a user of version 1,
 `POST /api/v1/login` with `{"user": "anna", "password": "…"}`,
 and an optional `label` that names the session under the user's tokens
 ("Firefox on the laptop"; the browser's `User-Agent` when absent;
@@ -2253,7 +2317,7 @@ the password sign-in takes it over, so the attempt, counted at its start,
 counts once, and the address it holds is this request's;
 for another name or address it is `400`.
 For a user still of `auth_version` 1, the answer then adds `upgrade`,
-a proof good once for five minutes,
+a proof good once for five minutes, while the password stays the same,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
 A record set with this proof leaves `password_changed_at` as it was.
@@ -2376,7 +2440,8 @@ the server may start from a backup instead ("A new box from a backup").
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
 entered a password (5 minutes after the last ask it let through, 30 minutes
-after the password at the latest), absent for none and for a key;
+after the password at the latest), absent for none, for a key
+and once the password is another;
 `code_until` the same for a code of the second factor
 ("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
@@ -2553,7 +2618,7 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
-### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
 takes its session to the box's home address
@@ -2572,9 +2637,10 @@ Only a session of a sign-in gets one:
 an API key, a session made from a key, an integration's call,
 on a user's behalf or not, and a session handed over are `403`
 `handover_refused`.
-A user a stay or a maker bounds (AP Apartments, scopes) is refused the route as it is
-`GET /api/v1/app-link`, and the page offers it no home address.
-The exchange gives the new session its user's scope as any session has it.
+A scoped user, a guest among them, is given one as anyone is
+("A scoped user").
+The exchange gives the new session its user's scope as any session has it,
+read at each request: the token carries none.
 The store keeps the token's hash alone, on the session's row.
 Every change of the user's password empties it:
 one's own, another's, a reset, a new key, a restore and the command line;
@@ -2595,7 +2661,24 @@ so that its first change that gives access answers `403` `password_needed`
 and a label that names the old one.
 It gets no handover token of its own.
 
-The exchange is taken at home alone; anything else is `403`
+`POST /api/v1/login/handover/check` with `{"token": "…"}`, without a bearer,
+answers `204` where the exchange of this token would be taken now,
+and else exactly what the exchange would answer, status, code and words:
+the page at home asks it before it asks its user,
+so that a link the box refuses is not asked about.
+It uses the token up not and ends no session.
+It tells nothing the exchange would not tell, and less where the exchange
+succeeds: no name and no session.
+It is bounded as the exchange is:
+a token the box does not know counts toward the address's lockout,
+a locked address is `429`,
+and a check that passes lifts no count, unlike an exchange,
+so that a token held buys no guesses.
+Its audit action is `session.handover_check`,
+whose detail names the session the exchange would end, `from_token`,
+never the token.
+
+The exchange, and with it the check, is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
@@ -2611,7 +2694,22 @@ The exchange is taken at home alone; anything else is `403`
   as a browser's is; it sends none for an IP address;
 - it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
   `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
-- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
+- its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`;
+- its TLS handshake offered an ALPN protocol, which the box negotiated
+  (`h2` or `http/1.1`); a handshake with none is refused,
+  and the box logs `api: handover refused, no ALPN in the TLS handshake`
+  with the peer's address.
+
+The rule's width, for global IPv6 addresses: every address of a network of
+64 to 126 bits of an interface that is up and no tunnel counts, so a box with
+a public IPv6 prefix of that length on such an interface (a hosting
+provider's network, say) takes the other hosts of that prefix for home.
+One IPv6 subnet is what works: a browser with a global IPv6 address in
+another subnet than the box's interface, as in a routed IPv6 home, is refused,
+which fails closed (the user signs in once more).
+A unique local IPv6 address (`fc00::/7`) counts as private, as a private IPv4
+address does, from any subnet, and so do two private IPv4 subnets.
+No setting widens the rule.
 
 A forwarder that passes the TCP connection through unread adds no header:
 one that routes by a public name is refused by the SNI,
@@ -2620,6 +2718,25 @@ is not told apart from a browser at home,
 and nor is a container's port publishing that rewrites the source address;
 so is a proxy that ends TLS and sends no `X-Forwarded-For`,
 unless it is named in `MASSIMO_TRUSTED_PROXIES` (docs/reverse-proxy.md).
+The ALPN test is a net for such a proxy, no proof:
+it catches one whose TLS greeting offers no ALPN, and a browser that offers
+none; it does not catch a proxy that offers ALPN, or a TCP forwarder, which
+pass.
+Which proxies send no ALPN is from memory and not run here:
+nginx at its default is thought to send none, and the project's browser
+checks run it; Caddy and Traefik are thought to offer it; Envoy, HAProxy and
+a Go proxy at their defaults are thought to send none, and Apache to offer
+`http/1.1`, none of them verified.
+"Refused" proves no proxy, and "not refused" no browser.
+Browsers are expected to offer `h2` and `http/1.1`;
+that is not yet verified in Chrome, Firefox and Safari.
+The check and the discard route have the same test.
+
+Every refusal of the three routes is a line of the box's log,
+`api: handover refused, <reason>`, with the peer's address, the path and the
+`Host`, never the token:
+at warn once in five minutes for an address and a reason, and at debug
+otherwise, since these requests need no sign-in.
 At the exchange every token the box does not know is `401` `handover_gone`
 and counts toward the address's lockout, as a wrong bearer does:
 a wrong one, one replaced by a newer one,
@@ -2640,6 +2757,27 @@ The exchange's audit action is `session.handover`,
 whose detail names the two sessions, `from_token` and `to_token`,
 never the token.
 
+The session the exchange ended is marked in its row (`handed_over` 2), in the
+exchange's transaction.
+A later request that presents that session's own token, from the page that
+held it, is `401` `session_moved` in place of `token_wrong`:
+the same status, so that a client that reads the status alone ends its
+session as it did; the words say that the session was taken over at the home
+address (the exchange proves a client there, normally the user's own browser,
+and no more), that the user signs in again, and, if that was not them, changes
+the password in My profile with its box "End my other sessions and API keys"
+ticked, which ends the other sessions and API keys (`end_others` of
+`PUT /api/v1/users/{name}`, "Users");
+nothing is counted against the address, as for any token that ended.
+It does not say who moved the session or from where.
+The box logs the request at info (`api: a session taken over at the home address
+is used again`), with the address it came from and the session's id, never a token.
+Only a request that presents the moved token itself is told:
+a token nobody holds, one past its time and one logged out stay `token_wrong`,
+and a guess never hits a hash that was issued.
+The web page says it once, on the sign-in card, where it drops the token, and
+asks nothing more of it.
+
 ### The sign-in by OPAQUE: POST /api/v1/login/start, POST /api/v1/login/finish
 
 A user of `auth_version` 2 signs in without sending the password,
@@ -2653,7 +2791,7 @@ Every message is base64url without padding.
 the client's KE1 (96 bytes), answers
 
 ```json
-{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…"}
+{"login": "…", "ke2": "…", "ksf": "m=19456,t=2,p=1", "v1": true, "expires_at": "…", "node_id": "…", "check": "…"}
 ```
 
 KE2 (320 bytes), the argon2id parameters the client is to run for the record,
@@ -2674,6 +2812,46 @@ the web UI then signs in with the password and `login`,
 and upgrades a user of version 1 at once.
 A bad KE1 is `400`; the name's lockout `429`, as for the login.
 
+**The server check** (AP AppPages v2.2, Block 31, D55-A).
+`node_id` and `check` are for an app that does not trust the server's certificate yet:
+with them the password confirms the server's CA.
+`node_id` is the server's instance id, as in `/healthz`,
+and `check` is base64url without padding, 43 characters, of
+
+```
+HMAC-SHA-256(key, "massimo server check v1\n" + node_id + "\n" + ca_key + "\n")
+```
+
+`key` is the 64 bytes of KE3,
+which the server expects from KE2 on and a client has once its password has opened KE2;
+`ca_key` is the public key of the server's CA,
+SubjectPublicKeyInfo DER in standard base64 with padding,
+as the signed answer writes it.
+A client computes the value with the key of the box's CA
+in the chain of its own TLS handshake.
+Where the chain holds none (a public certificate, a proxy's),
+there is nothing to compare:
+it takes the `ca_key` of a signed answer it has proven, or does not use `check`.
+Where the values differ, it sends no KE3.
+KE3 finishes the sign-in, so whoever gets it gets the session:
+a client sends it only after `check` fits,
+and only over a connection under that CA.
+The server never sends it, and it cannot be computed from `check`.
+Every answer of a start has both fields, with a purpose or without,
+and for a name without a record of version 2 too, in the same shape;
+only a server older than 0.19 sends neither,
+and a client that needs the check treats a missing one as a wrong one.
+`check` says no more about a guessed password than KE2 does.
+Its limit: any server that holds a record of the same password
+can make a `check` for its own CA,
+whatever node id it names,
+such as another Massimo box on which the user has that password;
+so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+And a copy of this server's store and key file is this server to any client.
+The label, the lines and the encodings are fixed once released;
+`internal/store/testdata/server_check_vector.json` holds a known answer.
+
 `POST /api/v1/login/finish` with `{"login": "…", "ke3": "…"}`
 and an optional `label` answers the session of `POST /api/v1/login`.
 A wrong KE3 is `401` "wrong user or password" and counts nothing more;
@@ -2686,6 +2864,37 @@ For a user with a second factor the finish answers the pending step instead,
 for a session as for a proof, and clears nothing the start counted.
 For a user without a factor whose role requires one, a finish that asks for a
 session answers the step that sets one up.
+
+A sign-in and a proof hold for the password they were begun with.
+Once the user's password is set anew or removed, by anyone,
+the box's `massimo user` included,
+a `login/finish` of a sign-in started before answers `401` "wrong user or password",
+and so does a `POST /api/v1/login` still on its way:
+neither makes a session.
+A pending step of such a sign-in is gone too (`401 2fa_not_started`;
+"The second step"),
+and one already past its checks ends without a session.
+A proof given before either, `upgrade` among them, is then `403`,
+in `X-Massimo-Password-Proof` too, where it marks no session,
+and so is a change of one's own password that was checked against the old one
+and not yet written, which then changes nothing;
+only the fields a holder of `users` sent with it,
+which that holder writes without the password, are written.
+After a removal a user sets a password without a proof,
+as a user with keys only does.
+Sessions already made are not ended by this.
+Who sets another user's password ends them,
+and one's own new password ends the user's others where it asks for that
+(`end_others`, "Users").
+One that stays and was marked by a password entered before the change
+is marked no longer and is asked again;
+the session that changed its own user's password stays marked,
+from when that password was entered.
+One's own password write that a mark let through
+changes nothing where the password has changed since,
+and an upload of a server backup is not kept
+where its sender's password changed while the file came:
+both `403 password_needed`.
 
 ### The second step: POST /api/v1/login/second
 
@@ -3216,6 +3425,39 @@ before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
+Every password stored, one's own or another's, a plain one or a record,
+also voids what was given or begun with the old one
+("The sign-in by OPAQUE"):
+its proofs, and the sign-ins still under way, which make no session.
+
+**`end_others`** beside a user's **own** new `password` or `record`
+ends the user's other sessions and API keys once the password is stored,
+as the second factor's `end_others` does (below; AP ServerTrust v1.6, Block 18,
+D70-A).
+The calling token stays, a session or an API key,
+and so do the key a calling session was made from and the settings file's key.
+No sign-in under way with the old password makes a session past this:
+one made before the password was stored is among those ended,
+and none is made after it.
+The answer is the user as above with `ended`, the ids of what ended
+(`[]` where nothing else was there),
+or with `end_failed` true in its place where the others could not be ended:
+the new password stands then,
+and the user signs in again
+and revokes them in the list of its sessions and keys.
+It is `400` on any other request, before anything of it is written:
+another user's password or record, one's own password removed,
+a request that sets none, and `POST /api/v1/users`.
+`false` and absent end nothing.
+It comes after the proofs the change asks for (`current_password` and `code`,
+the ask), so a refused change ends nothing.
+The box logs one line at info, `own password set, other sessions and keys
+ended`, with the user, the count and the address, and no token.
+The web page's My profile offers it as a box ticked by default
+(`docs/ui.md`);
+the password step of a sign-in with a one-time code
+(`POST /api/v1/login/second`) is no change from a session
+and takes no `end_others`.
 
 **Key only** is another regular user's password removed (`"password": ""`,
 no `record`; AP Dropdowns v1.6, Block 17, D56-D):
@@ -3269,6 +3511,8 @@ A record that does not decode, or a `ksf` below the cost of
 The last enabled owner without an end date cannot be disabled, demoted
 or given an end date (`409`): an owner with one does not count,
 nor does an integration's user, whatever its role.
+A change made while another changes the same user is judged again on the row it writes;
+a user changed more than once meanwhile is `409`, its fields not written.
 
 `DELETE /api/v1/users/{name}` removes a user: its sessions and keys are revoked,
 with the keys its keys made ("Tokens", below),
@@ -3415,6 +3659,10 @@ It asks for the password ("The password asked again"):
 a session is not asked within 5 minutes of a password entered on it
 or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
+The `PUT` with the first code asks nothing,
+unless the user has another password by then:
+then the current one is asked (`403 password_needed`),
+and the secret waits for the request sent again.
 
 Where the password is not enough it takes the user's **one-time code** too,
 as `{"code": "abcde-fghij"}` (AP SecondFactor v1.12, Block 22):
@@ -3674,6 +3922,10 @@ The key made has passed it where the token that made it had.
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
+The request's own session or key is checked again as the key is written,
+and as a key's life or secret is (below):
+one that ended since the request was let in writes nothing, `401`,
+as the same request would be answered now:
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -4770,6 +5022,8 @@ An integration is registered by the owner, without a key typed anywhere:
    whose address is not known is `400`.
    The key is refused from any other address, so an installation that moves
    registers again.
+   An approval whose session or key ended before it was written approves nothing,
+   `401`.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
@@ -5687,6 +5941,64 @@ at most once an hour,
 and a `PUT` of the setting removes the older ones within moments;
 either removes them a few at a time, so that other requests go on meanwhile;
 its audit row and its events stay, naming no command.
+
+### GET /api/v1/demand
+
+The heat-demand summary: the rooms of every Cube that call for heat.
+It needs `read`, sends nothing to a Cube, and takes no parameter.
+
+```json
+{
+  "count": 2,
+  "stale_count": 1,
+  "lowest_setpoint": 20,
+  "highest_setpoint": 22,
+  "rooms": [
+    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000001", "actual_temp": 21.4, "setpoint": 20},
+    {"cube_serial": "KEQ0000100", "room_uid": "0190aaaa-0000-7000-8000-000000000002", "setpoint": 22, "stale": true}
+  ]
+}
+```
+
+A room calls when **a valve is open or its actual temperature is below its
+target**.
+The values are those of the room's virtual wall thermostat
+("The virtual wall thermostat"):
+
+- `setpoint` is the target, the room's setpoint.
+- A valve is open when `valve_pct`, the highest of the room's radiator
+  thermostats that have a state, is above 0; a wall thermostat has no valve.
+- `actual_temp` is the room's wall thermostat's, else the radiator
+  thermostats' median or mean (the room's `temp_method`), stale values left
+  out while a fresh one exists.
+  Below the target means lower than `setpoint`, not equal to it.
+  A room with no actual temperature calls by an open valve alone, and has no
+  `actual_temp`.
+- A room without a thermostat that has a state does not call.
+
+Hidden rooms and devices count for nothing.
+The states are those `GET /api/v1/cubes/{sn}/rooms` shows.
+A room judged by old values is listed and counted like any other,
+and has `"stale": true` (absent otherwise):
+
+- its Cube is not connected, so that every value is its last one;
+- a device whose values the rule used is stale, as `stale` of a device in
+  `GET /api/v1/cubes/{sn}/rooms` says (`stale_after`, `stale_after_wall`):
+  a radiator thermostat that has a state, whose valve counts,
+  or a thermostat the temperature or the setpoint is taken from,
+  so also a stale `actual_temp` used where the room has no fresh one;
+- such a device has a link error, its valve position being the last one.
+
+A device the Cube holds no state for, one out of date among them,
+gives no value and marks nothing.
+`rooms` lists the Cubes in the server's order and each Cube's rooms in its
+own; `count` is its length, and `stale_count` the number of them that are
+stale.
+`lowest_setpoint` and `highest_setpoint` are of all the listed rooms,
+and absent where none calls (`count` 0, `rooms` `[]`).
+`cube_serial` is absent for a scoped principal,
+or before the Cube has reported it.
+A scoped principal gets the rooms of its scope alone ("A scoped user").
 
 ### GET /api/v1/cubes
 
@@ -6764,7 +7076,11 @@ A device's room for the Cube is the room byte of its C line, not the room list's
 a previous owner's unlisted devices, their C lines in two rooms,
 made the Cube discard those rooms' commands.
 So at every complete greeting, every C line and every change of the room list,
-and when the Cube gains or loses a device's state,
+when the Cube gains or loses a device's state,
+when a structure change's lines are answered,
+after each re-read of a written device's C line,
+when a device put into a room has been given its settings
+and when a pending programme or a structure change's hold runs out,
 the server compares the two, which costs no radio time,
 and gives a device, and each room a finding concerns, `mismatches`,
 a list of what it found, absent where nothing:
@@ -6787,12 +7103,29 @@ A device's `mismatches` are those of its `device`, a room's those of its `room`
 or of either side.
 Left out are the hidden devices and those parked in room 255,
 and the rooms they alone make up; the device of a removal,
-placement or move through the API, and the rooms it concerns,
+placement or move through the API, or of a repair, and the rooms it concerns,
 from the change's start until the device's C line follows,
 5 minutes at most after its end (the Cube changes a C line only once the device
-acknowledged); for `programme` and `temperatures`,
-a room with a member whose configuration write the server still follows (see the
-re-reads after writes, above); and the whole Cube while a restore runs.
+acknowledged); and the whole Cube while a restore runs.
+
+A room's thermostats are on their way while the server still follows a
+configuration write to one of them (see the re-reads after writes, above),
+a programme written to one is pending (10 minutes at most),
+a structure change that concerns the room is left out as above,
+or a device put into the room is being given the room's settings.
+They are compared all the same,
+but their `programme` and `temperatures` findings change only one way:
+none is new,
+and one is cleared as soon as the room's thermostats agree in that kind,
+that is, where the room has two or more, every one of them was judged
+and none differs.
+A device that agrees by itself does not clear its finding
+while another differs or is not judged,
+since a write reaches the members one by one.
+While a structure change's lines are still being sent,
+nothing of its devices and rooms is found or cleared.
+What the server still follows, pends and holds it does not keep over a restart:
+a room half written then is judged as its thermostats' C lines stand.
 
 ```json
 "mismatches": [{"finding": "room", "device": "0a010a", "name": "Living room radiator", "room": 1, "room_name": "Living room",
@@ -7579,6 +7912,9 @@ same kind to them replaces it.
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
+The copy of a room's settings and the repair that re-sends a configuration
+are not reported here;
+they replace an older write's value once the device shows theirs.
 At the deadline the log has one `unconfirmed` line at `warn` for the write,
 naming each device that does not show it, what it shows, and its `error`,
 `link_error` and `out_of_date`;
@@ -7763,6 +8099,8 @@ which only radiator thermostats store in full, are decided among them;
 without one, they are the wall thermostat's boost settings
 and the original software's window-open minutes, descaling and valve limits.
 The device keeps its own temperature offset and display mode.
+The room's settings are those with the writes still on their way,
+as for `PUT …/devices/{rf}/config`.
 A hidden device is neither linked with the device nor given anything,
 nor taken for the room's state or settings.
 A room without another thermostat the Cube holds a valid state for
@@ -7888,7 +8226,15 @@ Such a device is parked in room 255 instead, and hidden (above).
 ### PUT /api/v1/cubes/{sn}/devices/{rf}/config
 
 Write a thermostat's settings.
-Every field is optional and merged into the device's current configuration:
+Every field is optional and merged into the device's current configuration,
+the writes still on their way to it (`confirmation` `pending`) counted as written;
+one reported not confirmed no longer counts.
+A Cube's configuration writes run one after the other:
+a device's, a room's, a week programme, the copy of a room's settings,
+the repair that re-sends a configuration
+and the restore of a predecessor's settings (`life/restore`).
+What a copy, that repair or that restore sent counts as written too,
+until the device shows it, for ten minutes at most:
 
 ```json
 {"comfort_temp": 21, "eco_temp": 17, "max_setpoint": 30.5, "min_setpoint": 4.5,
@@ -8545,7 +8891,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
 | `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
-| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
+| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 
@@ -8698,6 +9044,11 @@ with `effective_user` and `real_user` as the audit names them (GET /api/v1/audit
 the server's own jobs and a server without users;
 the bootstrap token is a key of the first owner, whom it names,
 as the audit does.
+An event with `user_lost: true` was started by a user
+whom a restore removed before the line was written:
+it has none of the three,
+and is not the server's own act.
+A scoped reader is not told of it.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -9421,7 +9772,8 @@ but the route answers all the same.
 
 ### GET /api/v1/app-link
 
-The link that adds the server to the Android app (capability `read`),
+The link that adds the server to the Android app (capability `read`,
+a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
 and `massimo link` prints on the box:
 
@@ -9515,11 +9867,13 @@ does not see, in a container say:
 host names or IP addresses, each with a port or none,
 or `https://` URLs without a path, separated by commas.
 `MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
-The start refuses what no other computer reaches:
+The start refuses what is no usable address:
 the loopback, the unspecified address, an IPv6 link-local address and `localhost`,
 and a text that is no host name, IP address or `https://` URL of those forms.
-It does not check that a value lies in the home network:
-a public name is taken as it is.
+It checks no more: a value is not checked to lie in the home network,
+so that a public name or address, an IPv4 link-local address
+and a multicast or broadcast value are taken as they are;
+the app proves every address by the server's signed answer before it uses it.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address,
@@ -10182,8 +10536,8 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 ### Server backups
 
-An upload, a pull, a restore and a backup key added ask for the password ("The
-password asked again"): each brings, or reads,
+An upload, a pull, a restore and a backup key added or confirmed ask for the
+password ("The password asked again"): each brings, or reads,
 the users and their password records;
 so does a retry that puts a failed copy on a local target again from another target,
 none on a local target being there.
@@ -10440,6 +10794,8 @@ a comment of nothing else names nothing.
 A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
 `{"last_six": "…"}`, gets the identity's last six characters,
 without regard to case (`422` for others), within an hour, after which it goes.
+It asks for the password as the add does ("The password asked again"),
+since the key reads every later backup from then on.
 The server keeps the public part and a hash of those six, never the identity,
 and no audit row or command keeps either.
 A box's keys are all post-quantum or all classic, as age requires:
@@ -10525,6 +10881,11 @@ and so is a backup whose store is newer than this server's: update first.
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
+  Where no restart follows a restore of TLS files,
+  the server checks its own certificate before it answers,
+  so that one of another box's CA is made again under its own;
+  not where the restore took users and sign-in or the identity
+  (a restart that did not start).
   It names the backup taken first (`before_backup`), the `report`, the `files`,
   and the `cubes` restored,
   each with the Cube backup the Cube restore could write onto it (`backup`;

@@ -483,7 +483,7 @@ CREATE TABLE tokens (
     factor         INTEGER NOT NULL DEFAULT 0,   -- migration 0201: 1 for a token that gave a second factor, 0 else
     handover_hash  TEXT,                         -- migration 0204: SHA-256 of a session's handover token, hex; NULL while it holds none
     handover_expires_at TEXT,                    -- migration 0204: when that token ends; NULL with it
-    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token
+    handed_over    INTEGER NOT NULL DEFAULT 0    -- migration 0204: 1 for a session an exchange made, which gets no handover token; 2 for the session an exchange ended (Block 17: it is revoked in the same transaction)
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -658,7 +658,7 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     level      INTEGER NOT NULL DEFAULT 0,        -- slog's: -4 debug, 0 info, 4 warn, 8 error
     device     TEXT    NOT NULL DEFAULT '',       -- radio address, '' when none
     serial     TEXT    NOT NULL DEFAULT '',       -- the device's serial number, or the Cube's for its own lines
-    effective_user_id INTEGER REFERENCES users (id),  -- 0024, user_id before: whose rights it was started with; NULL: the Cube, the server's own jobs, a server without users
+    effective_user_id INTEGER REFERENCES users (id),  -- 0024, user_id before: whose rights it was started with; NULL: the Cube, the server's own jobs, a server without users, or a user a restore removed while the line waited (user_lost in data)
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it today
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
@@ -1943,7 +1943,7 @@ The down part, `0305_scope_bound.down.sql`,
 must not reach more than 305 did:
 it disables every user that 305 scopes, before it drops what says who is scoped,
 and an owner turns each back on by hand,
-after which that user has its role's whole reach in 0.19 or older.
+after which that user has its role's whole reach in 0.21 or older.
 A user is scoped as the scope of a user is (section 6, "The scope of a user"):
 where its role carries the guest flag (the built-in `guest` included),
 where `users.scoped` or `users.bound_by_maker` is set,
@@ -1951,11 +1951,11 @@ or where it holds a stay row that is not deleted,
 of any date and any apartment, the removed ones included.
 A stay row that was deleted (a coming stay ended, or a purge) scopes no one,
 so a user whose rows were all deleted and whose flag was cleared is not disabled:
-it reaches its role's house in 0.20 too.
+it reaches its role's house in 0.22 too.
 A removed user, which no binary lets in, is left as it is.
 A user of the role `owner` is never disabled,
 a scoped one being a data anomaly (a restore's):
-it holds every capability in 0.19 as in 0.20,
+it holds every capability in 0.21 as in 0.22,
 and the file must keep an enabled owner.
 It touches no session or key:
 a disabled user is refused at every request,
@@ -2452,7 +2452,10 @@ the roles and their sets are rows (section 5), seeded by the first migration.
 
 ### Login in the web UI
 
-`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers
+`POST /api/v1/login` with `{"user": "anna", "password": "…"}` answers,
+for a password of `auth_version` 1 only
+(one of version 2 signs in by OPAQUE; a script takes an API key,
+docs/api-v1.md),
 `{"token": "…", "expires_at": "…", "user": {"name": …, "role": …}}`;
 `POST /api/v1/logout` revokes the session; `GET /api/v1/me` returns the user,
 the role and its effective capabilities,
@@ -2514,6 +2517,7 @@ wherever a token is let in, counted or sent to:
 `TokenByHash` and `TokenAlive` give a token under it,
 and `TokenAliveAs` too while it holds the secret it was let in with,
 `TokenEnded` says a token the store issued is not,
+(`TokenEnding` also says whether an exchange of a handover token ended it),
 `Tokens` lists the sessions under it and the keys while not revoked,
 a key past its end staying listed, to be revoked,
 `PushSubscriptions` sends to a session's devices under it,
@@ -2603,6 +2607,22 @@ The new session has `handed_over` 1, the old one's `factor`
 and a label that names the old one's;
 it is otherwise a session of a sign-in,
 and it holds no handover token.
+The old session's row is marked `handed_over` 2 in the same transaction
+(AP ServerTrust, Block 17, D63-A), with the revoke that ends it:
+no migration, the column is an `INTEGER` without a `CHECK`, and every reader
+of it on a row that lives tests `= 0` (`SetHandover`, the exchange), so a 2
+never reads as a session that may hold a handover token.
+`TokenEnding` reads the mark, only of a token that is not live, and says
+`Moved` for it, `Ended` for any other end (`TokenEnded` is its yes or no):
+the server answers `401` `session_moved` to a request that presents that
+token, in place of `token_wrong`.
+A revoked row is never live again, so the mark lets nothing in.
+No store code deletes a token row, so the mark lasts as long as the row; a
+restore never brings sessions back (`scopeTables`), and a new key revokes
+them without touching the mark.
+Rows replicate whole, by `version` (docs/server.md, "Sync"; no code of it
+exists yet), and the revoke has raised the version, so a node that follows
+the row gets the mark with the end.
 
 ### A token's revoke code
 
@@ -3264,6 +3284,16 @@ and the start does not tell which names exist.
 The suite is ristretto255-SHA512 with 3DH,
 `github.com/bytemare/opaque` on the server and `@serenity-kit/opaque`
 (`opaque-ke` in WebAssembly) in the browser.
+The answer to a start also carries `check`,
+an HMAC of the node id and the CA's public key keyed with the KE3 the server expects,
+by which an app that knows the password confirms the CA
+before it trusts the server's certificate
+(docs/api-v1.md, "The sign-in by OPAQUE"; `Store.ServerCheck`).
+It is no proof of which server has the password:
+any server holding a record of the same password can make one for its own CA,
+and so can whoever knows the password,
+for a sign-in they answer themselves with a record of their own.
+A copy of this store and key file is this server to any client.
 `bytemare/ksf`, which the Go module pulls in, does not build for 32-bit
 targets in its release 0.5.0; `third_party/bytemare-ksf` is that release with
 the two lines fixed, through a `replace` in `go.mod`, until a release has it.
@@ -3279,6 +3309,14 @@ keeping nothing, and the record arrives with the user add or the password
 change in place of `password`.
 One's own password change proves the current one with a sign-in whose finish
 answers a proof, good once for five minutes, in place of a session.
+A sign-in started and a proof keep the row's password columns as they were
+(`PasswordState`, in memory only, for that comparison alone)
+and are refused once the row holds others,
+whichever process wrote them; the rehash at a sign-in is none,
+since the state is taken after it.
+What rests on such a check is written by a statement that compares the state
+again in its own transaction, the session of a password sign-in
+and one's own new password among them, so that no change falls in between.
 
 A user of version 1 moves to version 2 at the next sign-in in the browser.
 The browser cannot know a user's version, and the start does not say it,
@@ -3394,6 +3432,9 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+  A user's own new password may end them the same way (`end_others` of
+  `PUT /api/v1/users/{name}`, AP ServerTrust v1.6, Block 18, D70-A): the
+  password is stored first, and a failed ending leaves it stored.
 - **Turned on, off and reset** under the user's name
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.
@@ -3929,6 +3970,8 @@ so a target lists its backups by ranged reads, without fetching a whole file,
 and the payload's size and hash are checked without the key.
 
 A backup is made in steps, and nothing of it is held whole in memory:
+the log's lines the server has not yet written are written first,
+so that the backup holds the line of a change it holds;
 the snapshot (`VACUUM INTO`, as `store backup <file>` writes it)
 goes to a temporary directory in the data directory;
 the payload is encrypted into a temporary `payload.age` and hashed as it is written;
@@ -4559,6 +4602,14 @@ A restore, in this order:
    it keeps its keys and its node in memory.
    It restarts also where a file failed after the store's commit,
    which the answer then names.
+   Where no restart follows a restore of TLS files,
+   because the server cannot restart itself or the restart did not start,
+   it checks its own certificate before it answers:
+   a restored one that the box's CA did not sign,
+   another box's, is made again, so that the next handshake shows its own,
+   and one of this CA stays as restored.
+   Not where the restore took users and sign-in or the identity,
+   since the server holds the old CA key until it is restarted.
 
 "Take the backup's identity" takes `node.id` and `tenant.id` only;
 the box's keys change with users and sign-in alone.
@@ -4824,7 +4875,16 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 
 - Files: `internal/store/events.go` (the writer:
   a batch in one transaction at 100 events or a second after the first,
-  before a read and at the stop; the paging query;
+  before a read, before a server backup and at the stop;
+  a line that names a command, a user, a room or a device
+  that a restore removed while the line waited
+  is kept without that reference (AP Apartments v1.5, D68-B):
+  where one of its two users is gone, both are cleared
+  and the line's data says `user_lost`,
+  and one Info line for the batch says how many lines were kept so;
+  a line the store still refuses, such as one of a removed Cube,
+  is dropped alone, counted and warned of;
+  the paging query;
   the daily prune per Cube in chunks of 5000,
   answering a read and a stop between two chunks);
   `internal/server/log.go` (`remember` hands a Cube's event to the writer,
@@ -4836,6 +4896,10 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
   1.3 s at 90,000 events, while it held the store's one connection.
   The writer stops after the server's other goroutines,
   so that what they emit as they stop is written.
+  It starts before the Cubes connect:
+  `StartEvents` registers it before it returns,
+  so that a read of the log (`FlushEvents`) waits for it,
+  and `Run` writes the events queued before it before it starts a listener or a Cube.
 - API: `GET …/log?before=&limit=&kind=&device=`,
   `before` an event's `id` or a time, `limit` 1 to 1000 (200),
   each event with its `id`, oldest first; the stream is unchanged.

@@ -5,6 +5,8 @@ package server
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -534,5 +536,33 @@ func TestRemovedUserEndsItsStreamAtOnce(t *testing.T) {
 	testkit.Eventually(t, "the stream's end", g.Ended)
 	if g.Err() != nil {
 		t.Fatalf("cut, not ended: %v", g.Err())
+	}
+}
+
+// A guest's write whose body comes after its stay ended is answered by the
+// scope of then: the principal is asked again once the body is read, and the
+// apartment's route with it.
+func TestScopedApartmentWriteIsAskedAgainAfterItsBody(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	v.scopeWorld(t)
+	gina, ginaKey := v.guest(t, "gina", lodger, 0)
+	stay := v.stayNow(t, time.Now(), "casa", gina.Name)
+	const body = `{"mode":"manual","temp":21}`
+	held := testkit.HoldRequest(t, v.ts.Listener.Addr().String(), "PUT",
+		"/api/v1/apartments/casa/rooms/"+v.room["KEQ0000300"][2]+"/setpoint",
+		http.Header{"Authorization": {"Bearer " + ginaKey}, "Content-Type": {"application/json"}}, body, 4)
+	held.Held()
+	if _, _, err := v.st.EndStay(t.Context(), "casa", gina.Name, stay.ID, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	resp := held.Finish("the write whose stay ended")
+	defer resp.Body.Close()
+	text, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 404 || answerCode(string(text)) != "apartment_unknown" {
+		t.Errorf("a write after the stay ended: %d %s", resp.StatusCode, text)
 	}
 }

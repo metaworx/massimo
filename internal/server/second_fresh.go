@@ -26,7 +26,7 @@ import (
 // session; a key keeps nothing.
 func (s *Server) codeEntered(r *http.Request, at time.Time) {
 	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
-		s.codeMarks.mark(p.token.ID, at)
+		s.codeMarks.mark(p.token.ID, at, store.PasswordState{})
 	}
 }
 
@@ -36,7 +36,7 @@ func (s *Server) freshOn(p *principal) bool {
 	if !p.named() || p.token.Kind != store.TokenSession {
 		return false
 	}
-	_, ok := s.codeMarks.until(p.token.ID, s.askNow())
+	_, _, ok := s.codeMarks.until(p.token.ID, s.askNow())
 	return ok
 }
 

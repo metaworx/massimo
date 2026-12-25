@@ -56,7 +56,11 @@ func askingOptions(t *testing.T, dir, token string) Options {
 // server's ask clock.
 func proofFor(t *testing.T, s *Server, userID int64) string {
 	t.Helper()
-	proof, _ := s.logins.issueProof(userID, s.askNow())
+	state, ok, err := s.opts.Store.CurrentPasswordState(t.Context(), userID)
+	if err != nil || !ok {
+		t.Fatal("no user to prove:", ok, err)
+	}
+	proof, _ := s.logins.issueProof(userID, state, s.askNow())
 	if proof == "" {
 		t.Fatal("no proof issued")
 	}
