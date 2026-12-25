@@ -76,6 +76,7 @@ export const card = live({
   waysOff: false,
   focus: { n: 0, on: "way" as FocusOn },
   forgot: 0,
+  prefill: null as { user: string; code: string | null } | null,
 });
 
 /** The control that asked for the first owner's card (shared/owner.ts askOwner), given the focus back when the card is left; null for none. */
@@ -163,6 +164,11 @@ export function providerStep(step: Step): void {
   );
 }
 
+/** wayOf is the way an invitation is for: the one-time code's where its link carries a code or says one comes, else the password's. */
+function wayOf(inv: { code: string | null }): Way {
+  return inv.code === null ? "password" : "code";
+}
+
 /**
  * open takes an opening of askLogin: the way chosen, or "owner" for the
  * first owner's form, a line to say under the providers' buttons (said, ""
@@ -180,7 +186,9 @@ export function open(on: Way | "owner", said: string, ask: SignInAsk): void {
   if (on !== "owner") bannerAgain(); // a sign-in asked for: the server has users, and the warning's hiding is forgotten (D45)
   asker = on === "owner" ? takeAsker() : null;
   card.byUser = !!asker;
-  card.way = on === "owner" ? "password" : on;
+  // an invitation the address held is the one-time code's: its way chosen, its fields filled by the card's drawing
+  card.prefill = on === "owner" ? null : takeInvited();
+  card.way = on === "owner" ? "password" : card.prefill ? wayOf(card.prefill) : on;
   card.ownerStep = "form";
   card.said = null;
   card.keySaid = null;
@@ -191,6 +199,22 @@ export function open(on: Way | "owner", said: string, ask: SignInAsk): void {
   emptyDue = false; // the opening empties the fields: a success's emptying still due would meet what is typed now
   card.opened++;
   askFocus(on === "owner" ? "owner" : "way");
+}
+
+/**
+ * invite takes an invitation whose link was opened while the card shows (login.js
+ * invitationArrived): its way chosen and the fields filled, the form's line
+ * cleared. A card asking for the first owner has a server without
+ * users, and one in a step of a sign-in is not left, which may hold codes shown
+ * once: the invitation is forgotten there.
+ */
+export function invite(): void {
+  const inv = takeInvited();
+  if (!inv || !card.shown || card.owner || card.code) return;
+  card.way = wayOf(inv);
+  card.said = null;
+  card.prefill = inv;
+  askFocus("way");
 }
 
 /**

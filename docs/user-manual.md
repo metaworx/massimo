@@ -674,6 +674,22 @@ A new role can be made a guest role at once.
 Who may manage guests gives only guest roles, and only those no wider than
 their own.
 
+### Accepting an invitation
+
+Whoever invites you sends a link, or a one-time code and your user name.
+
+- **With a link:** open it. The sign-in card opens with your name and the code
+  filled in; press **Sign in**. Nothing happens until you do, and the code is
+  removed from the address bar at once.
+- **With a name and code:** on the sign-in card choose **OTP** and type both.
+- The card then says who invited you and to which apartments, and asks you to
+  choose a password, or to keep using one-time codes.
+- If someone else is signed in on the device, the page first asks
+  **Sign out and accept the invitation?**
+- If the code no longer works, ask the person who invited you for a new one.
+- **If you have a password already:** the link fills in your name; type your
+  password.
+
 ### What a guest sees
 
 A guest is a user with a stay of any date in an apartment,

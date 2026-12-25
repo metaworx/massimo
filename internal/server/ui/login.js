@@ -240,6 +240,7 @@ function takeMe(me) {
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
   followScope(); // app.js: the timer for the instant the scope may change, and the user's stays
+  if (me && pageStarted && invited) takeInvitation(); // an invitation that waited for who is in
   if (me) updateDue(); // header.js: for who may install updates, once who is in is known (AP Apartments v1.5, Block 10, part 10a)
 }
 
@@ -406,6 +407,60 @@ async function renderLoginProviders() {
 async function startProvider(key) {
   const started = await apiRequest("POST", "api/v1/login/oidc/" + encodeURIComponent(key), { redirect: pageBase() }, { auth: false });
   return started.url;
+}
+
+// --- an invitation in the address ---------------------------------------
+
+// pageStarted is true once the page's start is over (app.js init), from when a
+// link opened on the page is acted on at once.
+let pageStarted = false;
+
+// takeInvited hands the invitation held to the sign-in's card, which then holds
+// it in its fields alone; null for none.
+function takeInvited() {
+  const inv = invited;
+  invited = null;
+  return inv;
+}
+
+// invitationArrived acts on a link opened on a page that runs already (boot.js
+// readInvite): an open card takes it, a page whose start is not over leaves it
+// to the start (takeInvitation).
+function invitationArrived() {
+  if (loginPromise) MassimoParts.signIn.invite(); // ui/src/signin/store.ts
+  else if (pageStarted) takeInvitation();
+}
+
+// accepting is true while the sign-out for an accepted invitation runs: its
+// dialog for unsaved settings may hold it, and a read of who is in meanwhile
+// asks nothing.
+let accepting = false;
+
+// takeInvitation acts on an invitation the card has not taken, once who is in
+// is known: a user signed in is asked whether to sign out and accept it, and No
+// forgets it; a server without users, or one that asks nobody to sign in, has
+// no account it could be for, so it is forgotten. Where who is in is not known,
+// it waits for the read that says it (takeMe), or for the card the next refusal
+// opens (askLogin). Called at the end of the page's start, by a link opened
+// later, and by a read of who is in after the start.
+function takeInvitation() {
+  pageStarted = true;
+  if (!invited || loginPromise || accepting) return;
+  const me = state.me;
+  if (!me) return;
+  // no users, or the invited user signed in already: nothing to sign out for
+  if (me.mode !== "users" || !me.user || me.user.name === invited.user) {
+    invited = null;
+    MassimoParts.closeInvitation(); // an earlier link's question
+    return;
+  }
+  // after what runs now: a change of page closes a question
+  setTimeout(() => {
+    if (!invited || loginPromise || accepting) return;
+    MassimoParts.askInvitation(me.user.display_name || me.user.name, () => logout(true), () => {
+      invited = null;
+    });
+  });
 }
 
 // --- the sign-in dialog -----------------------------------------------
@@ -626,6 +681,8 @@ function askLogin(on) {
     // the API key's form where a server without a store was seen, whose
     // only way in is MASSIMO_API_TOKEN (AP FirstOwner, D42)
     const way = owner ? "owner" : sawOpen ? "key" : "password";
+    // an invitation is for a server with users: the card's one-time code takes it (open), another card drops it
+    if (owner || sawOpen) invited = null;
     // a provider's refusal under the providers' buttons
     let said = "";
     if (!owner && oidcError) {
@@ -659,6 +716,7 @@ function askLogin(on) {
     const ask = { was, held, done, owner, still, dismiss, closed: false };
     made = ask;
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
+    MassimoParts.closeInvitation(); // its question was of the session that has ended: the card just opened took the invitation
     if (!owner) renderLoginProviders();
     if (!owner && oidcStep) {
       MassimoParts.signIn.providerStep(oidcStep);
@@ -944,10 +1002,26 @@ function notSentSaid() {
 // is ended and forgotten, in place of this server's sign-in card (AP
 // MobileApp, Block 20), the bridge told first that the page holds no
 // token; where the app does not take the page there, the card shows, as
-// in a browser.
-async function logout() {
+// in a browser. With toAccept, for an invitation the user accepts, the card
+// shows here in the app too, to take it; where the user stays, the invitation
+// is forgotten.
+async function logout(toAccept = false) {
+  if (!toAccept) invited = null; // a sign-out of the user's own leaves no invitation for the card it opens
+  accepting = toAccept;
+  try {
+    await signOut(toAccept);
+  } finally {
+    accepting = false;
+  }
+}
+
+// signOut is logout's way out.
+async function signOut(toAccept) {
   // a settings form with changes not saved: the page's dialog lists them and asks first (ui/src/leaving/)
-  if (!(await MassimoParts.leaving.signOut())) return;
+  if (!(await MassimoParts.leaving.signOut())) {
+    if (toAccept) invited = null;
+    return;
+  }
   const me = state.me;
   const synced = canSync();
   for (const key of takeScheduled()) {
@@ -963,7 +1037,7 @@ async function logout() {
   }
   const told = setToken(null);
   await forgetSession(synced);
-  const back = appConnect();
+  const back = toAccept ? null : appConnect();
   if (back) {
     await told; // the app holds no session of the page's before its list shows
     if (await back().then(() => true, () => false)) return;

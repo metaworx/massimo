@@ -37,7 +37,7 @@ import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
 import { askChoose, keepCode } from "./Unlock";
-import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
+import { asksOwner, card, closed, forgetCard, invite, open, providerStep, settled, toSignIn, type Way } from "./store";
 import type { Step } from "../shared/second";
 
 mounter("login-dialog", () => <Card />)();
@@ -78,6 +78,10 @@ const signIn = register("signIn", {
   /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
   providerStep(step: Step): void {
     providerStep(step);
+  },
+  /** invite takes an invitation opened while the card shows (login.js invitationArrived). */
+  invite(): void {
+    invite();
   },
   /** asksOwner says whether the card asks for the first owner, after a read of who is in (login.js loadMe). */
   asksOwner(): boolean {

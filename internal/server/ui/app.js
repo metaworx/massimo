@@ -2198,6 +2198,7 @@ async function init() {
     if (MassimoParts.pages.isShown("log") && !hadSerial && !cubeless()) MassimoParts.log.load(); // it had no Cube to load from yet (the log opened reads /log once for a user bounded)
     connectEvents();
   });
+  takeInvitation(); // login.js: an invitation the sign-in's card did not take, for a user signed in already
 }
 
 document.addEventListener("DOMContentLoaded", init);

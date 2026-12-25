@@ -400,18 +400,22 @@ The server may ask other steps in the same place (docs/api-v1.md,
 "The second step"), the card's title saying which:
 
 - **After a reset** of the second factor the password is followed by the
-  one-time code, with the hint to ask the administrator for a new one;
+  one-time code, with the hint to ask for a new one (whoever invited, or the
+  administrator);
   then by the setup, which says who reset the factor and when, and
   "If you did not ask for it, tell your administrator."
 - **OTP**, a way beside **Password** and **API key** (AP SecondFactor v1.17,
   Block 27), takes the name and the one-time code of a user who has one in
-  place of a password: "Enter the one-time code your administrator gave you.
-  You'll then choose a password, or keep using one-time codes." and "Don't
-  have one? Ask your administrator."
+  place of a password: "Enter the one-time code you were given. You'll then
+  choose a password, or keep using one-time codes." and "Don't have one? Ask
+  the person who invited you, or your administrator, for a new code."
   **Forgot password?**, under the password's **Sign in**, opens it with the
   name typed.
   After the code (and the factor's code, where the user has one) the card asks
   a new password, twice, or **Use one-time codes instead**.
+  Where the server says who invited the user (below), the step says it first:
+  "Olga invited you to:" and the apartments, or "Olga invited you." where the
+  list is empty.
 - **The setup** of a factor, for a user who needs one and has none:
   why, the new secret as My profile shows it,
   the app's first code with **End my other sessions and keys**,
@@ -2668,6 +2672,33 @@ an attempt made while the page runs shows at the next.
   and the page keeps the attempts hidden.
 - **Change password** (**Set a password** for a user with keys only), a link,
   opens Personal settings at My profile with that form open (`#profile?password`).
+
+## An invitation's link
+
+A link ending in `#invite=<code>&user=<name>` opens the sign-in card on **OTP**
+with the name and the one-time code filled in
+(AP Apartments v1.6, Block 15; `#invite=&user=<name>` fills the name alone).
+`#user=<name>`, for a guest who has a password already, opens it on
+**Password** with the name filled in.
+The name is filled in every way of the card.
+Nothing is sent until **Sign in** is pressed, so that a link preview cannot
+redeem the code.
+The page reads the fragment before anything else, both as it loads and where a
+link is opened on a page that runs already,
+and rewrites the address at once, so that the code stays neither in the address
+bar nor in the history.
+It keeps the code in memory and in the field alone, never in storage or a log.
+Other keys are ignored, and a name or code of no such form too, without a word.
+A link opened on a running page leaves the page shown as it is.
+
+Where someone is signed in already, the page asks under ☰
+"You are signed in as Olga. Sign out and accept the invitation?",
+**Cancel** focused.
+**Sign out and accept** signs out, showing the card with the link's values, in the
+app too; anything else keeps the session and forgets the code.
+Where the invited user is the one signed in, the link is forgotten without a
+question, as is one still held at a sign-out.
+On a server without users, or one that asks for no sign-in, the link does nothing.
 
 ## A session taken to the home address
 

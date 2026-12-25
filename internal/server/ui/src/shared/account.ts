@@ -74,7 +74,7 @@ export function revokeToken(run: Run, name: string, tk: Token): Promise<boolean>
  */
 export function revokeOwn(name: string, tk: Token): Promise<unknown> {
   if (tk.kind === "session") return logout();
-  return api("DELETE", accountPath(name, "/tokens/" + tk.id)).then(logout, () => {});
+  return api("DELETE", accountPath(name, "/tokens/" + tk.id)).then(() => logout(), () => {});
 }
 
 /**

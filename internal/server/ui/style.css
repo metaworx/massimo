@@ -1073,6 +1073,8 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
    text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-form .second-error:not(.bad) { margin: 0; }
+/* who invited the guest, and the apartments, a long name wrapping */
+.second-invited ul { margin: 0 0 10px; padding-left: 20px; overflow-wrap: anywhere; }
 /* the error of a step's form, in the card, the dialogs and My profile (shared/second.tsx, profile/Factor.tsx, shared/factor.tsx): the error colour, as the lines of the sign-in card have it (AP UiCleanup v1.2, Block 6) */
 .second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }

@@ -18,6 +18,8 @@
 //   error). A read that fails ends the state as it always did.
 // - A session handed over in the address (handedOver) is read and removed
 //   from the address bar before anything else reads the address.
+// - So is an invitation (invited), at the start and where a link is opened on
+//   a page that runs already.
 "use strict";
 
 try {
@@ -45,6 +47,46 @@ if (location.hash.startsWith("#handover=")) {
     // a name that does not decode: no link of this page's
   }
 }
+
+// invited is the invitation the page's address named (AP Apartments v1.6, Block
+// 15; docs/api-v1.md, "The link"): {user, code} of #invite=<code>&user=<name>,
+// code "" where the link holds none, and null for #user=<name>, of a guest who
+// signs in by password already; null for none. It is kept here, in memory
+// alone, until the sign-in's card takes it or the user declines it (login.js):
+// never in storage, in a log, or in a request before the user presses the
+// button.
+let invited = null;
+
+// an address that holds an invitation, whatever its values say
+const INVITATION = /^#(invite(=|&|$)|user=)/;
+
+// readInvite takes an invitation out of the address, which it rewrites at once
+// with the address of the page shown (shown(), "" at the page's start), so that
+// the code is neither in the address bar nor in the history; other keys are
+// ignored, and a value of no such form too, without a word, which would echo
+// it. It reports whether it took one.
+function readInvite(shown) {
+  if (!INVITATION.test(location.hash)) return false;
+  const q = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname + location.search + shown());
+  const user = (q.get("user") || "").trim().toLowerCase(); // as the server keeps a login name (store.NormalName)
+  const code = q.get("invite");
+  // the signs of a login name, an e-mail address among them (AP Apartments, Block 14): no words of a message
+  if (!/^[a-z0-9][a-z0-9._@+'-]{0,253}$/.test(user)) return false;
+  invited = { user, code: code === null ? null : /^[A-Za-z0-9-]{1,64}$/.test(code) ? code : "" };
+  return true;
+}
+
+readInvite(() => "");
+// Registered before the page's own popstate listener (app.js init), which an
+// invitation's address does not reach: the page shown stays as it is, its
+// scroll and focus too.
+window.addEventListener("popstate", (ev) => {
+  if (!INVITATION.test(location.hash)) return;
+  ev.stopImmediatePropagation();
+  // login.js and the parts have loaded by the time an address changes
+  if (readInvite(() => (typeof MassimoParts === "object" ? MassimoParts.pages.shownAddress() : ""))) invitationArrived();
+});
 
 const BOOT_SECONDS = 15;
 

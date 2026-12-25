@@ -36,7 +36,7 @@
 import { type Signal, signal } from "@preact/signals";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep } from "../api";
+import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep, SignInInvitation } from "../api";
 import { Notice, ResultLine, useError } from "./badge";
 import { RecoveryCodes, Secret } from "./factor";
 import { Switch } from "./field";
@@ -425,6 +425,20 @@ function SetupCodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps &
   );
 }
 
+/** Invited says who invited the user that signs in with a code, and to which apartments, each as text. */
+function Invited({ invitation, at }: { invitation: SignInInvitation; at: RefObject<HTMLDivElement | null> }) {
+  return (
+    <div ref={at} tabIndex={-1} class="second-invited">
+      <p>{t(invitation.apartments.length ? "second.invitedTo" : "second.invitedBy", { name: invitation.by })}</p>
+      {invitation.apartments.length > 0 && (
+        <ul>
+          {invitation.apartments.map((a) => <li key={a.key}>{a.name}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** PasswordForm asks for a new password, twice, after a sign-in with a one-time code, or takes "Use one-time codes instead". */
 function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: SecondPasswordStep }) {
   const [password, setPassword] = useState("");
@@ -434,8 +448,10 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
   const againRef = useRef<HTMLInputElement>(null);
   const { error, setError, busy, post } = useStep(wait, newRef);
   const listWait = useListWait();
+  const invited = useRef<HTMLDivElement>(null);
+  // where the step says who invited, the focus there first, so that a screen reader and a phone say it before the field
   useLayoutEffect(() => {
-    newRef.current?.focus();
+    (invited.current || newRef.current)?.focus();
   }, []);
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -456,6 +472,7 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
   };
   return (
     <form class="second-form" onSubmit={submit}>
+      {step.invitation && <Invited invitation={step.invitation} at={invited} />}
       <p class="second-text">{t("second.passwordText")}</p>
       <NewPassword ids={[id, id + "-again"]} label={t("users.password")} value={password} set={setPassword} again={again} setAgain={setAgain}
         inputRef={newRef} againRef={againRef} context={() => []} refused={refused} suggest />
