@@ -3132,6 +3132,65 @@ export interface DeviceResult {
   params?: Record<string, unknown>;
 }
 
+export interface ConfigPlan {
+  plan: string;
+  cost_pct: number;
+  duty_cycle_pct: number;
+  ceiling_pct: number;
+  rooms_now: number;
+  backup: boolean;
+  rooms: {
+    room_id: number;
+    wakeups: number;
+    radiograms: number;
+    cost_pct: number;
+    warnings: "silent"[];
+    devices: {
+      rf_address: string;
+      changes: {
+        field: string;
+        /** The value written; null where the Cube does not say */
+        old: unknown;
+        new: unknown;
+      }[];
+    }[];
+  }[];
+  equal: {
+    rf_address: string;
+    field: string;
+  }[];
+}
+
+export interface ConfigRun {
+  id?: string;
+  kind?: "send";
+  state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "idle" | "stopped";
+  by?: string;
+  /** @format date-time */
+  started?: string;
+  ceiling_pct?: number;
+  budget?: Budget;
+  rooms?: {
+    room_id: number;
+    state: RunState;
+    why?: string;
+    devices: {
+      rf_address: string;
+      state: RunState;
+      why?: string;
+      changes: {
+        field: string;
+        old: unknown;
+        new: unknown;
+        state: RunState;
+      }[];
+    }[];
+  }[];
+}
+
+export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";
+
 export interface RoomConfig {
   id?: number;
   name?: string;

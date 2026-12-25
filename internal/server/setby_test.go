@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 var sbDevices = []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206}
@@ -738,5 +739,49 @@ func TestSetByWhatALineLeaves(t *testing.T) {
 	r.rt.onRadio(engine.Command{}, line(22.5, cube.ModeManual))(nil, cubelan.ErrNotConnected)
 	if kept() != 4 {
 		t.Errorf("not connected while waiting: %d kept", kept())
+	}
+}
+
+// A settings run sends its lines outside the request that started it: a
+// setpoint its programme moves in auto is still the starter's, by the
+// programme.
+func TestSetByASettingsRun(t *testing.T) {
+	t.Parallel()
+	for name, restored := range map[string]bool{"the starter's": false, "after a restore of the server's store": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			setByASettingsRun(t, restored)
+		})
+	}
+}
+
+func setByASettingsRun(t *testing.T, restored bool) {
+	t.Helper()
+	// The ceiling holds the run until the test frees the budget.
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	token := userToken(t, r.st, "anna", "owner")
+	autoAt(t, r, 0x0a0204, 21)
+	body := changes([3]string{"2", "", `{"program":` + weekAt(23.5) + `}`})
+	code, text := callAPI(t, r.ts, "POST", confirmBase+"/config/plan", token, body)
+	var v configPlanView
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("plan: %d %s", code, text)
+	}
+	from := r.lines.Mark()
+	if code, text := callAPI(t, r.ts, "POST", runPath+"?plan="+v.Plan, token, body); code != 202 {
+		t.Fatalf("run: %d %s", code, text)
+	}
+	name, command := "anna", true
+	if restored {
+		r.s.forgetAsked()
+		name, command = "", false
+	}
+	r.fc.SetDuty(0)
+	r.fc.Drop() // the next greeting reports the free budget
+	r.lines.AwaitN(t, from, "the week to the room", 7, cubewatch.Type('s'))
+	ev := stateOf(t, r, token, 0x0a0204, "", 23.5)
+	isBy(t, ev, setByUser, name)
+	if (ev.Command != 0) != command || ev.Summary["via"] != viaProgramme {
+		t.Errorf("command %d, %+v", ev.Command, ev.Summary)
 	}
 }
