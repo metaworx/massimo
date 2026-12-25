@@ -52,6 +52,20 @@ type runField struct {
 	name       string
 	old, new   any
 	state, why string
+	// force sends it although it has no longer the old value.
+	force bool
+	// partial says that some of its radiograms reached the Cube and not
+	// all were accepted: it is sent again whole. resent says that it was
+	// sent again after a command cut off.
+	partial, resent bool
+	// cutAt is when the connection cut its command off, while the device is
+	// still to be read; zero once judged.
+	cutAt time.Time
+	// sentAt is when the Cube accepted it; stale that the device showed the
+	// new value already then, so that only a later read confirms it. asked
+	// that the run asked for that read.
+	sentAt       time.Time
+	stale, asked bool
 }
 
 type runDevice struct {
@@ -73,6 +87,8 @@ type roomUnit struct {
 	silent  map[cube.RFAddress]bool
 	since   time.Time
 	waitWhy string
+	// full is since when the ceiling holds the room's next command.
+	full time.Time
 }
 
 func (s *Server) newRoomUnit(rt *runtime, run *configRun, p plannedRoom) *roomUnit {
@@ -101,19 +117,24 @@ func (u *roomUnit) fields(yield func(cube.RFAddress, *runField) bool) {
 	}
 }
 
-func (u *roomUnit) any(state string) bool {
+func (u *roomUnit) any(match func(*runField) bool) bool {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
 	for _, f := range u.fields {
-		if f.state == state {
+		if match(f) {
 			return true
 		}
 	}
 	return false
 }
 
-func (u *roomUnit) pending() bool    { return u.any(unitWaiting) }
-func (u *roomUnit) confirming() bool { return u.any(unitSent) }
+func (u *roomUnit) pending() bool {
+	return u.any(func(f *runField) bool { return f.state == unitWaiting || !f.cutAt.IsZero() })
+}
+
+func (u *roomUnit) confirming() bool {
+	return u.any(func(f *runField) bool { return f.state == unitSent || f.state == unitUnconfirmed })
+}
 
 func (u *roomUnit) wait(why string) {
 	u.run.mu.Lock()
@@ -121,26 +142,149 @@ func (u *roomUnit) wait(why string) {
 	u.waitWhy = why
 }
 
+func (u *roomUnit) crowded(now time.Time) {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	if u.full.IsZero() {
+		u.full = now
+	}
+}
+
 func (u *roomUnit) stop() {
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
 	for _, f := range u.fields {
-		if f.state == unitWaiting {
+		switch {
+		case !f.cutAt.IsZero():
+			f.state, f.cutAt = unitUnknown, time.Time{}
+		case f.state == unitWaiting:
 			f.state = unitUnsent
 		}
 	}
 }
 
-// shownByDevice reports whether rf shows value as field's: its C line, for
-// the key lock and the display mode its L entry.
-func (rt *runtime) shownByDevice(rf cube.RFAddress, field string, value any) bool {
+// deviceShows is what rf shows of field: its C line's value, for the key
+// lock and the display mode its L entry's; false where it says none.
+func (rt *runtime) deviceShows(rf cube.RFAddress, field string) (any, bool) {
 	snap := rt.client.Snapshot()
 	if field == fieldLocked || field == fieldDisplay {
 		st, ok := snap.State(rf)
-		return ok && st.Valid && shows(st, field, value)
+		switch {
+		case !ok || !st.Valid:
+			return nil, false
+		case field == fieldLocked:
+			return st.PanelLocked, true
+		case st.DisplayActual != nil:
+			return *st.DisplayActual, true
+		}
+		return nil, false
 	}
-	v, ok := configValue(snap.Config(rf), field)
+	return configValue(snap.Config(rf), field)
+}
+
+// shownByDevice reports whether rf shows value as field's.
+func (rt *runtime) shownByDevice(rf cube.RFAddress, field string, value any) bool {
+	v, ok := rt.deviceShows(rf, field)
 	return ok && sameValue(v, value)
+}
+
+// readSince reports whether what shows field of rf was read after at.
+func (rt *runtime) readSince(rf cube.RFAddress, field string, at time.Time) bool {
+	snap := rt.client.Snapshot()
+	if field == fieldLocked || field == fieldDisplay {
+		return snap.ListAt().After(at)
+	}
+	return snap.ConfigAt(rf).After(at)
+}
+
+// askRead has rf's C line read again, without waiting for it; the device
+// list comes by itself.
+func (rt *runtime) askRead(rf cube.RFAddress, field string) {
+	if field != fieldLocked && field != fieldDisplay {
+		rt.queue.Enqueue(engine.Command{Lines: []cube.Message{cube.CmdConfig(rf)}})
+	}
+}
+
+// What becomes of a field whose command was cut off.
+type cutVerdict int
+
+const (
+	cutConfirmed cutVerdict = iota // the device shows the new value
+	cutResend                      // it is sent again, once
+	cutUnknown                     // it was sent again already
+	cutChanged                     // something else changed it
+)
+
+// judgeCutOff judges a field whose command the connection cut off, by
+// what its device shows now: partial for one of several radiograms of
+// which some arrived, resent for one sent again after a cut already.
+func judgeCutOff(old, new, shown any, partial, resent bool) cutVerdict {
+	switch {
+	case sameValue(shown, new):
+		return cutConfirmed
+	case !partial && !sameValue(shown, old):
+		return cutChanged
+	case resent:
+		return cutUnknown
+	}
+	return cutResend
+}
+
+// resolve judges the fields cut off once their devices were read late
+// enough to have answered; it gives up after the run's time for a silent
+// device.
+func (u *roomUnit) resolve(now time.Time) {
+	times := u.s.opts.run.withDefaults()
+	if !u.rt.client.Connected() {
+		return
+	}
+	for f, rf := range u.cut() {
+		u.run.mu.Lock()
+		cutAt, asked := f.cutAt, f.asked
+		u.run.mu.Unlock()
+		if cutAt.IsZero() || now.Sub(cutAt) < times.answer {
+			continue
+		}
+		shown, ok := u.rt.deviceShows(rf, f.name)
+		if !ok || !u.rt.readSince(rf, f.name, cutAt.Add(times.answer)) {
+			switch {
+			case now.Sub(cutAt) >= times.silent:
+				u.run.mu.Lock()
+				f.cutAt, f.asked = time.Time{}, false
+				u.run.mu.Unlock()
+			case !asked:
+				u.rt.askRead(rf, f.name)
+				u.run.mu.Lock()
+				f.asked = true
+				u.run.mu.Unlock()
+			}
+			continue
+		}
+		u.run.mu.Lock()
+		switch judgeCutOff(f.old, f.new, shown, f.partial, f.resent) {
+		case cutConfirmed:
+			f.state = unitConfirmed
+		case cutResend:
+			f.state, f.resent = unitWaiting, true
+		case cutChanged:
+			f.state, f.why = unitSkipped, skipChanged
+		}
+		f.cutAt, f.asked = time.Time{}, false
+		u.run.mu.Unlock()
+	}
+}
+
+// cut are the fields whose device is still to be read after a cut.
+func (u *roomUnit) cut() map[*runField]cube.RFAddress {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	out := map[*runField]cube.RFAddress{}
+	for rf, f := range u.fields {
+		if !f.cutAt.IsZero() {
+			out[f] = rf
+		}
+	}
+	return out
 }
 
 // todo are the fields still to be sent, as the Cube is now: their
@@ -149,52 +293,78 @@ func (rt *runtime) shownByDevice(rf cube.RFAddress, field string, value any) boo
 func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[string]any) {
 	radiators, walls := roomThermostats(u.rt, u.room)
 	here := append(radiators, walls...)
-	var order []cube.RFAddress
-	want := map[cube.RFAddress]map[string]any{}
-	type verdict struct {
-		f          *runField
-		state, why string
+	type open struct {
+		rf             cube.RFAddress
+		f              *runField
+		partial, force bool
+		state, why     string
 	}
-	var verdicts []verdict
+	var all []*open
 	u.run.mu.Lock()
-	var open []struct {
-		rf cube.RFAddress
-		f  *runField
-	}
 	for rf, f := range u.fields {
 		if f.state == unitWaiting {
-			open = append(open, struct {
-				rf cube.RFAddress
-				f  *runField
-			}{rf, f})
+			all = append(all, &open{rf: rf, f: f, partial: f.partial, force: f.force})
 		}
 	}
 	u.run.mu.Unlock()
-	for _, o := range open {
+	want := map[cube.RFAddress]map[string]any{}
+	for _, o := range all {
 		cur, holds := u.rt.currentValue(o.rf, o.f.name)
 		switch {
 		case !holds || !slices.Contains(here, o.rf):
-			verdicts = append(verdicts, verdict{o.f, unitSkipped, skipGone})
+			o.state, o.why = unitSkipped, skipGone
 		case sameValue(cur, o.f.new):
-			state := unitSent // on its way by another write
+			o.state = unitSent // on its way by another write
 			if u.rt.shownByDevice(o.rf, o.f.name, o.f.new) {
-				state = unitConfirmed
+				o.state = unitConfirmed
 			}
-			verdicts = append(verdicts, verdict{o.f, state, ""})
-		case cur != nil && o.f.old != nil && !sameValue(cur, o.f.old):
-			verdicts = append(verdicts, verdict{o.f, unitSkipped, skipChanged})
+		case !o.partial && !o.force && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old):
+			o.state, o.why = unitSkipped, skipChanged
 		default:
 			if want[o.rf] == nil {
 				want[o.rf] = map[string]any{}
-				order = append(order, o.rf)
 			}
 			want[o.rf][o.f.name] = o.f.new
 		}
 	}
+	// A minimum above the maximum, as a change since the plan can make it,
+	// is not sent.
+	for rf, fields := range want {
+		low, _ := u.rt.currentValue(rf, cfgMin)
+		high, _ := u.rt.currentValue(rf, cfgMax)
+		if v, ok := fields[cfgMin]; ok {
+			low = v
+		}
+		if v, ok := fields[cfgMax]; ok {
+			high = v
+		}
+		l, lok := low.(float64)
+		h, hok := high.(float64)
+		if !lok || !hok || l <= h {
+			continue
+		}
+		for _, o := range all {
+			if o.rf == rf && (o.f.name == cfgMin || o.f.name == cfgMax) && o.state == "" {
+				o.state, o.why = unitSkipped, skipChanged
+				delete(fields, o.f.name)
+			}
+		}
+		if len(fields) == 0 {
+			delete(want, rf)
+		}
+	}
+	var order []cube.RFAddress
+	for _, d := range u.devices {
+		if want[d.rf] != nil {
+			order = append(order, d.rf)
+		}
+	}
 	if settle {
 		u.run.mu.Lock()
-		for _, v := range verdicts {
-			v.f.state, v.f.why = v.state, v.why
+		for _, o := range all {
+			if o.state != "" {
+				o.f.state, o.f.why = o.state, o.why
+			}
 		}
 		u.run.mu.Unlock()
 	}
@@ -210,11 +380,21 @@ func (u *roomUnit) newSilent() []cube.RFAddress {
 }
 
 // waitsForSilent reports whether the room waits for a member that fell
-// silent after the run began, as after a restart of the Cube: up to the
-// run's silent time, after which the room is sent to each thermostat.
+// silent after the run began, as after a restart of the Cube. It waits only
+// where a radiogram to the room would go without that silence, up to the
+// run's silent time and not so long that the run would end idle; then the
+// room is sent to each thermostat.
 func (u *roomUnit) waitsForSilent(now time.Time) bool {
 	fell := u.newSilent()
-	limit := u.s.opts.run.withDefaults().silent
+	if len(fell) > 0 {
+		order, want := u.todo(false)
+		pieces, err := u.s.roomPieces(u.rt, u.room, order, want, len(fell) < len(view.Silent(u.rt.client.Snapshot(), u.room, nil)))
+		if err != nil || !slices.ContainsFunc(pieces, func(p runPiece) bool { return p.target == 0 }) {
+			fell = nil
+		}
+	}
+	times := u.s.opts.run.withDefaults()
+	idle := u.run.idleFor(now)
 	u.run.mu.Lock()
 	defer u.run.mu.Unlock()
 	switch {
@@ -224,7 +404,7 @@ func (u *roomUnit) waitsForSilent(now time.Time) bool {
 	case u.since.IsZero():
 		u.since = now
 	}
-	if now.Sub(u.since) < limit {
+	if now.Sub(u.since) < times.silent && idle < times.idle*3/4 {
 		return true
 	}
 	for _, rf := range fell {
@@ -234,21 +414,44 @@ func (u *roomUnit) waitsForSilent(now time.Time) bool {
 	return false
 }
 
-func (u *roomUnit) next(now time.Time) runNext {
-	if u.waitsForSilent(now) {
-		return runNext{silent: true}
+// limit is the most a command of the room is to cost: the ceiling, or,
+// once the ceiling has held the room for the run's split time, what is left
+// under it.
+func (u *roomUnit) limit(now time.Time) float64 {
+	times := u.s.opts.run.withDefaults()
+	u.run.mu.Lock()
+	full := u.full
+	u.run.mu.Unlock()
+	if full.IsZero() || now.Sub(full) < times.split {
+		return runCeilingPct
 	}
-	order, want := u.todo(false)
-	commands, err := u.s.roomCommands(u.rt, u.room, order, want)
-	if err != nil || len(commands) == 0 {
-		return runNext{} // nothing to send: send settles it
-	}
-	return runNext{cost: commands[0].cost(), slots: commands[0].slots}
+	return runCeilingPct - u.rt.runFigure(u.run, times.lag)
 }
 
-func (u *roomUnit) send(ctx, after context.Context, gate func(float64, int) bool) runSent {
+func (u *roomUnit) next(now time.Time) runNext {
+	u.resolve(now)
+	if u.any(func(f *runField) bool { return !f.cutAt.IsZero() }) {
+		if !u.rt.client.Connected() {
+			return runNext{blocked: whyCube}
+		}
+		return runNext{blocked: whyReading}
+	}
+	if u.waitsForSilent(now) {
+		return runNext{blocked: whySilent}
+	}
+	n := runNext{ceiling: runCeilingPct, held: u.s.opts.run.withDefaults().held}
+	order, want := u.todo(false)
+	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(now))
+	if err != nil || len(commands) == 0 {
+		return n // nothing to send: send settles it
+	}
+	n.cost, n.slots = commands[0].cost(), commands[0].slots
+	return n
+}
+
+func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hooks runHooks) runSent {
 	order, want := u.todo(true)
-	commands, err := u.s.roomCommands(u.rt, u.room, order, want)
+	commands, err := u.s.roomCommands(u.rt, u.room, order, want, u.limit(time.Now()))
 	if err != nil {
 		u.fail(want, asFailure(err).Code)
 		return runSent{}
@@ -258,37 +461,70 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(float64, int) bool
 		return runSent{}
 	}
 	c := commands[0]
-	wanted := func() bool { return gate(c.cost(), c.slots) && len(u.newSilent()) == 0 }
+	times := u.s.opts.run.withDefaults()
+	next := runNext{cost: c.cost(), slots: c.slots, ceiling: runCeilingPct, held: times.held}
+	silent := false
+	wanted := func() bool {
+		silent = c.roomWide && len(u.newSilent()) > 0
+		return !silent && gate(next)
+	}
+	held := func() runSent {
+		switch {
+		case silent:
+			return runSent{held: whySilent}
+		case !u.rt.client.Connected():
+			return runSent{held: whyCube}
+		}
+		return runSent{held: whyBudget}
+	}
 	if !wanted() {
-		return runSent{held: true}
+		return held()
 	}
 	snap := u.rt.client.Snapshot()
 	before := map[cube.RFAddress]*cube.DeviceConfig{}
+	stale := map[fieldRef]bool{}
+	values := u.values()
 	for _, refs := range c.refs {
 		for _, ref := range refs {
 			before[ref.rf] = snap.Config(ref.rf)
+			stale[ref] = u.rt.shownByDevice(ref.rf, ref.field, values[ref])
 		}
 	}
 	u.mark(c.refs, unitSending)
-	held, cancel := context.WithTimeout(ctx, u.s.opts.run.withDefaults().held)
+	hooks.sending()
+	withdraw, cancel := context.WithTimeout(ctx, next.held)
 	defer cancel()
-	res := u.rt.sendWrite(held, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted})
+	res := u.rt.sendWrite(withdraw, engine.Command{Priority: engine.PriorityLow, Target: c.target, RoomID: u.room, Wakeup: true, Lines: c.lines, Wanted: wanted})
+	hooks.replied()
 
 	if res.Sent == 0 {
-		if errors.Is(res.Err, engine.ErrUnwanted) || errors.Is(res.Err, context.Canceled) || errors.Is(res.Err, context.DeadlineExceeded) ||
-			errors.Is(res.Err, cubelan.ErrNotConnected) || !u.rt.client.Connected() {
+		// Only a refusal of the Cube fails the rooms: a Cube that does not
+		// answer is waited for.
+		switch {
+		case errors.Is(res.Err, engine.ErrDiscarded):
+			u.mark(c.refs, unitFailed)
+			u.why(c.refs, asFailure(res.Err).Code)
+			return runSent{cost: wakeupCostPct}
+		case errors.Is(res.Err, engine.ErrUnwanted), errors.Is(res.Err, context.Canceled):
 			u.mark(c.refs, unitWaiting)
-			return runSent{held: true}
+			return held()
+		case errors.Is(res.Err, context.DeadlineExceeded) && withdraw.Err() != nil:
+			u.mark(c.refs, unitWaiting)
+			return runSent{held: whyQueue}
 		}
-		u.mark(c.refs, unitFailed)
-		u.why(c.refs, asFailure(res.Err).Code)
-		return runSent{}
+		u.mark(c.refs, unitWaiting)
+		sent := runSent{held: whyCube, unanswered: true}
+		if !errors.Is(res.Err, cubelan.ErrNotConnected) {
+			sent.cost = wakeupCostPct // the wakeup may have gone
+		}
+		return sent
 	}
 
 	// Each line's outcome: the replies follow the lines in order up to the
-	// first failure; a line begun without a reply was cut off.
+	// first failure; a line begun without a reply was cut off, whether the
+	// Cube took it or not.
 	lines := make([]string, len(c.lines))
-	radiograms := 0
+	radiograms, cut := 0, false
 	for i := range c.lines {
 		switch {
 		case i < len(res.Replies):
@@ -296,8 +532,8 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(float64, int) bool
 			if sr, err := cube.ParseSendResult(res.Replies[i].Data); err == nil && sr.Discarded {
 				lines[i] = unitFailed
 			}
-		case i < res.Sent && !errors.Is(res.Err, cubelan.ErrNotConnected):
-			lines[i] = unitUnknown
+		case i < res.Sent:
+			lines[i], cut = unitUnknown, true
 		default:
 			lines[i] = unitWaiting
 		}
@@ -305,40 +541,69 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(float64, int) bool
 			radiograms++
 		}
 	}
-	cost := wakeupCostPct + radioCostPct*float64(radiograms)
+	sent := runSent{cost: wakeupCostPct + radioCostPct*float64(radiograms), unanswered: cut}
 	if res.Retried {
-		cost += radioCostPct
+		sent.cost += radioCostPct
 	}
-	u.follow(after, c, lines, before)
-	// A field of several lines is as far as its worst one.
+	// A field of several lines is as far as its worst one, and partial
+	// where one of them arrived, or may have, and not all were accepted.
 	state := map[fieldRef]string{}
+	arrived := map[fieldRef]bool{}
+	count := map[fieldRef]int{}
 	rank := map[string]int{unitSent: 1, unitWaiting: 2, unitUnknown: 3, unitFailed: 4}
 	for i, refs := range c.refs {
 		for _, ref := range refs {
+			count[ref]++
+			arrived[ref] = arrived[ref] || lines[i] == unitSent || lines[i] == unitUnknown
 			if rank[lines[i]] > rank[state[ref]] {
 				state[ref] = lines[i]
 			}
 		}
 	}
+	u.follow(after, c, lines, state, before)
+	now := time.Now()
 	u.run.mu.Lock()
+	u.full = time.Time{}
 	for rf, f := range u.fields {
-		if v, ok := state[fieldRef{rf, f.name}]; ok {
-			f.state = v
-			if v == unitFailed {
-				f.why = asFailure(res.Err).Code
-			}
+		ref := fieldRef{rf, f.name}
+		v, ok := state[ref]
+		if !ok {
+			continue
+		}
+		f.state = v
+		if count[ref] > 1 && v != unitSent && arrived[ref] {
+			f.partial = true
+		}
+		switch v {
+		case unitFailed:
+			f.why = asFailure(res.Err).Code
+		case unitUnknown:
+			f.cutAt, f.asked = now, false
+		case unitSent:
+			f.sentAt, f.stale, f.asked = now, stale[ref], false
 		}
 	}
 	u.run.mu.Unlock()
 	u.judge()
-	return runSent{cost: cost}
+	return sent
+}
+
+// values are the new values of the unit's fields.
+func (u *roomUnit) values() map[fieldRef]any {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	out := map[fieldRef]any{}
+	for rf, f := range u.fields {
+		out[fieldRef{rf, f.name}] = f.new
+	}
+	return out
 }
 
 // follow follows up and starts to confirm what the Cube accepted of c, as
 // the API does for a write: the written thermostats' C lines are read
 // again, their programmes pending, and each confirmed by its C line or, for
 // the key lock and the display, its L entry.
-func (u *roomUnit) follow(ctx context.Context, c runCommand, lines []string, before map[cube.RFAddress]*cube.DeviceConfig) {
+func (u *roomUnit) follow(ctx context.Context, c runCommand, lines []string, state map[fieldRef]string, before map[cube.RFAddress]*cube.DeviceConfig) {
 	rt := u.rt
 	own := map[cube.RFAddress][]cube.Message{}
 	states := map[cube.RFAddress]map[string]any{}
@@ -358,6 +623,12 @@ func (u *roomUnit) follow(ctx context.Context, c runCommand, lines []string, bef
 		}
 		accepted = true
 		for _, ref := range refs {
+			configured[ref.rf] = configured[ref.rf] || ref.field != fieldLocked && ref.field != fieldDisplay
+			// A day some part of which is missing is not on its way: the run
+			// sends it again whole.
+			if state[ref] != unitSent {
+				continue
+			}
 			if !slices.Contains(order, ref.rf) {
 				order = append(order, ref.rf)
 			}
@@ -371,7 +642,6 @@ func (u *roomUnit) follow(ctx context.Context, c runCommand, lines []string, bef
 				}
 				states[ref.rf][ref.field] = values[ref]
 			default:
-				configured[ref.rf] = true
 				if d, ok := fieldDay(ref.field); ok && !slices.Contains(days[ref.rf], d) {
 					days[ref.rf] = append(days[ref.rf], d)
 				}
@@ -381,7 +651,12 @@ func (u *roomUnit) follow(ctx context.Context, c runCommand, lines []string, bef
 	if !accepted {
 		return
 	}
-	read := slices.DeleteFunc(slices.Clone(order), func(rf cube.RFAddress) bool { return !configured[rf] })
+	var read []cube.RFAddress
+	for _, rf := range slices.Sorted(maps.Keys(configured)) {
+		if configured[rf] {
+			read = append(read, rf)
+		}
+	}
 	rt.afterWrite(read...)
 	noted := false
 	for _, rf := range read {
@@ -454,9 +729,11 @@ func (u *roomUnit) fail(want map[cube.RFAddress]map[string]any, why string) {
 	}
 }
 
-// judge turns a field sent, unconfirmed or cut off into confirmed once its
-// device shows it, and one sent into unconfirmed once nothing brings it any
-// more.
+// judge turns a field sent or unconfirmed into confirmed once its device
+// shows it, into skipped once a later write replaced it, and one sent into
+// unconfirmed once nothing brings it any more. A device that showed the new
+// value before it was sent proves nothing until it is read again, late
+// enough to have answered.
 func (u *roomUnit) judge() {
 	type open struct {
 		rf cube.RFAddress
@@ -465,21 +742,37 @@ func (u *roomUnit) judge() {
 	var fields []open
 	u.run.mu.Lock()
 	for rf, f := range u.fields {
-		if f.state == unitSent || f.state == unitUnconfirmed || f.state == unitUnknown {
+		if f.state == unitSent || f.state == unitUnconfirmed {
 			fields = append(fields, open{rf, f})
 		}
 	}
 	u.run.mu.Unlock()
+	times := u.s.opts.run.withDefaults()
 	for _, o := range fields {
+		u.run.mu.Lock()
+		sentAt, stale, asked := o.f.sentAt, o.f.stale, o.f.asked
+		u.run.mu.Unlock()
 		// What is pending first: a write that was confirmed meanwhile has
 		// its value in the line read after.
 		pending, _, _ := u.rt.onWay(o.rf)
+		onWay := slices.ContainsFunc(pending, func(p string) bool { return p == o.f.name || p == o.f.name+".2" })
+		fresh := !stale || u.rt.readSince(o.rf, o.f.name, sentAt.Add(times.answer))
+		if !fresh && time.Since(sentAt) >= times.answer && !asked {
+			u.rt.askRead(o.rf, o.f.name)
+			u.run.mu.Lock()
+			o.f.asked = true
+			u.run.mu.Unlock()
+		}
 		shown := u.rt.shownByDevice(o.rf, o.f.name, o.f.new)
+		cur, holds := u.rt.currentValue(o.rf, o.f.name)
+		replaced := holds && cur != nil && !sameValue(cur, o.f.new) && (onWay || !sameValue(cur, o.f.old))
 		u.run.mu.Lock()
 		switch {
-		case shown:
+		case replaced:
+			o.f.state, o.f.why = unitSkipped, skipChanged
+		case shown && fresh:
 			o.f.state, o.f.why = unitConfirmed, ""
-		case o.f.state == unitSent && !slices.ContainsFunc(pending, func(p string) bool { return p == o.f.name || p == o.f.name+".2" }):
+		case o.f.state == unitSent && !onWay && (fresh || time.Since(sentAt) >= times.silent):
 			o.f.state = unitUnconfirmed
 		}
 		u.run.mu.Unlock()

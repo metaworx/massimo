@@ -161,8 +161,11 @@ func TestConfigPlan(t *testing.T) {
 		changes([3]string{"9", "", `{"eco_temp":16}`}):                       "404 room_unknown",
 		changes([3]string{"2", "0a0202", `{"eco_temp":16}`}):                 "404 device_unknown",
 		changes([3]string{"2", "", `{"eco_temp":99}`}):                       "400 ",
-		changes([3]string{"2", "", `{"temp_offset":1}`}):                     "400 ",
-		changes([3]string{"2", "0a0204", `{"display_actual":true}`}):         "400 ",
+		changes([3]string{"2", "", `{"temp_offset":1}`}):                     "400 config_field_not_for_room",
+		changes([3]string{"2", "", `{"display_actual":true}`}):               "400 config_field_not_for_room",
+		changes([3]string{"2", "0a0204", `{"display_actual":true}`}):         "400 config_field_not_for_device",
+		changes([3]string{"1", "0a0201", `{"decalc_hour":3}`}):               "400 config_field_not_for_device",
+		changes([3]string{"2", "", `{"comfort":25,"eco_temp":17}`}):          "400 ",
 		changes([3]string{"2", "", `{"program":{"monday":[{"temp":20}]}}`}):  "400 ",
 		changes([3]string{"3", "", `{"eco_temp":16}`}):                       "409 ",
 	} {
@@ -391,7 +394,7 @@ func TestConfigRunHeldCommandIsWithdrawn(t *testing.T) {
 				r.lines.HasNot(t, from, "the refused command's wakeup", cubewatch.Type('z'))
 				return
 			}
-			r.awaitRun(runWaiting, whyBudget, unitWaiting)
+			r.awaitRun(runWaiting, whyQueue, unitWaiting)
 			if then == "aborted" {
 				if code, _ := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
 					t.Fatalf("abort: %d", code)

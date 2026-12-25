@@ -3156,7 +3156,7 @@ export interface ConfigRun {
   id?: string;
   kind?: "send";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
-  why?: "cube" | "budget" | "silent" | "idle" | "stopped";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "idle" | "stopped";
   by?: string;
   /** @format date-time */
   started?: string;

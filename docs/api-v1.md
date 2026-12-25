@@ -923,6 +923,8 @@ a value out of the range the original software offers:
 | `config_min_above_max` | 400 | `device` | the changes would put `device`'s minimum temperature above its maximum |
 | `config_nothing_to_send` | 400 | – | no change of the request differs from what is written |
 | `config_plan_changed` | 409 | – | the run's plan is not the one asked for any more |
+| `config_field_not_for_device` | 400 | `field`, `device` | the named thermostat's type has no setting `field` |
+| `config_field_not_for_room` | 400 | `field`, `room` | no thermostat of the room has `field`, or it is per device |
 | `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
 | `config_run_none` | 404 | – | no settings run of the Cube to abort |
 | `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
@@ -6774,8 +6776,13 @@ of the room; a later change of a field wins over an earlier one.
 `set` takes the fields of `PUT …/devices/{rf}/config`,
 `program` with the days to write, and `locked`.
 `temp_offset` is per device only,
-and a wall thermostat takes no `decalc_day`, `decalc_hour`,
-`max_valve_pct`, `valve_offset_pct` or window minutes.
+a wall thermostat takes no `decalc_day`, `decalc_hour`,
+`max_valve_pct`, `valve_offset_pct` or window minutes,
+and a radiator thermostat no `display_actual`:
+such a setting answers `400 config_field_not_for_device` for a named device,
+`400 config_field_not_for_room` for a room where no thermostat takes it
+(and for `temp_offset`), and is left out for the others of the room.
+An unknown field answers `400`.
 Hidden devices and virtual wall thermostats are no targets.
 
 ```json
@@ -6819,11 +6826,22 @@ through the queue at low priority.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
-It waits while the Cube is not connected,
+It waits while the Cube is not connected or does not answer
+(a command left unanswered pauses the run for a minute),
 while the next command would take the budget above 70 %
 or the free memory slots are too few
 (counting what it has sent itself since the Cube's last report),
-and, up to an hour, while a member of the room fell silent after the run began.
+and, up to an hour, while a member of the room fell silent after the run began
+and the room would otherwise get a radiogram to all its members.
+A room goes in parts where the free memory slots do not take it whole,
+and where the budget has held it for ten minutes and a part fits.
+Only a command the Cube discarded fails a room.
+A command the connection cut off is `unknown`
+until its devices are read again, 30 seconds later at the earliest:
+one that shows the new value is `confirmed`,
+one that shows the old one is sent again once
+(a day of two radiograms of which some arrived is sent again whole),
+any other is `skipped`.
 It ends by itself where it has sent nothing for two hours,
 with the server and with its Cube.
 It is held in memory, so a restart of the server ends it.
@@ -6844,18 +6862,26 @@ The Cube's run (capability `read`), `{"state": "none"}` where there was none:
 
 `state` of the run is `running`, `waiting`, `done` (nothing left to send),
 `aborted` or `interrupted`;
-`why` is `cube`, `budget` or `silent`, and of an interrupted run `idle` or `stopped`.
+`why` is `cube`, `budget`, `queue` (other commands held the queue),
+`reading` (a cut-off command waits for its device to be read) or `silent`,
+and of an interrupted run `idle` or `stopped`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
 (`why` `changed` or `gone`), `unsent` (the run ended first)
-or `unknown` (the connection dropped while the command was on its way).
-A run that is `done` still turns `sent` into `confirmed` or `unconfirmed`.
+or `unknown` (cut off, and not settled by a later read).
+A device that showed the new value before it was sent
+confirms it only once it is read again.
+A run that is over still turns `sent` into `confirmed` or `unconfirmed`,
+and either into `skipped` `changed` once a later write replaced the value.
+Its command is acknowledged only where the run is `done`
+and no room failed, was skipped, sent in part or cut off.
 
 ### DELETE /api/v1/cubes/{sn}/config/run
 
 Aborts the run (capability `configure`) and answers as the `GET`:
 a room not begun is not sent, a command being sent finishes,
 the waiting ends at once.
+The answer comes before the run has ended: it may still say `running` or `waiting`.
 `404 config_run_none` where no run is running or waiting.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
@@ -7946,7 +7972,9 @@ a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
 `config_run` (a settings run's state: `id`, `state`, `why`, `rooms`, `sent`,
-`duty_pct`, `free_slots`, `ceiling_pct`) and `config_run_room`
+`failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
+`ceiling_pct`; `warn` where a run ends with a room failed, partial or unknown,
+which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
 `notification` (with `notification`, what the stream's user is told, on that
 user's streams alone, while she holds `notifications`;

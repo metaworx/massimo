@@ -373,7 +373,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
     case "config_run": {
-      const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms) };
+      const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
+        failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
       if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
       return t("log.sum.configRun", run);
     }

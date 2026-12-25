@@ -278,10 +278,9 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 		return p, refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
 	}
 	var order []uint8
-	devices := map[uint8][]cube.RFAddress{}                 // of each room named, in the room's order
-	want := map[uint8]map[cube.RFAddress]map[string]any{}   // what each is to hold
-	bounds := map[cube.RFAddress]bool{}                     // a minimum or maximum was set
-	named := map[uint8]map[cube.RFAddress]map[string]bool{} // fields a change named for this device alone
+	devices := map[uint8][]cube.RFAddress{}               // of each room named, in the room's order
+	want := map[uint8]map[cube.RFAddress]map[string]any{} // what each is to hold
+	bounds := map[cube.RFAddress]bool{}                   // a minimum or maximum was set
 	for _, ch := range req.Changes {
 		if ch.RoomID < 1 || ch.RoomID > 255 {
 			return p, refuse(http.StatusNotFound, codeRoomUnknown, ch.RoomID)
@@ -295,7 +294,6 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 			order = append(order, room)
 			devices[room] = append(radiators, walls...)
 			want[room] = map[cube.RFAddress]map[string]any{}
-			named[room] = map[cube.RFAddress]map[string]bool{}
 		}
 		values, err := ch.Set.values()
 		if err != nil {
@@ -313,19 +311,36 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 			targets = []cube.RFAddress{rf}
 		} else {
 			if _, ok := values[cfgOffset]; ok {
-				return p, fail(http.StatusBadRequest, "temp_offset is per device: give rf_address")
+				return p, refuse(http.StatusBadRequest, codeConfigFieldNotForRoom, cfgOffset, room)
 			}
 			if len(targets) == 0 {
 				return p, noThermostat(rt, http.StatusConflict, room)
 			}
 		}
+		// A setting the named thermostat's type lacks is refused, one that
+		// no thermostat of the room has as well.
+		for _, f := range configFields {
+			if _, ok := values[f]; !ok {
+				continue
+			}
+			has := slices.ContainsFunc(targets, func(rf cube.RFAddress) bool {
+				_, holds := rt.currentValue(rf, f)
+				return holds || rt.written(rf) == nil
+			})
+			switch {
+			case has:
+			case ch.RFAddress != "":
+				return p, refuse(http.StatusBadRequest, codeConfigFieldNotForDevice, f, targets[0].String())
+			default:
+				return p, refuse(http.StatusBadRequest, codeConfigFieldNotForRoom, f, room)
+			}
+		}
 		for _, rf := range targets {
 			if want[room][rf] == nil {
-				want[room][rf], named[room][rf] = map[string]any{}, map[string]bool{}
+				want[room][rf] = map[string]any{}
 			}
 			for f, v := range values {
 				want[room][rf][f] = v
-				named[room][rf][f] = ch.RFAddress != ""
 				if f == cfgMin || f == cfgMax {
 					bounds[rf] = true
 				}
@@ -358,12 +373,7 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 				}
 				old, holds := rt.currentValue(rf, f)
 				switch {
-				case !holds:
-					// What a change of the whole room names, a device
-					// without the setting leaves out.
-					if named[room][rf][f] && f == fieldDisplay {
-						return p, fail(http.StatusBadRequest, "display_actual applies to wall thermostats only")
-					}
+				case !holds: // a change of the whole room, which this one leaves out
 				case sameValue(old, v):
 					p.equal = append(p.equal, equalField{RFAddress: rf.String(), Field: f})
 				default:
@@ -426,6 +436,8 @@ type runCommand struct {
 	refs   [][]fieldRef
 	slots  int
 	target cube.RFAddress
+	// roomWide says that a radiogram of it is addressed to the room.
+	roomWide bool
 }
 
 // cost is the estimate of the command's share of the hour's budget.
@@ -437,6 +449,7 @@ func (c *runCommand) add(p runPiece) {
 	c.lines = append(c.lines, p.lines...)
 	c.refs = append(c.refs, p.refs...)
 	c.slots += p.slots
+	c.roomWide = c.roomWide || p.target == 0
 	if c.target == 0 {
 		c.target = p.target
 	}
@@ -445,11 +458,27 @@ func (c *runCommand) add(p runPiece) {
 // slotCapacity is the Cube's memory slots as far as it is known.
 func slotCapacity(b cubelan.Budget) int { return max(b.MaxSlots, cubelan.MemorySlots) }
 
-// packCommands puts the pieces of a room into as few commands as the
-// ceiling and the slots allow: one, where it fits, else one per group,
-// else one per piece.
-func packCommands(pieces []runPiece, capacity int) []runCommand {
-	fits := func(c runCommand) bool { return c.cost() <= runCeilingPct && c.slots+spareSlots <= capacity }
+// packSlots are the memory slots a room's commands are packed against:
+// the free ones now, so that a large room goes in parts, once every single
+// piece fits into them, else the Cube's.
+func packSlots(pieces []runPiece, b cubelan.Budget) int {
+	capacity := slotCapacity(b)
+	if b.UpdatedAt.IsZero() {
+		return capacity
+	}
+	for _, p := range pieces {
+		if p.slots+spareSlots > b.FreeMemorySlots {
+			return capacity
+		}
+	}
+	return min(capacity, b.FreeMemorySlots)
+}
+
+// packCommands puts the pieces of a room into as few commands as maxCost
+// and the slots allow: one, where it fits, else one per group, else one
+// per piece.
+func packCommands(pieces []runPiece, capacity int, maxCost float64) []runCommand {
+	fits := func(c runCommand) bool { return c.cost() <= maxCost && c.slots+spareSlots <= capacity }
 	join := func(ps []runPiece) runCommand {
 		var c runCommand
 		for _, p := range ps {
@@ -489,7 +518,9 @@ func packCommands(pieces []runPiece, capacity int) []runCommand {
 // to the room where no member of it is silent and every radiator and wall
 // thermostat of it ends with that day, else to each thermostat; everything
 // else goes to each thermostat (AP HouseSettings v1.4, "What is sent").
-func (s *Server) roomPieces(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any) ([]runPiece, error) {
+// silentNow says that a member is silent, which keeps every day from
+// going to the room.
+func (s *Server) roomPieces(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any, silentNow bool) ([]runPiece, error) {
 	snap := rt.client.Snapshot()
 	var out []runPiece
 	for _, rf := range order {
@@ -537,7 +568,7 @@ func (s *Server) roomPieces(rt *runtime, room uint8, order []cube.RFAddress, wan
 			add(map[string]any{fieldLocked: v}, []cube.Message{cube.CmdLockControls(cube.Target{RFAddress: rf}, v)})
 		}
 	}
-	days, err := s.dayPieces(rt, room, order, want)
+	days, err := s.dayPieces(rt, room, order, want, silentNow)
 	if err != nil {
 		return nil, err
 	}
@@ -545,13 +576,12 @@ func (s *Server) roomPieces(rt *runtime, room uint8, order []cube.RFAddress, wan
 }
 
 // dayPieces are the radiograms of the week programme's days of want.
-func (s *Server) dayPieces(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any) ([]runPiece, error) {
+func (s *Server) dayPieces(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any, silent bool) ([]runPiece, error) {
 	snap := rt.client.Snapshot()
 	addr, addressed := cubeio.RoomAddressee(snap, room, rt.hidden())
 	// A room command reaches the hidden members too, and the Cube discards
 	// it while any member, a window contact as well, has no state.
 	members := cubeio.ConfigMembers(snap, room, nil)
-	silent := len(view.Silent(snap, room, nil)) > 0
 	var out []runPiece
 	for d := cube.Saturday; d <= cube.Friday; d++ {
 		field := cfgProgram + d.String()
@@ -613,13 +643,13 @@ func (s *Server) dayPieces(rt *runtime, room uint8, order []cube.RFAddress, want
 }
 
 // roomCommands are the commands of a planned room, or of what is left of
-// it.
-func (s *Server) roomCommands(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any) ([]runCommand, error) {
-	pieces, err := s.roomPieces(rt, room, order, want)
+// it, each of at most maxCost where that can be.
+func (s *Server) roomCommands(rt *runtime, room uint8, order []cube.RFAddress, want map[cube.RFAddress]map[string]any, maxCost float64) ([]runCommand, error) {
+	pieces, err := s.roomPieces(rt, room, order, want, len(view.Silent(rt.client.Snapshot(), room, nil)) > 0)
 	if err != nil {
 		return nil, err
 	}
-	return packCommands(pieces, slotCapacity(rt.client.Budget())), nil
+	return packCommands(pieces, packSlots(pieces, rt.client.Budget()), maxCost), nil
 }
 
 // wants are a planned room's fields by thermostat, with their new values,
@@ -677,7 +707,7 @@ func (s *Server) planView(rt *runtime, p runPlan) (configPlanView, error) {
 	total, fits := 0.0, !b.UpdatedAt.IsZero()
 	for _, r := range p.rooms {
 		order, want := r.wants()
-		commands, err := s.roomCommands(rt, r.id, order, want)
+		commands, err := s.roomCommands(rt, r.id, order, want, runCeilingPct)
 		if err != nil {
 			return v, err
 		}
@@ -713,7 +743,9 @@ func (s *Server) planView(rt *runtime, p runPlan) (configPlanView, error) {
 func (s *Server) readPlanRequest(w http.ResponseWriter, r *http.Request) (configPlanRequest, error) {
 	var req configPlanRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxConfigRunBody)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		return req, fail(http.StatusBadRequest, "bad body: %v", err)
 	}
 	for _, ch := range req.Changes {

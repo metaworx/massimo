@@ -7,10 +7,12 @@ package server
 // HouseSettings v1.4, Block 2), declared as errcodes.go declares its
 // own.
 var (
-	codeConfigMinAboveMax     = errorCode("config_min_above_max", "device %s: the minimum temperature would be above the maximum", "device")
-	codeConfigNothingToSend   = errorCode("config_nothing_to_send", "nothing differs: there is nothing to send")
-	codeConfigPlanChanged     = errorCode("config_plan_changed", "the plan has changed since it was made; plan again")
-	codeConfigRunRunning      = errorCode("config_run_running", "a settings run of this cube is going already")
-	codeConfigRunNone         = errorCode("config_run_none", "no settings run of this cube is going")
-	codeConfigBackupNotStored = errorCode("config_backup_not_stored", "the backup before the settings run was not stored: %s", "reason")
+	codeConfigMinAboveMax       = errorCode("config_min_above_max", "device %s: the minimum temperature would be above the maximum", "device")
+	codeConfigNothingToSend     = errorCode("config_nothing_to_send", "nothing differs: there is nothing to send")
+	codeConfigPlanChanged       = errorCode("config_plan_changed", "the plan has changed since it was made; plan again")
+	codeConfigRunRunning        = errorCode("config_run_running", "a settings run of this cube is going already")
+	codeConfigRunNone           = errorCode("config_run_none", "no settings run of this cube is going")
+	codeConfigBackupNotStored   = errorCode("config_backup_not_stored", "the backup before the settings run was not stored: %s", "reason")
+	codeConfigFieldNotForDevice = errorCode("config_field_not_for_device", "%s does not apply to device %s", "field", "device")
+	codeConfigFieldNotForRoom   = errorCode("config_field_not_for_room", "%s does not apply to room %d", "field", "room")
 )
