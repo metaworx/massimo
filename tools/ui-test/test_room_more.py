@@ -27,7 +27,7 @@ import json
 
 import pytest
 
-from helpers import click_aside, hold, open_by_key, settled, toast_look, unhold, wait_held, wait_toast, wait_until, answer_all, open_problem_list
+from helpers import ROOMS, click_aside, hold, pause_clock, open_by_key, settled, toast_look, unhold, wait_held, wait_toast, wait_until, answer_all, open_problem_list
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -310,11 +310,12 @@ def test_a_holiday_can_be_kept(page, case, reads):
 def test_the_switch_point_is_read_again(page, case, reads):
     """The entry until the next switch point follows the programme: a press
     reads it again, and where the switch point is another than the entry
-    says, the entry follows, the box staying open, and nothing is sent; a
-    second press sends. Without a press it is read again a second after the
-    switch point and then every minute. Its time of day alone is one of the
-    Cube's today, whatever the browser's day. A press whose box closes
-    before the read is answered sends nothing."""
+    says, the entry follows, the box staying open, and nothing is sent, nor
+    by a second press at once; one half a second later sends. From a minute
+    before the switch point by the Cube's clock the entry names no time, also
+    where a press finds that out; else it is read every minute. Its time of
+    day alone is one within 24 hours, whatever the browser's day. A press
+    whose box closes before the read is answered sends nothing."""
     modes = Modes(page, reads)
     modes.tell("auto")
     rid = modes.rid
@@ -337,23 +338,57 @@ def test_the_switch_point_is_read_again(page, case, reads):
         open_box(tile, "eco")
         entries(page, sel, until("17:00"))
         nxt[:] = ["2031-03-05 22:00", "2031-03-05 17:00:30"]
+        pause_clock(page)
         auto()
         entries(page, sel, until("22:00"))
         assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"the old time sends nothing: {sent}"
+        auto()  # at once: the entry's time is new
+        page.clock.run_for(600)
+        assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"nor the second press at once: {sent}"
         auto()
-        assert wait_held(page, held), "the second press sends"
+        assert wait_held(page, held), "a press half a second later sends"
         assert sent == [{"mode": "auto", "temp": temps["eco"]}], f"until the switch point named: {sent}"
+        page.clock.resume()
         answer_all(held, DISCARDED, page=page, until=not_busy(sel), why="answered")
 
         modes.shows()
-        nxt[:] = ["2031-03-05 22:00", "2031-03-05 21:59:50"]
+        nameless = [permanently, ["room.presetUntilSwitch", {}]]
+        # 70 s before the switch point: named, until a minute before it
+        nxt[:] = ["2031-03-05 22:00", "2031-03-05 21:58:50"]
         open_box(tile, "eco")
         entries(page, sel, until("22:00"))
+        nxt[1] = "2031-03-05 21:59:01"
+        page.clock.run_for(10_500)
+        entries(page, sel, nameless)
         nxt[:] = ["2031-03-05 23:00", "2031-03-05 22:00:01"]
-        page.clock.run_for(11_500)
+        page.clock.run_for(60_500)
         entries(page, sel, until("23:00"))
         nxt[:] = ["2031-03-06 06:00", "2031-03-05 22:01:00"]
         page.clock.run_for(60_500)
+        entries(page, sel, until("06:00"))
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+
+        # a press that finds the switch point come within a minute, no timer run
+        nxt[:] = ["2031-03-05 22:00", "2031-03-05 21:58:50"]
+        open_box(tile, "eco")
+        entries(page, sel, until("22:00"))
+        pause_clock(page)
+        page.clock.set_system_time((page.evaluate("Date.now()") + 11_000) / 1000)
+        nxt[1] = "2031-03-05 21:59:01"
+        auto()
+        entries(page, sel, nameless)
+        assert len(sent) == 1, f"a time that has come sends nothing: {sent}"
+        page.clock.run_for(600)
+        page.clock.resume()
+        auto()
+        assert wait_held(page, held), "the entry without a time sends"
+        assert sent[-1] == {"mode": "auto", "temp": temps["eco"]}, f"until the next switch point: {sent}"
+        answer_all(held, DISCARDED, page=page, until=not_busy(sel), why="answered")
+
+        modes.shows()
+        nxt[:] = ["2031-03-06 06:00", "2031-03-05 22:01:00"]
+        open_box(tile, "eco")
         entries(page, sel, until("06:00"))
 
         hold(page, program, "GET", reading, [], fallback=True)
@@ -367,7 +402,7 @@ def test_the_switch_point_is_read_again(page, case, reads):
         tile.locator(".more-menu .menu-eco").click()
         entries(page, sel, [permanently, ["room.presetUntilDate", {"date": page.evaluate("fmtUntil('2031-03-06 06:00')")}]])
         assert tile.locator(".more-menu").get_attribute("open") == "", "the menu still open"
-        assert len(sent) == 1, f"a box closed meanwhile sends nothing: {sent}"
+        assert len(sent) == 2, f"a box closed meanwhile sends nothing: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
         reads.clear(program)
@@ -408,7 +443,8 @@ def test_one_entry_where_both_end_together(page, case, reads):
     """The entry until the next switch point carries a clock, the holiday's a
     suitcase, Permanently an empty place. Where both would end at the same
     moment, the holiday's shows alone: after a press whose read says so,
-    which sends nothing and leaves the focus in the box, once a read while
+    which sends nothing and leaves the focus on Eco, where a second click at
+    the same spot, on the entry that moved up, does nothing; once a read while
     the box is open says so, as the box opens, and where the holiday's end
     comes to it while a press's read is out, which sends nothing."""
     modes = Modes(page, reads)
@@ -436,10 +472,20 @@ def test_one_entry_where_both_end_together(page, case, reads):
         open_box(tile, "eco")
         both("22:00")
         nxt[:] = [end, "2031-03-05 22:00:30"]
-        tile.locator(".preset-box:not(.hidden) .preset-auto").click()
+        spot = tile.locator(".preset-box:not(.hidden) .preset-auto").bounding_box()
+        x, y = spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2
+        pause_clock(page)
+        page.mouse.click(x, y)
         one()
         assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"nothing sent, the menu open: {sent}"
-        assert wait_until(page, "document.activeElement.className === 'preset-manual'", 5), "the focus on the first entry"
+        assert wait_until(page, "document.activeElement.classList.contains('menu-eco')", 5), "the focus back on Eco"
+        assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).closest('button').className", [x, y]) == "preset-holiday", \
+            "the holiday's entry moved to the spot"
+        page.mouse.click(x, y)
+        assert tile.locator(".more-menu").get_attribute("open") == "", "the second click does nothing"
+        page.clock.run_for(600)
+        page.clock.resume()
+        assert not sent, f"nothing sent: {sent}"
 
         nxt[:] = ["2031-03-06 05:00", "2031-03-05 22:00:30"]
         page.clock.run_for(60_500)
@@ -472,7 +518,39 @@ def test_one_entry_where_both_end_together(page, case, reads):
         assert not sent and tile.locator(".more-menu").get_attribute("open") == "", f"an entry that went sends nothing: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
+        unhold(page, program, reading)
         reads.clear(program)
+
+
+def test_a_press_is_dropped_with_its_tile(page, case, reads):
+    """A press of the entry until the next switch point whose read is still
+    out when the room's tile goes, its box never closed, sends nothing."""
+    modes = Modes(page, reads)
+    modes.tell("auto")
+    rid = modes.rid
+    tile, sel = tile_of(page, rid)
+    nxt = tell_next(page, reads, rid)
+    nxt[0] = nxt[1][:10] + " 17:00"
+    program = "**/rooms/%d/program" % rid
+    held, sent, reading = [], [], []
+    hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
+    try:
+        open_box(tile, "eco")
+        entries(page, sel, [["room.presetPermanent", {}], ["room.presetUntilTime", {"time": "17:00"}]])
+        hold(page, program, "GET", reading, [], fallback=True)
+        tile.locator(".preset-box:not(.hidden) .preset-auto").click()
+        assert wait_held(page, reading), "the press reads the programme"
+        reads.change(ROOMS, lambda rooms: [r for r in rooms if r["id"] != rid])
+        page.evaluate("loadRooms()")
+        assert wait_until(page, "!document.querySelector(%r)" % sel, 5), "the tile gone"
+        with page.expect_response(lambda r: r.url.endswith("/rooms/%d/program" % rid)):
+            reading[0].fallback()
+        assert not wait_held(page, held, 2), f"nothing sent: {sent}"
+    finally:
+        unhold(page, "**/rooms/*/setpoint", held)
+        unhold(page, program, reading)
+        reads.clear(program)
+        reads.clear(ROOMS)
 
 
 # The Cube's clock at the read and an end: whether the entries write the end

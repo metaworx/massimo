@@ -1863,10 +1863,12 @@ Every room has a tile:
       read as MORE opens, every minute while it stays open
       and right after that time;
       "Until the next switch point (then Auto)" where it is not known,
-      as for a programme that never changes its temperature.
+      as for a programme that never changes its temperature,
+      and from a minute before that time until the following one is read,
+      since the Cube's clock as the page knows it runs up to a minute behind.
       A press reads it once more,
-      and where the next switch point is then another than the entry says,
-      the entry follows and nothing is sent;
+      and where the entry would then name another time,
+      it follows and nothing is sent;
     - **Until 01/06, 09:30 (then Auto)**, in a holiday only,
       and until its end has passed:
       the temperature until the holiday's end, holiday mode kept,
@@ -1878,6 +1880,11 @@ Every room has a tile:
     where both would end at the same moment,
     the box shows the holiday's alone, so that the mode stays as it is set,
     also where that comes about while the box is open.
+    For half a second after the box's entries move
+    or come to mean another time,
+    a press in it does nothing,
+    and an entry that goes leaves the focus on Eco or Comfort,
+    so that a second press sends nothing that was not read.
     An end within the next 24 hours is written as its time of day alone,
     in both Until entries and in that message,
     tomorrow's 06:00 seen at 20:00 among them;
