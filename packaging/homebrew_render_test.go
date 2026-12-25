@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -103,5 +105,44 @@ func TestHomebrewRenderVersions(t *testing.T) {
 	}
 	if out, _, err := render(t, "--tag", "v0.19.0-0.dev-4242-g1a2b3c4d"); err == nil || !strings.Contains(out, "is not a version tag") {
 		t.Errorf("a build's name as a tag: %q, %v", out, err)
+	}
+}
+
+// TestHomebrewTemplateLines: what the formula changes in the settings
+// template it installs still stands in env.template, and no line naming
+// massimo install or the service user is left for a Mac with Homebrew.
+func TestHomebrewTemplateLines(t *testing.T) {
+	t.Parallel()
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A checkout on Windows may have CRLF line ends.
+		return strings.ReplaceAll(string(b), "\r\n", "\n")
+	}
+	formula := read(filepath.Join("homebrew", "massimo.rb.in"))
+	template := read("env.template")
+	// The pairs of the formula's list: a string to replace, a comma, and
+	// what takes its place.
+	pairs := regexp.MustCompile(`\[("(?:[^"\\]|\\.)*"),\s*("(?:[^"\\]|\\.)*")\]`).FindAllStringSubmatch(formula, -1)
+	if len(pairs) == 0 {
+		t.Fatal("the formula replaces nothing in env.template")
+	}
+	for _, p := range pairs {
+		from, err1 := strconv.Unquote(p[1])
+		to, err2 := strconv.Unquote(p[2])
+		if err1 != nil || err2 != nil {
+			t.Fatalf("%s: %v %v", p[0], err1, err2)
+		}
+		if !strings.Contains(template, from) {
+			t.Errorf("env.template lacks %q, which the formula replaces", from)
+		}
+		template = strings.Replace(template, from, to, 1)
+	}
+	for _, wrong := range []string{"user _massimo", "massimo install -", "with massimo user"} {
+		if strings.Contains(template, wrong) {
+			t.Errorf("Homebrew's settings template still says %q", wrong)
+		}
 	}
 }
