@@ -154,13 +154,19 @@ func readOpenGroups(ctx context.Context, db rowsQueryer, cube int64, want func(o
 // openRowsQuery is a page of the open rows of a Cube's groups, one at
 // least, that term with its args takes, in the order (ASC, DESC) of their
 // ids: of each group the first limit ids by log_open, of those the first
-// limit, and their rows.
+// limit, and their rows. Of one group it is one walk, which costs half as
+// much to prepare: the writer reads one at a time.
 func openRowsQuery(cube int64, groups []openGroup, term string, args []any, order string, limit int) (string, []any) {
 	page := ` ORDER BY id ` + order + ` LIMIT ?`
+	walk := fromOpen + cubeTerm(cube) + ` AND kind = ? AND visibility = ? AND level = ? AND ` + openTerm + term + page
+	if len(groups) == 1 {
+		g := groups[0]
+		return `SELECT ` + eventColumns + walk, append(append(cubeArgs(cube, g.kind, g.visibility, g.level), args...), limit)
+	}
 	var walks []string
 	var all []any
 	for _, g := range groups {
-		walks = append(walks, `SELECT id FROM (SELECT id`+fromOpen+cubeTerm(cube)+` AND kind = ? AND visibility = ? AND level = ? AND `+openTerm+term+page+`)`)
+		walks = append(walks, `SELECT id FROM (SELECT id`+walk+`)`)
 		all = append(append(append(all, cubeArgs(cube, g.kind, g.visibility, g.level)...), args...), limit)
 	}
 	return `SELECT ` + eventColumns + ` FROM log WHERE id IN (SELECT id FROM (` + strings.Join(walks, ` UNION ALL `) + `)` + page + `) ORDER BY id ` + order, append(all, limit)
@@ -349,50 +355,48 @@ func (s *Store) settleOpen(ctx context.Context, tx *sql.Tx, line Event, what Set
 	if what.SameDevice {
 		device = &line.Device
 	}
-	left := map[openGroup]bool{}
-	for below := line.ID; ; {
-		query, args := settleQuery(line.CubeID, below, groups, device)
-		page, err := readEvents(ctx, tx, query, args...)
-		if err != nil {
-			return err
-		}
-		for _, alert := range page {
-			below = alert.ID
-			ok := true
-			if what.Match != nil {
-				if ok, err = what.Match(alert); err != nil {
-					s.unread(alert, err)
-					ok = false
-				}
-			}
-			if !ok {
-				left[openGroup{alert.CubeID, alert.Kind, alert.Visibility, alert.Level}] = true
-			} else if err := setSettled(ctx, tx, alert.ID, line.ID); err != nil {
+	for _, g := range groups {
+		left := false
+		for below := line.ID; ; {
+			query, args := settleQuery(g, below, device)
+			page, err := readEvents(ctx, tx, query, args...)
+			if err != nil {
 				return err
 			}
-		}
-		if len(page) < settlePage {
-			break
-		}
-	}
-	if !what.SameDevice {
-		for _, g := range groups {
-			if !left[g] {
-				delete(open, g)
+			for _, alert := range page {
+				below = alert.ID
+				ok := true
+				if what.Match != nil {
+					if ok, err = what.Match(alert); err != nil {
+						s.unread(alert, err)
+						ok = false
+					}
+				}
+				if !ok {
+					left = true
+				} else if err := setSettled(ctx, tx, alert.ID, line.ID); err != nil {
+					return err
+				}
 			}
+			if len(page) < settlePage {
+				break
+			}
+		}
+		if !left && !what.SameDevice {
+			delete(open, g)
 		}
 	}
 	return nil
 }
 
-// settleQuery is a page of the open rows of a Cube's groups below an id,
-// of one device ("" for the rows of none) where given, newest first.
-func settleQuery(cube, below int64, groups []openGroup, device *string) (string, []any) {
+// settleQuery is a page of the open rows of a group below an id, of one
+// device ("" for the rows of none) where given, newest first.
+func settleQuery(g openGroup, below int64, device *string) (string, []any) {
 	term, args := " AND id < ?", []any{below}
 	if device != nil {
 		term, args = term+" AND device = ?", append(args, *device)
 	}
-	return openRowsQuery(cube, groups, term, args, "DESC", settlePage)
+	return openRowsQuery(g.cube, []openGroup{g}, term, args, "DESC", settlePage)
 }
 
 func setSettled(ctx context.Context, tx *sql.Tx, id, by int64) error {
