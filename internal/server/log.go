@@ -59,7 +59,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		ev.State = dv
 	}
 	ev.settle()
-	level, _ := store.ParseLevel(ev.Level)
+	level, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 	userID := ev.userID
 	ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil // the row keeps the users' ids, the page names them
 	data, _ := json.Marshal(ev)
@@ -449,7 +449,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 func filterEvents(all []event, lq logQuery) []event {
 	out := []event{}
 	for _, ev := range all {
-		level, _ := store.ParseLevel(ev.Level)
+		level, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 		if lq.forward && ev.ID <= lq.after || lq.beforeID != 0 && ev.ID >= lq.beforeID ||
 			!lq.before.IsZero() && !ev.Time.Before(lq.before) || !lq.since.IsZero() && ev.Time.Before(lq.since) ||
 			lq.kind != "" && ev.Kind != lq.kind || lq.source != "" && ev.Source != lq.source ||
