@@ -473,3 +473,52 @@ func TestConfigRunAndARestore(t *testing.T) {
 		t.Errorf("a restore during a run: %d %s", code, text)
 	}
 }
+
+// Rooms the Cube discards fail and the run goes on; a value changed while
+// its room waited is not sent.
+func TestConfigRunDiscardedAndChanged(t *testing.T) {
+	t.Parallel()
+	discard := withFake(func(fc *fakecube.Server) {
+		fc.DiscardIf = func(m cube.Message) bool {
+			c, err := cube.ParseRadioCommand(m.Data)
+			return err == nil && c.Target.RFAddress == 0x0a0204
+		}
+	})
+	r := startServer(t, rooms(), discard, runTimesFor(nil))
+	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`}))
+	r.awaitRun(runDone, "", unitFailed, unitConfirmed)
+
+	r = startServer(t, rooms(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }), runTimesFor(nil))
+	r.startRun(changes([3]string{"1", "0a0202", `{"eco_temp":17}`}))
+	r.awaitRun(runWaiting, whyBudget, unitWaiting)
+	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0202/config", "", `{"eco_temp":18}`); code != 200 {
+		t.Fatalf("write: %d %s", code, text)
+	}
+	from := r.lines.Mark()
+	r.fc.SetDuty(0)
+	r.fc.Drop()
+	v := r.awaitRun(runDone, "", unitSkipped)
+	if v.Rooms[0].Why != skipChanged {
+		t.Errorf("why %q", v.Rooms[0].Why)
+	}
+	r.lines.HasNot(t, from, "the skipped value", cubewatch.Type('s', 'z'))
+}
+
+// An abort while a command is on its way lets it finish; the next room is
+// not sent.
+func TestConfigRunAbortedWhileSending(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), runTimesFor(nil))
+	r.fc.SetSilent(true)
+	from := r.lines.Mark()
+	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}, [3]string{"1", "0a0202", `{"eco_temp":17}`}))
+	r.lines.Await(t, from, "the first room's wakeup", cubewatch.Type('z'))
+	if code, _ := callAPI(t, r.ts, "DELETE", runPath, "", ""); code != 200 {
+		t.Fatalf("abort: %d", code)
+	}
+	r.fc.SetSilent(false)
+	r.awaitRun(runAborted, "", unitConfirmed, unitUnsent)
+	if got := r.sentTo(from); !slices.Equal(got, []string{"z", "11 0a0204"}) {
+		t.Errorf("sent %v", got)
+	}
+}
