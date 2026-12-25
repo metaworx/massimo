@@ -1,4 +1,4 @@
-# AP AlertsStored v1.2: Open alerts kept on the row
+# AP AlertsStored v1.3: Open alerts kept on the row
 
 ## TL;DR
 
@@ -17,13 +17,14 @@ and the list reads only the open rows.
 - timed alerts (`ends`), the person's settle and who may settle or see an
   alert stay as they are
 - a migration with a down part, `min_reader` raised;
-  a backfill that runs the current rules once
-- release 0.20 → 0.21, pull requests into `feat/0.21`;
-  the migration: the next free number of 0.21's block, 04xx (D5-B)
+  a backfill runs the current rules once, in the background after the start
+- release 0.21, pull requests into `feat/0.21`;
+  the migration: 0401 after AP SetpointHistory's 0400 (D5-B)
 - `PLAN++`:
   built and committed locally;
   no push and no pull request before the owner's word
-- open: D6 (Block 1's number while 04xx cannot be loaded)
+- open: D6 (the number before the pull request),
+  D7 (the list during the backfill), D8 (pruning and open alerts)
 
 ### Blocks
 
@@ -72,10 +73,9 @@ read when Block 1 is built and again before its pull request.
 The blocks are one per release line: 01xx for 0.18, 02xx for 0.19,
 03xx for 0.20, 04xx for 0.21; Apartments (0.22) moves from 03xx to 05xx.
 This plan's migration is therefore one of 04xx,
-written below as `<N>`: 0400 if it is the first there, else the next.
-D5-A, a fixed 0400, is not taken:
-AP SetpointHistory's Block 2 names 0400 too,
+written below as `<N>`: 0401, since AP SetpointHistory's Block 2 has 0400,
 and "whoever adds a migration second takes the next number" (its text).
+D5-A, a fixed 0400, is not taken.
 
 **The process.**
 The owner, 2026-12-25: the plan is written by a Fable sub-agent
@@ -92,33 +92,34 @@ the plan's retirement is not part of the run.
 
 ### Open
 
+Three decisions, each with its recommendation first.
+The owner is asked; the run builds under the recommended options meanwhile,
+and each is a small change to undo.
+
 - **D6.
-  Which number does Block 1 build with, while 04xx cannot be loaded?**
+  Which number does Block 1 build with, while `feat/0.21` cannot load 04xx?**
   `nextVersion` (`internal/store/migrate.go`) takes the last number plus 1
   or the next multiple of 100 above it (`nextBlock`).
   `origin/feat/0.21` and `origin/main` end at 0204, and 0.20 has no migration:
   0300 would load, 0400 and 0401 are refused, and so every store test fails.
-  AP SetpointHistory's D11-A (taken) lifts that:
-  "feat(store): A migration block starts at any later multiple of 100",
-  the first commit of its Block 2,
-  which is on that plan's branch (`claude/setpointhistory-b2-store`,
-  local and not pushed on 2026-12-25) and not yet on `feat/0.21`.
-  No branch but Apartments' (0.22, to be renumbered) holds a 03xx,
-  and none holds a 04xx (read on 2026-12-25).
+  AP SetpointHistory's D11-A (taken) lifts that, in its Block 2,
+  whose branch (`claude/setpointhistory-b2-store`,
+  local and not pushed on 2026-12-25) holds "feat(store):
+  A migration block starts at any later multiple of 100" and then "feat(store):
+  The log keeps each line's room, and takes who changed a setpoint",
+  with `0400_log_setpoints.sql`.
+  No branch but Apartments' (0.22, to be renumbered) holds a 03xx.
   - **A (recommended).**
-    Block 1's branch merges AP SetpointHistory's Block 2 branch as it then
-    stands, for the rule alone,
-    and takes the next free number of 04xx it finds there:
-    0400 while that branch has no migration, 0401 once it has its 0400.
-    The number is **provisional**.
-    Before Block 1's pull request the branch merges `origin/feat/0.21`
-    and the migration is renumbered to the next free number there:
+    Block 1's branch merges the head of that branch and takes **0401**,
+    with `min_reader` 401: this plan merges second.
+    The number stays provisional until the pull request:
+    the branch then merges `origin/feat/0.21`,
+    and where 0401 is taken there, or the other plan's Block 2 changed,
+    the migration is renumbered to the next free number:
     the two file names, `-- min_reader`, `store.sql`,
     the documents, the tests and the fragment, in one commit.
-    Why: the build starts now, under the rule 0.21 will have,
-    and a provisional 0400 left as it was collides with the other plan's 0400,
-    which the loader refuses ("both are version"), so it cannot be forgotten.
-    The pull request is opened once the rule is on `feat/0.21`,
+    The pull request is opened once the other plan's Block 2 is an ancestor
+    of `origin/feat/0.21` (`git merge-base --is-ancestor`),
     so that it carries no commit of another plan.
     It is safe while nothing is pushed, released or deployed:
     only the builder's test stores ever hold the provisional number.
@@ -128,19 +129,66 @@ the plan's retirement is not part of the run.
     but a 0300 left in by mistake still loads once 04xx exists,
     and would ship in 0.21 under 0.20's number.
   - C.
-    Block 1 waits until AP SetpointHistory's Block 2 is merged into `feat/0.21`,
-    and takes the number after its 0400.
+    Block 1 waits until AP SetpointHistory's Block 2 is merged into `feat/0.21`.
     No renumbering, and no date: Blocks 2 and 3 wait with it.
   - D.
     This plan changes `nextVersion` itself, in Block 1.
     Two plans then change the same lines, and the second merge conflicts.
-  - Until the owner answers, the run builds under D6-A:
-    it writes nothing a renumbering does not undo.
-    Under every option the final number is D5-B's.
   - The store's data are not at stake before the pull request:
     a store that has taken a migration keeps its number for good,
     so the number is fixed when Block 1 is pushed for others to run,
     not earlier.
+- **D7.
+  What does the alert list show while the backfill runs?**
+  The server answers requests while it starts
+  (`serve.go` starts `Run` beside the listener),
+  and the backfill of a large log may take minutes,
+  so it runs in the background (Analysis, "Backfill").
+  Until it is through, the rows it has not reached read as open
+  though a later line settled them.
+  - **A (recommended).**
+    `GET /api/v1/log/alerts` answers `"pending": true` with no alerts and no
+    `level`; the ☰ sign stays as the page last drew it,
+    the log's alert view says that the alerts are being worked out,
+    and the page asks again as it polls.
+    `GET /api/v1/me` goes without its alerts, as it already does where the log
+    cannot be read, and a settle answers 503 with `Retry-After`.
+    Why: nothing wrong is ever shown, and it lasts once, after the update.
+  - B.
+    The list answers from the rows as they are, half settled.
+    Old settled warnings show as open for minutes, and may be pushed
+    as new by a client that follows the list.
+  - C.
+    The old scan stays in the code for the time of the backfill.
+    The right answer by today's rule, at the price of keeping
+    `settlingLines` and both limits, which D2-A removes.
+  - D.
+    The server does not answer before the backfill is through.
+    The update's health check waits 2 minutes (`massimo update`,
+    `-health-timeout`) and then rolls back: a large log would undo the update.
+- **D8.
+  Does the log's pruning take an open alert?**
+  `pruneWalk` deletes every row older than `log.keep_days` (30 by default),
+  open or not.
+  Today that is hidden behind the scan; with the state stored,
+  an alert that only a person settles, such as a second factor's reset,
+  is forgotten after 30 days though nobody settled it,
+  which is what this plan set out to end.
+  - **A (recommended).**
+    Pruning spares the open rows of the kinds a person settles (`bySettle`):
+    they stay until settled, however old, and are pruned once they are.
+    Timed rows and the kinds only a counterpart settles are pruned as today.
+    The store asks the settler which kinds those are,
+    as literals in the statement,
+    so that the walk keeps its plan (`TestEventsPrunePlan`).
+    The number of such rows is bounded by nothing but the people:
+    D4-A's paging holds the answer's size.
+  - B.
+    Pruning stays as it is: an open alert lives `log.keep_days` at most,
+    and the documents say so.
+  - C.
+    Every open row is spared, of every kind.
+    A counterpart that never comes then keeps its row for ever.
 
 ### Asked at v1.0
 
@@ -245,38 +293,66 @@ the next free number as B and another block as C; B is taken, above.
   they are about the reader, the state is about the line.
   The stored state is the same for everyone, as a settle already holds "for
   everyone" (`settlingLines`' comment, D10-A of AP FailedSignIns).
-- Timed alerts (`ends`: `hold`,
-  `locked_out`) stay computed at read time on the open rows,
-  since whether they have ended depends on the time of the read.
-  They stay open rows in the index until the log's pruning removes them, which
-  `log.keep_days` bounds; Block 1 measures how many a busy box has.
-- The reset banner and the My profile line read by kind (`factorResetsOf`,
-  `lastFactorResetOf`);
-  their lookup of a user is by the name in the line's JSON, in Go, as now.
-  They read the open state from the row, and `namedLines` reads its rows in
-  pages to the end in place of the first 1000, which the `since` of the
-  account's creation already keeps small.
+- **The settle route reads one row.**
+  `settleLogAlert` finds the alert in the whole list today.
+  With a paged list it would answer 404 for an alert beyond the first page,
+  so it reads the one open row of that id, with the reader's visibility and
+  rights as the list applies them (and `ownLine` for a person's own name);
+  a test settles an alert beyond page 1.
+- Timed alerts (`ends`: `hold`, `locked_out`) are checked at the read,
+  since whether one has ended depends on the time of the read.
+  A busy box writes many, and each would stay an open row for 30 days,
+  so the writer's daily pass, and its pass at the start,
+  marks those that have ended as settled by themselves
+  (`settled_by_id` = the row's own id).
+  The open rows of the timed kinds are then few.
+- **The reads by name.**
+  `lastFactorResetOf` and `ownAlerts` want open lines:
+  they read the open rows of their kinds.
+  `factorResetsOf` wants every reset since the user last set a factor,
+  settled or not: it stays a read by kind and time (`namedLines`),
+  with the `since` it has.
+  Their lookup of a user is by the name in the line's JSON, in Go, as now.
+  Each read stops at a page (1000) and says so where it was cut:
+  `GET /api/v1/me` gains `more` beside its alerts,
+  in place of v1.2's read to the end, which no flood bounds.
 - A device's flag alerts (`flagAlerts`,
   from the newest `flagScan` = 200 state lines of the device) are another
   derivation with another limit and another cause; they stay,
   and a later plan may take them.
-
-- **D4-A beside `after` and `seen`** (found at v1.2; the route has both).
-  `after` leaves out the alerts up to an id,
-  and without `seen=true` the alerts the reader has marked seen are left out.
-  A page is counted on the alerts the answer carries, after both:
-  the server reads open rows on until it has `limit` of them or the rows end,
-  and `more` says that an older one would follow.
-  `level` stays what it is today, the worst of the alerts the request selects,
-  now over all of them and not over the page alone.
-  The flags of the devices (`flagAlerts`) are of now and few:
-  they go with the first page, the one without `before`.
+- **D4-A beside `after`, `seen` and `lines`** (the route has all three).
+  - A page is `limit` stored alerts at most, newest first,
+    after `after` and `seen` are applied.
+  - The answer carries its own cursor, `next_before`,
+    the id to send as `before` for the next page, absent at the end;
+    `more` is true where it is there.
+    A reader never takes the cursor from an alert's id:
+    a device's flag alert carries the id of a state line,
+    which is no place in the list of stored alerts.
+  - The flags are of now and few:
+    they go with the first page, the one without `before`,
+    and count neither towards `limit` nor towards the cursor.
+  - `level` is D4-A's: the worst of all the open alerts the reader sees,
+    whatever the page, `after` and `seen`.
+    It comes from one SQL aggregate over the reader's open rows,
+    not from reading them:
+    the timed kinds are left out of it and read apart, being few,
+    and a manager's failed sign-ins, which are found by name in Go,
+    are all warnings and add `warn` where one is open.
+    This differs from today for a reader without `seen=true`,
+    whose `level` was of the unseen alerts alone; the web UI sends `seen=true`.
+    v1.2's reading (the level of what the request selects) is withdrawn.
+  - The ☰ sign and the log's count show "1000+" where `more` is set.
 - **D3-A in 0.21.**
   `min_reader` never falls from one migration to the next (`loadMigrations`
   refuses it),
   so every migration numbered after this one declares at least `<N>`,
-  AP SetpointHistory's and AP HouseSettings' among them where they come later;
-  their "`min_reader` unchanged" then means `<N>`, not 202.
+  AP HouseSettings' among them where it comes later;
+  its "`min_reader` unchanged" then means `<N>`, not 202.
+  AP SetpointHistory's 0400 comes before and keeps 202.
+  Its header says that a raise "would keep nothing out", of its own columns;
+  this plan's header says why 0401 raises all the same, and that a binary for
+  400 is refused with it.
   A binary of 0.20 refuses a file of 0.21 and names `massimo store downgrade`,
   as D3-A meant for 0.20.
 
@@ -323,8 +399,12 @@ What differs:
   For this plan: the settler is not called for a refused row,
   which has no id; a failure of the settler is no constraint,
   so it drops the batch, as planned;
-  and the settler and the backfill come before `StartEvents`,
+  and the settler is set in `New`, before `StartEvents`,
   so that the lines queued before `Run` are settled as they are written.
+- **`Run` is started beside the listener** (`internal/serve/serve.go`):
+  the server answers requests while it starts,
+  so nothing in `Run` holds the first answer back,
+  and v1.2's "before the first request is answered" did not hold.
 - **`InsertEvent`** still goes through `writeEvents`,
   for three lines of the command line (`cmd/massimo/user.go`): a `change`,
   an `open_setup` and a factor reset.
@@ -346,9 +426,8 @@ What differs:
   The web UI reads it in `ui/src/log/alerts.ts` (`?seen=true`),
   and `ui/src/chrome/` shows the count.
 - **The line.**
-  `packaging/line` on `feat/0.21` says 0.20 until #906 is merged (AP
-  SetpointHistory, D12-A, taken: 0.21);
-  a fragment is `CHANGELOG.d/0.21/<Heading>/<slug>.md` after it.
+  `packaging/line` on `feat/0.21` says 0.21 since #906 was merged (AP
+  SetpointHistory, D12-A); a fragment is `CHANGELOG.d/0.21/<Heading>/<slug>.md`.
 
 ### How the list is worked out today
 
@@ -442,52 +521,130 @@ The design, which Block 1 builds:
   for a row that is open or never an alert.
   An alert is a row with `level >= 4`; a row below warn has the column empty and
   is in no index.
+  A row settled stays settled: nothing sets the column back to NULL,
+  and a row whose settling line was pruned keeps the id.
+  A timed row that ended carries its own id.
 - **Index.**
+  One,
   `log_open ON log (cube_id, id) WHERE level >= 4 AND settled_by_id IS NULL`.
   SQLite uses a partial index only for terms that imply its `WHERE`,
   and cannot tell it of a bound value (the comment on `warnTerm`),
   so the query writes the literals, as `warnTerm` does.
-  The index serves the list, newest first per Cube, and the settler's read of
-  one Cube's open rows; a second index on `(cube_id, kind)` is added only if
-  Block 1's plan test on a log of 100 000 open failed sign-ins shows the
-  settler's kind filter too slow.
+  The shape is the list's: a page of a Cube's open rows, newest first,
+  is a walk of it with no sort, however many are open.
+  The settler's read filters the kind over the same walk,
+  and is kept off it where it would find nothing (below).
+  No second index: v1.1 left `(cube_id, kind)` to a measurement;
+  the settler's guard takes its place, and Block 1's plan tests hold it.
 - **The settler.**
-  The server hands the store a `Settler` (`Store.SetSettler`,
-  before `StartEvents`) that `insertEvents` calls inside the batch's
-  transaction after each insert that was not refused, with the new row's id,
-  the row,
-  and a small handle to read the open rows of a Cube (or the server's) of given
-  kinds and to mark rows settled by an id.
+  The server hands the store a `Settler` in `New` (`Store.SetSettler`),
+  so that no line is ever written without it:
+  the lines queued before `Run` are written by `StartEvents`, after `New`.
+  The field is set once and read by the writer:
+  it is guarded as the writer's other fields are, or atomic,
+  and a second `SetSettler` is refused.
+  `insertEvents` calls it inside the batch's transaction after each insert
+  that was not refused, with the new row's id, the row,
+  and a handle on **that transaction alone**:
+  to read a Cube's open rows of given kinds, to read one row by its id,
+  and to mark rows settled by an id.
+  It never calls the `Store`:
+  the store has one connection (`SetMaxOpenConns(1)`),
+  which the transaction holds, and a call would wait for itself.
   For a new line L it settles,
   among the open rows of the same Cube with an id below L's:
   - those of a kind whose rule names L's kind in `by`, where L is below warn or
     the rule has `any`, and `match` allows it;
-  - where L is a `settled` line, the row its `line` names, if its rule lets a
-    person settle it (`bySettle`).
+  - where L is a `settled` line, the row its `line` names, read by its id,
+    if its rule lets a person settle it (`bySettle`).
+
   Only then is L itself, if it is at warn or above, left open.
-  A store with no settler (the command line) leaves every row open.
+  - **Errors.**
+    It returns an error only for SQL that failed, which drops the batch.
+    A row whose JSON it cannot decode, the new one or an open one,
+    is skipped, with a warning at most once a minute (`s.warn`):
+    one bad row must not stop the log.
+  - **No scan for nothing.**
+    Most lines of a settling kind, every state of a `command` among them,
+    settle nothing.
+    The settler keeps, per Cube and kind, whether a row may be open:
+    read once at the start by one grouped query over `log_open`,
+    set when a row at warn or above is written,
+    and read again by the daily pass.
+    It reads the store only where a kind L could settle is marked.
+    The mark errs to the safe side: a mark too many costs one read.
+  - A store with no settler (the command line) leaves every row open
+    and never moves the watermark;
+    the lines it writes are settled by nothing but a person,
+    whose `settled` line names them.
 - **Backfill.**
-  After the migration, and at a start where the watermark settings row says
-  the rows past it are not done, the server applies the same rules to the
-  existing rows in id order, in chunks, each its own transaction, advancing the
-  watermark `log.settled_through`; it runs before `StartEvents` and before
-  the server answers its first request, and a kill leaves it where it was.
-  It is the write-time rule applied to old rows, so an equivalence test holds
-  it against the oracle (`unsettled`, with no scan limit) on generated logs.
-  How long it takes on a large log is measured in Block 1 on a fixture, and
-  the plan states no figure before.
-- **A restore** of `history` runs the backfill over the restored rows (D3).
+  The server applies the same rules to the rows that were there before,
+  in id order, in chunks, each its own transaction,
+  advancing the watermark `log.settled_through`.
+  - It runs **in the background, after `StartEvents`**, started by `Run`:
+    the server answers requests while it starts,
+    and a large log must not hold the start past the update's health check.
+    It takes the log's newest id as its end when it starts;
+    the rows after it are the live writer's.
+    The two agree whatever their order:
+    a live line settles an old open row the backfill has not reached,
+    and the backfill, reaching an old settling line,
+    marks only rows that are still open.
+  - Until it is through, the alert routes do not answer from the rows (D7).
+  - A kill leaves it where it was, and the next start goes on.
+  - **A rules version** is stored beside the watermark (`log.settled_rules`,
+    a number in the code that a change of `settleRules` or of a `match` raises).
+    A start that finds another version runs the backfill again from the first
+    row, over the open rows alone: a row settled is never opened again,
+    so a new rule can settle more and never less.
+    A test pins the version to the rules:
+    it fails where they changed and the number did not.
+  - It is the write-time rule applied to old rows, so an equivalence test holds
+    it against the oracle (`unsettled`, with no scan limit) on generated logs,
+    also while the live writer writes beside it.
+  - **Measured in Block 1**, on a fixture of 1 000 000 rows on the Pi 1 class
+    (the armv6 container) and on the build host:
+    the migration's `CREATE INDEX` and `ALTER TABLE`, which run inside `Open`
+    and so before the server answers at all, the backfill, and the down part,
+    whose `DROP COLUMN` rewrites the table.
+    The pass mark: the migration takes well under the update helper's 2 minutes
+    (a quarter of it at most);
+    if it does not, the block stops and the plan is revised.
+    The backfill's and the down part's times go into `docs/store.md`.
+- **The watermark and the migration.**
+  The up migration and the down part both delete `log.settled_through`
+  and `log.settled_rules`.
+  A file taken down and up again has rows that an older binary wrote without the
+  state, and a watermark left behind would pass over them.
+  A test takes a file down, writes as the older binary does, and up again.
+- **A restore** of `history` (D3).
+  The log is restored whole with its ids moved above the live ones (`buildMaps`,
+  `r.offset["log"]`; the copy writes `b.id + offset`).
+  The ids a row names must move with it, in the restore's transaction:
+  - `settled_by_id` of a restored row, where the backup has the column:
+    plus the offset;
+  - the `line` in the summary of a restored `settled` row (`json_set` on
+    `data`), which names an alert by its id: plus the offset.
+    Today that line is left as it was, and a settle of the backup settles
+    nothing after a restore; the same change puts that right.
+  - the watermark and the rules version are deleted in the same transaction,
+    so that the backfill runs over the restored rows:
+    by the server straight after its restore, in the background as at a start,
+    or at the next start after a restore from the command line.
+
+  The watermark is a settings row that a restore never carries.
+  Tests: a non-zero offset, a backup from before the column and one with it.
 
 ### What the list reads after
 
 `logAlerts` reads `EventQuery{Open: true}` (the literal terms above),
 for the Cubes of `cubes` and the server, with the reader's visibility,
-newest first, paged by D4; the `lines=true` answer,
-`after` and the `seen` marks work on the rows as before,
-and a page counts the alerts left after them ("What is settled").
-`ends` is checked on each open row at the read.
-`ownAlerts`, `openAmong` and the rest of the named kinds read the open rows of
-their kinds in place of `settlingLines`.
+newest first, a page at a time (D4-A, "What is settled");
+`lines=true`, `after` and the `seen` marks work on the rows as before.
+`ends` is checked on each open row of a timed kind at the read.
+`ownAlerts`, `openAmong` and `lastFactorResetOf` read the open rows of their
+kinds in place of `settlingLines`; `factorResetsOf` keeps `namedLines`.
+`settleLogAlert` reads its one row.
 `alertScan`, `settleScan` and `settlingLines` go; `flagScan` stays.
 
 ## Implementation Plan
@@ -527,12 +684,9 @@ Nothing is pushed and no pull request is opened before the owner's word.
   `CHANGELOG.d/0.21/<Heading>/<slug>.md`,
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
-  The line is 0.21 once `packaging/line` on `feat/0.21` says so (#906,
-  AP SetpointHistory's D12-A);
-  Block 1's branch merges that commit where `feat/0.21` lacks it,
-  since `changelog.sh check --staged` asks for the branch's line.
-- **The migration's number** is `<N>` below:
-  the next free number of 04xx (D5-B), provisional until the pull request (D6).
+  `packaging/line` on `feat/0.21` says 0.21 since #906 was merged.
+- **The migration's number** is `<N>` below: 0401 (D5-B, D6-A),
+  provisional until the pull request.
 
 ### Block 1: Store
 
@@ -540,68 +694,95 @@ Nothing is pushed and no pull request is opened before the owner's word.
   written in the transaction of the line that settles it,
   and existing rows are brought to the same state (D1-A, D3).
 - **Store** (`internal/store/`):
-  - The base: `claude/alertsstored-021` with, where `feat/0.21` lacks them,
-    #906's commit (the line) and AP SetpointHistory's Block 2 branch
-    (the rule that loads 04xx), merged, not copied (D6-A).
+  - The base: `claude/alertsstored-021` with `origin/feat/0.21` and the head of
+    AP SetpointHistory's Block 2 branch merged, not copied (D6-A):
+    the rule that loads 04xx, and its 0400.
     This plan does not change `nextVersion`.
   - `migrations/<N>_log_settled.sql`:
     `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
-    `-- min_reader: <N>` (D3-A);
-    `<N>_log_settled.down.sql` drops the index and the column,
-    and its header names what it loses;
+    the two settings rows deleted, `-- min_reader: <N>` (D3-A),
+    and a header that says why it raises where 0400 did not;
+    `<N>_log_settled.down.sql` drops the index and the column and deletes the
+    two settings rows, and its header names what it loses;
     `migrations/store.sql` follows (`TestStoreSQL`, `-update`).
-    A migration numbered after it declares `min_reader` `<N>` or more.
   - `events.go`:
     `Event.SettledByID`; `EventQuery.Open` (the literal terms of the partial
-    index); `SetSettler` and the `Settler` type;
-    `insertEvents` calls it after each insert that was not refused,
-    in the transaction;
-    a failure of the settler fails the batch as a failed insert does,
-    and a refused row (`refusedRow`) is dropped alone, unsettled, as today.
-  - A backfill entry (`BackfillSettled`) that walks the rows in id order from
-    the watermark `log.settled_through`, in chunks of a transaction each,
-    with the settler;
-    the watermark is a settings row that a restore never carries (listed in
-    `docs/store.md` beside `auth.way_in`),
-    since the restore recomputes the state of the rows it brings.
+    index), the read of one open row by its id,
+    and the worst level of the open rows as one aggregate; `SetSettler`,
+    set once, and the `Settler` type with its transaction handle;
+    `insertEvents` calls it after each insert that was not refused;
+    a failure of its SQL fails the batch,
+    a refused row (`refusedRow`) is dropped alone, unsettled, as today.
+  - The daily pass (`PruneEvents`' caller) asks the settler for the timed rows
+    that have ended and marks them settled by themselves;
+    under D8-A `pruneWalk` spares the open rows of the kinds the settler names.
+  - `BackfillSettled`:
+    walks the rows in id order from the watermark to the end it is given,
+    in chunks of a transaction each, with the settler; it refuses to run,
+    and the watermark never moves, without a settler.
+    `log.settled_through` and `log.settled_rules` are settings rows that the
+    API does not take and a restore never carries
+    (listed in `docs/store.md` beside `auth.way_in`).
   - `restore.go`:
-    `log` rows keep `settled_by_id` in a restore of `history` where the backup
-    has it,
-    and the restore runs the backfill over the restored rows (the restore's copy
-    of `log` is read first, and the test says which of its columns it carries).
+    a restore of `history` moves `settled_by_id` and the `line` of the restored
+    `settled` rows by the log's offset and deletes the two settings rows,
+    in its transaction (Analysis, "A restore").
 - **Tests** (`internal/store/`, a fake settler):
   - migrating an empty file, and a file at every earlier version, to the latest;
-    an older reader (D3-A: a binary of an earlier schema refuses the file,
+    an older reader (a binary of an earlier schema refuses the file,
     naming `massimo store downgrade`); the raising migration's down part,
     from the binary and from the file (`TestRaisingMigrationsHaveDownParts`,
     `downgrade_test.go`);
+    down, rows written without the state, and up again:
+    the watermark is gone and the backfill reaches them;
   - a settling line's row and the settle of the rows it names commit together,
     and a failed batch leaves neither;
     a batch with a refused row writes and settles the others;
+    an alert and the line that settles it in one batch, in both orders;
+  - the settler's SQL error drops the batch;
+    a row it cannot decode is skipped, warned of once, and the batch is written;
   - a row written with no settler is open; `InsertEvent` of the command line's
     kinds leaves every row open and settles nothing;
-  - the query plan of the open read uses `log_open` on a log of 100 000 open
-    rows (`EXPLAIN QUERY PLAN`, as the other log queries' plan tests);
+    two `Store` handles on one file, one without a settler:
+    its rows are open, and the other's settle of them holds;
+  - `SetSettler` beside a running writer, under `-race`;
+    a second one is refused;
+  - the query plans (`EXPLAIN QUERY PLAN`,
+    as the other log queries' plan tests):
+    the open page walks `log_open` with no sort on 100 000 open rows;
+    with 10 000 ended holds,
+    the daily pass marks them and the settler's read of the Cube's open rows no
+    longer meets them; a line whose kinds are not marked open reads nothing;
+    the prune's plan is unchanged (`TestEventsPrunePlan`);
+  - an open row whose settling line was pruned stays settled;
+    under D8-A an open row of a kind a person settles outlives `log.keep_days`,
+    and is pruned once settled;
   - the backfill is resumable (a stop in the middle, a second run finishes),
-    and does nothing on a log it has done;
-  - a restore of `history` from a backup before the column,
-    and from one after it, leaves the right state;
+    does nothing on a log it has done,
+    runs again over the open rows where the rules version differs,
+    and opens no settled row;
+  - a restore of `history` with a non-zero offset,
+    from a backup before the column and from one with it:
+    the restored rows' `settled_by_id` and `line` name the moved rows,
+    and the watermark is gone;
   - the released stores still migrate (`TestMigratesReleasedStores`),
     and `tools/store-fixture/make.sh` logs a warning and the line that settles
     it, so that a later release's dump has a value in the column.
+- **Measurements**
+  (Analysis, "Measured in Block 1"), with their pass mark;
+  the figures in `docs/store.md` and in the pull request.
 - **Before the pull request**
-  (D6-A): `origin/feat/0.21` merged,
-  `<N>` renumbered to the next free number there, in the file names,
-  `-- min_reader`, `store.sql`, the documents, the tests and the fragment;
-  the store's tests run again.
+  (D6-A): `origin/feat/0.21` merged;
+  AP SetpointHistory's Block 2 an ancestor of it;
+  `<N>` renumbered where 0401 is taken; the store's tests run again.
 - **Documents:**
   `docs/store.md` (section 5's `log` table,
   "Migrations" for <N> with its `min_reader` and its down part,
-  "Restore by scope" for the backfill and the watermark).
+  "Restore by scope" for the offset, the backfill and the two settings rows).
 - **CHANGELOG:**
-  `CHANGELOG.d/<line>/Changed/claude-alertsstored-row.md`:
+  `CHANGELOG.d/0.21/Changed/claude-alertsstored-row.md`:
   the log keeps whether a warning is settled (a store change,
-  the schema raises `min_reader` under D3-A, which the bullet says).
+  the schema raises `min_reader`, which the bullet says).
 - **Commit:**
   `feat(store): The log row says whether a warning is settled`
 
@@ -614,23 +795,32 @@ Nothing is pushed and no pull request is opened before the owner's word.
     `settles(alert, later)` extracted from `unsettled`,
     which moves to `logalerts_test.go` as the oracle;
     the server's settler (`settleOnWrite`) built from `settleRules`,
-    `bySettle` and `settledBy`;
-    in `Run` (`server.go`) it is handed to the store and the backfill runs,
-    both before `StartEvents`, so before the lines queued before `Run` are
-    written and before the first request is answered.
-  - `logAlerts`, `ownAlerts`, `openAmong`,
-    `lastFactorResetOf` read the open rows of their kinds (`storedLog` with
-    `open`), `namedLines` reads to the end in pages; `settlingLines`,
-    `alertScan` and `settleScan` are removed, `flagScan` stays;
-    `ends` is checked on each open row.
+    `bySettle` and `settledBy`, with the rules version,
+    the per-kind marks, the timed rows' ends and, under D8-A,
+    the kinds a person settles;
+    it is handed to the store in `New`.
+  - `Run` (`server.go`) starts the backfill after `StartEvents`,
+    in the background, on the server's context;
+    a restore of `history` by the server starts it again.
+    While it runs the alert routes answer as D7 says.
+  - `logAlerts`, `ownAlerts`, `openAmong` and `lastFactorResetOf` read the
+    open rows of their kinds (`storedLog` with `open`), a page at most;
+    `factorResetsOf` keeps `namedLines`;
+    `settlingLines`, `alertScan` and `settleScan` are removed, `flagScan` stays;
+    `ends` is checked on each open row of a timed kind.
   - `getLogAlerts`:
-    `limit`, `before` and `more` of D4-A beside `after`, `seen` and `lines`;
-    a page counts the alerts left after `after` and `seen`,
-    `level` is the worst of all the request selects,
-    and the devices' flags go with the first page ("What is settled").
-- **UI** (`internal/server/ui/src/log/alerts.ts`, a part):
-  the log's alert view says "and older ones" where `more` is set;
-  the text key in the six language files;
+    `limit`, `before`, `more` and `next_before` beside `after`,
+    `seen` and `lines`; `level` from the aggregate;
+    the devices' flags with the first page; `pending` (D7-A).
+  - `settleLogAlert` reads the one open row of the id, with the reader's
+    visibility and rights.
+  - `GET /api/v1/me`:
+    `more` beside its alerts; none while `pending`.
+- **UI** (`internal/server/ui/src/log/alerts.ts`, `ui/src/chrome/`, parts):
+  the log's alert view says "and older ones" where `more` is set and reads the
+  next page by `next_before`; the ☰ sign and the count show "1000+";
+  while `pending` the sign stays as it was and the view says so (D7-A);
+  the text keys in the six language files;
   the types (`api.d.ts`, `make api-types`) follow the OpenAPI schema.
 - **Tests:**
   - the flood: 5000 settled warnings (a `backup` failed, then ok,
@@ -640,21 +830,30 @@ Nothing is pushed and no pull request is opened before the owner's word.
     not listed;
   - an equivalence test: on generated logs of every kind in `settleRules`, in
     random order, the stored state and the oracle's `unsettled` agree, for
-    the write-time path and for the backfill;
+    the write-time path, for the backfill,
+    and for the backfill beside a live writer;
+  - the rules version: a test that fails where `settleRules` changed
+    and the number did not;
   - the reader-rights tests are unchanged and pass: `TestFailedSignInStays`,
     `TestSettleFailedSignIn`, `TestMeFailedSignIns`, `TestLogAlertSettle`,
     `TestAlertsSettledByOrder` (a clock set back), `TestSettledSettles`, the
     factor-reset tests of Block 32;
-  - timed alerts end by themselves; `limit`,
-    `before` and `more` page the open alerts, with `after` and with and
-    without `seen=true`, and the level counts all of them;
+  - timed alerts end by themselves; `limit`, `before`,
+    `more` and `next_before` page the open alerts,
+    with `after` and with and without `seen=true`; a flag alert moves no cursor;
+    the level is of all of them;
+  - a settle of an alert beyond page 1, by who may, and its refusals as today;
+  - `pending` during a held backfill, on the list, on `/me` and on a settle,
+    and the list after it;
   - a `login_pending` line is no alert and settles nothing;
-  - a UI test of "and older ones", in the four cases.
+  - a UI test of "and older ones", of "1000+" and of `pending`,
+    in the four cases.
 - **Documents:**
-  `docs/api-v1.md` ("GET /api/v1/log/alerts": `limit`, `before`, `more`),
+  `docs/api-v1.md` ("GET /api/v1/log/alerts": `limit`, `before`, `more`,
+  `next_before`, `pending`, what `level` is of; the settle's 503; `/me`),
   `docs/api-v1-openapi.yaml`, `docs/ui.md`.
 - **CHANGELOG:**
-  `CHANGELOG.d/<line>/Fixed/claude-alertsstored-no-scan.md`:
+  `CHANGELOG.d/0.21/Fixed/claude-alertsstored-no-scan.md`:
   an older open alert no longer drops out of the alert list after a flood of
   warnings, and a settled one no longer stays open behind a busy kind.
 - **Commit:**
@@ -681,12 +880,13 @@ Nothing is pushed and no pull request is opened before the owner's word.
 
 | Order | Block | Base |
 |---|---|---|
-| 1 | 1 | `claude/alertsstored-021` with #906's commit and the block rule (D6-A) |
+| 1 | 1 | `claude/alertsstored-021` with `origin/feat/0.21` and AP SetpointHistory's Block 2 head (D6-A) |
 | 2 | 2 | Block 1's branch |
 | 3 | 3 | Block 2's branch |
 
 No release is cut between Blocks 1 and 2 without the owner's word: Block 1
 raises `min_reader` (D3-A) and nothing reads the state until Block 2.
+This plan merges into `feat/0.21` after AP SetpointHistory's Block 2.
 
 ### Neighbouring plans on `feat/0.21`
 
@@ -699,23 +899,24 @@ raises `min_reader` (D3-A) and nothing reads the state until Block 2.
 
 ### Open points
 
-- D6, with its recommendation above; the run builds under D6-A meanwhile.
+- D6, D7 and D8, each with its recommendation ("Open");
+  the run builds under D6-A, D7-A and D8-A meanwhile.
 - The owner's word for the first push and the pull requests.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
   the roadmap is the coordinating session's.
-- The settings row `log.settled_through` and the name of the migration are
+- The settings rows' names and the name of the migration are
   proposals a builder may improve, and says so in the pull request.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.2`
+The plan: `chore(aps): +AlertsStored v1.3`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.2, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.3, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
@@ -726,7 +927,8 @@ Key changes:
   of the open rows; min_reader raised, with a down part
 - internal/store/events.go: the settler runs in the writer's transaction;
   the open rows can be read by their index
-- internal/store/restore.go: a restore of history brings the state with it
+- internal/store/restore.go: a restore of history moves the ids a row
+  names with the rows, and the state is worked out again
 
 Assisted-by: claude-code:claude-opus-5-6
 ```
@@ -751,3 +953,13 @@ Assisted-by: claude-code:claude-opus-5-6
   D6 asked: 04xx does not load on `feat/0.21` yet,
   a provisional number recommended, renumbered before the pull request.
   The blocks are built and committed locally; nothing is pushed.
+- v1.3 (2026-12-25): the plan review folded in; the design holds.
+  A restore moves the ids a row names;
+  the backfill runs in the background and has a rules version;
+  the migration and its down part delete the watermark;
+  the settler is set in `New`, gets the transaction alone and fails only on SQL;
+  the answer has its own cursor, the settle reads one row,
+  the level is one aggregate; ended timed rows are marked; one index;
+  measurements with a pass mark;
+  more tests. 0401 after AP SetpointHistory's 0400 (D6-A).
+  D7 (the list during the backfill) and D8 (pruning) asked.
