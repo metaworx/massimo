@@ -184,7 +184,6 @@ func (u *userCmd) flags(cmd string, args []string, fs *flag.FlagSet) ([]string, 
 	return names, nil
 }
 
-// audit records what the command did.
 // admin is the changes of users that the command line shares with the
 // phone's own server (internal/server, useradmin.go), over the store opened here.
 func (u *userCmd) admin() server.UserAdmin {

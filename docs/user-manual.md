@@ -313,7 +313,10 @@ another phone adds it by its link,
 which is under **Info** in the settings of this phone's entry in the list
 (**Add to the Android app**), once you have signed in to the server there.
 Another phone's app can also find the server in its list under **On this network**,
-or take its address in the Add form, and then asks to trust the certificate.
+or take its address in the Add form.
+It then asks you to sign in there: a user's name and password confirm
+that this is your server,
+and **I sign in another way** takes the link or a fingerprint instead.
 
 What to know:
 

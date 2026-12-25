@@ -3539,9 +3539,10 @@ of `lan`, of the app's being in front or of the service.
   which the announcement of `lan` serves,
   or by its address typed in the Add card,
   `https://` and the phone's address at port 8099;
-  both go through the app's own
-  check of the certificate and ask the user to trust it,
-  where the link names the CA and asks for nothing of the kind.
+  both open the sign-in sheet, the server having an owner and a CA of its own,
+  where a user's password confirms it and pins that CA
+  ("The password confirms the server"),
+  and "I sign in another way" takes its link or a fingerprint instead.
 - **A network that comes or changes while the server runs.**
   The link names the addresses of the moment it is asked for.
   With `lan` on, the server makes the certificate anew for a new IPv4 address on the LAN,
