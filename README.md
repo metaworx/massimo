@@ -76,6 +76,8 @@ on a document under `docs/` that is not).
   installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
+- [docs/known-issues.md](docs/known-issues.md):
+  what a release is known to do wrong, and the line that fixes it
 
 ### The API
 
@@ -657,7 +659,9 @@ queue per Cube) and serves a JSON API: `/api/v1/cubes`,
 see [docs/api-v1.md](docs/api-v1.md) and the OpenAPI description in
 [docs/api-v1-openapi.yaml](docs/api-v1-openapi.yaml).
 Who may do what: users with roles in the store, each request carrying a
-session from `POST /api/v1/login` or an API key as `Authorization: Bearer`,
+session from a sign-in or an API key as `Authorization: Bearer`
+(a script takes a key: `POST /api/v1/login` takes a password
+of `auth_version` 1 only),
 the role granting the capabilities a route needs (setpoints, configuration,
 pairing, users, …) and `GET /api/v1/me` saying which;
 the audit (`GET /api/v1/audit`) records every request that changes something
@@ -1940,8 +1944,14 @@ merges it upward into `main` straight away, with a `merge:` commit,
 so that `main` holds every fix.
 CI tests a push to `maint/<x.y>` as one to `main`,
 but the `devel` and `nightly` builds and the site stay `main`'s.
-An old maintenance branch releases nothing after the next freeze:
-`release/<flavour>` only moves forward.
+An old maintenance branch releases nothing after the next freeze,
+but for a security fix.
+`release/<flavour>` only moves forward, so such a release,
+of a version older than one already out, leaves `release/<flavour>`
+and the Homebrew formula as the newer one made them.
+Its run makes the repositories and deploys the site
+([packaging/README.md](packaging/README.md), "A release of an older line").
+Approve one release run at a time.
 The store's migrations are numbered in blocks of 100:
 the line keeps numbering in its block,
 and `main`'s next migration starts at the next hundred,

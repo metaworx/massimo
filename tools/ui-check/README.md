@@ -28,13 +28,19 @@ The target needs Node.js and npm.
 
 ## Where they are installed
 
-`install.sh` installs them once per lock file for every checkout of the project,
+`install.sh` installs them once per lock file and checkout,
 and prints where; the target then runs `tsc` and `biome` from there:
 
-- **The directory** is `GUIDELINES/temp/ui-check/` of the main checkout:
-  the one whose `.git` git names as the common directory,
-  so that every worktree and every copy exported into one find the same.
-  `UI_CHECK_CACHE` names another.
+- **The directory** is `GUIDELINES/temp/ui-check/` of the checkout the run is in,
+  as git names its top directory:
+  a worktree keeps its own,
+  so that no run writes into another checkout or removes what is in it,
+  and a copy exported into a checkout uses that checkout's.
+  `UI_CHECK_CACHE` names another, which several checkouts may share.
+- **The download** is shared through npm's cache, one for the user:
+  a further checkout installs from it, in a few seconds.
+  A checkout's install takes about 64 MB,
+  and goes with the checkout or by `make distclean`.
 - **An install** is keyed by the first 16 digits of `package-lock.json`'s SHA-256
   and Node's platform and architecture, `<hash>-linux-x64`,
   with `-musl` on a Linux without glibc,
@@ -57,7 +63,7 @@ and prints where; the target then runs `tsc` and `biome` from there:
   npm installs them into `node_modules/` here, which git does not keep,
   as before.
 
-In CI the main checkout is the job's, so they are installed into its
+In CI the checkout is the job's, so they are installed into its
 `GUIDELINES/temp/ui-check/` at every run.
 An editor that looks for TypeScript or for `biome.jsonc`'s `$schema`
 in `node_modules/` here finds neither, unless npm installed them here.

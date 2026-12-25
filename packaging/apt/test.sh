@@ -182,7 +182,9 @@ cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # gh for the version-tag checks: the releases of $STUB_TAGS, newest first,
 # each with one package ($STUB_DEB) and the index asset ($STUB_INDEX, or
-# $STUB_ROLLING_INDEX for a rolling release).
+# $STUB_ROLLING_INDEX for a rolling release). A tag with a directory in
+# $STUB_INDEXES has that directory's index instead, made at the time in its
+# file time; every other index was made at the start of 2026.
 set -euo pipefail
 printf '%s\n' "$*" >>"$STUB_LOG"
 cmd="$1 $2" tag=${3:-} jq="" dir="" pattern=""
@@ -194,7 +196,15 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
+# made <tag>: when the release's index asset was made.
+made() { cat "${STUB_INDEXES:-/nonexistent}/$1/time" 2>/dev/null || echo 2026-01-01T00:00:00Z; }
 case "$cmd" in
+"api --paginate")
+	for t in $STUB_TAGS; do
+		jq -nc --arg t "$t" --arg at "$(made "$t")" \
+			'{draft: false, tag_name: $t, assets: [{name: "massimo-apt-index.tar.gz", created_at: $at}]}'
+	done | jq -s . | jq -r "$jq"
+	;;
 "release list") jq -nc '$ARGS.positional | map({tagName: .})' --args $STUB_TAGS | jq -r "$jq" ;;
 "release view")
 	jq -nc --arg deb "$(basename "$STUB_DEB")" --arg tag "$tag" \
@@ -207,7 +217,8 @@ case "$cmd" in
 	massimo-apt-index.tar.gz)
 		case "$tag" in
 		release/*) cp "$STUB_ROLLING_INDEX" "$dir/massimo-apt-index.tar.gz" ;;
-		*) cp "$STUB_INDEX" "$dir/massimo-apt-index.tar.gz" ;;
+		*) cp "$([ -e "${STUB_INDEXES:-/nonexistent}/$tag/massimo-apt-index.tar.gz" ] &&
+			echo "$STUB_INDEXES/$tag/massimo-apt-index.tar.gz" || echo "$STUB_INDEX")" "$dir/massimo-apt-index.tar.gz" ;;
 		esac
 		;;
 	esac
@@ -227,6 +238,18 @@ PATH=$work/bin:$PATH "$root/packaging/site/build.sh" --out "$work/pages-newest" 
 # release/nightly hands over devel's index here, which build.sh leaves out.
 if [ "$(cd "$work/pages-newest/apt/dists" && echo *)" != "alpha devel" ]; then
 	echo "FAIL: build.sh --apt-index newest made the suites $(cd "$work/pages-newest/apt/dists" && echo *), not alpha devel" >&2
+	exit 1
+fi
+# The newest index is the one made last, not the highest version's: an older
+# line's patch, published after v1.2.3, holds every release, v1.2.3 among
+# them.
+mkdir -p "$work/indexes/v0.1.0-alpha.1"
+cp "$work/devel-index.tar.gz" "$work/indexes/v0.1.0-alpha.1/massimo-apt-index.tar.gz"
+echo 2026-02-01T00:00:00Z >"$work/indexes/v0.1.0-alpha.1/time"
+STUB_INDEXES=$work/indexes PATH=$work/bin:$PATH "$root/packaging/site/build.sh" --out "$work/pages-later" \
+	--apt-index newest --no-fdroid --no-docs --no-rolling >/dev/null
+if [ "$(cd "$work/pages-later/apt/dists" && echo *)" != devel ]; then
+	echo "FAIL: build.sh --apt-index newest did not take the index made last" >&2
 	exit 1
 fi
 suites=$(cd "$work/tags/apt/dists" && echo *)

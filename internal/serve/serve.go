@@ -400,6 +400,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName,
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, AppContractMin: cfg.AppContractMin, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
+		CheckBoxCert:          func() { src.CheckBox(time.Now()) },
 		ServerBackupNoCatchUp: cfg.NoBackupCatchUp,
 		Announce:              server.AnnounceState{On: cfg.Announce.On && st != nil, FixedBy: cfg.Announce.FixedBy, Loopback: LoopbackListen(cfg.Listen)}})
 	// An error of the box's state, such as a port taken, names its

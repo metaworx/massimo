@@ -25,6 +25,8 @@ on a document under `docs/` that is not).
   installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
+- [docs/known-issues.md](docs/known-issues.md):
+  what a release is known to do wrong, and the line that fixes it
 
 ## The API
 

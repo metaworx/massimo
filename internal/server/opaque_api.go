@@ -7,7 +7,8 @@ package server
 // internal/store/opaque.go): no password, hash or key that could be
 // replayed crosses the network.
 //
-//	POST /api/v1/login/start            {user, ke1}   → {login, ke2, ksf, v1}
+//	POST /api/v1/login/start            {user, ke1}   → {login, ke2, ksf, v1,
+//	                                                     expires_at, node_id, check}
 //	POST /api/v1/login/finish           {login, ke3}  → a session, as POST /api/v1/login
 //	POST /api/v1/users/{name}/register  {request}     → {response, ksf}
 //
@@ -70,10 +71,12 @@ func (s *Server) cleared(ctx context.Context, p *pendingLogin) {
 	}
 }
 
-// passwordProof is a proof of a user's password, good once.
+// passwordProof is a proof of a user's password, good once, and only
+// while the password is the one it proved.
 type passwordProof struct {
-	user    int64
-	expires time.Time
+	user     int64
+	password store.PasswordState
+	expires  time.Time
 	// factor says that the code of the user's second factor came with the
 	// password.
 	factor bool
@@ -182,16 +185,16 @@ func (o *opaqueLogins) take(id string, now time.Time) (*pendingLogin, bool) {
 	return p, true
 }
 
-// issueProof gives a proof of a user's password; empty when maxTracked
-// stand.
-func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time) {
-	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL)}, now)
+// issueProof gives a proof of a user's password, the one of the state;
+// empty when maxTracked stand.
+func (o *opaqueLogins) issueProof(user int64, password store.PasswordState, now time.Time) (string, time.Time) {
+	return o.issue(passwordProof{user: user, password: password, expires: now.Add(proofTTL)}, now)
 }
 
 // issueUpgradeProof is issueProof for the proof a sign-in gives to move a
 // user of version 1 to version 2.
-func (o *opaqueLogins) issueUpgradeProof(user int64, now time.Time) (string, time.Time) {
-	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL), upgrade: true}, now)
+func (o *opaqueLogins) issueUpgradeProof(user int64, password store.PasswordState, now time.Time) (string, time.Time) {
+	return o.issue(passwordProof{user: user, password: password, expires: now.Add(proofTTL), upgrade: true}, now)
 }
 
 // issue keeps a proof under a new identifier; empty when maxTracked stand.
@@ -227,24 +230,9 @@ func (o *opaqueLogins) dropProofs(user int64) {
 	}
 }
 
-// redeemProof spends a proof: true when it stood and was the user's.
-func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) bool {
-	_, ok := o.redeemProofAt(id, user, now)
-	return ok
-}
-
-// redeemProofAt is redeemProof that also says when the proof was
-// issued, which is when its password was entered: a session it marks is
-// marked from then, not from its use (AP KeyLife v1.3, D29-A).
-func (o *opaqueLogins) redeemProofAt(id string, user int64, now time.Time) (time.Time, bool) {
-	p, ok := o.redeem(id, user, now)
-	if !ok {
-		return time.Time{}, false
-	}
-	return p.entered(), true
-}
-
 // redeem spends a proof and returns it, where it stood and was the user's.
+// A caller asks Server.redeemProof, which holds the proof to the user's
+// password of now.
 func (o *opaqueLogins) redeem(id string, user int64, now time.Time) (passwordProof, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -256,18 +244,36 @@ func (o *opaqueLogins) redeem(id string, user int64, now time.Time) (passwordPro
 	return p, true
 }
 
-// redeemOwn spends a proof of the password of the request's own user and
-// returns it (entered says when the password was entered). One given with
-// the code of the second factor marks the session (provedWithFactor).
-func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time) (passwordProof, bool) {
+// redeemProof spends a proof of the user's password and returns it: true
+// when it stood, was the user's and the password it proved is still the
+// user's. A password written on the strength of the proof expects that one
+// still (store.SetPasswordIf). A proof of a password changed or removed
+// since is as none: nothing is marked by it.
+func (s *Server) redeemProof(ctx context.Context, id string, user int64, now time.Time) (passwordProof, bool, error) {
 	p, ok := s.logins.redeem(id, user, now)
 	if !ok {
-		return passwordProof{}, false
+		return passwordProof{}, false, nil
+	}
+	stands, err := s.opts.Store.PasswordStands(ctx, user, p.password)
+	if err != nil || !stands {
+		return passwordProof{}, false, err
+	}
+	return p, true, nil
+}
+
+// redeemOwn is redeemProof for the request's own user (entered says when
+// the password was entered, which is when a session it marks is marked
+// from; AP KeyLife v1.3, D29-A). One given with the code of the second
+// factor marks the session (provedWithFactor).
+func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time) (passwordProof, bool, error) {
+	p, ok, err := s.redeemProof(r.Context(), id, user, now)
+	if !ok {
+		return passwordProof{}, false, err
 	}
 	if p.factor {
 		s.provedWithFactor(r, p.entered())
 	}
-	return p, true
+	return p, true, nil
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.
@@ -289,7 +295,11 @@ const maxOpaqueBody = 8 << 10
 // exist. A start is a guess, since the client can tell from KE2 alone
 // whether its password was right: it counts as a failure against the
 // address and the name at once, which a finished sign-in clears. The
-// address is held until the finish, at most loginTTL.
+// address is held until the finish, at most loginTTL. Every answer says
+// the node id and the value by which the password confirms the server's
+// CA (store.ServerCheck), for a name without a record as for any other; a
+// client that needs the check takes a missing one, of a server older than
+// 0.19, as a wrong one.
 func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -333,6 +343,10 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	check, err := st.ServerCheck(start)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
 	locked := s.countFailure(ctx, userKey, addrKey, ip)
 	now := time.Now()
 	end := now.Add(loginTTL)
@@ -342,7 +356,11 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.signIns.hold(addrKey, end)
 	held = true
-	writeJSON(w, http.StatusOK, map[string]any{"login": id, "ke2": opaqueB64.EncodeToString(start.KE2), "ksf": start.KSF, "v1": st.PasswordLogin(ctx), "expires_at": end})
+	answer := map[string]any{"login": id, "ke2": opaqueB64.EncodeToString(start.KE2), "ksf": start.KSF, "v1": st.PasswordLogin(ctx), "expires_at": end}
+	if check != "" {
+		answer["node_id"], answer["check"] = st.NodeID(), check
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 
@@ -358,7 +376,8 @@ type loginFinishRequest struct {
 // sign-in started. A match is a session, or with the purpose proof a
 // proof of the password, and for a user with a second factor the pending
 // step that gives either (second_api.go); anything else is a wrong
-// password, which the start has counted already.
+// password, which the start has counted already, and so is a match with a
+// password that is no longer the user's.
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -387,15 +406,21 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 			err = store.ErrBadPassword
 		}
 	}
+	if err == nil {
+		// A new password since the start, whoever stored it.
+		var stands bool
+		if stands, err = st.PasswordStands(ctx, u.ID, p.start.Password()); err == nil && !stands {
+			err = store.ErrBadPassword
+		}
+	}
 	if errors.Is(err, store.ErrBadPassword) {
-		auditAction(r, "login.failed")
-		s.logSignIn("login_failed", p.name, 0, p.ip)
-		return refuse(http.StatusUnauthorized, codeLoginWrong)
+		return s.wrongPassword(r, p.name, p.ip)
 	}
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	in := signIn{by: byPassword, label: req.Label, attempt: p, counted: true}
+	state := p.start.Password()
+	in := signIn{by: byPassword, label: req.Label, attempt: p, counted: true, password: &state}
 	if p.purpose == purposeProof {
 		return s.givePasswordProof(w, r, u, in)
 	}
@@ -413,7 +438,7 @@ func (s *Server) givePasswordProof(w http.ResponseWriter, r *http.Request, u sto
 	var end time.Time
 	give := func() {
 		now := s.askNow()
-		proof, end = s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: in.factorCode}, now)
+		proof, end = s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: in.factorCode, password: in.state()}, now)
 	}
 	if in.by == byPassword {
 		has, err := s.unlessFactor(r.Context(), u.ID, give)

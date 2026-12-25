@@ -82,7 +82,13 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   info** and **Settings**, the settings panel at its Login, Info or
   Connection tab; and **Remove server…**, a warning from the ⋯ (below).
   A failure of Sign out, Forget login… or Remove from the ⋯ goes to the
-  toast, red, and the ⋯ turns while the request runs;
+  toast, red, and the ⋯ turns while the request runs.
+  It runs one action at a time, so while it turns every item that would start
+  a second one is off: **Open as**, **Sign in**, **Sign out**,
+  **Forget login…**, **Remove server…** and the server's pages;
+  **Stored logins**, **Server info** and **Settings** stay on
+  (AP AppPages v2.2, D52-A, D54-A).
+  A question asked from the ⋯ goes as the ⋯ is opened again, unanswered;
 - **the page links** in the Servers card's head (AP AppPages v1.1,
   Block 11): **Servers**, **Add server** and **Settings** (the app's own
   settings, where the app has `settings`), each with its icon and its name,
@@ -159,10 +165,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a probe that finds the server takes it back.
   An address typed that is not one is said under the field, a hint
   with neither × nor end that the next try takes back,
-  and a server's open settings and App settings keep their own line, an
-  error with a × that stays until it is closed, until a save of App settings
-  that works takes it back, or until the settings are left (the web UI's
-  result line, `MassimoParts.result`, docs/ui.md, "Signs, texts and buttons");
+  and a server's open settings and App settings keep their own line
+  (the web UI's result line, `MassimoParts.result`,
+  docs/ui.md, "Signs, texts and buttons"),
+  an error with a × that stays until it is closed
+  or the settings are left;
+  in App settings a save that works takes it back too,
+  in a server's settings the same action once it works,
+  a failed Store login's line a Sign out as well,
+  and Connection's Cancel clears a failed Save's line;
 - **a server's settings**, which take the focus themselves,
   not the name's field, for the keyboard's sake:
   a head with the server's name and a labelled ✕,
@@ -183,6 +194,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     compared field by field at each input,
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
+    a Save closes these settings when it is done, and not those of another
+    server opened meanwhile, and one that fails says so on Connection's line
+    while the panel it was started from stays open and can be seen
+    (Connection the tab shown, the list the page shown),
+    else in a toast naming the server;
     the tabs and the form are drawn by the shared parts
     (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
     Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
@@ -217,7 +233,15 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   - **Login**, no form, each line acting at once:
     the session the app holds there with its user and **Sign out** (`session`),
     the login by fingerprint with the user's name and **Forget login…** where one is
-    kept (`login`),
+    kept (`login`), a Sign out or Forget login that fails saying so on this
+    section's line while the panel it was started from stays open and can be
+    seen (Login the tab shown, the list the page shown),
+    else (from the row's ⋯ too) in a toast naming the server,
+    that line going once the same action for that server works (a ⋯ run
+    among them, a Sign out's too where Sign out of all works and a Forget
+    login's where Forget all does), unless it says something else by then
+    (a Sign out that works takes that server's failed Store login's line too,
+    below),
     or **Store login** where the app holds a session there and keeps no login (`keep`,
     version 7):
     the key made with that session at the address the probe found and the
@@ -239,6 +263,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
+    a Store login that fails says so on that line while these settings stay
+    open and it can be seen, else in a toast naming the server,
+    as a failed Sign out does, that line going once Store login works,
+    or once a Sign out of that server does, or Sign out of all,
+    which takes any server's: the line speaks of a session the app no longer
+    holds (AP AppPages v2.2, D51-A);
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,
@@ -276,6 +306,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       CA signed, the fingerprint of the CA's key, with its copy icon, and,
       where the probe saw the CA, what it may sign for: its name limit, and
       what that leaves out;
+      the name limit describes the CA, not a limit the app keeps:
+      the app, where it pinned the CA, takes any certificate this CA's key
+      signed, whatever its name, since `CaTrust` and `PinningTrustManager`
+      check signature and dates and no name there (AP ServerTrust, D2-D),
+      so that the limit is for browsers and protects nothing inside the app;
       each fingerprint, also the old and the new one of a changed
       certificate and the pinned one, with a copy icon beside it that copies
       it with its colons;
@@ -899,7 +934,7 @@ Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 | `proof(resync)` | `{w, s, off}`, or `null` | version 8: the phone's signature for this server's page, `null` for a login not bound: the window `w` and its signature `s` (base64url) for the key of the kept login, and `off`, the server's clock less the phone's in ms as the app has learnt it, from which the page makes each request's `t` and `d` itself ("The login bound to the phone"). `resync` is `true` after a `401` `clock_off` of the page's own request, else absent: the app then learns the server's clock again from a request of its own, at the page's address and, where that is `https://`, over the pinned connection (`GET /healthz`, whose `Date` it takes as it takes every answer's, not more than once in 10 s per address; at an `http://` address no `Date` is taken, "The server's clock"), never from the page, which could name any time and so harvest signatures of windows to come. A login whose signing key the phone no longer gives for good (no such key, or the phone took it back) rejects and is turned off (D153-C); any other failure of the Keystore, a locked phone among them, rejects this call alone and the login stays. The page sends no request of a bound session unsigned: where the call rejects, the request fails there as a broken connection does. At an `http://` address the proof of a bound login is attached as at any other, for the user's own acts alone (AP ServerTrust, D31-A); the kept key's secret is never sent or made there |
 | `login.off()` | `true` | version 8: turns the kept login off after a password's sign-in that did not keep a new one (D155-C): the login kept before binding forgotten, its key ended by its revoke code at once and, where the server did not take it, left noted with it; the page's session stays. It is the one call of a server's page that changes a login without the fingerprint (D73-A says why a server's page gets no settings), so it acts only in the case `login.status`'s `rebind` names, a login kept and not bound at a server that can bind, and only once the page holds a session in this opening; any other call is refused |
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would, the session it replaces ended whoever's it is and those noted there ended by their revoke codes ("A fingerprint login ends the others", D169-C); `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent (AP ServerTrust, D26-A) |
-| `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
+| `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", the pile's "Back to the server list" while the server cannot be reached (AP AppPages v2.2, Block 30), and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
 | `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
 | `codeTaken(code)` | `null` | version 12 (AP AppPages v1.4, Block 17, D31-D): the page tells that the server took this TOTP code from it, after a request the server answered without a refusal; six digits once white space is left out, anything else is ignored; kept for this server alone ("The codes the server took") |
@@ -1002,8 +1037,8 @@ An unknown `type` is ignored by the page.
     as the link gives them, as text, and says that such a link comes
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
-    and says so, without a question, as does an address that turns out
-    to answer with a saved server's node;
+    and says so, naming the address it is saved at, without a question,
+    as does an address that turns out to answer with a saved server's node;
   - after **Add**, the addresses are probed;
     no fingerprint is compared where one answers with the link's node id,
     over a certificate the phone trusts
@@ -1105,6 +1140,12 @@ An unknown `type` is ignored by the page.
   one of its addresses gives that server its `name`,
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
+  The found list holds one entry an address and one a server:
+  what is heard replaces the entry with its node or its address,
+  and an entry left at that address by an older announcement goes, as one does
+  where a saved server is heard there, by its address or its node;
+  a row's **Add** adds the entry the list holds at the tap, with the name and
+  the node last heard.
 - **Which address.**
   The page probes both addresses of a server with its `fp` and its `id`,
   and takes the one that answers with the server's `node`, the LAN one first,
@@ -1117,9 +1158,13 @@ An unknown `type` is ignored by the page.
   the row says another server answers there (D164-C),
   and no page opens there until the user takes it on (`takeNode`);
   an answer without a `node` names no server,
-  and the row says the server is not reachable.
+  and the row says the server is not reachable;
+  a name that cannot be looked up, as where the phone has no internet,
+  is said in one plain sentence.
   The adapter chooses so too where it opens a server itself,
-  at its start (`start`): it takes the LAN address as soon as it answers,
+  at its start (`start`), showing a spinner from its first frame until the page
+  is there (a server with a way at home is chosen for as "The way at home" says):
+  it takes the LAN address as soon as it answers,
   and the remote one where the LAN one failed,
   or has not answered within a second of it;
   an `http://` address is not asked at all there,
@@ -1165,8 +1210,10 @@ An unknown `type` is ignored by the page.
   after **Use it**, while its `lan`, `fp` and `node` are unchanged.
   Add, for an address that answers with a saved server's `node`,
   changes nothing of that server, neither an address nor its `fp`:
-  the toast names the server and says to change its addresses
-  under Connection in its settings,
+  the toast names the server and the address or addresses it is saved at,
+  says to remove it first and add the link again if it is not the user's
+  server (a link that squats a real node id is seen and undone so),
+  and says to change its addresses under Connection in its settings,
   and, for a server without a CA, to trust a changed certificate by a tap on its row.
   The one exception fills an empty address of a server with an `fp`:
   an `https://` address that a probe with that `fp` and the server's `id`
@@ -1185,6 +1232,12 @@ An unknown `type` is ignored by the page.
   so a dead session is not sent again and counts against the address once.
   **Sign out** calls `signOut(id, url)` with the address the probe chose,
   and **Sign out of all** `signOutAll()`.
+  A server's sign-out runs once at a time: a second tap or call while it runs
+  is not sent, from the panel's **Sign out** or the row's ⋯, and a
+  **Sign out** drawn while it runs is drawn busy, the ⋯'s item off.
+  Sign out of all, too, runs once at a time; it waits for the sign-outs that
+  run, and none starts while it runs, the open settings' **Sign out** busy
+  till it ends.
 - **The server and its certificate.**
   The probe's result at the address in use gives a server's Info section
   the server's version (`version`), beside its `node`, and the certificate;
@@ -1536,10 +1589,26 @@ proxy's address, shows the error of "**Never less than before**" at its home
 address.
 
 - **Which way.**
-  The box's address where its probe passes, the saved one before a told one;
-  else the reverse proxy's where its probe passes; else the public address.
-  All are asked at once, and an earlier one is waited for only a moment after a
+  The ways at home are the box's addresses, the saved one before a told one,
+  then the reverse proxy's;
+  which side is asked first is the network's (AP ServerTrust, D54-D).
+  Where it **looks like home**,
+  the ways at home and the public address are both tried, home 50 ms ahead,
+  and the first whose probe passes wins:
+  a host that only takes a connection drops nothing.
+  Among the ways at home an earlier one is waited for only a moment after a
   later one passed.
+  Elsewhere the public address is tried first,
+  and the ways at home only where it fails or has not passed within a second.
+  A network looks like home where one of its address ranges holds an address of
+  a way at home (a name is resolved first,
+  and one that does not resolve is not home),
+  or where a way at home has answered on this range with this gateway before
+  (a range without a gateway, as a VPN's, is not remembered);
+  the app keeps that with the server, the newest twelve,
+  and forgets them with it.
+  The ranges and the gateway are what Android says of the network without a
+  permission for the location; no network name is read.
   The box's address is probed by the address itself and checked against the
   pinned CA before anything goes there that names the public host.
   A saved plain `http://` LAN address is asked for its redirect alone,
@@ -1867,7 +1936,9 @@ but its sessions make no key.
   the password stays the other way.
   "Select server", last in the form's ☰, calls `connect()`,
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
-  in the app the Cube choice ends with the same entry.
+  in the app the Cube choice ends with the same entry,
+  and while the server cannot be reached the header's pile offers
+  **Back to the server list**, which calls `connect()` too (docs/ui.md, "Header").
 - **When the fingerprint is asked** (`ask`,
   chosen per server on the connect page;
   a server without a kept login keeps its session sealed):

@@ -22,6 +22,7 @@ var modeTable = []struct {
 		"POST /api/v1/login/code",
 		"POST /api/v1/login/finish",
 		"POST /api/v1/login/handover",
+		"POST /api/v1/login/handover/check",
 		"POST /api/v1/login/handover/discard",
 		"GET /api/v1/login/oidc/callback",
 		"POST /api/v1/login/oidc/finish",

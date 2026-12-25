@@ -8,6 +8,475 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.19.0-alpha.1] - 2026-12-25
+
+### Added
+
+- System info shows how many processors the server uses and how many
+  password checks it runs at once and lets wait (`cpus`,
+  `password_slots`, `password_queue` of `/api/v1/system`).
+
+- The Android app binds a kept login to a key of the phone's Keystore,
+  holds that key's sessions, not the password's, and signs each request
+  by the server's clock; a copy is refused off the phone (AP MobileApp).
+
+- A room or a device can be woken up on demand, from the room's menu or
+  the device's repairs, with the capability repair: its devices then
+  listen for about a minute, so that what follows reaches them at once.
+
+- A thermostat's clock is estimated at its programme's switch points: one
+  off by clock_warn or clock_error is a warning in the log, on its row
+  and tile and among its Cube's problems, with Set the clocks as remedy.
+
+- A Cube's clock more than 5 minutes off the server's is a warning in the
+  log and on its page; Set the clocks, with the capability cubes, gives
+  the Cube and its devices the server's time, its radio cost shown first.
+
+- Resetting a second factor gives a one-time code, good once for 7 days,
+  which signs in beside the password and unlocks a running session
+  (`massimo user totp <name> off|code`).
+
+- A capability can need a second factor: what is marked stays off, and no
+  API key is made, until a session has given one; Users shows who has or
+  needs one, and whoever needs one is led to set it up or unlock.
+
+- The binary includes `rsc.io/qr`'s QR encoder (BSD-3-Clause), for the
+  second factor; System info's credits list it.
+
+- A second factor: My profile turns it on with a QR code, a sign-in asks
+  for its code or a recovery code, through a provider too if wished, and
+  off takes password and code (`massimo user totp <name> off`).
+
+- A new user, or one whose password is reset, can be given a one-time
+  code in place of a password (`massimo user add|passwd <name> -code`);
+  what needs a second factor stays off until the next code or a factor.
+
+- `/api/v1/system` says whether the server's clock is synchronised
+  (`clock_synced`, Linux).
+
+- A server's settings in the app show its version and id in a tab Info,
+  was Certificate; another server answering at its addresses is named as
+  such, and taken on once its id is typed.
+
+- Under `GODEBUG=fips140=only`, System info says that SHA-1 is used all
+  the same, for authenticator codes and to look passwords up in the list
+  of common ones (if enabled).
+
+- The app's Store login asks in the server's own password dialog, eye and
+  second factor's code included, and warns when the phone's clock differs
+  from the server's by more than 30 seconds.
+
+- The app copies a server's certificate fingerprint from its Info tab
+  and from the sheet that asks whether to trust it, by a tap or an icon.
+
+- A warning says that the key file is not in the server's backups, and
+  that older backups hold it; -key-in-backups or a holder of
+  backup.server settles it.
+
+- A backup without a key file is restored with `-identity-key`, or with
+  the key file a new box asks for; the plan says what the box's keys
+  become.
+
+- `massimo tls ca` writes the CA certificate; a browser that has it
+  installed warns no more, also after a renewal. The CA signs server
+  certificates for local names and the names you add only.
+
+- My profile and the API's users (`password_changed_at`, store migration
+  0203) say when the password was last changed; one set before this
+  release has no date.
+
+- `MASSIMO_LOCAL_NAMES` (`-local-names`) names what the box's own
+  certificate holds in every `-tls` mode; `massimo tls ca -renew` narrows
+  the CA to the current settings.
+
+- The server signs an answer binding it to an address, for a later app
+  (`POST /api/v1/server-proof`), under a certificate with no box names;
+  `MASSIMO_PROXY_CERTS` puts a reverse proxy's certificate in the answer.
+
+- The app trusts a server by its box's CA at every address: a new
+  certificate asks nothing, and it is never reached with less; one with
+  no CA reached over plain HTTP is marked "not private".
+
+- Whoever may set a user's password may reset and prepare their second
+  factor; the user is told, and a holder of audit alone settles the
+  reset.
+
+- A link, and its QR code, adds a server to the Android app with no
+  fingerprint to compare, after asking: in System info, Server info and
+  `massimo link`; behind a proxy, set `MASSIMO_PUBLIC_URL`.
+
+- `massimo store new-key` gives the box a new key after a theft: new CA
+  and push key, no passwords; apps and browsers follow; older backups
+  add only what is missing, without passwords or keys, once confirmed.
+
+- System info shows the box's CA and offers its certificate, `/ca.crt`,
+  where browsers apply its name limit; [docs/ca.md](docs/ca.md) has the
+  steps and what an installed CA can do.
+
+- `MASSIMO_LAN_ADDRESSES` and `MASSIMO_PROXY_LAN_ADDRESS` name the
+  box's and the proxy's addresses at home; the start refuses a value
+  no other computer reaches (AP ServerTrust).
+
+- While the server cannot be reached, the page in a browser offers to
+  open the box at its home address, in a new tab (AP ServerTrust).
+
+- The Android app keeps one page of a server with a public address and a
+  pinned CA, at home and away, connecting to the box directly at home; a
+  change sent again on the way runs once.
+
+- My settings: Messages stay until closed, and Reading speed.
+
+- The Android app reaches a server at the address of its reverse proxy at
+  home, under the public name and certificate, where the server names it;
+  also one whose key was only taken on trust (AP ServerTrust).
+
+- "Open at home address" takes a browser's sign-in along: the page at
+  home asks "Continue as <name>?" and the box moves the session there,
+  ending the one it came from.
+
+- The app's host, `app.massimo.metaworx.ch`, has its pages in
+  `packaging/app-host/`: a home, the link's page, a privacy note and the
+  file that lets Android open the link in the app.
+
+- Every icon-only button shows a tooltip naming it, on hover, on
+  keyboard focus and on a long press.
+
+- Messages show as previews over a pile that counts them by kind and
+  opens to show all; a swipe closes one, Clear all asks which kinds, and
+  a "?" explains them.
+
+- The app link takes its public address from the proxy's certificate
+  files (`MASSIMO_PROXY_CERTS`) where they name one host and
+  `MASSIMO_PUBLIC_URL` is not set; System info says why else.
+
+- The app's list: a signed-in server's ⋯ offers the server's pages (Log,
+  Cube settings, System settings, Maintenance, System info, Personal
+  settings), each opening the server at that page.
+
+- The app's list and a server's page in the app say "Update the app"
+  where the server needs a newer app than the one in use.
+
+- A second F-Droid repository, for testing, holds the nightly app,
+  Massimo nightly, of every devel and nightly build; its address,
+  `…/fdroid/rolling/repo`, is typed in full, and `/fdroid/` has its link.
+
+- The log shows a sign-in that waits for its second step, and says how
+  a sign-in's second factor passed.
+
+- The Android app, once signed in at a server found on the LAN with no
+  public address, asks whether to use the one public address its link
+  lists when away from home; No is remembered (AP ServerTrust).
+
+- A link's `ca` confirms the server's key: the app asks the public
+  address for its signed answer, refuses another key, and pins this one
+  with the link's other addresses (AP ServerTrust).
+
+- A session taken over at the home address answers `401` `session_moved`,
+  not `token_wrong`; its old page says so once on the sign-in card, with
+  how to end the other sessions.
+
+- A user's own password change can end the user's other sessions and
+  API keys (`end_others`; a box, ticked, in My profile).
+
+- In the app, the warning that the server cannot be reached offers the
+  way back to the server list.
+
+- The API's start of a sign-in carries `node_id` and `check`, by which an
+  app can check the server with the password before it trusts it.
+
+- A link that "Open at home address" made and the server refuses, such as
+  one through a proxy with no ALPN, says why at once, and each refused
+  handover leaves a line in the server's log.
+
+### Changed
+
+- A key held to addresses, or its session, used from another address
+  is refused `401` `token_wrong` as an ended token is, no longer `403`
+  `key_address_refused`; the key's view names the address (AP MobileApp).
+
+- A binary from before this release opens the store only after
+  `massimo store downgrade`, which drops the second factors.
+
+- New API key and each role's Capabilities are folds, closed at first:
+  the key just made still shows above the fold, and a role's changed
+  set opens its fold by itself.
+
+- Section titles in a card (Sessions and keys, Linked accounts, the
+  notification groups, Appearance, the groups of the server backups) are
+  one heading; Change password and Second factor (2FA) share one fold.
+
+- The ⋯ menu button is filled with the grey of the section heads and
+  outlined, so it reads as a button on a row, a card and a head.
+
+- Building the Android app now needs Go: Gradle builds the parts of the
+  web UI that the app bundles.
+
+- A session's or key's row reads top down; its actions and a Cube
+  backup's are in a ⋯ menu at the row's right end.
+
+- A confirmation that warns or fails shows it by an amber or red mark,
+  which a screen reader says too, and Enter now presses the action, which
+  has the focus where Cancel had it.
+
+- Confirmations float under the button that asked, which stays in place.
+  Revoke, Forget key and removing a linked account, a colour scheme or an
+  integration user's password now ask first.
+
+- Menus and tips open below their button, and the page scrolls to show
+  them whole; none opens upward any more.
+
+- Add a user, Add a role, Add a provider and Look again are in a ⋯ menu
+  in their card's head, where the ? was, which moves left of it; a form
+  they open has the focus in its first field and gives it back to ⋯.
+
+- A user's password is reset in a box of their ⋯ menu: the password, a
+  code or Key only, which asks first and takes the second factor and any
+  code too; Add a user offers it.
+
+- A password field's eye and dice sit beside its input, the dice shows
+  the password as the eye does, and the password box leads with "This
+  change requires your authorization."
+
+- A Cube restore's plan asks before it sends: its Send opens a warning
+  that the Cube's settings become the backup's or the file's, and the
+  commands go only once you answer it.
+
+- A user's, a server backup target's and key's actions and the buttons of
+  a device's row are in a ⋯ menu; a removed row or panel leaves the focus
+  on a neighbour's ⋯.
+
+- A Cube's actions, such as Pair a device, Reboot and Remove, are in a ⋯
+  menu at the right end of its panel's head; its problems wrap under its
+  name where they do not fit beside it.
+
+- A linked account's, a notification device's and Appearance's buttons
+  are in a ⋯ menu, Appearance's at its title row's end, in the "only on
+  this device" column; a removed row's focus goes to the next ⋯ or title.
+
+- Remove of a sign-in provider, Disable, Enable and Remove of a role and
+  Revoke of an integration are in a ⋯ menu at the top right of its
+  panel's head; Disabling a role that has users asks first.
+
+- A room without a radiator or wall thermostat greys what needs one, on
+  its card and in its settings, and a tap says why.
+
+- In the app, the list's ☰ is the server page's menu; every ☰'s version
+  row copies, the sign-in card's too.
+
+- In the app, a server row shows its address under its name and ends in
+  a ⋯ menu: Open as, Sign in another way…, Sign out, Forget login…, the
+  settings at a tab and Remove server…, no longer in the settings.
+
+- In the app, Servers, Add server and Settings are page links in the
+  list's head and leave the ☰, and Back on Add server or Settings shows
+  the first page: Servers once a server is saved, else Add server.
+
+- A new password's repetition field hides while the eye shows the
+  password, and comes back empty when the eye hides it again.
+
+- In the app, a server's settings use the web page's fields and tabs;
+  a field you changed says when what the app keeps of it changed
+  meanwhile, with Take theirs.
+
+- In the app, Sign out of all and Forget login… (formerly Turn off) ask
+  first, and the list's questions float under the button that asked;
+  Back closes them.
+
+- A development build's version names the line it is built for
+  (`0.19.0-0.dev-<n>-g<commit>`, not `0.18.0-alpha.2-<n>-g<commit>`),
+  so that a development box is not offered an older line's alpha.
+
+- Backups are signed by a key derived from identity.key; those signed
+  by node.key before are still recognised as this box's.
+
+- A restore that changes the box's key keeps every key file it replaces;
+  one without a known key file is refused where sealed secrets come.
+
+- One key file, identity.key, copied from opaque.key at the first start;
+  node.key is no longer made, and a store with users and no key file
+  refuses to start.
+
+- Upgrade: backups hold no key file without -key-in-backups, but for the
+  one taken before a restore changes the key; a restore of users on
+  another box then needs -identity-key.
+
+- With `-tls self-signed` the box's own CA signs the certificate, so in
+  `/healthz` `self_signed` is `false` and `ca_fingerprint` is set.
+  Browsers ask about it once more.
+
+- The "Confirm with your password" dialog is modal without the browser's
+  top layer, so that a password manager's icon and entries work in it;
+  the page behind it stays blocked.
+
+- After a rollback to an older release, an app that saved the server
+  with `https://` and the box's certificate cannot reach one set to
+  `-tls off`.
+
+- A certificate of `-tls files` or `acme` is presented for its names
+  alone; a connection by address gets the box's own, also where yours
+  names it, so an app that pinned yours there asks again.
+
+- Plain HTTP only from the box, MASSIMO_TRUSTED_PROXIES (name your
+  proxy) and `-plain-http` callers; others get TLS on the same port.
+  A plain `http://` address saved in the app needs `https://`.
+
+- Result lines and the errors of dialogs and forms each have a ×: a
+  success goes by itself after the time it takes to read it, an error
+  stays until closed, in the error colour.
+
+- `massimo install` keeps `MASSIMO_TLS_NAMES` with `-tls off` and
+  `self-signed`, and moves its names into `MASSIMO_LOCAL_NAMES` with
+  `files` and `acme`.
+
+- The password asked again for a change that gives access stays good
+  while you keep using it: 5 minutes idle, 30 at most from the password
+  (AP SecondFactor v1.20, Block 30).
+
+- A user's event streams carry the notifications of every Cube, so an
+  open page shows those of a Cube it is not showing.
+
+- A message stays as long as reading it takes, an error and a question
+  until closed, a "Cube offline" until the Cube is back, and messages
+  stack, each in its kind's colour.
+
+- The "Confirm with your password" dialog keeps a wrong password, hidden
+  and selected, so that it can be typed over or edited.
+
+- In the app, Back on a server's page closes its open ☰, question or
+  dialog first, and a Back that would leave the server asks for a second
+  one (a toast)
+
+- Titles look and read the same on every page: a card, a group and a
+  small title each have one heading level, so a screen reader's list
+  of headings is in order.
+
+### Fixed
+
+- The page itself refuses an empty current password and a new user's name
+  of spaces, before anything is sent.
+
+- Under `GODEBUG=fips140=only`, the secrets the store seals, such as a
+  sign-in provider's client secret, are saved instead of refused.
+
+- `massimo tls show` in the sign-in card and the app's trust sheet is
+  drawn as code and copies itself (AP MobileApp v1.7, D194-D).
+
+- A session's name taken from a long User-Agent is cut at a word and
+  ends in "…"; the app's password sign-ins name theirs by its own label
+  (AP MobileApp v1.7, D190-B).
+
+- The app's provider sign-in names its session by the app's own label
+  (AP MobileApp v1.7, D195-A).
+
+- A request whose client has gone is logged at debug, not as an error
+  (AP MobileApp v1.7, D189-A).
+
+- In the app, with App settings or a server's settings and the ☰ open,
+  Back closes the ☰, then the settings, and no longer leaves the app.
+
+- An alert in the log is settled by a line logged after it, also when the
+  server's clock was set back in between.
+
+- A failed save of the settings or of the log's marks no longer stays
+  on the message line once a later save of the same thing works.
+
+- A sign-in that moves a stored password to the newer format no longer
+  has the other sessions ask for the password again.
+
+- The log no longer leaves out, in a page read in the first moments
+  after the server starts, the events that came just before or at the
+  start.
+
+- A configuration change made while an earlier one is still on its way
+  to the device no longer puts the earlier one's old values back.
+
+- A setpoint, key lock, configuration or week programme answered as
+  timed out is no longer sent minutes later: it is withdrawn
+  (`docs/api-v1.md`, "Errors").
+
+### Security
+
+- You can only add to a role, or give an integration, capabilities you
+  have yourself; before, `roles` was enough to add any of them.
+
+- A disabled role, capability or integration's user is switched on again
+  only by whoever has what that gives.
+
+- A new password among the commonest, by Have I Been Pwned's Pwned
+  Passwords, is refused; where the page cannot check, it asks first.
+  serve's -common-passwords=off turns the list off, as System info says.
+
+- A backup holds the `-tls self-signed` key only with `-key-in-backups`.
+  Backups made before hold the old certificate's key:
+  delete or re-encrypt them.
+
+- A request through a reverse proxy no longer gets the box's certificate,
+  with the names it holds, in `/healthz`.
+
+## [0.18.1-alpha.1] - 2026-12-24
+
+### Fixed
+
+- The password box gives its field the focus as it is drawn, not a
+  frame later, so a click elsewhere in the box keeps the focus.
+
+- The F-Droid repository's address shows a page when a browser opens it,
+  with a pointer to the repository's page, /fdroid/, and no longer a 404.
+
+- In the app, a failed Save, Remove, Sign out, Turn off or Store login
+  whose settings were closed or left meanwhile is said in a toast that
+  names the server.
+
+- In the app, the red line in a server's settings that says a Sign out,
+  Turn off or Store login failed goes once a later success makes it
+  untrue.
+
+- A change of a user or a role made while another changes the same one,
+  or the user's role, no longer stops the server from reading its store
+  until the caller gives up.
+
+- A server backup taken just after a change holds that change's line of
+  the log.
+
+- After a restore, one line of the log that names a command or a user
+  the restore removed no longer takes the lines written with it away.
+
+- The "?" of the Cube's Backup and restore and of Cube backups show one
+  explanation; after one was pressed, the first press on the other did
+  nothing visible.
+
+- In the app, a slow Save or Remove no longer closes another server's
+  settings opened meanwhile.
+
+- In the app, a second tap on Sign out no longer signs a server out
+  again while the first runs, and Sign out of all and a server's
+  sign-out no longer overlap.
+
+- In the app, the list of servers found no longer leaves rows behind,
+  and a row's Add adds the server it shows, by the name last heard.
+
+### Security
+
+- A password entered before the password was changed no longer spares a
+  session the next ask, so that such a session can neither make a key nor
+  write over the new password unasked.
+
+- A new API key, an integration's approval, or a key's new secret or
+  life, whose session or key is revoked or ends before it is written is
+  now refused.
+
+- Confirming a server-backup key the server made now asks for the
+  password, as adding one does; a script that confirms with an API key
+  alone must now send a password proof.
+
+- A sign-in begun with a password that is since changed or removed makes
+  no session, and after a change its proofs and one's own password
+  change begun with it are refused.
+
+- A request whose body arrives late is checked again before it changes
+  anything: a sign-in revoked, disabled or demoted meanwhile no longer
+  adds users, sets passwords or gives roles.
+
 ## [0.18.0-alpha.4] - 2026-12-18
 
 ### Added
@@ -483,6 +952,51 @@ the next minor, a fix counts the suffix up.
 - A change that gives access, or to an API key, the idle limit or one's
   own sign-in, asks for the password 5 minutes after it was last given
   and at each change made with a pasted key; taking access away never.
+
+## [0.17.1-alpha.1] - 2026-12-24
+
+### Fixed
+
+- In the app, a slow Save or Remove no longer closes another server's
+  settings opened meanwhile, and their Open at start switch shows what
+  was saved.
+
+- In the app, the list of servers found no longer leaves rows behind,
+  and a row's Add adds the server it shows, by the name last heard.
+
+- In the app, a second tap on Sign out no longer signs a server out
+  again while the first runs, and Sign out of all and a server's
+  sign-out no longer overlap.
+
+- In the app, a failed Save, Remove, Sign out or Turn off whose settings
+  were closed meanwhile is said in a toast that names the server.
+
+- In the app, the red line in a server's settings that says a Sign out or
+  Turn off failed goes once the same action works for that server.
+
+- A change of a user made while another changes that user's role no
+  longer stops the server from reading its store until the caller
+  gives up.
+
+- The "?" of the Cube's Backup and restore and of Cube backups show one
+  explanation; after one was pressed, the first press on the other did
+  nothing visible.
+
+### Security
+
+- `golang.org/x/net` v0.64.0 closes GO-2026-7051: excessive CPU use in
+  the processing of internationalized domain names.
+
+- A sign-in begun with a password that is since changed or removed makes
+  no session, and after a change its proofs and one's own password
+  change begun with it are refused.
+
+- A request for an API key, or an integration's approval, whose session
+  or key is revoked or ends before it is written is now refused.
+
+- A request whose body arrives late is checked again before it changes
+  anything: a sign-in revoked, disabled or demoted meanwhile no longer
+  adds users, sets passwords or gives roles.
 
 ## [0.17.0-alpha.1] - 2026-12-09
 
