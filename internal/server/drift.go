@@ -12,9 +12,10 @@ package server
 // of it is open (its thermostats then hold their own window-open
 // temperature), while a structure change of Massimo's concerns it
 // (structure.go), while a command to it waits or runs in the queue and
-// while a write to it is open or not confirmed (confirm.go: Block 8's
-// re-send, D199-A); a disagreement not yet reported starts again after
-// that.
+// while a write to it is open or a setpoint to it is not confirmed
+// (roomConfirming: Block 8's re-send, D199-A; another write not confirmed
+// does not keep it out, AP ConfigWrites v1.4, D8-A); a disagreement not
+// yet reported starts again after that.
 //
 // Disagreement: the members differ in mode, setpoint or until, the rule
 // of the virtual wall thermostat's Consistent (view.SameSetting), two
@@ -708,7 +709,7 @@ func (s *Server) roomChecks(ctx context.Context, rt *runtime) {
 			continue
 		}
 		sc := scanRoom(snap, r.ID, skip, cubeNow, clock)
-		pause := busy || sc.window || watched[r.ID] || rt.queue.Pending(toRoom(r.ID, sc.all)) || rt.roomConfirmation(r.ID) != nil
+		pause := busy || sc.window || watched[r.ID] || rt.queue.Pending(toRoom(r.ID, sc.all)) || rt.roomConfirming(r.ID)
 		rooms = append(rooms, room{r.ID, sc, pause})
 	}
 
