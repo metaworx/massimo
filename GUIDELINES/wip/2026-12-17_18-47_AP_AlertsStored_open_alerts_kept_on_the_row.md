@@ -1,4 +1,4 @@
-# AP AlertsStored v1.5: Open alerts kept on the row
+# AP AlertsStored v1.6: Open alerts kept on the row
 
 ## TL;DR
 
@@ -19,10 +19,11 @@ and the list reads only the open rows.
 - a migration with a down part, `min_reader` raised;
   a backfill runs the current rules once, in the background after the start
 - release 0.21, pull requests into `feat/0.21`, merged once green
-- the migration: 0300, the first of 0.21's block (03xx),
-  or the next number if another plan's is merged first (D5-B)
-- during the backfill the list answers `pending` (D7-A);
-  pruning keeps open alerts a person must settle (D8-A)
+- the migration: 0301, `min_reader` 301, after AP SetpointHistory's 0300
+- during the backfill the list answers `pending` (D7-A)
+- pruning keeps open alerts a person must settle (D8-A),
+  but failed sign-ins and the two proxy kinds age out again (D9-A);
+  a second partial index for the reads by kind
 - open: nothing
 
 ### Blocks
@@ -56,7 +57,8 @@ not how; the options below are the plan's.
 | Process | Plan and plan review by Fable, build and code review by Opus. | 2026-12-25 |
 | Run | `PLAN++`; each block's pull request goes into `feat/0.21` and is merged once green. | 2026-12-25 |
 | Blocks | 0.21's migrations are 03xx; 0.20 has none; Apartments (0.22) takes 04xx. The numbering rule stays. | 2026-12-25 |
-| D6 | Settled by that: 0300 is this plan's number where it merges first. D6-B's renumbering into 04xx is gone. | 2026-12-25 |
+| D6 | Settled by that: the next free number of 03xx, which is 0301. D6-B's renumbering into 04xx is gone. | 2026-12-25 |
+| D9-A | Failed sign-ins and the two proxy kinds age out after `log.keep_days` though open; a second partial index. It reverses D8-A for these three kinds. | 2026-12-25 |
 | D7-A | During the backfill the alert list answers `pending`, and the ☰ sign stays. | 2026-12-25 |
 | D8-A | Pruning keeps the open alerts that a person has to settle. | 2026-12-25 |
 
@@ -85,16 +87,14 @@ The numbering rule stays (`nextVersion`: the last plus 1,
 or the next multiple of 100); AP SetpointHistory's D11-A is dropped.
 It replaces the blocks v1.2 to v1.4 named (03xx 0.20, 04xx 0.21).
 
-This plan's migration, `<N>` below, is therefore **0300**, `min_reader` 300,
-if it is merged into `feat/0.21` before any other 03xx.
-Where another plan's migration is there first
-(AP SetpointHistory's Block 2 is built as 0300 too),
-it takes the next free number, 0301, before its pull request.
-The pull request may go in first;
-the coordinating session then tells the sessions "Setpoint change history"
-and "Programme and settings overview page",
-whose migrations take the numbers after it
-and declare `min_reader` 300 or more ("D3-A in 0.21").
+This plan's migration is therefore **0301**, `min_reader` 301:
+AP SetpointHistory's Block 2 was merged into `feat/0.21` first,
+with `0300_log_setpoints.sql`, which keeps `min_reader` 202.
+`<N>` below is 0301.
+A migration merged after it takes the next number
+and declares `min_reader` 301 or more ("D3-A in 0.21");
+the coordinating session tells the session
+"Programme and settings overview page" once Block 1 is merged.
 D5-A, a fixed 0400, is not taken.
 
 **The process.**
@@ -127,8 +127,9 @@ The owner, 2026-12-25: D7-A and D8-A.
   pull request, and not the recommended A, a merge of AP SetpointHistory's
   branch for its rule change.
   The owner's later word on the blocks ("The blocks", above) settles it:
-  0.21's block is 03xx, the rule stays, and 0300 is no provisional number
-  but this plan's own where it merges first.
+  0.21's block is 03xx, the rule stays,
+  and 0300 is no provisional number but the block's first,
+  which AP SetpointHistory took by merging first; this plan has 0301.
   D6-B's renumbering gate and its stated risks (a 0300 left in,
   0300 as 0.20's next number) fall away with the 04xx target;
   what is left is one check before the pull request (Implementation Plan,
@@ -189,6 +190,30 @@ The owner, 2026-12-25: D7-A and D8-A.
   - C.
     Every open row is spared, of every kind.
     A counterpart that never comes then keeps its row for ever.
+
+### Asked after the code review, taken at v1.6
+
+- **D9.
+  Do the open alerts that anyone can cause stay for ever?**
+  The Fable review of the built blocks measured it:
+  whoever reaches the sign-in page writes a `login_failed` row with each try,
+  and a refused proxy client a `proxy_discarded` or `proxy_delete_refused`.
+  Under D8-A none of them is ever pruned while open,
+  so their number has no bound,
+  and at 500 000 open rows one poll of the alerts held the store's one
+  connection for about 4.7 s.
+  - **A (taken, recommended; the owner, 2026-12-25).**
+    `login_failed`, `proxy_discarded` and `proxy_delete_refused` age out after
+    `log.keep_days` again, open or not, as before this plan.
+    It reverses D8-A for these three kinds alone:
+    a second factor's reset and the other kinds a person settles stay kept.
+    A second partial index keeps the reads by kind fast within that time.
+  - B, not taken.
+    D8-A stays for all kinds, with the index alone.
+  - C, not taken.
+    D8-A stays, with the index and a settle of all failed sign-ins up to one.
+  - D, not taken.
+    Ship as built.
 
 ### Asked at v1.0
 
@@ -334,14 +359,23 @@ the next free number as B and another block as C; B is taken, above.
     and count neither towards `limit` nor towards the cursor.
   - `level` is D4-A's: the worst of all the open alerts the reader sees,
     whatever the page, `after` and `seen`.
-    It comes from one SQL aggregate over the reader's open rows,
-    not from reading them:
-    the timed kinds are left out of it and read apart, being few,
-    and a manager's failed sign-ins, which are found by name in Go,
-    are all warnings and add `warn` where one is open.
+    It comes from one SQL aggregate over the reader's open rows.
+    Where the aggregate cannot tell, the server looks on:
+    a guests' manager's failed sign-ins, whose names are in the lines' JSON,
+    and the holds and lockouts that may have ended.
     This differs from today for a reader without `seen=true`,
     whose `level` was of the unseen alerts alone; the web UI sends `seen=true`.
     v1.2's reading (the level of what the request selects) is withdrawn.
+  - **The work of one answer is bounded** (as built):
+    ten reads of 1000 rows at most, for the page and for the level alike.
+    A reader who may see few of the rows gets a short page with its cursor
+    and goes on from there.
+    Where the search for the level ends with older rows left,
+    `level` answers `warn`, never empty.
+  - `GET /api/v1/me` looks for a person's own failed sign-ins among the
+    newest 1000 open ones of all names,
+    and `"failed_sign_ins_more": true` says that older ones were not looked at
+    (v1.3 named the field `more`).
   - The ☰ sign and the log's count show "1000+" where `more` is set.
 - **D3-A in 0.21.**
   `min_reader` never falls from one migration to the next (`loadMigrations`
@@ -349,11 +383,10 @@ the next free number as B and another block as C; B is taken, above.
   so every migration numbered after this one declares at least `<N>`,
   AP HouseSettings' among them where it comes later;
   its "`min_reader` unchanged" then means `<N>`, not 202.
-  That holds for AP SetpointHistory's too where this plan merges first:
-  its migration then takes 0301 and declares 300, not 202.
-  Where it merges first, its 0300 keeps 202 and this plan's is 0301 with 301;
+  AP SetpointHistory's 0300 came first and keeps 202;
   its header says that a raise "would keep nothing out", of its own columns,
-  and this plan's header says why its migration raises all the same.
+  and this plan's header says why 0301 raises all the same:
+  a binary for 300 writes settling lines without the state.
   A binary of 0.20 refuses a file of 0.21 and names `massimo store downgrade`,
   as D3-A meant for 0.20.
 
@@ -512,7 +545,7 @@ The rules of the next migration are `docs/store.md`, "Migrations": a migration
 that only adds keeps `min_reader`, one that changes a meaning raises it, and
 every migration above 201 has a down part.
 Its number is one of 03xx, 0.21's block (D5-B, "The blocks"):
-0300 follows 0204 by the rule as it is.
+0300 follows 0204 by the rule as it is, and 0301 follows 0300.
 
 The design, which Block 1 builds:
 
@@ -525,18 +558,25 @@ The design, which Block 1 builds:
   A row settled stays settled: nothing sets the column back to NULL,
   and a row whose settling line was pruned keeps the id.
   A timed row that ended carries its own id.
-- **Index.**
-  One,
-  `log_open ON log (cube_id, id) WHERE level >= 4 AND settled_by_id IS NULL`.
-  SQLite uses a partial index only for terms that imply its `WHERE`,
-  and cannot tell it of a bound value (the comment on `warnTerm`),
-  so the query writes the literals, as `warnTerm` does.
-  The shape is the list's: a page of a Cube's open rows, newest first,
-  is a walk of it with no sort, however many are open.
-  The settler's read filters the kind over the same walk,
-  and is kept off it where it would find nothing (below).
-  No second index: v1.1 left `(cube_id, kind)` to a measurement;
-  the settler's guard takes its place, and Block 1's plan tests hold it.
+- **Indexes.**
+  - `log_open ON log (cube_id, id, kind, device) WHERE level >= 4 AND
+    settled_by_id IS NULL` (as built).
+    SQLite uses a partial index only for terms that imply its `WHERE`,
+    and cannot tell it of a bound value (the comment on `warnTerm`),
+    so the query writes the literals, as `warnTerm` does.
+    The shape is the list's: a page of a Cube's open rows, newest first,
+    is a walk of it with no sort, however many are open.
+    The kind and the device are in it so that a read of a few kinds,
+    or of one device's rows of them, passes the others over in the index
+    without touching the table (v1.3 had `(cube_id, id)` alone).
+  - **A second partial index, for the reads by kind (D9-A).**
+    Passing rows over is still a walk of every open row of the Cube:
+    with hundreds of thousands of open failed sign-ins,
+    a read of another kind, or the search for the level, walks them all.
+    The plan's shape is `log_open_kind ON log (cube_id, kind, id)` with the same
+    `WHERE`, in migration 0301, which is not merged yet;
+    the builder fixes the shape by the plan tests at 500 000 open rows of one
+    kind, and the measured time of a poll goes into `docs/store.md`.
 - **The settler.**
   The server hands the store a `Settler` in `New` (`Store.SetSettler`),
   so that no line is ever written without it:
@@ -565,15 +605,19 @@ The design, which Block 1 builds:
     A row whose JSON it cannot decode, the new one or an open one,
     is skipped, with a warning at most once a minute (`s.warn`):
     one bad row must not stop the log.
-  - **No scan for nothing.**
+  - **No scan for nothing** (as built).
     Most lines of a settling kind, every state of a `command` among them,
     settle nothing.
-    The settler keeps, per Cube and kind, whether a row may be open:
-    read once at the start by one grouped query over `log_open`,
-    set when a row at warn or above is written,
-    and read again by the daily pass.
-    It reads the store only where a kind L could settle is marked.
-    The mark errs to the safe side: a mark too many costs one read.
+    - A rule may carry `when`, asked of the later line alone and first:
+      whether it can settle any row at all, by its state or its outcome,
+      as a command only sent cannot.
+      The store reads nothing for such a line.
+    - The store remembers which kinds of each Cube may have an open row,
+      and reads nothing for a line whose kinds have none.
+      It reads them again once a day, after a failed batch, and once another
+      connection has written to the file (`PRAGMA data_version`).
+    - Of a kind that only its own device's lines settle it reads that device's
+      rows alone, found in `log_open`.
   - A store with no settler (the command line) leaves every row open
     and never moves the watermark;
     the lines it writes are settled by nothing but a person,
@@ -581,7 +625,11 @@ The design, which Block 1 builds:
 - **Backfill.**
   The server applies the same rules to the rows that were there before,
   in id order, in chunks, each its own transaction,
-  advancing the watermark `log.settled_through`.
+  advancing its mark in the settings row `log.settled` (one row, as built:
+  `rules`, `through`, `end` and `done`; v1.3 planned two rows).
+  A transaction takes at most 5000 ids,
+  100 lines that may settle a row or are open, or about 200 ms,
+  so that the writer and the reads go on between two.
   - It runs **in the background, after `StartEvents`**, started by `Run`:
     the server answers requests while it starts,
     and a large log must not hold the start past the update's health check.
@@ -592,8 +640,11 @@ The design, which Block 1 builds:
     and the backfill, reaching an old settling line,
     marks only rows that are still open.
   - Until it is through, the alert routes do not answer from the rows (D7).
+  - **The prune waits for it** (as built):
+    until the backfill is through, the prune takes no row of the log,
+    since a line it has not read may settle a row that would then stay open.
   - A kill leaves it where it was, and the next start goes on.
-  - **A rules version** is stored beside the watermark (`log.settled_rules`,
+  - **A rules version** is stored in the same row (`rules`,
     a number in the code that a change of `settleRules` or of a `match` raises).
     A start that finds another version runs the backfill again from the first
     row, over the open rows alone: a row settled is never opened again,
@@ -613,8 +664,7 @@ The design, which Block 1 builds:
     if it does not, the block stops and the plan is revised.
     The backfill's and the down part's times go into `docs/store.md`.
 - **The watermark and the migration.**
-  The up migration and the down part both delete `log.settled_through`
-  and `log.settled_rules`.
+  The up migration and the down part both delete `log.settled`.
   A file taken down and up again has rows that an older binary wrote without the
   state, and a watermark left behind would pass over them.
   A test takes a file down, writes as the older binary does, and up again.
@@ -628,7 +678,7 @@ The design, which Block 1 builds:
     `data`), which names an alert by its id: plus the offset.
     Today that line is left as it was, and a settle of the backup settles
     nothing after a restore; the same change puts that right.
-  - the watermark and the rules version are deleted in the same transaction,
+  - the settings row `log.settled` is deleted in the same transaction,
     so that the backfill runs over the restored rows:
     by the server straight after its restore, in the background as at a start,
     or at the next start after a restore from the command line.
@@ -689,18 +739,22 @@ and merged once its checks are green (the owner, 2026-12-25).
   one bullet of at most 3 lines wrapped at 73,
   so each of Blocks 1 and 2 has its own; Block 3 is documents alone.
   `packaging/line` on `feat/0.21` says 0.21 since #906 was merged.
-- **The migration's number** is `<N>` below: 0300, `min_reader` 300.
+- **The migration's number** is `<N>` below: 0301, `min_reader` 301.
+- **What is built.**
+  Blocks 1 to 3 are built and committed locally (`claude/alertsstored-b1`,
+  `-b2`, `-b3`), with 0301;
+  the plan's text follows them where it says "as built".
+  D9-A is not built yet: it goes onto Block 1's branch (the index,
+  the prune) and Block 3's (the documents) before their pull requests.
 - **The number check**, before Block 1's pull request and again before its
   merge:
   `git ls-tree origin/feat/0.21 internal/store/migrations/` after a fetch.
-  Where it holds no 03xx, 0300 stays.
+  Where it holds no 0301, the number stays.
   Where it holds one, `origin/feat/0.21` is merged and the migration takes
   the next free number, with its down part, `-- min_reader`, its header,
   `store.sql`, `docs/store.md`, the tests, the fixture script and the fragment,
   in one commit, and the store's tests run again;
   the loader refuses two files of one number, so it cannot be missed.
-  Once Block 1 is merged, the coordinating session tells the sessions
-  "Setpoint change history" and "Programme and settings overview page".
 
 ### Block 1: Store
 
@@ -711,11 +765,12 @@ and merged once its checks are green (the owner, 2026-12-25).
   - The base: `claude/alertsstored-021` with `origin/feat/0.21` merged.
     This plan does not change `nextVersion`.
   - `migrations/<N>_log_settled.sql`:
-    `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`,
-    the two settings rows deleted, `-- min_reader: <N>` (D3-A),
+    `ALTER TABLE log ADD COLUMN settled_by_id INTEGER`, the index `log_open`
+    and the second index (D9-A),
+    the settings row `log.settled` deleted, `-- min_reader: <N>` (D3-A),
     and a header that says why it raises;
     `<N>_log_settled.down.sql` drops the index and the column and deletes the
-    two settings rows, and its header names what it loses;
+    settings row, and its header names what it loses;
     `migrations/store.sql` follows (`TestStoreSQL`, `-update`).
   - `events.go`:
     `Event.SettledByID`; `EventQuery.Open` (the literal terms of the partial
@@ -727,17 +782,20 @@ and merged once its checks are green (the owner, 2026-12-25).
     a refused row (`refusedRow`) is dropped alone, unsettled, as today.
   - The daily pass (`PruneEvents`' caller) asks the settler for the timed rows
     that have ended and marks them settled by themselves;
-    `pruneWalk` spares the open rows of the kinds the settler names.
+    `pruneWalk` spares the open rows of the kinds the settler names (D8-A):
+    those a person settles, less `login_failed`, `proxy_discarded` and
+    `proxy_delete_refused` (D9-A), which go by their age;
+    it takes nothing until the backfill is through.
   - `BackfillSettled`:
     walks the rows in id order from the watermark to the end it is given,
     in chunks of a transaction each, with the settler; it refuses to run,
     and the watermark never moves, without a settler.
-    `log.settled_through` and `log.settled_rules` are settings rows that the
-    API does not take and a restore never carries
+    `log.settled` is a settings row that the
+    API neither takes nor gives and a restore never carries
     (listed in `docs/store.md` beside `auth.way_in`).
   - `restore.go`:
     a restore of `history` moves `settled_by_id` and the `line` of the restored
-    `settled` rows by the log's offset and deletes the two settings rows,
+    `settled` rows by the log's offset and deletes the settings row,
     in its transaction (Analysis, "A restore").
 - **Tests** (`internal/store/`, a fake settler):
   - migrating an empty file, and a file at every earlier version, to the latest;
@@ -768,7 +826,12 @@ and merged once its checks are green (the owner, 2026-12-25).
     the prune's plan is unchanged (`TestEventsPrunePlan`);
   - an open row whose settling line was pruned stays settled;
     an open row of a kind a person settles outlives `log.keep_days`,
-    and is pruned once settled;
+    and is pruned once settled; an open `login_failed`,
+    `proxy_discarded` and `proxy_delete_refused` older than `log.keep_days` is
+    pruned, a second factor's reset is not (D9-A);
+    nothing is pruned before the backfill is through;
+  - the plans of the reads by kind at 500 000 open rows of one kind use the
+    second index, and the time of an alert poll there is measured (D9-A);
   - the backfill is resumable (a stop in the middle, a second run finishes),
     does nothing on a log it has done,
     runs again over the open rows where the rules version differs,
@@ -788,7 +851,7 @@ and merged once its checks are green (the owner, 2026-12-25).
 - **Documents:**
   `docs/store.md` (section 5's `log` table,
   "Migrations" for <N> with its `min_reader` and its down part,
-  "Restore by scope" for the offset, the backfill and the two settings rows).
+  "Restore by scope" for the offset, the backfill and the settings row).
 - **CHANGELOG:**
   `CHANGELOG.d/0.21/Changed/claude-alertsstored-row.md`:
   the log keeps whether a warning is settled (a store change,
@@ -923,14 +986,14 @@ Block 2 or after it (the number check).
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.5`
+The plan: `chore(aps): +AlertsStored v1.6`
 
 Block 1:
 
 ```text
 feat(store): The log row says whether a warning is settled
 
-AP AlertsStored v1.5, Block 1, D1-A and D3-A: whether a warning or an error
+AP AlertsStored v1.6, Block 1, D1-A and D3-A: whether a warning or an error
 is settled was worked out at every read from the newest thousand lines. The
 row now keeps the id of the line that settled it, set in the transaction
 that writes that line, and a backfill brings the existing rows to the same
@@ -991,3 +1054,12 @@ Assisted-by: claude-code:claude-opus-5-6
   else the next; D6-B's renumbering gate shrinks to that check.
   Block pull requests go into `feat/0.21` and are merged once green,
   in place of "no push before the owner's word".
+- v1.6 (2026-12-25): D9-A taken after the code review:
+  failed sign-ins and the two proxy kinds age out again though open,
+  reversing D8-A for those three, and a second partial index.
+  The migration is 0301 with `min_reader` 301, AP SetpointHistory's 0300
+  being merged first.
+  The text follows what is built: `log_open (cube_id, id, kind, device)`,
+  one settings row `log.settled`, the prune waiting for the backfill,
+  ten reads of 1000 rows an answer with `warn` where the search was cut,
+  `failed_sign_ins_more`, a rule's `when`.
