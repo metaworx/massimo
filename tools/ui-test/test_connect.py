@@ -5933,14 +5933,15 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert_axe(page, "the Certificate section of a changed certificate")
 
     # while the first probe runs: that the certificate shows once the server answers, then the certificate
-    slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
+    slow = open_connect(new_context, guard, watch, dict(config, holdProbe=True))
     assert wait_until(slow, "!!conn.probes.s1 && conn.probes.s1.state === 'probing'", 3)
     panel = settings_of(slow, "Home", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certWaiting"), "waiting, not down"
+    slow.evaluate("() => { window.__fakeBridgeConfig.holdProbe = false; window.__fakeBridge.releaseProbes(); }")
     panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=scaled_ms(8))
     assert panel.locator(".server-certificate .cert-fp").inner_text() == FP1
     # a server of plain HTTP alone, no fingerprint pinned: none, also while its first probe runs
-    slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
+    slow = open_connect(new_context, guard, watch, dict(config, holdProbe=True))
     assert wait_until(slow, "!!conn.probes.s2 && conn.probes.s2.state === 'probing'", 3)
     panel = settings_of(slow, "Cabin", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certPlain"), "plain HTTP while the probe runs"
