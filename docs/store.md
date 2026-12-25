@@ -1613,16 +1613,20 @@ which a binary for 300 works out at each read,
 and which the backfill works out again after an update.
 Both delete the setting `log.settled`, how far the backfill is,
 so that it reads the rows a binary for 300 wrote meanwhile.
-On a log of 1,000,000 rows, 520 MB, a third of them warnings
+On a log of 1,000,000 rows, 520 MB, at 204, a third of them warnings
+and 1000 of them failed commands that nothing settles
 (`BenchmarkLogSettled`, a busy PC),
-the migration's statements took 2.3 s, and the open with them 16 s,
+the migration's statements took 0.9 s,
+and the open, which takes 0300 too, 4.6 s,
 nearly all of it the copy of the file that a raise makes first;
-the backfill took 83 s in the background,
-and `massimo store downgrade` with its copy 37 s.
+the backfill took 1 min 42 s in the background,
+and `massimo store downgrade` to 204 with its copy 16 s.
 Emulated as a Pi 1 (`qemu-arm`, arm1176) on the same busy PC
-they took 26 s, 106 s, 15 minutes and 3 min 45 s:
+they took 20 s, 89 s, 23 minutes and 1 min 49 s:
 the open of so large a log is close to the 2 minutes
 `massimo update` waits for the server (`-health-timeout`).
+The backfill's time grows with the failed commands left open too,
+which each command acknowledged after them is held against.
 
 Rules:
 
