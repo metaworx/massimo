@@ -85,16 +85,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the server's warning of a tie by serial (`plainServedAlready`) giving
     the plain address alone, not the stored Cube's;
     `install`'s TLS check joining a stray `-root` onto a Windows drive path.
-13. **Housekeeping**:
-    the `.env` copies and the release key in the Linux test box's session scratchpad,
-    its SSH key on the Pi; the M7 reservations for the house Cube and the Pi;
-    `/etc/sudoers.d/massimo-test` on the Mac; on the Pi `~/massimo-alpha12.*`,
-    `/usr/local/bin/massimo.alpha9.bak` and, once the M7 setup is settled,
-    `/etc/massimo/env.before-m7` (keep `massimo.prev`);
-    on the development PC the merged branches `claude/tls*`,
-    `backup/claude/tls*`, `claude/ci-update-race`,
-    `claude/heuristic-noether-90a440`, `claude/store-c` and `claude/store-d*`,
-    and the worktree `xenodochial-pasteur-c0e0c8` once its session is gone.
 14. **Later**:
     the server mode with encryption at rest and sync (docs/server.md),
     Loxone (design.md section 4), a radio-stick driver without a Cube.
