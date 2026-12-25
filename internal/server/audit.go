@@ -70,6 +70,8 @@ var actions = map[string]string{
 	"DELETE /api/v1/cubes/{sn}":                                  "cube.remove",
 	"POST /api/v1/cubes/discover":                                "discover",
 	"PUT /api/v1/settings":                                       "settings.update",
+	"PUT /api/v1/mail":                                           "mail.update",
+	"POST /api/v1/mail/test":                                     "mail.test",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
 	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint":      "setpoint",
@@ -250,6 +252,8 @@ var changeLines = map[string]string{
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
+	// a test mail changes nothing
+	"mail.update": "change", "mail.test": "",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
@@ -298,7 +302,9 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"serverbackup.newbox_restore": true,
 	// a second factor's answers hold its secret, its recovery codes or a
 	// one-time code, shown once: no command row keeps them
-	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true,
+	// mail's bodies hold a password or an address, whose hash no row keeps
+	"mail.update": true, "mail.test": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
@@ -310,7 +316,12 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"}}
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"},
+	// the test mail's recipient is in no row (AP Mail v1.0); the CA text
+	// is not kept as sent, which may be a pasted private key: the row has
+	// the stored certificates' fingerprint
+	"PUT /api/v1/mail":       {"ca"},
+	"POST /api/v1/mail/test": {"to"}}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {
@@ -389,6 +400,16 @@ const auditKey ctxKey = iota + 1
 func auditOf(r *http.Request) *auditInfo {
 	a, _ := r.Context().Value(auditKey).(*auditInfo)
 	return a
+}
+
+// auditDetail adds d to the row's detail.
+func auditDetail(r *http.Request, d map[string]any) {
+	if a := auditOf(r); a != nil {
+		if a.detail == nil {
+			a.detail = map[string]any{}
+		}
+		maps.Copy(a.detail, d)
+	}
 }
 
 // auditTarget names the target of the request's audit row, where the

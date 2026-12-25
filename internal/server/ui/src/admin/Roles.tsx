@@ -69,10 +69,11 @@ function openRole(key: string): void {
  * reboot) and never added to chosen; lock keeps every one as it is (the
  * owner's set). A guest role (guest) cannot hold a capability outside the
  * server's guest set (D59-A, D60-B): its switch shows off and cannot be
- * changed, with why in its tooltip.
+ * changed, with why in its tooltip. mail is the owner's alone and no switch
+ * for any other role (AP Mail, D13-A).
  */
 function capChoices(chosen: string[], lock = false, guest = false): Choice[] {
-  return roles.caps.map((c) => [c.key, capLabel(c.key), guest && !roles.guestCaps.includes(c.key), {
+  return roles.caps.filter((c) => lock || c.key !== "mail").map((c) => [c.key, capLabel(c.key), guest && !roles.guestCaps.includes(c.key), {
     title: guest && !roles.guestCaps.includes(c.key) ? c.key + ": " + t("roles.guestCannot") : c.key,
     lock,
     held: lock ? undefined : includedHint(c.key, chosen),
@@ -382,7 +383,8 @@ function CapRow({ c, last, limited }: { c: Capability; last: boolean; limited: b
  */
 export function CapsCard() {
   useLook();
-  const caps = roles.caps;
+  // mail is the owner's alone: disabling it for every role would change nothing
+  const caps = roles.caps.filter((c) => c.key !== "mail");
   const off = caps.filter((c) => c.disabled).length;
   const badge = !roles.loaded ? "" : off ? tn("roles.badge.off", off) : t("roles.badge.allOn");
   const limited = !!me.value?.withheld?.length;

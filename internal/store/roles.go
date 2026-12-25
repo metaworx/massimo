@@ -61,6 +61,14 @@ var (
 	ErrGuestCapability = errors.New("store: a guest role cannot hold the capability")
 )
 
+// CapabilityMail is the capability of account mail, which the role owner
+// holds by code and no other role can be given (AP Mail v1.0, D13-A):
+// whoever sets the smarthost reads every link mailed.
+const CapabilityMail = "mail"
+
+// ErrOwnerCapability is a capability no role but owner can hold.
+var ErrOwnerCapability = errors.New("store: only the owner holds the capability")
+
 // guestCapabilities are the only capabilities a guest role may hold (AP
 // Apartments v1.4, D59-A and D60-B): what D4-A leaves a scoped user
 // (the server's scopeKept is these and `configure`), less `configure`,
@@ -156,6 +164,8 @@ func scanRole(row scanner) (Role, error) {
 	} else {
 		r.Capabilities = []string{}
 	}
+	// a row a restore brought from elsewhere gives nothing (D13-A)
+	r.Capabilities = slices.DeleteFunc(r.Capabilities, func(c string) bool { return c == CapabilityMail })
 	return r, nil
 }
 
@@ -222,6 +232,9 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 		return Role{}, fmt.Errorf("%w: %s", ErrGuestFlag, r.Key)
 	}
 	caps := normalCaps(r.Capabilities)
+	if slices.Contains(caps, CapabilityMail) {
+		return Role{}, fmt.Errorf("%w: %s", ErrOwnerCapability, CapabilityMail)
+	}
 	if err := checkGuest(r, caps); err != nil {
 		return Role{}, err
 	}
@@ -277,6 +290,9 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 		return Role{}, err
 	}
 	caps := normalCaps(r.Capabilities)
+	if slices.Contains(caps, CapabilityMail) {
+		return Role{}, fmt.Errorf("%w: %s", ErrOwnerCapability, CapabilityMail)
+	}
 	if err := checkGuest(r, caps); err != nil {
 		return Role{}, err
 	}

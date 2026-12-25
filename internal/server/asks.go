@@ -355,7 +355,7 @@ type askRoute struct {
 
 // askRoutes is every write route registered with users, passwords,
 // guests, roles, roles.disable, capabilities, auth, integrations,
-// settings, backup.server or owner, and every write route of the users
+// settings, mail, backup.server or owner, and every write route of the users
 // and their identities, in the order of docs/api-v1.md's table. The stay
 // routes are under guests since a scoped maker gives stays (AP Apartments
 // v1.4, Block 9e); a stay given asks, a change only where the stay grows
@@ -418,6 +418,8 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
 	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
+	{"PUT /api/v1/mail", "always", "–"},
+	{"POST /api/v1/mail/test", "–", "always: it uses the stored settings alone"},
 	{"POST /api/v1/server-backups", "–", "always"},
 	{"POST /api/v1/server-backups/upload", "always", "–"},
 	{"POST /api/v1/server-backups/key-file/settle", "–", "always"},

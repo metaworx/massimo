@@ -541,9 +541,12 @@ type Server struct {
 	// integrationRequests bounds the registration requests per address
 	// (integrations_api.go).
 	integrationRequests requestLimit
-	integFound          foundIntegrations // integrations_found.go
-	logins              opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
-	factorMu            sync.Mutex        // one code of a second factor judged at a time (second_api.go)
+	// mailTests bounds the test mails, of every caller together
+	mailDeadline time.Duration // of a whole test mail
+	mailTests    requestLimit
+	integFound   foundIntegrations // integrations_found.go
+	logins       opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
+	factorMu     sync.Mutex        // one code of a second factor judged at a time (second_api.go)
 	// enrolments are the new secrets waiting for their first code, by
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
@@ -1106,7 +1109,7 @@ func New(opts Options) *Server {
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
-		proofs: requestLimit{burst: proofBurst, window: proofWindow}}
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}, mailDeadline: mailTestDeadline, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow}}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
@@ -2059,6 +2062,9 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/reboot", "cubes.reboot", s.rebootCube)
 	api("POST /api/v1/cubes/{sn}/refresh", "restart", s.refreshCube)
 	api("POST /api/v1/cubes/{sn}/clock", "cubes", s.setCubeClock)
+	api("GET /api/v1/mail", capMail, s.getMail)
+	api("PUT /api/v1/mail", capMail, s.putMail)
+	api("POST /api/v1/mail/test", capMail, s.postMailTest)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)

@@ -746,6 +746,26 @@ it then stays quiet while the proxy and the stay remain,
 a restart of the server included,
 and a new alert comes only after one of them has ended and both hold again.
 
+## E-mail
+
+The owner sets up account mail under **System settings → E-mail**.
+Massimo does not deliver mail itself: it hands it to a **smarthost**,
+a mail server you have an account at (your provider's, or your own),
+which passes it on and signs it with DKIM.
+
+- As **Sender address** give a mailbox somebody reads:
+  answers go there, or to the **Reply-to address**.
+- Mail that cannot be delivered comes back to that mailbox.
+  Massimo does not see it and shows nothing about it.
+- The password is stored sealed and never shown again.
+  Changing the smarthost, port, connection, user name or CA certificate
+  forgets it, so enter it again with the change.
+- For a smarthost with its own **CA certificate**: whoever holds that authority
+  and can answer for the server's name reads the password and every link.
+- **Send test mail** sends one message by the saved settings,
+  at most five in ten minutes.
+- To switch mail off, use **Send mail**, or `massimo mail off` on the box.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

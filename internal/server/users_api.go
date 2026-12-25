@@ -153,6 +153,9 @@ func userFail(err error) error {
 	// The store's "store: " says where the error came from, not what is
 	// wrong; a client shows the rest as it is.
 	text := strings.TrimPrefix(err.Error(), "store: ")
+	if errors.Is(err, store.ErrOwnerCapability) {
+		return refuse(http.StatusBadRequest, codeOwnerCapability, store.CapabilityMail)
+	}
 	var guestCap *store.GuestCapabilityError
 	if errors.As(err, &guestCap) {
 		return refuseSaying(http.StatusBadRequest, fmt.Sprintf("a guest role cannot hold the capability %q", guestCap.Capability), codeGuestCapability, guestCap.Capability)

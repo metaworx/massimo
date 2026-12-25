@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -164,13 +165,45 @@ func (c *Client) Check() error {
 	return CheckCA(c.CA)
 }
 
-// CheckCA returns an error where pem is neither empty nor holds a PEM
-// certificate.
-func CheckCA(pem string) error {
-	if strings.TrimSpace(pem) != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(pem)) {
-		return configErr("the CA certificate holds no PEM certificate")
+// CheckCA returns an error where text is neither empty nor PEM certificates
+// alone (CanonicalCA).
+func CheckCA(text string) error {
+	_, err := CanonicalCA(text)
+	return err
+}
+
+// CanonicalCA returns the certificates of text as PEM written anew, "" for an
+// empty text, so that the same certificates are always the same string. What
+// stands around the blocks is left out. A block of any other type, a private
+// key above all, one with headers, one that does not parse as a certificate
+// and one that is broken are refused, as is a text with no block: nothing but
+// certificates is ever kept.
+func CanonicalCA(text string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", nil
 	}
-	return nil
+	bad := configErr("the CA certificate is to be PEM certificates alone")
+	var out []byte
+	rest, blocks := []byte(text), 0
+	for {
+		block, after := pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" || len(block.Headers) != 0 {
+			return "", bad
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return "", bad
+		}
+		out = append(out, pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes})...)
+		rest, blocks = after, blocks+1
+	}
+	// a block pem.Decode passed over is one it could not read
+	if blocks == 0 || strings.Count(text, "-----BEGIN") != blocks {
+		return "", bad
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // Send sends m to the smarthost, with sender as the envelope's sender, m.From

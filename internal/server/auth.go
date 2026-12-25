@@ -78,8 +78,13 @@ const (
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-	"auth", "integrations", "apartments", "backup.server", "backup.retry",
+	"auth", "integrations", "apartments", "backup.server", "backup.retry", capMail,
 }
+
+// capMail is account mail's capability (AP Mail v1.0, D13-A): the role
+// owner holds it by code and the store gives it to no other; its routes are
+// checked as capOwner's are, and are no open server's (allowed, authorize).
+const capMail = store.CapabilityMail
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
 // repair by 0022, notifications by 0105): every capability but those that
@@ -1481,6 +1486,11 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 // device route a structure holder; the handlers narrow what those may
 // do (users_api.go, access).
 func (s *Server) allowed(p *principal, capability string, r *http.Request) bool {
+	if capability == capMail {
+		// The owner's alone, as capOwner's, and only where there are users:
+		// outside users mode everyone has every capability (D13-A).
+		return p.mode == modeUsers && isOwner(p) && p.has(capMail)
+	}
 	if capability == capOwner {
 		// A limited session is no owner's: the role's name alone gives
 		// nothing (AP SecondFactor v1.12, Block 13); nor is a scoped one's:
@@ -1527,6 +1537,10 @@ func isStayRoute(r *http.Request) bool {
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability string, route routeMode) (*principal, bool) {
 	ctx := r.Context()
 	mode := s.authMode(ctx)
+	if capability == capMail && (mode == modeOpen || mode == modeLegacy && s.legacyToken() == "") {
+		writeRefusal(w, refuse(http.StatusForbidden, codeMailNeedsUsers))
+		return nil, false
+	}
 	if mode == modeOpen || mode == modeLegacy && s.legacyToken() == "" {
 		// A server that asks for no key answers its local network only.
 		if !s.openAllowed(r) {
@@ -1679,7 +1693,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		}
 	}
 	if !s.allowed(p, capability, r) {
-		if capability == capOwner {
+		if capability == capMail && p.mode != modeUsers {
+			// a server with no users but an API token
+			writeRefusal(w, refuse(http.StatusForbidden, codeMailNeedsUsers))
+			return p, false
+		}
+		if capability == capOwner || capability == capMail {
 			if p.limited && p.user.Role == store.RoleOwner {
 				writeRefusal(w, refuse(http.StatusForbidden, code2FAFullSession))
 				return p, false

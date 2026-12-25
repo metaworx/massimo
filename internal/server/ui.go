@@ -62,7 +62,7 @@ var uiPartials = []struct {
 	{"header", []string{"header.html"}},
 	{"prefs", []string{"page.html"}},
 	{"system", []string{"cubes.html"}},
-	{"system-flow", []string{"users.html", "providers.html", "integrations.html", "apartments.html", "roles.html", "capabilities.html"}},
+	{"system-flow", []string{"users.html", "providers.html", "mail.html", "integrations.html", "apartments.html", "roles.html", "capabilities.html"}},
 	{"maint", []string{"software.html", "maintenance.html", "limits.html", "server-backups.html", "backup.html"}},
 	{"info", []string{"system-info.html"}},
 	{"cube-page", []string{"cube-page.html"}},

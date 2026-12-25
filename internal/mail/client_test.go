@@ -599,3 +599,28 @@ func BenchmarkSend(b *testing.B) {
 		}
 	}
 }
+
+// A CA text is kept as certificates alone, written anew; any other block, a
+// broken one and a text without one are refused.
+func TestCanonicalCA(t *testing.T) {
+	t.Parallel()
+	ca := smtpfake.Start(t, smtpfake.Options{}).CA()
+	want := strings.TrimSpace(ca)
+	for _, text := range []string{ca, "a comment\n" + ca + "\n\n", strings.ReplaceAll(ca, "\n", "\r\n")} {
+		if got, err := CanonicalCA(text); err != nil || got != want {
+			t.Errorf("%.40q: %v\n%s", text, err, got)
+		}
+	}
+	if got, err := CanonicalCA(ca + ca); err != nil || got != want+"\n"+want {
+		t.Errorf("two: %v", err)
+	}
+	if got, err := CanonicalCA(" \n"); err != nil || got != "" {
+		t.Errorf("empty: %q %v", got, err)
+	}
+	key := "-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n"
+	for _, text := range []string{"text", key, ca + key, key + ca, ca + "-----BEGIN CERTIFICATE-----\nbroken", "-----BEGIN CERTIFICATE-----\nc2VjcmV0\n-----END CERTIFICATE-----\n"} {
+		if got, err := CanonicalCA(text); err == nil || got != "" {
+			t.Errorf("%.60q taken: %q", text, got)
+		}
+	}
+}

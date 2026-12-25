@@ -2596,7 +2596,7 @@ massimo-week-program { display: contents; }
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
 .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
-.no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-apartments .needs-apartments, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
+.no-settings .needs-settings, .no-mail .needs-mail, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-apartments .needs-apartments, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint, .no-stays .needs-stays, .cubeless .needs-cube-route,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
 .no-lock.no-structure.no-repair .room .menu { display: none; }
@@ -2626,7 +2626,7 @@ massimo-week-program { display: contents; }
 .new-box .notice { margin: 0; }
 .new-box .actions { margin-top: 0; }
 .new-box-plan { padding-top: 8px; border-top: 1px solid var(--line); }
-.new-box-key {
+.new-box-key, .mail-ca {
   font: inherit;
   font-family: var(--mono, monospace);
   font-size: 0.8rem;
@@ -2681,7 +2681,7 @@ massimo-week-program { display: contents; }
 .link-confirm-details dd { margin: 0; overflow-wrap: anywhere; }
 .link-confirm-replaces { margin: 0; }
 /* System settings → Sign-in providers; the sign-in card's provider buttons */
-.provider-form { display: flex; flex-direction: column; gap: 6px; }
+.provider-form, .mail-form, .mail-test { display: flex; flex-direction: column; gap: 6px; }
 .providers-callback .mono { overflow-wrap: anywhere; }
 /* System settings → Apartments (ui/src/apartments/) */
 .apartments-settings h4 { font-size: 0.95rem; margin: 12px 0 6px; }

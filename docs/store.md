@@ -1331,6 +1331,19 @@ Notes on the tables:
   One that no longer opens is made anew, and the browsers subscribe again
   for the new key at their next visit.
   `GET /api/v1/settings` does not show it.
+  Account mail is two settings (AP Mail, docs/api-v1.md, "Mail"):
+  `mail`, a JSON object of the switch, the smarthost's host, port, mode,
+  user and CA certificate, the sender and reply addresses
+  and the server's two limits,
+  and `mail.password`, sealed as `push.vapid` is, its key its additional data;
+  the box holds the password with a mark of the host, port, mode, user
+  and CA it was entered for, and reads as lost beside any other,
+  so that a `mail` row written by another way never takes it elsewhere.
+  The two are written in one transaction,
+  and a change of host, port, mode, user or CA without a password
+  deletes the stored one;
+  a restore of the settings brings the pair together.
+  `GET /api/v1/settings` shows neither.
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;
   the first migration seeds the six default roles with their sets.
@@ -2218,7 +2231,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
-| `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments` | | | | | |
+| `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments`, `mail` | | | | | |
 
 **A guest role holds a fixed set.**
 A role with the guest flag (`roles.guest`, D42-A) holds only `read`,
@@ -2327,6 +2340,11 @@ The two routes whose capability depends on the body (`PUT …/devices/{rf}`:
 `name` is `rename`,
 `room_id` is `structure`) are checked in the handler after decoding,
 and the table of docs/api-v1.md names the route in both rows.
+The capability `mail` (account mail, AP Mail) is the owner's alone:
+no role is seeded with it, no integration's maximum holds it,
+the store refuses it on every other role,
+and a row for it that a restore brings gives nothing.
+
 The list of capabilities is Go code, not a table,
 because a capability is a line in the route table;
 the roles and their sets are rows (section 5), seeded by the first migration.

@@ -318,7 +318,7 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			code, text := callAPI(t, ts, r.method, fillRoute(r.path), tok, body)
 			refused := code == 403 && strings.Contains(text, "capability")
 			// The users routes admit a guests holder too; the handlers narrow.
-			// A route of capOwner admits the owner alone.
+			// A route of capOwner, or of mail, admits the owner alone.
 			want := role == store.RoleOwner || has[r.capability] || r.capability == capNone || r.capability == capAny || r.capability == "users" && has["guests"]
 			// An apartment's route of the Cube route's capability needs apartments
 			// beside it (apartment_view.go): the first of the two the role lacks is named.
@@ -336,7 +336,7 @@ func TestRolesAgainstRoutes(t *testing.T) {
 				// unscoped caller needs apartments, as before a maker held them (9e)
 				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
 			}
-			if r.capability == capOwner {
+			if r.capability == capOwner || r.capability == capMail {
 				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
 				if want != !refused {
 					t.Errorf("%s: %s %s answered %d %s, want the owner's alone", role, r.method, r.path, code, text)

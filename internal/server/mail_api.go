@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// Account mail's settings and its test mail (GET and PUT /api/v1/mail, POST
+// /api/v1/mail/test; AP Mail v1.0, Block 2; docs/api-v1.md). The routes are
+// the owner's alone (capMail): whoever sets the smarthost reads every link
+// mailed. The password is written and never answered; it is stored sealed
+// and goes only to the server it was entered for (store.SetMail). No
+// password and no recipient's address is in an audit row, a command row or
+// a log line.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.metaworx.ch/massimo/internal/mail"
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+const (
+	// mailTestBurst test mails are taken within mailTestWindow.
+	mailTestBurst  = 5
+	mailTestWindow = 10 * time.Minute
+	// mailTestTimeout bounds each step of a test mail, and
+	// mailTestFinalTimeout the wait for the smarthost to take it.
+	mailTestTimeout      = 15 * time.Second
+	mailTestFinalTimeout = 30 * time.Second
+	// mailTestDeadline bounds the whole send; the page waits 75 s (waitOf).
+	mailTestDeadline = 60 * time.Second
+	// maxMailBody is the longest body of the mail routes, a CA
+	// certificate or two included.
+	maxMailBody = 64 << 10
+	maxMailCA   = 32 << 10
+	maxMailLine = 255 // a host, a user, a password
+	maxMailName = 100
+	maxPerLimit = 100_000
+)
+
+// The test mail's text, fixed English until the mail texts come (Block 4).
+const (
+	mailTestSubject = "Massimo test mail"
+	mailTestBody    = "This is a test mail from your Massimo server.\n\n" +
+		"It was sent from the E-mail settings. If it reached you, the server can send mail through the smarthost.\n"
+)
+
+// mailView is the mail settings as GET and PUT /api/v1/mail answer them.
+type mailView struct {
+	On       bool   `json:"on"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Mode     string `json:"mode"`
+	User     string `json:"user"`
+	CA       string `json:"ca"`
+	FromName string `json:"from_name"`
+	From     string `json:"from"`
+	ReplyTo  string `json:"reply_to"`
+	PerHour  int    `json:"per_hour"`
+	PerDay   int    `json:"per_day"`
+	// Password is none, set or lost (it does not open); never the password.
+	Password string `json:"password"`
+}
+
+// mailRequest is the body of PUT /api/v1/mail: a field left out keeps what
+// is stored; password "" removes the stored one.
+type mailRequest struct {
+	On       *bool   `json:"on"`
+	Host     *string `json:"host"`
+	Port     *int    `json:"port"`
+	Mode     *string `json:"mode"`
+	User     *string `json:"user"`
+	CA       *string `json:"ca"`
+	FromName *string `json:"from_name"`
+	From     *string `json:"from"`
+	ReplyTo  *string `json:"reply_to"`
+	PerHour  *int    `json:"per_hour"`
+	PerDay   *int    `json:"per_day"`
+	Password *string `json:"password"`
+}
+
+// mailTestRequest is the body of POST /api/v1/mail/test: the recipient, and
+// nothing that names a server.
+type mailTestRequest struct {
+	To string `json:"to"`
+}
+
+// mailTestView is how a test mail went: ok, or the step it stopped at, with
+// the reply's code and first line where the smarthost answered.
+type mailTestView struct {
+	OK    bool   `json:"ok"`
+	Stage string `json:"stage,omitempty"`
+	Code  int    `json:"code,omitempty"`
+	Line  string `json:"line,omitempty"`
+}
+
+func viewMail(m store.Mail, secret store.MailSecret) mailView {
+	v := mailView{On: m.On, Host: m.Host, Port: m.Port, Mode: m.Mode, User: m.User, CA: m.CA, FromName: m.FromName,
+		From: m.From, ReplyTo: m.ReplyTo, PerHour: m.PerHour, PerDay: m.PerDay, Password: "none"}
+	switch {
+	case secret.Lost:
+		v.Password = "lost"
+	case secret.Set:
+		v.Password = "set"
+	}
+	return v
+}
+
+// decodeMail reads a body of the mail routes into v: known fields alone,
+// refused without a word of the body.
+func decodeMail(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMailBody))
+	dec.DisallowUnknownFields()
+	// nothing may follow the object: what the audit keeps is the whole body
+	if err := dec.Decode(v); err != nil || dec.Decode(&json.RawMessage{}) != io.EOF {
+		return fail(http.StatusBadRequest, "bad body: a JSON object of the fields of docs/api-v1.md is wanted")
+	}
+	return nil
+}
+
+// getMail handles GET /api/v1/mail.
+func (s *Server) getMail(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	m, secret, err := st.Mail(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	writeJSON(w, http.StatusOK, viewMail(m, secret))
+	return nil
+}
+
+// apply puts the request's fields into m, each checked, a refusal naming
+// the field and never its value.
+func (q mailRequest) apply(m *store.Mail) error {
+	bad := func(field string) error { return refuse(http.StatusBadRequest, codeMailBadValue, field) }
+	// line is one line of at most most bytes, with no control character.
+	line := func(v string, most int) bool {
+		return len(v) <= most && !strings.ContainsFunc(v, unicode.IsControl)
+	}
+	if q.On != nil {
+		m.On = *q.On
+	}
+	if q.Host != nil {
+		v := strings.TrimSpace(*q.Host)
+		if !line(v, maxMailLine) || strings.ContainsAny(v, " /@?#") {
+			return bad("host")
+		}
+		m.Host = v
+	}
+	if q.Port != nil {
+		if *q.Port < 1 || *q.Port > 65535 {
+			return bad("port")
+		}
+		m.Port = *q.Port
+	}
+	if q.Mode != nil {
+		switch mail.Mode(*q.Mode) {
+		case mail.ModeSTARTTLS, mail.ModeTLS, mail.ModePlain:
+			m.Mode = *q.Mode
+		default:
+			return bad("mode")
+		}
+	}
+	if q.User != nil {
+		v := strings.TrimSpace(*q.User)
+		if !line(v, maxMailLine) {
+			return bad("user")
+		}
+		m.User = v
+	}
+	if q.CA != nil {
+		v, err := mail.CanonicalCA(*q.CA)
+		if len(*q.CA) > maxMailCA || err != nil {
+			return bad("ca")
+		}
+		m.CA = v
+	}
+	if q.FromName != nil {
+		v := strings.TrimSpace(*q.FromName)
+		if !line(v, maxMailName) {
+			return bad("from_name")
+		}
+		m.FromName = v
+	}
+	for _, a := range []struct {
+		name string
+		from *string
+		to   *string
+	}{{"from", q.From, &m.From}, {"reply_to", q.ReplyTo, &m.ReplyTo}} {
+		if a.from == nil {
+			continue
+		}
+		v := strings.TrimSpace(*a.from)
+		if v != "" && mail.CheckAddress(v) != nil {
+			return bad(a.name)
+		}
+		*a.to = v
+	}
+	for _, l := range []struct {
+		name string
+		from *int
+		to   *int
+	}{{"per_hour", q.PerHour, &m.PerHour}, {"per_day", q.PerDay, &m.PerDay}} {
+		if l.from == nil {
+			continue
+		}
+		if *l.from < 1 || *l.from > maxPerLimit {
+			return bad(l.name)
+		}
+		*l.to = *l.from
+	}
+	return nil
+}
+
+// putMail handles PUT /api/v1/mail.
+func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	var req mailRequest
+	if err := decodeMail(w, r, &req); err != nil {
+		return err
+	}
+	if req.Password != nil && len(*req.Password) > maxMailLine {
+		return refuse(http.StatusBadRequest, codeMailBadValue, "password")
+	}
+	// checked before anything is asked, so that no password proof is spent on
+	// a request that fails; the store applies it again to what it reads
+	m, before, err := st.Mail(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if err := req.apply(&m); err != nil {
+		return err
+	}
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+	m, secret, err := st.SetMail(r.Context(), req.apply, req.Password, byOf(r))
+	if err != nil {
+		var he *httpError
+		if errors.As(err, &he) {
+			return err
+		}
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	// what is stored, whatever the body looked like, and a body too long for
+	// the row (a CA certificate) is not missed
+	password := "none"
+	switch {
+	case req.Password != nil && *req.Password != "":
+		password = "set"
+	case secret.Set:
+		password = "kept"
+	case before.Set:
+		password = "cleared"
+	}
+	auditDetail(r, map[string]any{"mail": map[string]any{"on": m.On, "host": m.Host, "port": m.Port, "mode": m.Mode,
+		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password}})
+	s.log.Info("mail settings changed", "on", m.On, "host", m.Host, "port", m.Port, "mode", m.Mode, "remote", s.clientIP(r))
+	writeJSON(w, http.StatusOK, viewMail(m, secret))
+	return nil
+}
+
+// caFingerprint is the SHA-256 of the certificates of a canonical CA text,
+// "" for none.
+func caFingerprint(text string) string {
+	if text == "" {
+		return ""
+	}
+	h := sha256.New()
+	for rest := []byte(text); ; {
+		block, after := pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		h.Write(block.Bytes)
+		rest = after
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// mailClient is the client of the stored settings and password.
+func (s *Server) mailClient(m store.Mail, secret store.MailSecret) *mail.Client {
+	c := &mail.Client{Host: m.Host, Port: m.Port, Mode: mail.Mode(m.Mode), User: m.User, CA: m.CA,
+		Timeout: mailTestTimeout, FinalTimeout: mailTestFinalTimeout, Logger: s.log}
+	if m.User != "" {
+		c.Password = secret.Password
+	}
+	return c
+}
+
+// postMailTest handles POST /api/v1/mail/test: one mail by the stored
+// settings to the address typed, switched on or not, so that the settings
+// can be tried before they are used.
+func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	var req mailTestRequest
+	if err := decodeMail(w, r, &req); err != nil {
+		return err
+	}
+	to := strings.TrimSpace(req.To)
+	if mail.CheckAddress(to) != nil {
+		return refuse(http.StatusBadRequest, codeMailAddressBad)
+	}
+	m, secret, err := st.Mail(r.Context())
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	switch {
+	case !m.Ready():
+		return refuse(http.StatusConflict, codeMailNotSetUp)
+	case m.User != "" && secret.Lost:
+		return refuse(http.StatusConflict, codeMailPasswordLost)
+	case m.User != "" && !secret.Set:
+		return refuse(http.StatusConflict, codeMailPasswordMissing)
+	}
+	if !s.mailTests.allow("", time.Now()) {
+		return withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
+	}
+	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: mailTestSubject, Body: mailTestBody}
+	// a send begun is not cut short by a client that leaves, but ends within
+	// mailTestDeadline, before the page gives up
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.mailDeadline)
+	defer cancel()
+	err = s.mailClient(m, secret).Send(ctx, "", msg)
+	out := mailTestView{OK: err == nil}
+	var refusal *mail.Refusal
+	switch {
+	case err == nil:
+		s.log.Info("test mail sent", "to", mail.Mask(to), "remote", s.clientIP(r))
+	case errors.As(err, &refusal):
+		out.Stage, out.Code = string(refusal.Stage), refusal.Code
+		// a line that is no reply of the smarthost's may say what is behind
+		// the port named, and goes to the log alone
+		if refusal.Code != 0 {
+			out.Line = refusal.Line
+		}
+		if refusal.Code != 0 {
+			s.log.Warn("test mail not sent", "to", mail.Mask(to), "stage", refusal.Stage, "code", refusal.Code, "line", refusal.Line)
+		} else {
+			s.log.Warn("test mail not sent", "to", mail.Mask(to), "stage", refusal.Stage, "code", refusal.Code)
+			s.log.Debug("test mail not sent", "line", refusal.Line)
+		}
+	default:
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	detail := map[string]any{"sent": out.OK}
+	if !out.OK {
+		detail["stage"], detail["code"] = out.Stage, strconv.Itoa(out.Code)
+	}
+	auditDetail(r, detail)
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}

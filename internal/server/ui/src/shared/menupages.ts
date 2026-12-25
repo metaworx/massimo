@@ -39,7 +39,7 @@ export interface MenuPage {
 export const MENU_ENTRIES: MenuPage[] = [
   { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true },
   { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair needs-cube-route", forms: ["cube"], may: (m) => (can("cubes", m) || can("pair", m)) && !cubelessOf(m) },
-  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations", "apartments"], may: (m) => settingsPageOf(m) },
+  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations", "apartments", "mail"], may: (m) => settingsPageOf(m) },
   { view: "maint", hash: "#maintenance", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"], may: (m) => systemOf(m) },
   { view: "info", hash: "#info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read needs-cube-route", forms: [], may: (m) => can("read", m) && !cubelessOf(m) },
   { view: "me", hash: "#me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"], may: () => true },
