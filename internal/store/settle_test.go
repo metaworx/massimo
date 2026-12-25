@@ -599,16 +599,16 @@ func TestSettlingPlans(t *testing.T) {
 	}
 }
 
-// A file at 204 gets the column, empty, with its rows kept; a binary for
-// 204 is refused the file and told the way back; the down part takes it
-// to 204's schema. Rows that a binary for 204 writes then have no state,
+// A file at 300 gets the column, empty, with its rows kept; a binary for
+// 300 is refused the file and told the way back; the down part takes it
+// to 300's schema. Rows that a binary for 300 writes then have no state,
 // and once up again the backfill reaches them, though it had been through.
 func TestMigrationLogSettled(t *testing.T) {
 	t.Parallel()
 	clock := fixedClock()
-	dir204 := t.TempDir()
-	migrateOnly(t, dir204, migrationsUpTo(t, 204), clock)
-	want := fileSchema(t, rawDB(t, dir204))
+	dir300 := t.TempDir()
+	migrateOnly(t, dir300, migrationsUpTo(t, 300), clock)
+	want := fileSchema(t, rawDB(t, dir300))
 	x := unsettling(t)
 	n := x.logOld()
 	if err := x.SetSettler(t.Context(), testSettler()); err != nil {
@@ -617,10 +617,10 @@ func TestMigrationLogSettled(t *testing.T) {
 	x.backfill()
 	dir := x.Dir()
 	x.Close()
-	if _, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 204), readerVersion: 204}); err == nil || !strings.Contains(err.Error(), "store downgrade") {
-		t.Fatalf("a binary for 204: %v, want a refusal that names massimo store downgrade", err)
+	if _, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 300), readerVersion: 300}); err == nil || !strings.Contains(err.Error(), "store downgrade") {
+		t.Fatalf("a binary for 300: %v, want a refusal that names massimo store downgrade", err)
 	}
-	if _, err := Downgrade(dir, 204, Options{Logger: quiet()}); err != nil {
+	if _, err := Downgrade(dir, 300, Options{Logger: quiet()}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
@@ -628,7 +628,7 @@ func TestMigrationLogSettled(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := fileSchema(t, db); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("after the down part:\n%v\nwant the schema of 204:\n%v", got, want)
+		t.Errorf("after the down part:\n%v\nwant the schema of 300:\n%v", got, want)
 	}
 	if _, err := db.Exec(`INSERT INTO log (uuid, cube_id, time, kind, source, level, data) VALUES ('older', ?, '2026-12-20T00:00:00.000Z', 'backup', 'system', 0, '{}')`, x.a); err != nil {
 		t.Fatal(err)
@@ -697,4 +697,47 @@ func TestRestoreSettled(t *testing.T) {
 			x.want("the backfill after it", map[int64]int64{base + n: base + n + 2, base + n + 1: 0})
 		})
 	}
+}
+
+// A line of a room settles as any other and keeps its room and its
+// setpoint source, also the one written again without a room that a
+// restore removed; and a restore of the history moves the settled ids and
+// keeps the room of a row, or clears it, of the same rows.
+func TestSettledWithRooms(t *testing.T) {
+	t.Parallel()
+	x := newSettling(t)
+	rooms, err := x.SyncRooms(t.Context(), x.a, []uint8{1})
+	if err != nil || len(rooms) != 1 {
+		t.Fatalf("%+v %v", rooms, err)
+	}
+	room, gone := rooms[0].ID, rooms[0].ID+100
+	n := x.next()
+	of := func(room int64, level int, doc settledDoc) Event {
+		e := say(x.a, "command", level, doc)
+		e.RoomID, e.SetBy = room, "user"
+		return e
+	}
+	x.write(of(room, failed, settledDoc{Key: "1"}), of(gone, failed, settledDoc{Key: "2"}),
+		of(room, worked, settledDoc{Key: "1", OK: true}), of(gone, worked, settledDoc{Key: "2", OK: true}))
+	check := func(what string, n int64) {
+		t.Helper()
+		x.want(what, map[int64]int64{n: n + 2, n + 1: n + 3})
+		page, err := x.Events(t.Context(), EventQuery{CubeID: x.a, Setpoints: true})
+		if err != nil || len(page) != 4 {
+			t.Fatalf("%s: %+v %v", what, page, err)
+		}
+		for i, e := range page { // newest first: the rows of the room gone and of the room in turn
+			if want := int64(i%2) * room; e.RoomID != want || e.SetBy != "user" {
+				t.Errorf("%s: row %d of room %d by %q, want room %d by user", what, e.ID, e.RoomID, e.SetBy, want)
+			}
+		}
+	}
+	check("written", n)
+	from := backupDir(t, x.Store)
+	x.write(say(0, "server_started", worked, settledDoc{}))
+	base := x.next() - 1
+	if _, err := x.Restore(t.Context(), RestoreSelection{Scopes: []string{ScopeHistory}, Source: from}); err != nil {
+		t.Fatal(err)
+	}
+	check("restored", base+n)
 }

@@ -25,7 +25,9 @@
 # read, which is read again after a wait: nothing signed, exit status 0); and
 # the keystore's password reaching no program but the three that open
 # the keystore. test.sh is the numbered repository's, which `--kind numbered`,
-# the default, still makes the same. No key of the project's is used.
+# the default, still makes the same. The builds of sections 6 to 12 carry the
+# app alone; section 14 adds the add-on, Massimo Server nightly, a second
+# package of the repository. No key of the project's is used.
 #
 # Needs what test.sh needs (see its head): a JDK 17 or later, the Android SDK's
 # build-tools 36.0.0 and a platform's android.jar, openssl, jq, python3, and
@@ -1150,4 +1152,208 @@ nothing "$work/r21"
 		[ "$FD_RELEASE_KEY_REL" = internal/update/rolling-key.pem ] && [ "$FD_INDEX_ASSET" = massimo-fdroid-rolling-index.tar.gz ]
 ) || fail "the rolling profile's constants are not the design's"
 echo "fdroid rolling test: the numbered repository stays the default: ok"
+
+# 14. The add-on, Massimo Server nightly (ch.metaworx.massimo.nightly.server), a
+# second package from the builds that carry it, chosen by the same rule on its
+# own versionCodes. The builds above carry none, so what they held is what a
+# repository without an add-on holds.
+addon_pkg=$nightly_pkg.server
+naddon_apk() { mkapk "$addon_pkg" "${1:-18000100}" "${2:-0.19.0-0.dev-100-gaaaaaaaaa}" "${3:-rolling}"; }
+daddon_apk() { mkapk "$addon_pkg" "${1:-18000200}" "${2:-0.19.0-0.dev-200-gbbbbbbbbb}" "${3:-rolling}"; }
+# add_addon <stub> <flavour> <apk> [<the sum SHA256SUMS names>]: the add-on
+# beside the build's app, massimo-server-android-<flavour>.apk
+add_addon() {
+	local d=$1/releases/release_$2
+	cp "$3" "$d/massimo-server-android-$2.apk"
+	printf '%s  massimo-server-android-%s.apk\n' "${4:-$(sha256sum "$3" | cut -d' ' -f1)}" "$2" >>"$d/SHA256SUMS"
+	resign "$d"
+	[ -n "${FRESH:-}" ] || touch -d '2 hours ago' "$d"/*
+}
+fresh_addon() { FRESH=1 add_addon "$@"; }
+two=$(new_stub two)
+add_build "$two" nightly "$(nightly_apk)"
+add_addon "$two" nightly "$(naddon_apk)"
+add_build "$two" devel "$(devel_apk)"
+add_addon "$two" devel "$(daddon_apk)"
+# facts_two <repo> <package>: what the index of two packages says of one of them
+facts_two() {
+	python3 -I - "$1" "$2" <<'PY'
+import json
+import sys
+
+repo, package = sys.argv[1], sys.argv[2]
+v2 = json.load(open(repo + "/index-v2.json"))
+assert sorted(v2["packages"]) == ["ch.metaworx.massimo.nightly", "ch.metaworx.massimo.nightly.server"], sorted(v2["packages"])
+versions = sorted(v2["packages"][package]["versions"].values(), key=lambda v: v["manifest"]["versionCode"])
+codes = ",".join(str(v["manifest"]["versionCode"]) for v in versions)
+beta = ",".join(str(v["manifest"]["versionCode"]) for v in versions if v.get("releaseChannels") == ["Beta"])
+apps = {a["packageName"]: a for a in json.load(open(repo + "/index-v1.json"))["apps"]}
+print("codes=%s beta=%s suggested=%s name=%s" % (codes, beta or "-", apps[package].get("suggestedVersionCode"), apps[package].get("suggestedVersionName", "-")))
+PY
+}
+pub_two=$work/pub-two
+: >"$STUB_LOG"
+STUB_DIR=$two rpublish "$pub_two" >"$work/publish-two.out"
+cat "$work/publish-two.out"
+[ "$(cut -f1 "$pub_two/apks.tsv" | sort)" = "$(printf '%s\n' "${nightly_pkg}_$code_n.apk" "${nightly_pkg}_$code_d.apk" "${addon_pkg}_$code_n.apk" "${addon_pkg}_$code_d.apk" | sort)" ] ||
+	fail "apks.tsv of two packages lists $(cut -f1 "$pub_two/apks.tsv" | tr '\n' ' ')"
+while IFS=$'\t' read -r path _ what; do
+	case "$path" in "$addon_pkg"_*) asset=massimo-server-android-$what.apk ;; *) asset=massimo-android-$what.apk ;; esac
+	grep -q -- "^release download release/$what .*--pattern $asset " "$STUB_LOG" || fail "publish.sh did not fetch $asset for $path"
+done <"$pub_two/apks.tsv"
+want_facts="codes=$code_n,$code_d beta=$code_d suggested=$code_n name=0.19.0-0.dev-100-gaaaaaaaaa"
+for pkg in "$nightly_pkg" "$addon_pkg"; do
+	[ "$(facts_two "$pub_two/repo" "$pkg")" = "$want_facts" ] || fail "the index says of $pkg $(facts_two "$pub_two/repo" "$pkg")"
+done
+python3 -I - "$pub_two/repo" "$here/rolling/server/metadata/android" <<'PY' || fail "the index does not have the add-on's own texts (above)"
+import json
+import sys
+
+repo, texts = sys.argv[1], sys.argv[2]
+meta = json.load(open(repo + "/index-v2.json"))["packages"]["ch.metaworx.massimo.nightly.server"]["metadata"]
+for locale in ("en-US", "de-DE"):
+    for key, name in (("name", "title"), ("summary", "short_description"), ("description", "full_description")):
+        want = open("%s/%s/%s.txt" % (texts, locale, name), encoding="utf-8").read()
+        assert meta[key][locale] == (want.strip() if key != "description" else want), (locale, key, meta[key][locale])
+assert meta["name"]["en-US"] == "Massimo Server nightly", meta["name"]
+PY
+echo "fdroid rolling test: the repository of the nightly app and its add-on: ok"
+
+# The add-on's builds are chosen on its own: a devel build with no add-on, and a
+# nightly with none, each leave the add-on to the other, and the app's choice
+# as it was.
+mixed() { # <name> <nightly add-on|-> <devel add-on|-> <facts of the add-on>
+	local stub
+	stub=$(new_stub "$1")
+	add_build "$stub" nightly "$(nightly_apk)"
+	[ "$2" = - ] || add_addon "$stub" nightly "$2"
+	add_build "$stub" devel "$(devel_apk)"
+	[ "$3" = - ] || add_addon "$stub" devel "$3"
+	STUB_DIR=$stub rpublish "$work/m-$1" >"$work/m-$1.out"
+	[ "$(facts_two "$work/m-$1/repo" "$nightly_pkg")" = "$want_facts" ] || fail "$1: the app's choice changed with the add-on: $(facts_two "$work/m-$1/repo" "$nightly_pkg")"
+	[ "$(facts_two "$work/m-$1/repo" "$addon_pkg")" = "$4" ] || fail "$1: the index says of the add-on $(facts_two "$work/m-$1/repo" "$addon_pkg"), not $4"
+}
+mixed nightly-addon "$(naddon_apk)" - "codes=$code_n beta=- suggested=$code_n name=0.19.0-0.dev-100-gaaaaaaaaa"
+mixed devel-addon - "$(daddon_apk)" "codes=$code_d beta=- suggested=$code_d name=-"
+# A devel build of the nightly's commit: its app is left out, and an add-on that
+# the devel build alone carries stays, since the rule is run for each package.
+low=$(new_stub devel-addon-low)
+add_build "$low" nightly "$(nightly_apk)"
+add_build "$low" devel "$(devel_apk "$code_n" 0.19.0-0.dev-100-gaaaaaaaaa)"
+add_addon "$low" devel "$(daddon_apk "$code_n" 0.19.0-0.dev-100-gaaaaaaaaa)"
+STUB_DIR=$low rpublish "$work/m-low" >"$work/m-low.out"
+[ "$(cut -f1,3 "$work/m-low/apks.tsv" | sort)" = "$(printf '%s\t%s\n' "${nightly_pkg}_$code_n.apk" nightly "${addon_pkg}_$code_n.apk" devel | sort)" ] ||
+	fail "a devel build of the nightly's commit with the add-on: apks.tsv lists $(cut -f1,3 "$work/m-low/apks.tsv" | tr '\n\t' '  ')"
+[ "$(facts_two "$work/m-low/repo" "$addon_pkg")" = "codes=$code_n beta=- suggested=$code_n name=-" ] ||
+	fail "a devel build of the nightly's commit with the add-on: the index says $(facts_two "$work/m-low/repo" "$addon_pkg")"
+STUB_DIR=$low rsign "$work/m-low" "$work/signed-low" >"$work/sign-low.out" ||
+	fail "sign.sh refused the index of a nightly app and a devel add-on of one commit"
+echo "fdroid rolling test: the add-on's builds are chosen on their own: ok"
+
+# What publish.sh refuses of an add-on.
+addon_bad() { # <stub name> <nightly add-on> [<sum>]
+	local stub
+	stub=$(new_stub "$1")
+	add_build "$stub" nightly "$(nightly_apk)"
+	add_addon "$stub" nightly "$2" "${3:-}"
+	echo "$stub"
+}
+bad=$(addon_bad asigner "$(naddon_apk "$code_n" 0.19.0-0.dev-100-gaaaaaaaaa numbered)")
+STUB_DIR=$bad refuses "an add-on of the numbered app's key" "is signed by the certificate" rpublish "$work/a1"
+nothing "$work/a1"
+bad=$(addon_bad apackage "$(nightly_apk)")
+STUB_DIR=$bad refuses "the nightly app as its add-on" "is the package $nightly_pkg, not $addon_pkg" rpublish "$work/a2"
+nothing "$work/a2"
+bad=$(addon_bad asum "$(naddon_apk)" "$(printf 'another file' | sha256sum | cut -d' ' -f1)")
+STUB_DIR=$bad refuses "an add-on that SHA256SUMS does not name by its sum" "SHA256SUMS names" rpublish "$work/a3"
+nothing "$work/a3"
+bad=$(addon_bad acode "$(naddon_apk 18000101)")
+STUB_DIR=$bad refuses "an add-on of another versionCode than its build's app" "the add-on has the versionCode" rpublish "$work/a4"
+nothing "$work/a4"
+echo "fdroid rolling test: what publish.sh refuses of an add-on: ok"
+
+# Signing the two packages, and what sign.sh refuses of the add-on.
+signed_two=$work/signed-two
+asset_two=$work/two-rolling.tar.gz
+STUB_DIR=$two rsign "$pub_two" "$signed_two" --index-asset "$asset_two" >"$work/sign-two.out"
+for f in "${addon_pkg}_$code_n.apk" "${addon_pkg}_$code_d.apk" "${nightly_pkg}_$code_n.apk" entry.jar index-v1.jar; do
+	[ -s "$signed_two/fdroid/repo/$f" ] || fail "the signed rolling repository of two packages has no $f"
+done
+[ "$(wc -l <"$signed_two/fdroid/apks.tsv")" = 4 ] || fail "the signed list of two packages does not hold four APKs"
+two_copy() { rm -rf "$work/in"; cp -R "$pub_two" "$work/in"; }
+two_refused() { # <what> <message> <in> [<sign.sh options>]
+	STUB_DIR=$two sign_refused "$@"
+}
+two_copy
+sed -i "/^${addon_pkg}_$code_d/d" "$work/in/apks.tsv"
+rm "$work/in/repo/${addon_pkg}_$code_d.apk"
+two_refused "a list without the devel add-on, whose index still has it" "is not an APK of the list" "$work/in"
+two_refused "an index without the devel add-on that the releases carry, none newer" "no file of the releases is newer than the index" "$work/m-nightly-addon"
+two_copy
+sed -i "/^${addon_pkg}_$code_n/s/\\tnightly\$/\\tdevel/" "$work/in/apks.tsv"
+two_refused "a list that names a build twice for the add-on" "names the build devel twice for $addon_pkg" "$work/in"
+two_copy
+sed -i "/^${nightly_pkg}_/d" "$work/in/apks.tsv"
+rm "$work"/in/repo/"$nightly_pkg"_*.apk
+two_refused "a list of the add-on alone" "apks.tsv lists no APK of the app" "$work/in"
+two_copy
+sed -i "s/\\tnightly\$/\\tX/; s/\\tdevel\$/\\tnightly/; s/\\tX\$/\\tdevel/" "$work/in/apks.tsv"
+two_refused "a list whose devel builds are below the nightly's" "and the rule keeps" "$work/in"
+# The rule is held for each package: here the app's list is right and the add-on's is not.
+two_copy
+lower=$(daddon_apk 18000050 0.19.0-0.dev-50-gbbbbbbbbb)
+sed -i "/^${nightly_pkg}_$code_d/d" "$work/in/apks.tsv"
+rm "$work/in/repo/${nightly_pkg}_$code_d.apk" "$work/in/repo/${addon_pkg}_$code_d.apk"
+cp "$lower" "$work/in/repo/${addon_pkg}_18000050.apk"
+sed -i "/^${addon_pkg}_$code_d/{s#_$code_d\\.apk#_18000050.apk#;s#\\t[0-9a-f]\\{64\\}\\t#\\t$(sha256sum "$lower" | cut -d' ' -f1)\\t#}" "$work/in/apks.tsv"
+two_refused "a list whose devel add-on is below the nightly's" "of $addon_pkg, and the rule keeps" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='del v2["packages"][os.environ["ADDON_PKG"]]' patch_index "$work/in"
+two_refused "an index-v2 without the add-on" "not ch.metaworx.massimo.nightly and $addon_pkg" "$work/in"
+two_copy
+ADDON_PKG=$addon_pkg PATCH='for v in v2["packages"][os.environ["ADDON_PKG"]]["versions"].values(): v.pop("releaseChannels", None)' patch_index "$work/in"
+two_refused "an index-v2 that leaves the devel add-on unmarked" "has the release channels" "$work/in"
+# An add-on of another versionCode than its build's app, which the release's SHA256SUMS name.
+odd=$work/stub-odd
+rm -rf "$odd"
+cp -a "$two" "$odd"
+later=$(naddon_apk 18000101)
+add_build "$odd" nightly "$(nightly_apk)"
+add_addon "$odd" nightly "$later"
+two_copy
+rm "$work/in/repo/${addon_pkg}_$code_n.apk"
+cp "$later" "$work/in/repo/${addon_pkg}_18000101.apk"
+sed -i "/^${addon_pkg}_$code_n/{s#_$code_n\\.apk#_18000101.apk#;s#\\t[0-9a-f]\\{64\\}\\t#\\t$(sha256sum "$later" | cut -d' ' -f1)\\t#}" "$work/in/apks.tsv"
+STUB_DIR=$odd sign_refused "an add-on of another versionCode than its build's app, which SHA256SUMS name" "a build's two have one" "$work/in"
+
+# DRIFT and TAMPER of the add-on: it moved on (a file newer than the index), or
+# the index is not the releases' and no file is newer.
+newer=$work/stub-addon-newer
+drift_two() { STUB_DIR=$newer drift "$1" "$2"; }
+rm -rf "$newer"
+cp -a "$two" "$newer"
+add_build "$newer" devel "$(devel_apk 18000200 0.19.0-0.dev-200-gbbbbbbbbb)"
+fresh_addon "$newer" devel "$(daddon_apk 18000200 0.19.0-0.dev-200-gzzzzzzzzz)"
+drift_two "another build of the devel add-on" "$pub_two"
+rm -rf "$newer"
+cp -a "$two" "$newer"
+fresh_build "$newer" devel "$(devel_apk)"
+drift_two "a devel release that lost its add-on" "$pub_two"
+rm -rf "$newer"
+cp -a "$two" "$newer"
+fresh_build "$newer" nightly "$(nightly_apk)"
+fresh_addon "$newer" nightly "$(naddon_apk)"
+STUB_DIR=$newer drift "an add-on that came after an index without one" "$pub"
+STUB_DIR=$two sign_refused "an index without the add-on while the releases carry it, none newer" "no file of the releases is newer than the index" "$pub"
+# An add-on's file that is newer than the index says the releases moved on, as the app's does.
+rm -rf "$newer"
+cp -a "$two" "$newer"
+add_build "$newer" nightly "$(nightly_apk)"
+add_addon "$newer" nightly "$(naddon_apk)"
+touch "$newer/releases/release_nightly/massimo-server-android-nightly.apk"
+STUB_DIR=$newer drift "an add-on's file alone that is newer than an index without the add-on" "$pub"
+# The add-on of an index is signed where the releases are the index's still.
+STUB_DIR=$work/stub-devel-addon rsign "$work/m-devel-addon" "$work/signed-devel-addon" >"$work/sign-devel-addon.out" ||
+	fail "sign.sh refused the index of a devel add-on alone"
+echo "fdroid rolling test: signing and drift of the add-on: ok"
 echo "fdroid rolling test: ok"

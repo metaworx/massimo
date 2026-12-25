@@ -29,7 +29,9 @@
 #   - --no-fdroid has no rolling repository, and no rolling option beside it;
 #   - the certificate and the QR code are committed together (section 0).
 # The checks are the numbered repository's, test.sh holds those; here they are
-# held under the rolling profile only. No key of the project's is used.
+# held under the rolling profile only. Sections 1 to 9 hold the app alone,
+# section 10 adds the add-on, Massimo Server, to either repository or both. No
+# key of the project's is used.
 #
 # FDROID_SITE_SH names another build.sh than the committed one, a copy in
 # packaging/site/ with a check taken out, to see that a case here fails
@@ -345,7 +347,7 @@ build_numbered() {
 	shift
 	"$site_sh" --out "$out" --no-apt --no-docs --fdroid "$num_repo" --fdroid-cert "$keys/fdroid-numbered.pem" --fdroid-qr "$qr" "$@"
 }
-repo_apks() { find "$1" -maxdepth 1 -name '*.apk' -printf '%f ' | tr ' ' '\n' | sort | tr '\n' ' '; }
+repo_apks() { find "$1" -maxdepth 1 -name '*.apk' -printf '%f ' | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '; }
 
 # The numbered site, with no rolling flag: the one every rolling fault must leave as it is.
 build_numbered "$work/site-numbered" >"$work/site-numbered.out" 2>&1 || { cat "$work/site-numbered.out" >&2; fail "the numbered site alone was not built"; }
@@ -355,7 +357,7 @@ build_numbered "$work/site-numbered" >"$work/site-numbered.out" 2>&1 || { cat "$
 np=$work/site-numbered/fdroid/index.html
 ! grep -qi 'rolling' "$np" || fail "the page /fdroid/ of a site without the rolling repository says something of it"
 ! grep -qF 'BEGIN ROLLING' "$np" || fail "the page /fdroid/ of a site without the rolling repository keeps the markers"
-sed -e '/<!-- BEGIN ROLLING/,/<!-- END ROLLING/d' -e "s/{{FINGERPRINT}}/$nfp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g" "$root/packaging/site/fdroid.html" |
+sed -e '/<!-- BEGIN ROLLING/,/<!-- END ROLLING/d' -e '/<!-- BEGIN ADDON /,/<!-- END ADDON /d' -e "s/{{FINGERPRINT}}/$nfp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g" "$root/packaging/site/fdroid.html" |
 	cmp -s - "$np" || fail "the page /fdroid/ of a site without the rolling repository is not the template without the rolling part"
 [ "$(grep -c 'id="rolling' "$root/packaging/site/fdroid.html")" = 2 ] || fail "the template has not one rolling part in each language"
 [ "$(grep -c '<!-- BEGIN ROLLING' "$root/packaging/site/fdroid.html")" = 2 ] || fail "the template has not two BEGIN ROLLING markers"
@@ -370,7 +372,8 @@ numbered_page_ok() {
 	[ "$(grep -cF "<pre><code>$app_fp</code></pre>" "$page")" = 2 ] || fail "the page /fdroid/ does not show the release app's fingerprint in both languages"
 	[ "$(grep -cF '<pre><code>https://massimo.metaworx.ch/fdroid/repo</code></pre>' "$page")" = 2 ] || fail "the page /fdroid/ does not show the numbered address in both languages"
 	cmp -s "$qr" "$1/fdroid/fdroid-qr.svg" || fail "the numbered QR code is not the committed file"
-	cmp -s "$root/packaging/site/fdroid-repo.html" "$1/fdroid/repo/index.html" || fail "the page at the numbered repository's address is not the committed one"
+	sed '/<!-- BEGIN ADDON /,/<!-- END ADDON /d' "$root/packaging/site/fdroid-repo.html" | cmp -s - "$1/fdroid/repo/index.html" ||
+		fail "the page at the numbered repository's address is not the committed one without the add-on's part"
 }
 # rolling_page_ok <site>: the part of the page /fdroid/ for the rolling repository, in
 # both languages, and the page at the repository's address.
@@ -393,7 +396,8 @@ rolling_page_ok() {
 	cmp -s "$rqr" "$site/fdroid/fdroid-rolling-qr.svg" || fail "the rolling QR code is not the committed file"
 	# The page at the address: the committed template as it is, both languages, the address, no fingerprint.
 	[ -s "$land" ] || fail "$site has no page at the rolling repository's address"
-	cmp -s "$root/packaging/site/fdroid-rolling-repo.html" "$land" || fail "the page at the rolling repository's address is not packaging/site/fdroid-rolling-repo.html"
+	sed '/<!-- BEGIN NIGHTLY-ADDON /,/<!-- END NIGHTLY-ADDON /d' "$root/packaging/site/fdroid-rolling-repo.html" | cmp -s - "$land" ||
+		fail "the page at the rolling repository's address is not packaging/site/fdroid-rolling-repo.html without the add-on's part"
 	grep -q 'id="en"' "$land" || fail "the page at the rolling repository's address has no English"
 	grep -q 'id="de"' "$land" || fail "the page at the rolling repository's address has no German"
 	[ "$(grep -cF '<pre><code>https://massimo.metaworx.ch/fdroid/rolling/repo</code></pre>' "$land")" = 2 ] ||
@@ -793,5 +797,125 @@ for opt in "--fdroid-rolling $rolling_repo" "--fdroid-rolling-index $work/rollin
 done
 exit_is 2 "both rolling options" "usage" build_site "$work/site-two" --fdroid-rolling "$rolling_repo" --fdroid-rolling-index "$work/rolling-index.tar.gz"
 echo "fdroid rolling site test: the exit statuses: ok"
+
+# 10. The add-on, Massimo Server, in each repository: the numbered one holds it
+# where a release carries it and the rolling one where a build does, each with
+# its part on the pages, and only its own: a site never names an add-on that
+# its repository lacks. The repositories of the sections above hold no add-on.
+addon_pkg=ch.metaworx.massimo.server
+naddon_pkg=$nightly_pkg.server
+# add_addon <stub> <release dir name> <asset> <apk> <release key>
+add_addon() {
+	local d=$1/releases/$2
+	cp "$4" "$d/$3"
+	printf '%s  %s\n' "$(sha256sum "$4" | cut -d' ' -f1)" "$3" >>"$d/SHA256SUMS"
+	resign "$d" "$5"
+}
+both=$(new_stub both)
+add_build "$both" nightly "$(nightly_apk)"
+add_build "$both" devel "$(devel_apk)"
+add_addon "$both" release_nightly massimo-server-android-nightly.apk "$(mkapk "$naddon_pkg" "$code_n" 0.19.0-0.dev-100-gaaaaaaaaa rolling)" rolling-release
+add_addon "$both" release_devel massimo-server-android-devel.apk "$(mkapk "$naddon_pkg" "$code_d" 0.19.0-0.dev-200-gbbbbbbbbb rolling)" rolling-release
+add_numbered "$both"
+add_addon "$both" v0.18.0 massimo-server-android.apk "$(mkapk "$addon_pkg" 18000000 0.18.0 numbered)" numbered-release
+STUB_DIR=$both "$here/publish.sh" --out "$work/two-num-pub" --cert "$keys/fdroid-numbered.pem" --app-cert "$keys/app-numbered.pem" \
+	--release-key "$keys/numbered-release.pem" >"$work/two-num-pub.out"
+STUB_DIR=$both "$here/sign.sh" --in "$work/two-num-pub" --out "$work/two-num" --keystore "$keys/fdroid-numbered.p12" --cert "$keys/fdroid-numbered.pem" \
+	--app-cert "$keys/app-numbered.pem" --release-key "$keys/numbered-release.pem" >"$work/two-num-sign.out"
+STUB_DIR=$both rpublish "$work/two-pub" >"$work/two-pub.out"
+STUB_DIR=$both rsign "$work/two-pub" "$work/two-signed" --index-asset "$work/two-rolling-index.tar.gz" >"$work/two-sign.out"
+two_num=$work/two-num/fdroid/repo
+two_rolling=$work/two-signed/fdroid/repo
+[ "$(repo_apks "$two_num")" = "${addon_pkg}_18000000.apk ch.metaworx.massimo_18000000.apk " ] || fail "the numbered repository holds $(repo_apks "$two_num")"
+[ "$(repo_apks "$two_rolling")" = "${naddon_pkg}_$code_n.apk ${naddon_pkg}_$code_d.apk ${nightly_pkg}_$code_n.apk ${nightly_pkg}_$code_d.apk " ] ||
+	fail "the rolling repository holds $(repo_apks "$two_rolling")"
+
+# build_two <out> <numbered directory> <rolling option> <rolling directory or tarball>
+build_two() {
+	"$site_sh" --out "$1" --no-apt --no-docs --fdroid "$2" --fdroid-cert "$keys/fdroid-numbered.pem" --fdroid-qr "$qr" \
+		--fdroid-rolling-cert "$keys/fdroid-rolling.pem" --fdroid-rolling-qr "$rqr" "$3" "$4"
+}
+# addon_parts <site> <numbered has the add-on: 0|1> <rolling has it: 0|1>: the
+# parts of the pages, in both languages, where the repository has the add-on.
+addon_parts() {
+	local site=$1 page=$1/fdroid/index.html n=$2 r=$3 land=$1/fdroid/repo/index.html rland=$1/fdroid/rolling/repo/index.html
+	[ "$(grep -c '<h3>Massimo Server, ' "$page")" = $((2 * n)) ] || fail "$site: the numbered add-on's part of /fdroid/ is not in $((2 * n)) places"
+	[ "$(grep -c '<h3>Massimo Server nightly, ' "$page")" = $((2 * r)) ] || fail "$site: the nightly add-on's part of /fdroid/ is not in $((2 * r)) places"
+	[ "$(grep -cF 'massimo-server-android.apk' "$page")" = $((4 * n)) ] || fail "$site: /fdroid/ does not say how to get and check the add-on in each language"
+	[ "$(grep -cF 'massimo-server-android-nightly.apk' "$page")" = $((4 * r)) ] ||
+		fail "$site: /fdroid/ does not say how to get and check the nightly add-on in each language"
+	[ "$(grep -cF 'massimo-server-android.apk' "$land")" = $((2 * n)) ] || fail "$site: the page at the numbered address does not tell of the add-on as its repository does"
+	[ "$(grep -cF 'massimo-server-android-nightly.apk' "$rland")" = $((2 * r)) ] ||
+		fail "$site: the page at the rolling address does not tell of the add-on as its repository does"
+	[ "$(grep -cF '<!-- BEGIN ADDON ' "$page")" = $((n ? 4 : 0)) ] || fail "$site: /fdroid/ keeps the markers of a part it does not have"
+	[ "$(grep -cF '<!-- BEGIN NIGHTLY-ADDON ' "$page")" = $((r ? 4 : 0)) ] || fail "$site: /fdroid/ keeps the markers of a nightly part it does not have"
+	! grep -qF '{{' "$page" "$land" "$rland" || fail "$site keeps a placeholder"
+	python3 -I "$root/packaging/site/site.py" check --out "$site" >/dev/null || fail "$site has a dead link"
+}
+[ "$(grep -c '<!-- BEGIN ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two ADDON blocks in each language"
+[ "$(grep -c '<!-- END ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two END ADDON markers in each language"
+[ "$(grep -c '<!-- BEGIN NIGHTLY-ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two NIGHTLY-ADDON blocks in each language"
+[ "$(grep -c '<!-- END NIGHTLY-ADDON ' "$root/packaging/site/fdroid.html")" = 4 ] || fail "the template has not two END NIGHTLY-ADDON markers in each language"
+
+build_two "$work/site-two-a" "$two_num" --fdroid-rolling "$two_rolling" >"$work/site-two-a.out" 2>&1 || { cat "$work/site-two-a.out" >&2; fail "the site with both add-ons was not built"; }
+has_rolling "$work/site-two-a" "$work/site-two-a.out"
+rolling_is "$two_rolling" "$work/site-two-a"
+addon_parts "$work/site-two-a" 1 1
+build_two "$work/site-two-b" "$two_num" --fdroid-rolling-index "$work/two-rolling-index.tar.gz" >"$work/site-two-b.out" 2>&1 || {
+	cat "$work/site-two-b.out" >&2
+	fail "the site was not built from the rolling index of two packages"
+}
+has_rolling "$work/site-two-b" "$work/site-two-b.out"
+diff -r "$work/site-two-a" "$work/site-two-b" >/dev/null || fail "the site from the tarball of two packages is not the site from the directory"
+# Each repository's add-on is its own: one with it and one without.
+build_two "$work/site-num-only" "$two_num" --fdroid-rolling "$rolling_repo" >"$work/site-num-only.out" 2>&1 || { cat "$work/site-num-only.out" >&2; fail "the site with the add-on in the numbered repository alone was not built"; }
+has_rolling "$work/site-num-only" "$work/site-num-only.out"
+addon_parts "$work/site-num-only" 1 0
+build_two "$work/site-rol-only" "$num_repo" --fdroid-rolling "$two_rolling" >"$work/site-rol-only.out" 2>&1 || { cat "$work/site-rol-only.out" >&2; fail "the site with the add-on in the rolling repository alone was not built"; }
+has_rolling "$work/site-rol-only" "$work/site-rol-only.out"
+addon_parts "$work/site-rol-only" 0 1
+# The numbered site alone with the add-on, and no rolling repository.
+"$site_sh" --out "$work/site-num-alone" --no-apt --no-docs --fdroid "$two_num" --fdroid-cert "$keys/fdroid-numbered.pem" --fdroid-qr "$qr" \
+	>"$work/site-num-alone.out" 2>&1 || { cat "$work/site-num-alone.out" >&2; fail "the numbered site with the add-on was not built"; }
+[ "$(grep -c '<h3>Massimo Server, ' "$work/site-num-alone/fdroid/index.html")" = 2 ] || fail "the numbered site with the add-on has not its part in both languages"
+! grep -qi 'rolling' "$work/site-num-alone/fdroid/index.html" || fail "the numbered site with the add-on says something of the rolling repository"
+echo "fdroid rolling site test: the add-on's parts follow each repository: ok"
+
+# A fault of the rolling add-on leaves the rolling repository out, as one of its app does.
+two_left_out() { # <what> <message the warning gives> <build.sh options after the numbered repository>
+	local what=$1 message=$2
+	shift 2
+	rm -rf "$work/site-lo"
+	build_two "$work/site-lo" "$num_repo" "$@" >"$work/site-lo.out" 2>&1 || {
+		cat "$work/site-lo.out" >&2
+		fail "$what failed the build, which a fault of the rolling repository must not"
+	}
+	grep -q "^::warning::build.sh: the site has no rolling F-Droid repository: .*$message" "$work/site-lo.out" || {
+		cat "$work/site-lo.out" >&2
+		fail "$what was not left out with '$message'"
+	}
+	diff -r "$work/site-numbered" "$work/site-lo" >/dev/null || fail "$what: the site is not the numbered site as it is without the rolling flags"
+}
+naddon_name=${naddon_pkg}_$code_d.apk
+edit_asset "$work/two-rolling-index.tar.gz" "$work/two-short.tar.gz" "sed -i '/^$naddon_name/d' fdroid/apks.tsv"
+two_left_out "a rolling index whose list lacks the add-on" "which apks.tsv does not" --fdroid-rolling-index "$work/two-short.tar.gz"
+edit_asset "$work/two-rolling-index.tar.gz" "$work/two-swapped.tar.gz" "cp fdroid/repo/${naddon_pkg}_$code_n.apk fdroid/repo/$naddon_name"
+two_left_out "a rolling add-on that is not the one the signed index names" "is not the APK the signed index names" --fdroid-rolling-index "$work/two-swapped.tar.gz"
+repo_copy "$work/two-dir" "$two_rolling"
+python3 -I - "$work/two-dir" <<'PY'
+import json
+import sys
+
+repo = sys.argv[1]
+v1 = json.load(open(repo + "/index-v1.json"))
+v1["apps"] = [a for a in v1["apps"] if not a["packageName"].endswith(".server")]
+open(repo + "/index-v1.json", "w").write(json.dumps(v1))
+PY
+sign_jar "$work/two-dir" index-v1 fdroid-rolling fdroid-rolling
+two_left_out "an index-v1 without the rolling add-on" "does not list the packages $nightly_pkg and $naddon_pkg" --fdroid-rolling "$work/two-dir"
+repo_copy "$work/two-dir" "$two_rolling"
+rm "$work/two-dir/$naddon_name"
+two_left_out "a rolling add-on the signed index lists that the directory lacks" "which the F-Droid repository does not hold" --fdroid-rolling "$work/two-dir"
+echo "fdroid rolling site test: what leaves a repository with an add-on out: ok"
 
 echo "fdroid rolling site test: ok"
