@@ -228,7 +228,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 			defer s.wg.Done()
 		}
 		defer unlock()
-		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), backup.ConfigHash(src.file))
+		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), askedVia(askedOf(r.Context()), viaRestore), backup.ConfigHash(src.file))
 	}()
 	writeJSON(w, http.StatusAccepted, restoreAnswer(run.ID, len(p.Steps)))
 	return nil
@@ -597,11 +597,11 @@ func (r restoreSender) Do(ctx context.Context, cmd engine.Command, reread ...cub
 // reference before the run reads done, so that no backup check in
 // between compares the restored Cube with its state before the restore
 // (backups.go).
-func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p *backup.Plan, command, hash string) {
+func (s *Server) runRestore(ctx context.Context, rt *runtime, run *restoreRun, p *backup.Plan, command string, asked any, hash string) {
 	var configured []cube.RFAddress
 	radio := false
 	w := rt.writer()
-	w.ID = command // every step is a step of the request's command
+	w.ID, w.Asked = command, asked // every step is a step of the request's command
 	_, err := p.Run(ctx, restoreSender{rt, w}, func(i int, st backup.Step, r engine.Result) {
 		res := &stepResult{OK: r.Err == nil, Discarded: r.Discarded, failure: asFailure(r.Err), Budget: r.Budget, Time: time.Now()}
 		rt.restoreMu.Lock()

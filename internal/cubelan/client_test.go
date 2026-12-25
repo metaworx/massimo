@@ -504,21 +504,20 @@ func TestForgetDeviceCarriesLastView(t *testing.T) {
 }
 
 // Send returns once an L or C reply is in the snapshot, also when the
-// reader is slow to apply it, so that a read right after sees the reply.
+// reader is slow to apply it, so that a read right after sees the reply:
+// each reply is held read and not yet applied, and Send waits.
 func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	t.Parallel()
 	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
-	// Every L and C line waits before it goes into the snapshot: a Send
-	// that returned before the apply would find its reply missing.
+	// An L or C line waits at the gate, while the test holds it, before it
+	// goes into the snapshot.
+	var gate testkit.Gate
 	c.beforeApply = func(m cube.Message) {
 		if m.Type == 'L' || m.Type == 'C' {
-			// Built by hand, not through Gate.Pass: the hook's pause stands in
-			// for a slow apply, and a stall of the runner only makes the test
-			// prove less, never fail.
-			time.Sleep(50 * time.Millisecond)
+			gate.Pass()
 		}
 	}
 	evs := events(t, c)
@@ -531,14 +530,28 @@ func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	if s.Config(rf) != nil {
 		t.Fatal("config kept after ForgetDevice")
 	}
-	if line, err := c.Send(ctx, cube.Message{Type: 'c', Data: rf.String()}); err != nil || line.Type != 'C' {
-		t.Fatalf("c: %s %v", line, err)
+	// send sends m and holds its reply unapplied: a Send that does not wait
+	// for the apply returns meanwhile, within the time given it from then.
+	send := func(m cube.Message) sent {
+		t.Helper()
+		release := gate.Hold()
+		t.Cleanup(release)
+		done := sendAsync(ctx, c, m)
+		gate.Held(t, "the reply read, not yet applied")
+		if testkit.Within(100*time.Millisecond, func() bool { return len(done) == 1 }) {
+			t.Fatalf("%c: Send returned before its reply was applied", m.Type)
+		}
+		release()
+		return outcome(t, string(m.Type), done)
+	}
+	if got := send(cube.Message{Type: 'c', Data: rf.String()}); got.err != nil || got.reply.Type != 'C' {
+		t.Fatalf("c: %s %v", got.reply, got.err)
 	}
 	if s.Config(rf) == nil {
 		t.Fatal("Send returned before its C reply was in the snapshot")
 	}
-	if _, err := c.Send(ctx, cube.CmdList); err != nil {
-		t.Fatal(err)
+	if got := send(cube.CmdList); got.err != nil {
+		t.Fatal(got.err)
 	}
 	if _, ok := s.State(rf); !ok {
 		t.Fatal("Send returned before its L reply was in the snapshot")
@@ -1490,6 +1503,30 @@ func TestAFailedWriteIsNotConnected(t *testing.T) {
 		}
 		if _, err := c.Send(context.Background(), cube.CmdList); !errors.Is(err, ErrNotConnected) || !errors.Is(err, errno) {
 			t.Errorf("Send whose write fails with %q: %v, want ErrNotConnected and the cause", errno, err)
+		}
+	}
+}
+
+// shortWrite is a connection whose Write fails after it took a byte.
+type shortWrite struct{ failingWrite }
+
+func (s shortWrite) Write(b []byte) (int, error) {
+	_, err := s.failingWrite.Write(b)
+	return 1, err
+}
+
+// A write that fails with no byte out marks its command as not written;
+// one that fails part way through does not.
+func TestAFailedWriteIsUnsentWithNoByteOut(t *testing.T) {
+	t.Parallel()
+	failing := failingWrite{cause: os.NewSyscallError("write", syscall.EPIPE)}
+	for conn, unsent := range map[net.Conn]bool{failing: true, shortWrite{failing}: false} {
+		c := New(Options{})
+		c.mu.Lock()
+		c.conn = conn
+		c.mu.Unlock()
+		if err := c.write(cube.CmdList); Unsent(err) != unsent || !errors.Is(err, ErrNotConnected) {
+			t.Errorf("%T: %v, unsent %v, want %v", conn, err, Unsent(err), unsent)
 		}
 	}
 }
