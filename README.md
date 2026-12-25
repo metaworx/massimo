@@ -682,14 +682,18 @@ is served at http://127.0.0.1:8099/ :
 one tile per room with the measured and the set temperature with a thermometer
 and a gauge icon, up/down chevrons that send two seconds after the last click,
 AUTO,
-MANU and HOLIDAY plus an info and a cog button for the device list and the configuration,
+MANU and a MORE menu (Eco, Comfort, Holiday…)
+plus an info and a cog button for the device list and the configuration,
 a House tile whose ECO, AUTO,
-COMFORT and MANU open a one-screen panel with mode, duration and room selection,
+COMFORT, MANU and HOLIDAY open a one-screen panel
+with mode, duration and room selection,
 vacation per room inline, the device list with coloured mode badges,
-offsets and locks, live updates plus polling with a refresh button,
+offsets and locks, live updates plus polling with **Refresh now**,
 the Cube clock in the browser's or the Cube's time zone,
-and a settings page with an Expert switch for the technical details, Rooms,
-Log and Settings as icon buttons at the right of the header,
+an Expert mode switch for the technical details in My settings,
+a Rooms button (a house) and ☰ at the right of the header,
+☰ holding the log, Cube settings, System settings, Maintenance,
+System info and Personal settings,
 a per-room configuration area (name, temperatures, boost and descaling,
 device names and offsets, moves,
 the week programme with a day editor that edits the days sharing a programme together,
