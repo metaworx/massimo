@@ -1280,6 +1280,8 @@
   "result.ok": "{label}: ok",
   "result.budget": "{text} (Duty Cycle {duty} %, wolne sloty: {slots})",
   "result.structurePending": "Urządzenia w pokoju przejmą to przy najbliższym wybudzeniu; dziennik pokaże, kiedy to się zakończy (w ciągu około 15 minut).",
+  "result.elsewhere": "{cube}, {room}: {text}",
+  "result.elsewhereCube": "{cube}: {text}",
   "result.discarded": "{label}: odrzucone przez Cube",
   "result.error": "{label}: {error}",
   "result.noState": "Urządzenia bez stanu: {devices}. Otwórz i zamknij okno albo obróć pokrętło termostatu, a następnie spróbuj ponownie.",

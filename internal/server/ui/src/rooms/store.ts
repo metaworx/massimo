@@ -26,7 +26,7 @@ import { isShown, showView } from "../shared/pages";
 /** newUI is what a room's tile keeps, live (rooms.js roomUI). */
 export function newUI(): RoomUI {
   return live<RoomUI>({ open: false, pending: null, timer: null, vacation: false, confirm: false, config: false, sending: null, hold: false, result: null,
-    awaiting: null, awaitTimer: null });
+    awaiting: null, awaitTimer: null, at: null });
 }
 
 /**
@@ -36,7 +36,8 @@ export function newUI(): RoomUI {
  * the end typed is still to come at an open), so that a choice gives its
  * defaults to the others alone, whether Send refused the end as passed
  * (untilRefused, until it is changed), the rooms unticked (a room is
- * ticked until it is unticked), and the result of the last Send.
+ * ticked until it is unticked; by its Cube and its number, roomKey), and
+ * the result of the last Send.
  */
 export const house = live({
   open: false,
@@ -47,8 +48,8 @@ export const house = live({
   tempTyped: false,
   untilTyped: false,
   untilRefused: false,
-  ticks: {} as Record<number, boolean>,
-  result: null as { text: string; ok: boolean } | null,
+  ticks: {} as Record<string, boolean>,
+  result: null as { cube: string | null; text: string; ok: boolean } | null, // cube: whose run it is
 });
 
 /**
@@ -73,9 +74,9 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 
 /**
  * A room's form asked to be opened (openRoom), by its Cube and its room,
- * with what opens it, until that Cube's rooms have loaded: choosing a
- * Cube empties the tiles' state (selectCube), so the request waits for
- * the load (takeOpening).
+ * with what opens it, until that Cube's rooms have loaded: what is open
+ * on the Cube's tiles is kept only once its rooms are drawn
+ * (closeOtherTiles), so the request waits for the load (takeOpening).
  */
 let opening: { serial: string; id: number; then: (room: PageRoom) => void } | null = null;
 

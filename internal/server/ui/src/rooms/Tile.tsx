@@ -338,7 +338,7 @@ export function Tile({ room }: { room: PageRoom }) {
             // is dropped. Without a known setpoint nothing is guessed: the user
             // picks a temperature with the stepper, which sends manual itself.
             leaveEditing(room);
-            if (current === null) showTileResult(room.id, t("room.noSetpoint"), false);
+            if (current === null) showTileResult(tileAt(room), t("room.noSetpoint"), false);
             else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
           }}>{t("mode.manu")}</button>
           <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} />

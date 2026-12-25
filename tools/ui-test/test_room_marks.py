@@ -368,7 +368,7 @@ def test_entries_carry_presets(page, case):
             out.push({ rf: d.rf_address, thermostat: false, eco: d.eco_temp, comfort: d.comfort_temp });
             continue;
           }
-          const x = await deviceDetail(d);
+          const x = await deviceDetail(state.roomsOf, d);
           const cfg = x.thermostat || x.wall_thermostat || {};
           out.push({ rf: d.rf_address, thermostat: true, eco: d.eco_temp, comfort: d.comfort_temp, want: { eco: cfg.eco_temp, comfort: cfg.comfort_temp } });
         }
