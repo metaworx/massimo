@@ -1026,7 +1026,7 @@ hence `failed_checks_forgotten`.
   badge and button with it;
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
-  and the six default roles with the operator's eight capabilities,
+  and the six default roles with the operator's ten capabilities,
   `notifications` among them;
   in the operator's open panel, Create key shows the new key,
   loads the tokens once and lists each once, and sends one POST per click,

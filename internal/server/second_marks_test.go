@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // requireFactor marks the capabilities as needing a second factor, as the
@@ -450,5 +452,53 @@ func TestLimitedSessionIsToldNothingMarked(t *testing.T) {
 	ev, _ := stream.Await(t, mark, "the notification", testkit.Kind("notification"))
 	if got := notificationOf(ev).Values["step"]; got != "shown" {
 		t.Errorf("the notification: %v", got)
+	}
+}
+
+// What migration 0306 copies holds in a session (AP HeatSource, D17-A): an
+// operator lacks units.control where setpoint was switched off for every
+// role, and a session without its factor where setpoint needs one; where
+// setpoint is neither, the session holds it. The migration's statements run
+// here on a store that already has setpoint switched off or marked, and
+// change nothing else there.
+func TestUnitsControlFollowsSetpoint(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		restrict func(t *testing.T, st *store.Store)
+		control  bool
+	}{
+		{"neither", func(*testing.T, *store.Store) {}, true},
+		{"setpoint switched off", func(t *testing.T, st *store.Store) {
+			if err := st.SetCapabilityDisabled(t.Context(), "setpoint", true, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"setpoint needs a factor", func(t *testing.T, st *store.Store) { requireFactor(t, st, "setpoint") }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newSecondRig(t)
+			c.restrict(t, r.st)
+			files, err := filepath.Glob("../store/migrations/*_units_capabilities.sql")
+			if err != nil || len(files) != 1 {
+				t.Fatalf("the migration: %v %v", files, err)
+			}
+			statements, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := storekit.Raw(t, r.st).ExecContext(t.Context(), string(statements)); err != nil {
+				t.Fatal(err)
+			}
+			u, err := r.st.AddUser(t.Context(), store.User{Name: "otto", Role: store.RoleOperator}, "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			me := r.me(t, r.session(t, u, false))
+			if got := slices.Contains(me.Capabilities, "units.control"); got != c.control || !slices.Contains(me.Capabilities, "units.read") {
+				t.Errorf("holds %v, units.control wanted %v", me.Capabilities, c.control)
+			}
+		})
 	}
 }

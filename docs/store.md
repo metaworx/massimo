@@ -1956,6 +1956,33 @@ it loses which users were bound, which were flagged scoped,
 which roles were guest roles and the makers' copies,
 and every scoped user is disabled,
 the guests that existed before the upgrade among them.
+`0306_units_capabilities.sql` (AP HeatSource, Block 2, D9-A)
+adds the capability `units.read` to every role that holds `read`
+and `units.control` to every role that holds `setpoint`
+and is no guest role,
+and both, by the same rules, to every integration's maximum (section 6);
+what is switched off for every role, or asks for a second factor,
+comes along (D17-A), from `read` to `units.read` and from `setpoint`
+to `units.control`, with its time and user
+(`capabilities_disabled`, `capabilities_second_factor`), guest roles or not,
+so that the upgrade fails closed; no version changes.
+It only adds rows and entries of a list, and declares `min_reader` 305.
+A binary for 305 reads the file, its routes asking for neither,
+and is restricted by the grants, failing closed:
+its server refuses even a rename of a guest role that holds one
+(400 `guest_capability`),
+and a role's set that still names one (400 `capability_unknown`)
+or an integration's maximum that does (400 `integration_capability_beyond`).
+Its page draws no switch for the two but sends them back
+with a role that is no guest role and with an integration's maximum,
+so there they are taken out through the API alone;
+a guest role's capabilities save on the page, which leaves them out.
+A scoped holder of `guests` cannot manage guests there,
+since its scope keeps neither and the guest role holds `units.read`.
+The down part removes both from the roles, the maxima,
+the switch-offs and the second-factor marks;
+it runs in a downgrade below 305 alone,
+since `massimo store downgrade -to 305` finds nothing to do.
 
 Rules:
 
@@ -2155,7 +2182,8 @@ are the table of docs/api-v1.md ("Authentication"),
 held to the routes the server registers by a test
 (`TestCapabilityTableCoversRoutes` in `internal/server/openapi_test.go`).
 `integrations` came with migration 0021, `repair` with 0022,
-`backup.server` and `backup.retry` with 0103, `notifications` with 0105.
+`backup.server` and `backup.retry` with 0103, `notifications` with 0105,
+`units.read` and `units.control` with 0306.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -2176,6 +2204,13 @@ and the rule below compares the stored sets.
 and `preferences` and `notifications` include neither the other:
 one keeps one's settings,
 the other is being told (AP IntegrationLeftovers, D7-C).
+
+`units.read` sees the heating units that an integration bridges,
+`units.control` controls them; neither includes the other (AP HeatSource).
+`units.control` can be marked as needing a second factor,
+as any capability can;
+that limits a session, never an API key,
+so a call through an integration is never limited by it.
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
@@ -2217,13 +2252,28 @@ The default roles, as seeded.
 | `restart` | ✓ | | | | ✓ |
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
+| `units.read` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `units.control` | ✓ | ✓ | | | ✓ |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
 | `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments` | | | | | |
 
+**Switched off, or in need of a second factor:**
+the upgrade gave `units.read` what `read` had of either,
+and `units.control` what `setpoint` had (migration 0306, D17-A);
+afterwards each is switched and marked on its own.
+
+**A role made after the upgrade** gets neither by itself,
+as with `notifications`:
+since `viewer` and `guest` hold `units.read`,
+a role without it cannot manage viewers or guests,
+nor can a call whose integration's maximum lacks it
+give their roles to the integration's users.
+
 **A guest role holds a fixed set.**
 A role with the guest flag (`roles.guest`, D42-A) holds only `read`,
-`setpoint`, `lock`, `preferences`, `notifications` and `guests`
-(AP Apartments v1.4, D59-A and D60-B;
+`setpoint`, `lock`, `preferences`, `notifications`, `guests`,
+`units.read` and `units.control`
+(AP Apartments v1.4, D59-A and D60-B; the units' two, AP HeatSource;
 `store.GuestCapabilities`, the one list, from which the server's `scopeKept`
 is built with `configure`).
 A guest reaches its rooms only through its apartment's routes,
@@ -2264,8 +2314,9 @@ a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
 `guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences and notifications (a guest role holds only
-`read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests`;
+preferences, notifications and `units.control` (a guest role holds only
+`read`, `setpoint`, `lock`, `preferences`, `notifications`, `guests`,
+`units.read` and `units.control`;
 see "A guest role holds a fixed set", below);
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):

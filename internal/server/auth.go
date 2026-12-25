@@ -78,11 +78,11 @@ const (
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-	"auth", "integrations", "apartments", "backup.server", "backup.retry",
+	"auth", "integrations", "apartments", "units.read", "units.control", "backup.server", "backup.retry",
 }
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
-// repair by 0022, notifications by 0105): every capability but those that
+// repair by 0022, notifications by 0105, units.* by 0306): every capability but those that
 // manage people, sign-in and the integrations themselves, and the
 // server's backups, which hold all that (AP ServerBackup, D15-A), so that
 // an integration can never widen its own users. It bounds every call
@@ -92,7 +92,7 @@ var capabilities = []string{
 // (TestPageCapabilitiesAreTheServers).
 var integrationCeiling = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
-	"guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
+	"guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit", "units.read", "units.control",
 }
 
 // Three more values a route may be registered with, which no role holds:

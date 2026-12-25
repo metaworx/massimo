@@ -3128,6 +3128,8 @@
   "cap.auth": "de aanmeldproviders beheren",
   "cap.integrations": "integraties registreren en hun gebruikers koppelen",
   "cap.apartments": "appartementen, hun kamers en de gebruikers die er verblijven beheren",
+  "cap.units.read": "de verwarmingsinstallaties zien",
+  "cap.units.control": "de verwarmingsinstallaties bedienen",
   "cap.backup.server": "de eigen back-ups van de server maken, ze naar en van hun doelen kopiëren, en de doelen instellen",
   "cap.backup.retry": "de stand van de back-ups van de server zien en een mislukte opnieuw proberen",
   "cap.included": "inbegrepen: een update of een herstart van de computer herstart de server",

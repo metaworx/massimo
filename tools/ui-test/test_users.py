@@ -23,7 +23,7 @@ OPERATOR_KEY_FOLD = ".user-panel[data-name='operator'] .key-new"
 
 def test_users_and_roles(page, case):
     """The operator is listed with its tokens, the roles with the
-    operator's eight capabilities on, notifications among them (AP
+    operator's ten capabilities on, notifications among them (AP
     IntegrationLeftovers, D11-A), every button has a name, and nothing
     overflows."""
     show_view(page, "system")
@@ -39,7 +39,7 @@ def test_users_and_roles(page, case):
     assert roles.is_visible() and wait_until(page, "document.querySelectorAll('.role-panel').length >= 6", 5), "the roles are listed"
     page.locator(".role-panel[data-key='operator'] > summary").click()
     open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
-    assert page.locator(".role-panel[data-key='operator'] .cap-grid input:checked").count() == 8, "the operator's eight capabilities are on"
+    assert page.locator(".role-panel[data-key='operator'] .cap-grid input:checked").count() == 10, "the operator's ten capabilities are on"
     told = page.locator(".role-panel[data-key='operator'] .cap-grid").get_by_role("checkbox", name=page.evaluate("t('cap.notifications')"), exact=True)
     assert told.is_checked(), "notifications among them, a switch of its own"
     named_buttons(page, "System settings → Roles")

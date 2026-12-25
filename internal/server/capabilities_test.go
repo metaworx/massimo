@@ -25,10 +25,10 @@ import (
 // roleSets are the default roles' capabilities as docs/store.md section
 // 6 seeds them; owner has every one.
 var roleSets = map[string][]string{
-	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry"},
-	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup"},
-	store.RoleGuest:       {"read", "setpoint"},
-	store.RoleViewer:      {"read", "preferences", "notifications"},
+	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry", "units.read", "units.control"},
+	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup", "units.read", "units.control"},
+	store.RoleGuest:       {"read", "setpoint", "units.read"},
+	store.RoleViewer:      {"read", "preferences", "notifications", "units.read"},
 	store.RoleIntegration: integrationCeiling,
 }
 
