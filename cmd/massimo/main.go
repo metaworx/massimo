@@ -79,6 +79,8 @@ func main() {
 		err = runLink(rest)
 	case "user":
 		err = runUser(rest)
+	case "mail":
+		err = runMail(rest)
 	case "install":
 		err = runInstall(rest)
 	case "credits":
@@ -184,6 +186,7 @@ commands:
   tls             show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)
   link            print the link that adds this server to the Android app, with its QR code (see its -h)
   user            add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)
+  mail            switch account mail off on the box (mail off)
   install         install massimo serve as a service (systemd), or update or -remove it
   update          install the newest signed release from GitHub (-check only looks)
   restart         restart the installed server (systemd, launchd, the Windows service)

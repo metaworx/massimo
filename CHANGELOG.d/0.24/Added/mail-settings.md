@@ -1,2 +1,3 @@
 - The owner sets up mail through a smarthost on System settings → E-mail,
-  with a test mail (docs/api-v1.md, "Mail").
+  with a test mail; `massimo mail off` switches it off (docs/api-v1.md,
+  "Mail").
