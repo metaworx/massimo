@@ -1,0 +1,712 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The outbox of account mail (AP Mail v1.0, Block 3; docs/store.md section
+// 5). queueMail is the one way a mail is queued: it refuses while mail is
+// off (mailSetup, the one check), for an address that is none and over the
+// recipient's limit, and stores the mail with its body sealed. One worker,
+// started by Run, sends the queued mails one at a time, at least once, each
+// try with the same Message-ID:
+//
+//   - a temporary failure is tried again after 1, 5 and 30 minutes, 2 hours,
+//     then every 6 hours, until 24 hours or the mail's expiry, which give it
+//     up; a 5xx to RCPT or DATA gives it up at once; no mail waits longer
+//     than 72 hours, whatever stopped its 24;
+//   - a configuration fault pauses the outbox: it keeps its rows, counts no
+//     try and probes with the oldest mail after 1, 5 and 30 minutes, then
+//     hourly, and at once when the settings change (mailChanged);
+//   - a mail over the server's limit waits; the 24 hours run neither then
+//     nor while the outbox is paused, the expiry does;
+//   - a warning line of kind mail says that mail fails, that the smarthost
+//     refuses one recipient after another, or that the outbox is paused, and
+//     one line that mail goes out again (logalerts.go settles the alert).
+//
+// No address goes unmasked into a log line.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/mail"
+	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// The limits of the outbox beside the server's two of the settings.
+const (
+	mailNoticesPerHour       = 30  // security notices, a budget of their own
+	mailNoticesPerDay        = 200 // that no other kind counts against
+	mailNoticesPerRecipient  = 20  // a day
+	mailPerRecipient         = 10  // any other mail, a day
+	mailResetsPerRecipient   = 3   // a day
+	mailUnverifiedPerAddress = 2   // a day, over all accounts
+	mailRefusedRecipients    = 3   // in a row, before the warning (refused)
+)
+
+const (
+	mailGiveUp = 24 * time.Hour
+	mailKeep   = 30 * 24 * time.Hour // a row sent or given up
+	// mailMaxAge is the longest a mail waits, its 24 hours stopped or not.
+	mailMaxAge = 72 * time.Hour
+	// mailIdle is the longest the worker sleeps, so that old rows go.
+	mailIdle = time.Hour
+	// mailTrouble is when the worker tries again after the store failed it.
+	mailTrouble = time.Minute
+)
+
+var (
+	mailBackoff = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour}
+	mailProbes  = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, time.Hour}
+)
+
+// stepOf is the n-th step of steps from 0, the last one repeating.
+func stepOf(steps []time.Duration, n int) time.Duration {
+	return steps[min(max(n, 0), len(steps)-1)]
+}
+
+// outgoingMail is a mail for the outbox. The sender comes from the settings
+// at the time it is sent.
+type outgoingMail struct {
+	Kind string // what the mail is, such as test (mailKinds)
+	To   string // the recipient's address
+	// Verified says that the address is a verified one. The caller's word
+	// for now: Block 6, which gives a user its address, replaces it by a
+	// lookup.
+	Verified bool
+	UserID   int64  // the user it is about, 0 for none: cancelled with it
+	ToName   string // the recipient's name; empty for none
+	Subject  string
+	Body     string
+	Expires  time.Time // of its link; zero for none
+}
+
+// mailKinds are the kinds of mail, each with its class: its limits and its
+// turn. A later kind of mail is added here.
+var mailKinds = map[string]store.MailClass{
+	kindTestMail: store.MailNormal,
+}
+
+// kindTestMail is the kind of the test mail.
+const kindTestMail = "test"
+
+// mailClass is the class of a kind; false for one that is none.
+func (s *Server) mailClass(kind string) (store.MailClass, bool) {
+	if c, ok := mailKinds[kind]; ok {
+		return c, true
+	}
+	c, ok := s.opts.mailKinds[kind]
+	return c, ok
+}
+
+// mailQueueResult says whether queueMail queued a mail, or why not.
+type mailQueueResult int
+
+const (
+	mailQueued     mailQueueResult = iota
+	mailOff                        // not in users mode, switched off, or not set up
+	mailLimited                    // over the recipient's limit, or the queue full
+	mailBadAddress                 // no bare ASCII address
+	mailExpired                    // its expiry is past
+)
+
+// sealedMail is what the sealed body of a row holds: the recipient and the
+// user too, so that a row whose columns were edited is not sent.
+type sealedMail struct {
+	To      string `json:"to"`
+	UserID  int64  `json:"user_id,omitempty"`
+	ToName  string `json:"to_name,omitempty"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+// mailState is what the server holds of the outbox's worker.
+type mailState struct {
+	wake    chan struct{}
+	resume  atomic.Bool  // the settings changed: a pause ends
+	changes atomic.Int64 // of the settings, so that an older send pauses nothing
+	armed   atomic.Int64 // the worker's waits begun, for the tests
+}
+
+// mailWorker is the worker's own state.
+type mailWorker struct {
+	s       *Server
+	st      *store.Store
+	paused  bool
+	probes  int       // the probes that failed
+	probeAt time.Time // the next one
+	// alert is the state of the warning that is out, "" for none; rearmed
+	// lets the next failure warn anew, after a change of the settings.
+	alert   string
+	rearmed bool
+	// refused are the recipients refused for good since the last mail that
+	// went.
+	refused map[string]bool
+}
+
+var (
+	errMailLimit = errors.New("over the recipient's limit")
+	errMailFull  = errors.New("too many mails wait")
+)
+
+// mailSetup answers the settings mail is sent by, and whether it is sent:
+// only in users mode, switched on, with a smarthost and a sender. It is the
+// one check of every queueing and every send: the settings stay on when the
+// server leaves users mode.
+func (s *Server) mailSetup(ctx context.Context) (store.Mail, store.MailSecret, bool, error) {
+	if s.opts.Store == nil || s.authMode(ctx) != modeUsers {
+		return store.Mail{}, store.MailSecret{}, false, nil
+	}
+	m, secret, err := s.opts.Store.Mail(ctx)
+	if err != nil {
+		return store.Mail{}, store.MailSecret{}, false, err
+	}
+	return m, secret, m.Enabled(), nil
+}
+
+// mailClock is the outbox's clock: Options.mailClock in the tests.
+func (s *Server) mailClock() notify.Clock {
+	if s.opts.mailClock != nil {
+		return s.opts.mailClock
+	}
+	return realClock{}
+}
+
+// wakeMail wakes the worker.
+func (s *Server) wakeMail() {
+	select {
+	case s.outbox.wake <- struct{}{}:
+	default:
+	}
+}
+
+// mailChanged tells the worker that the settings changed.
+func (s *Server) mailChanged() {
+	s.outbox.changes.Add(1)
+	s.outbox.resume.Store(true)
+	s.wakeMail()
+}
+
+// queueMail queues a mail for the outbox, or says why not; an error is the
+// store's, or a kind that is none.
+//
+// Two rules bind a later block's public route that queues a mail for an
+// address a stranger typed: it answers the same whether or not the address
+// is known, and queues off the request's path, so that neither the answer
+// nor its time says which; and a notice that a stranger can cause has a
+// limit of its own per trigger in front of it, since the notices' budget is
+// shared by every user.
+func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult, error) {
+	class, known := s.mailClass(q.Kind)
+	if !known {
+		return mailOff, fmt.Errorf("mail: unknown kind %q", q.Kind)
+	}
+	m, _, on, err := s.mailSetup(ctx)
+	if err != nil {
+		return mailOff, err
+	}
+	if !on || s.opts.Store.ReadOnly() {
+		return mailOff, nil
+	}
+	if mail.CheckAddress(q.To) != nil {
+		s.log.Warn("mail not queued: no address", "mail", q.Kind, "to", mail.Mask(q.To))
+		return mailBadAddress, nil
+	}
+	now := s.mailClock().Now()
+	if !q.Expires.IsZero() && !q.Expires.After(now) {
+		return mailExpired, nil
+	}
+	id, err := mail.NewMessageID(m.From)
+	if err != nil {
+		return mailOff, err
+	}
+	body, err := json.Marshal(sealedMail{To: q.To, UserID: q.UserID, ToName: q.ToName, Subject: q.Subject, Body: q.Body})
+	if err != nil {
+		return mailOff, err
+	}
+	row := store.OutboxMail{MessageID: id, Kind: q.Kind, Class: class, Recipient: q.To, UserID: q.UserID,
+		Expires: q.Expires, GiveUp: now.Add(mailGiveUp), NextTry: now, Created: now}
+	since := now.Add(-24 * time.Hour)
+	_, err = s.opts.Store.NewMail(ctx, row, string(body), since, func(rows []store.OutboxMail) error {
+		if queueFull(rows, class, m.PerDay) {
+			return errMailFull
+		}
+		if overRecipient(rows, since, q, class) {
+			return errMailLimit
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errMailLimit):
+		s.log.Warn("mail not queued: the recipient's limit", "mail", q.Kind, "to", mail.Mask(q.To))
+		return mailLimited, nil
+	case errors.Is(err, errMailFull):
+		s.log.Warn("mail not queued: too many mails wait", "mail", q.Kind, "to", mail.Mask(q.To))
+		return mailLimited, nil
+	case err != nil:
+		return mailOff, err
+	}
+	s.wakeMail()
+	return mailQueued, nil
+}
+
+// queueFull reports whether as many mails of class's budget wait in rows as
+// twice what a day sends: security notices and every other mail apart.
+func queueFull(rows []store.OutboxMail, class store.MailClass, perDay int) bool {
+	notice := class == store.MailNotice
+	bound := 2 * perDay
+	if notice {
+		bound = 2 * mailNoticesPerDay
+	}
+	n := 0
+	for _, m := range rows {
+		if (m.State == store.MailQueued || m.State == store.MailSending) && (m.Class == store.MailNotice) == notice {
+			n++
+		}
+	}
+	return n >= bound
+}
+
+// overRecipient reports whether q's recipient has had what one day gives it,
+// of the mails of rows queued since since.
+func overRecipient(rows []store.OutboxMail, since time.Time, q outgoingMail, class store.MailClass) bool {
+	notices, others, resets := 0, 0, 0
+	for _, m := range rows {
+		if !strings.EqualFold(m.Recipient, q.To) || !m.Created.After(since) || m.State == store.MailCancelled {
+			continue
+		}
+		switch m.Class {
+		case store.MailNotice:
+			notices++
+		case store.MailReset:
+			resets++
+			others++
+		default:
+			others++
+		}
+	}
+	// An unverified address is held to its share whatever the kind. By the
+	// plan a notice goes to a verified address only ("an unverified address
+	// receives its verification mail, and an invitation"), so this is the
+	// guard of a caller that errs.
+	if !q.Verified && notices+others >= mailUnverifiedPerAddress {
+		return true
+	}
+	if class == store.MailNotice {
+		return notices >= mailNoticesPerRecipient
+	}
+	return others >= mailPerRecipient || class == store.MailReset && resets >= mailResetsPerRecipient
+}
+
+// windowFree is when a window of length d that takes limit mails has room
+// again, the sends at sent in their order; the zero time where it has room
+// now.
+func windowFree(sent []time.Time, now time.Time, d time.Duration, limit int) time.Time {
+	from, _ := slices.BinarySearchFunc(sent, now.Add(-d), func(a, b time.Time) int {
+		return cmp.Or(a.Compare(b), -1) // after those at the edge
+	})
+	if in := sent[from:]; len(in) >= limit {
+		return in[len(in)-limit].Add(d)
+	}
+	return time.Time{}
+}
+
+// budgetFree is when the server's limits take a mail of class again, the
+// mails sent within a day in sent; the zero time where they take it now. A
+// reset takes at most a third of the hourly and of the daily limit, one at
+// least, so that resets alone use up neither.
+func budgetFree(class store.MailClass, sent []store.OutboxMail, m store.Mail, now time.Time) time.Time {
+	var notices, others, resets []time.Time
+	for _, row := range sent {
+		if row.Class == store.MailNotice {
+			notices = append(notices, row.SentAt)
+			continue
+		}
+		others = append(others, row.SentAt)
+		if row.Class == store.MailReset {
+			resets = append(resets, row.SentAt)
+		}
+	}
+	for _, t := range [][]time.Time{notices, others, resets} {
+		slices.SortFunc(t, time.Time.Compare)
+	}
+	var free []time.Time
+	if class == store.MailNotice {
+		free = []time.Time{windowFree(notices, now, time.Hour, mailNoticesPerHour),
+			windowFree(notices, now, 24*time.Hour, mailNoticesPerDay)}
+	} else {
+		free = []time.Time{windowFree(others, now, time.Hour, m.PerHour),
+			windowFree(others, now, 24*time.Hour, m.PerDay)}
+		if class == store.MailReset {
+			free = append(free, windowFree(resets, now, time.Hour, max(m.PerHour/3, 1)),
+				windowFree(resets, now, 24*time.Hour, max(m.PerDay/3, 1)))
+		}
+	}
+	return slices.MaxFunc(free, time.Time.Compare)
+}
+
+// earlierOf is the earlier of two times, the zero time counting as none.
+func earlierOf(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// mailOutboxLoop is the worker: it sends what is due until ctx ends, woken
+// by a new mail, a change of the settings and the next time something is
+// due. A mail found being sent, left by a server that ended, is sent again.
+func (s *Server) mailOutboxLoop(ctx context.Context) {
+	st := s.opts.Store
+	if st == nil || st.ReadOnly() {
+		return
+	}
+	w := &mailWorker{s: s, st: st, refused: map[string]bool{}}
+	clock := s.mailClock()
+	w.readAlert(ctx)
+	// What a server that ended left as being sent, and what a store that
+	// failed did not write, is queued again, until that succeeds: the worker
+	// is the only sender, and it sends nothing now.
+	requeue := true
+	for ctx.Err() == nil {
+		now := clock.Now()
+		if requeue {
+			if n, err := st.RequeueSending(ctx, now); err != nil {
+				s.log.Warn("mail: the mails being sent not queued again", "error", err)
+			} else {
+				requeue = false
+				if n > 0 {
+					s.log.Info("mail: sending again what was being sent", "count", n)
+				}
+			}
+		}
+		if err := st.PruneMail(ctx, now.Add(-mailKeep)); err != nil && ctx.Err() == nil {
+			s.log.Warn("mail: old rows not removed", "error", err)
+		}
+		next, err := w.pass(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("mail: the outbox failed", "error", err)
+			next = clock.Now().Add(mailTrouble)
+			requeue = true
+		}
+		if requeue {
+			next = earlierOf(next, clock.Now().Add(mailTrouble))
+		}
+		now = clock.Now()
+		wait := mailIdle
+		if !next.IsZero() {
+			wait = min(max(next.Sub(now), time.Millisecond), mailIdle)
+		}
+		t := clock.AfterFunc(wait, s.wakeMail)
+		s.outbox.armed.Add(1)
+		select {
+		case <-ctx.Done():
+		case <-s.outbox.wake:
+		}
+		t.Stop()
+	}
+}
+
+// readAlert takes the warning that is out from the log, so that a restart
+// writes it no second time.
+func (w *mailWorker) readAlert(ctx context.Context) {
+	evs, err := w.st.Events(ctx, store.EventQuery{Server: true, Kind: "mail", Limit: 1})
+	if err != nil {
+		w.s.log.Warn("mail: the log's mail lines not read", "error", err)
+		return
+	}
+	var data struct {
+		Summary struct {
+			State string `json:"state"`
+		} `json:"summary"`
+	}
+	if len(evs) > 0 && evs[0].Level >= store.LevelWarn && json.Unmarshal(evs[0].Data, &data) == nil {
+		w.alert = data.Summary.State
+	}
+}
+
+// pass sends every mail that is due, and returns when the next thing is
+// due, the zero time for nothing.
+func (w *mailWorker) pass(ctx context.Context) (time.Time, error) {
+	for ctx.Err() == nil {
+		now := w.s.mailClock().Now()
+		if w.s.outbox.resume.Swap(false) {
+			w.paused, w.rearmed = false, true
+			clear(w.refused)
+			if err := w.st.ReleaseMail(ctx, 0, now); err != nil {
+				return time.Time{}, err
+			}
+		}
+		rows, err := w.st.QueuedMail(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		m, secret, on, err := w.s.mailSetup(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !on {
+			// off is neither a limit nor a pause: the 24 hours run
+			w.paused = false
+			if err := w.st.ReleaseMail(ctx, 0, now); err != nil {
+				return time.Time{}, err
+			}
+			if rows, err = w.st.QueuedMail(ctx); err != nil {
+				return time.Time{}, err
+			}
+		}
+		var next time.Time
+		live := rows[:0]
+		for _, row := range rows {
+			old := row.Created.Add(mailMaxAge)
+			if expired := !row.Expires.IsZero() && !now.Before(row.Expires); expired || !now.Before(old) || !on && !now.Before(row.GiveUp) {
+				w.s.log.Warn("mail given up unsent", "mail", row.Kind, "to", mail.Mask(row.Recipient), "expired", expired)
+				if err := w.st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now); err != nil {
+					return time.Time{}, err
+				}
+				continue
+			}
+			live = append(live, row)
+			next = earlierOf(earlierOf(next, row.Expires), old)
+			if !on {
+				next = earlierOf(next, row.GiveUp)
+			}
+		}
+		if !on || len(live) == 0 {
+			return next, nil
+		}
+		if w.paused {
+			if err := w.st.HoldMail(ctx, 0, now); err != nil {
+				return time.Time{}, err
+			}
+			if now.Before(w.probeAt) {
+				return earlierOf(next, w.probeAt), nil
+			}
+			// the oldest mail, whatever its next try
+			if live, err = w.st.QueuedMail(ctx); err != nil {
+				return time.Time{}, err
+			}
+		} else {
+			slices.SortStableFunc(live, func(a, b store.OutboxMail) int { return cmp.Compare(a.Class, b.Class) })
+		}
+		sent, err := w.st.SentMailSince(ctx, now.Add(-24*time.Hour))
+		if err != nil {
+			return time.Time{}, err
+		}
+		var due *store.OutboxMail
+		for i, row := range live {
+			if !w.paused && row.NextTry.After(now) {
+				next = earlierOf(next, row.NextTry)
+				continue
+			}
+			if free := budgetFree(row.Class, sent, m, now); !free.IsZero() {
+				if err := w.st.HoldMail(ctx, row.ID, now); err != nil {
+					return time.Time{}, err
+				}
+				next = earlierOf(next, free)
+				continue
+			}
+			due = &live[i]
+			break
+		}
+		if due == nil {
+			return next, nil
+		}
+		if err := w.send(ctx, *due, m, secret); err != nil {
+			return time.Time{}, err
+		}
+	}
+	return time.Time{}, nil
+}
+
+// send makes one try of a queued mail and writes how it went. A send that
+// the server's stop cuts short leaves the row as being sent, so that the
+// next start sends it again.
+func (w *mailWorker) send(ctx context.Context, row store.OutboxMail, m store.Mail, secret store.MailSecret) error {
+	s, st := w.s, w.st
+	// what was begun is written although the server stops
+	keep := context.WithoutCancel(ctx)
+	now := s.mailClock().Now()
+	if row.UserID != 0 {
+		gone, err := st.MailUserGone(ctx, row.UserID)
+		if err != nil {
+			return err
+		}
+		if gone {
+			return st.EndMail(ctx, row.ID, store.MailCancelled, row.Tries, row.ReplyCode, now)
+		}
+	}
+	sealed, err := st.MailBody(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	row.Body = sealed
+	var held sealedMail
+	body, lost := st.OpenMailBody(row)
+	if lost || json.Unmarshal([]byte(body), &held) != nil {
+		s.log.Warn("mail given up: its sealed body does not open", "mail", row.Kind, "to", mail.Mask(row.Recipient))
+		return st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now)
+	}
+	if held.To != row.Recipient || held.UserID != row.UserID {
+		s.log.Warn("mail given up: its row is not the one sealed", "mail", row.Kind, "to", mail.Mask(row.Recipient))
+		return st.EndMail(ctx, row.ID, store.MailFailed, row.Tries, row.ReplyCode, now)
+	}
+	giveUp := row.GiveUp
+	if !row.HeldSince.IsZero() {
+		giveUp = giveUp.Add(max(now.Sub(row.HeldSince), 0))
+		if err := st.ReleaseMail(ctx, row.ID, now); err != nil {
+			return err
+		}
+	}
+	if ok, err := st.ClaimMail(ctx, row.ID, now); err != nil || !ok {
+		return err
+	}
+	changes := s.outbox.changes.Load()
+	if m.User != "" && (secret.Lost || !secret.Set) {
+		// no password to send with: a configuration fault without a dial
+		return w.pause(keep, row, "password", 0, changes)
+	}
+	client := s.mailClient(m, secret)
+	client.FinalTimeout = 0 // the default: a smarthost may check a mail for minutes
+	err = client.Send(ctx, "", mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, ToName: held.ToName,
+		To: row.Recipient, Subject: held.Subject, Body: held.Body, MessageID: row.MessageID})
+	now = s.mailClock().Now()
+	var refusal *mail.Refusal
+	switch {
+	case err == nil:
+		if s.opts.mailCrash != nil && s.opts.mailCrash() {
+			return nil // a test's: the server ends before the write
+		}
+		if err := st.MailDelivered(keep, row.ID, now); err != nil {
+			return err
+		}
+		s.log.Debug("mail sent", "mail", row.Kind, "to", mail.Mask(row.Recipient))
+		if err := w.resumed(keep, now); err != nil {
+			return err
+		}
+		w.works()
+		return nil
+	case ctx.Err() != nil:
+		return nil
+	case !errors.As(err, &refusal):
+		s.log.Warn("mail given up: it cannot be written", "mail", row.Kind, "to", mail.Mask(row.Recipient), "error", err)
+		return st.EndMail(keep, row.ID, store.MailFailed, row.Tries, 0, now)
+	}
+	var line string
+	if refusal.Code != 0 {
+		line = refusal.Line
+	}
+	s.log.Info("mail refused", "mail", row.Kind, "to", mail.Mask(row.Recipient), "stage", refusal.Stage, "code", refusal.Code, "line", line)
+	// a reply to RCPT or DATA says that the settings work
+	past := refusal.Stage == mail.StageRCPT || refusal.Stage == mail.StageDATA
+	switch kind := refusal.Kind(); {
+	case kind == mail.MailFault:
+		s.log.Warn("mail refused for good", "mail", row.Kind, "to", mail.Mask(row.Recipient), "stage", refusal.Stage, "code", refusal.Code)
+		if err := st.EndMail(keep, row.ID, store.MailFailed, row.Tries+1, refusal.Code, now); err != nil {
+			return err
+		}
+		w.refusedRecipient(row.Recipient, string(refusal.Stage), refusal.Code)
+		return w.resumed(keep, now)
+	case kind == mail.ConfigFault:
+		return w.pause(keep, row, string(refusal.Stage), refusal.Code, changes)
+	case w.paused && !past:
+		return w.pause(keep, row, string(refusal.Stage), refusal.Code, changes)
+	}
+	if err := w.resumed(keep, now); err != nil {
+		return err
+	}
+	// a 4xx to one recipient, or to its mail, says nothing of the others
+	if !past {
+		w.fails(mailStateFailing, string(refusal.Stage), refusal.Code)
+	}
+	tries := row.Tries + 1
+	if !now.Before(giveUp) {
+		s.log.Warn("mail given up after its tries", "mail", row.Kind, "to", mail.Mask(row.Recipient), "tries", tries)
+		return st.EndMail(keep, row.ID, store.MailFailed, tries, refusal.Code, now)
+	}
+	next := earlierOf(earlierOf(now.Add(stepOf(mailBackoff, tries-1)), giveUp), row.Expires)
+	return st.MailRetry(keep, row.ID, tries, refusal.Code, next, now)
+}
+
+// pause puts a claimed mail back, no try counted, and pauses the outbox or
+// sets the next probe. A send begun before the settings changed pauses
+// nothing: the mail is tried again by the new ones.
+func (w *mailWorker) pause(ctx context.Context, row store.OutboxMail, stage string, code int, changes int64) error {
+	now := w.s.mailClock().Now()
+	if err := w.st.MailRetry(ctx, row.ID, row.Tries, code, now, now); err != nil {
+		return err
+	}
+	if w.s.outbox.changes.Load() != changes {
+		return nil
+	}
+	if err := w.st.HoldMail(ctx, 0, now); err != nil {
+		return err
+	}
+	if w.paused {
+		w.probes++
+	} else {
+		w.paused, w.probes = true, 0
+	}
+	w.fails(mailStatePaused, stage, code)
+	w.probeAt = now.Add(stepOf(mailProbes, w.probes))
+	return nil
+}
+
+// resumed ends a pause: what waited for it waits no longer.
+func (w *mailWorker) resumed(ctx context.Context, now time.Time) error {
+	if !w.paused {
+		return nil
+	}
+	w.paused = false
+	return w.st.ReleaseMail(ctx, 0, now)
+}
+
+// The states of the warning line.
+const (
+	mailStateFailing  = "failing"  // not sent, tried again
+	mailStateRefusing = "refusing" // one recipient after another refused for good
+	mailStatePaused   = "paused"   // the outbox paused
+)
+
+// mailStateRank says which warning says more than another.
+var mailStateRank = map[string]int{mailStateFailing: 1, mailStateRefusing: 2, mailStatePaused: 3}
+
+// fails writes the warning of state, unless one that says as much is out
+// and no change of the settings has come since.
+func (w *mailWorker) fails(state, stage string, code int) {
+	if !w.rearmed && mailStateRank[w.alert] >= mailStateRank[state] {
+		return
+	}
+	w.alert, w.rearmed = state, false
+	ev := systemEvent("mail", 0, map[string]any{"state": state, "stage": stage, "code": code})
+	ev.Level = "warn"
+	w.s.logServer(ev)
+}
+
+// refusedRecipient counts a mail refused for good: after three recipients in
+// a row, with no mail taken between, it is the set-up's fault, such as a
+// relay denied at RCPT, and a warning says so. Nothing pauses.
+func (w *mailWorker) refusedRecipient(to, stage string, code int) {
+	w.refused[strings.ToLower(to)] = true
+	if len(w.refused) >= mailRefusedRecipients {
+		w.fails(mailStateRefusing, stage, code)
+	}
+}
+
+// works writes that mail goes out again, where a warning is out.
+func (w *mailWorker) works() {
+	clear(w.refused)
+	if w.alert == "" {
+		return
+	}
+	w.alert, w.rearmed = "", false
+	w.s.logServer(systemEvent("mail", 0, map[string]any{"state": "ok"}))
+}

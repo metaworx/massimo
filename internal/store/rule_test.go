@@ -52,6 +52,8 @@ var contentColumns = map[string][]string{
 	"server_backup_targets": {"config", "secret"},
 	"server_backups":        {"manifest", "error"},
 	"server_backup_copies":  {"error"},
+	// the mail outbox (migration 0306): the recipient and the sealed body
+	"mail_outbox": {"recipient", "body"},
 }
 
 func isContent(table, col string) bool {

@@ -271,6 +271,7 @@ func (s *Server) putMail(w http.ResponseWriter, r *http.Request) error {
 	case before.Set:
 		password = "cleared"
 	}
+	s.mailChanged() // a paused outbox tries at once
 	auditDetail(r, map[string]any{"mail": map[string]any{"on": m.On, "host": m.Host, "port": m.Port, "mode": m.Mode,
 		"user": m.User, "from": m.From, "reply_to": m.ReplyTo, "ca_sha256": caFingerprint(m.CA), "password": password}})
 	s.log.Info("mail settings changed", "on", m.On, "host", m.Host, "port", m.Port, "mode", m.Mode, "remote", s.clientIP(r))
@@ -337,7 +338,11 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	if !s.mailTests.allow("", time.Now()) {
 		return withRetryAfter(refuse(http.StatusTooManyRequests, codeMailTestLimit), int(mailTestWindow/time.Second))
 	}
-	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: mailTestSubject, Body: mailTestBody}
+	id, err := mail.NewMessageID(m.From)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	msg := mail.Message{FromName: m.FromName, From: m.From, ReplyTo: m.ReplyTo, To: to, Subject: mailTestSubject, Body: mailTestBody, MessageID: id}
 	// a send begun is not cut short by a client that leaves, but ends within
 	// mailTestDeadline, before the page gives up
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.mailDeadline)
@@ -348,6 +353,12 @@ func (s *Server) postMailTest(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case err == nil:
 		s.log.Info("test mail sent", "to", mail.Mask(to), "remote", s.clientIP(r))
+		// it counts into the server's limit of the outbox
+		if !st.ReadOnly() {
+			if err := st.SentMail(context.WithoutCancel(r.Context()), id, kindTestMail, mailKinds[kindTestMail], s.mailClock().Now()); err != nil {
+				s.log.Warn("test mail not counted", "error", err)
+			}
+		}
 	case errors.As(err, &refusal):
 		out.Stage, out.Code = string(refusal.Stage), refusal.Code
 		// a line that is no reply of the smarthost's may say what is behind

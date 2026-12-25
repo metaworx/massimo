@@ -17,6 +17,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/pem"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -83,6 +84,7 @@ type Server struct {
 	cert string
 
 	mu       sync.Mutex
+	replies  map[Step]string // of Options.Replies and SetReply
 	messages []Message
 	conns    []net.Conn
 	closed   bool
@@ -99,11 +101,15 @@ func Start(t testing.TB, o Options) *Server {
 		t.Fatalf("smtpfake: the certificate: %v", err)
 	}
 	s := &Server{
-		Lines: testkit.NewWatch[string](nil),
-		o:     o,
-		ln:    testkit.Listen(t),
-		cert:  string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
-		tls:   &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS10, MaxVersion: o.MaxTLS},
+		Lines:   testkit.NewWatch[string](nil),
+		o:       o,
+		replies: maps.Clone(o.Replies),
+		ln:      testkit.Listen(t),
+		cert:    string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		tls:     &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS10, MaxVersion: o.MaxTLS},
+	}
+	if s.replies == nil {
+		s.replies = map[Step]string{}
 	}
 	if s.o.Mechanisms == nil {
 		s.o.Mechanisms = []string{"PLAIN", "LOGIN"}
@@ -120,6 +126,28 @@ func (s *Server) Port() int { return s.ln.Addr().(*net.TCPAddr).Port }
 
 // CA is the server's certificate as PEM text.
 func (s *Server) CA() string { return s.cert }
+
+// SetReply changes the reply to a step, from now on; "" for the step's own.
+// A test uses it for a smarthost that is put right while the client waits.
+func (s *Server) SetReply(step Step, reply string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if reply == "" {
+		delete(s.replies, step)
+		return
+	}
+	s.replies[step] = reply
+}
+
+// answer is the test's reply to a step, def where it has none.
+func (s *Server) answer(step Step, def string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.replies[step]; ok {
+		return r
+	}
+	return def
+}
 
 // Messages returns the mails taken so far, in the order taken.
 func (s *Server) Messages() []Message {
@@ -232,9 +260,7 @@ func (p *peer) reply(step Step, def string) bool {
 	if p.s.o.Hold == step {
 		p.s.Gate.Pass()
 	}
-	if r, ok := p.s.o.Replies[step]; ok {
-		def = r
-	}
+	def = p.s.answer(step, def)
 	return p.send(def) && (def[0] == '2' || def[0] == '3')
 }
 
@@ -360,9 +386,7 @@ func (p *peer) data() bool {
 		p.s.Gate.Pass()
 	}
 	def := "250 ok, queued as " + strconv.Itoa(len(p.s.Messages())+1)
-	if r, ok := p.s.o.Replies[End]; ok {
-		def = r
-	}
+	def = p.s.answer(End, def)
 	if def[0] == '2' {
 		p.s.mu.Lock()
 		p.s.messages = append(p.s.messages, m)

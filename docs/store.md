@@ -868,6 +868,27 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     error_params TEXT  NOT NULL DEFAULT '{}',
     PRIMARY KEY (backup_id, target_id)
 );
+
+CREATE TABLE mail_outbox (                    -- migration 0306: account mail queued and sent
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid       TEXT    NOT NULL UNIQUE,
+    message_id TEXT    NOT NULL,             -- the Message-ID of every try
+    kind       TEXT    NOT NULL,             -- what the mail is
+    class      INTEGER NOT NULL,             -- 0: security notice; 1: any other; 2: password reset
+    recipient  TEXT    NOT NULL DEFAULT '',  -- the address; "" for a test mail
+    user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    body       TEXT    NOT NULL DEFAULT '',  -- sealed, the uuid its additional data; "" once sent or given up
+    state      TEXT    NOT NULL,             -- queued, sending, sent, failed or cancelled
+    tries      INTEGER NOT NULL DEFAULT 0,
+    reply_code INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT,
+    give_up_at TEXT    NOT NULL,             -- the 24 hours, put off by a wait for a limit or a pause
+    held_since TEXT,
+    next_try   TEXT    NOT NULL,
+    sent_at    TEXT,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
 ```
 
 Notes on the tables:
@@ -1344,6 +1365,21 @@ Notes on the tables:
   deletes the stored one;
   a restore of the settings brings the pair together.
   `GET /api/v1/settings` shows neither.
+- `mail_outbox` (migration 0306; AP Mail, Block 3; docs/api-v1.md, "Mail")
+  holds a mail from the moment it is queued, one worker sending them.
+  Its `body` (subject, text and the recipient's name) is sealed as a provider's
+  client secret is, the row's `uuid` its additional data,
+  so a box copied to another row does not open,
+  and it is erased once the mail is sent or given up.
+  The sealed text holds the recipient and the user too,
+  and a row whose columns differ from it is not sent.
+  The `recipient` is a content column: no query or index names it,
+  and the server counts a recipient's limit in Go.
+  A row sent, failed or cancelled goes after 30 days.
+  A user removed or disabled, by a restore too, has its waiting mails cancelled.
+  The table is never restored: a restore must not send old mail.
+  A server backup carries the table as it is (recipients readable, bodies sealed),
+  as it carries other never-restored tables, and a restore never brings it back.
 - `roles`, `role_capabilities` and `capabilities_disabled` are the capability
   model of section 6;
   the first migration seeds the six default roles with their sets.
@@ -2097,6 +2133,10 @@ Rules:
   (`git show <tag>:internal/store/migrations/store.sql`).
   `TestMigrationFilesNamed` holds the directory to the numbered migrations and
   `store.sql`: a file of another name would be skipped without a word.
+
+`0306_mail_outbox.sql` (AP Mail v1.0, Block 3) adds the table `mail_outbox`
+(section 5), and keeps `min_reader` 305: a binary for 305 does not know it.
+Its down part drops the table, with the mails waiting in it.
 
 #### Two lines of releases
 
@@ -3047,7 +3087,7 @@ What is keyed from the key file, and what a new one does with it:
 |------|---------------------|-----------|
 | password records (`auth_version` 2) | the OPAQUE keys, the file's bytes | removed, every user's, a removed user's too |
 | password records of version 1 | no: argon2 alone | removed too, since a copy of the store lets their passwords be guessed (D23-A) |
-| sealed secrets: providers' client secrets, targets' secrets, second factors and their recovery keys, the one-time codes' keys | the sealing key | opened and sealed again; one that does not open stays as it is |
+| sealed secrets: providers' client secrets, targets' secrets, second factors and their recovery keys, the one-time codes' keys, waiting mails' bodies | the sealing key | opened and sealed again; one that does not open stays as it is |
 | the CA key | derived | new; a new CA certificate and server certificate |
 | the signing key of the backups' manifests | derived | new; the old public key is a former one |
 | the key of a signed answer | made in memory, certified by the CA key | follows the CA |

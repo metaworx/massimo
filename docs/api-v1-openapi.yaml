@@ -6897,6 +6897,8 @@ paths:
         server_started, server_stopping, settings_read, restart, reboot,
         reboot_cancelled, update, update_result, update_postponed, backup, backup_deleted,
         backups_pruned, log_pruned, audit_pruned, log_rotated, restore_started,
+        mail (account mail failing, refused or paused, at warn, with its stage and
+        code in "summary", and ok at info once it goes out again),
         open_setup (at warn: what was set up before the first regular user
         and still works, with the user and its role in "summary", see
         OpenSetup), key_file (at warn), time_zone (at warn, with the zone

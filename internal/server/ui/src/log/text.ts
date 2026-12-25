@@ -366,6 +366,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.backupsPruned", { n: s.removed });
     case "server_backup":
       return logServerBackupText(s);
+    case "mail":
+      if (s.state === "ok") return t("log.sum.mailOk");
+      return t(s.state === "paused" ? "log.sum.mailPaused" : s.state === "refusing" ? "log.sum.mailRefusing" : "log.sum.mailFailing", { stage: (s.stage || "–") + (s.code ? " " + s.code : "") });
     case "log_pruned":
       return t("log.sum.logPruned", { n: s.removed, days: s.keep_days });
     case "audit_pruned":
