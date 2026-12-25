@@ -327,9 +327,16 @@ func (u *roomUnit) resolve(now time.Time) {
 			continue
 		}
 		var verdict cutVerdict
-		if f.afterRestart {
+		switch {
+		// An Undo of a day left in part: not every day is a half of it.
+		case f.partial && isLongDay(f.old) && (!isLongDay(f.new) || u.run.kind == runKindUndo):
+			verdict = judgeHalves(f.old, f.was, f.new, shown, true)
+			if verdict == cutResend && !f.afterRestart && f.resent {
+				verdict = cutUnknown
+			}
+		case f.afterRestart:
 			verdict = judgeRestart(f.old, f.was, f.new, shown, f.partial)
-		} else {
+		default:
 			verdict = judgeCutOff(f.old, f.was, f.new, shown, f.partial, f.resent)
 		}
 		// A forced value that may not have gone is not confirmed by what
@@ -365,7 +372,7 @@ func (u *roomUnit) resolve(now time.Time) {
 // whose device has been read now and shows shown. It is no resend after a
 // cut: nothing of this run has gone out.
 func (u *roomUnit) decideAfresh(f *runField, shown any) {
-	switch judgeRestart(f.old, f.was, f.new, shown, f.partial) {
+	switch judgeHalves(f.old, f.was, f.new, shown, f.partial) {
 	case cutConfirmed:
 		f.state = unitConfirmed
 		if f.force {
@@ -426,11 +433,11 @@ func (u *roomUnit) todo(settle bool) ([]cube.RFAddress, map[cube.RFAddress]map[s
 		// not where something else changed it since.
 		case o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && !sameValue(coming, o.f.old) ||
 			!o.partial && cur != nil && o.f.old != nil && !sameValue(cur, o.f.old) && !sameValue(cur, o.f.was) ||
-			o.partial && cur != nil && isLongDay(o.f.new) && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged):
+			o.partial && cur != nil && judgeHalves(o.f.old, o.f.was, o.f.new, cur, true) == cutChanged):
 			o.state, o.why = unitSkipped, skipChanged
 		// A field sent in part may show neither value, but not another's.
-		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && judgeRestart(o.f.old, o.f.was, o.f.new, coming, false) == cutChanged ||
-			cur != nil && judgeRestart(o.f.old, o.f.was, o.f.new, cur, false) == cutChanged && isLongDay(o.f.new)):
+		case o.partial && !o.force && !sameValue(cur, o.f.new) && (onWay && coming != nil && !sameValue(coming, o.f.new) && judgeHalves(o.f.old, o.f.was, o.f.new, coming, true) == cutChanged ||
+			cur != nil && judgeHalves(o.f.old, o.f.was, o.f.new, cur, true) == cutChanged):
 			o.state, o.why = unitSkipped, skipChanged
 		case sameValue(cur, o.f.new) && !o.force:
 			o.state = unitSent // on its way by another write

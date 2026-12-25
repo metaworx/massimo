@@ -6925,6 +6925,9 @@ take in place of `changes`:
   A device that has a value something else set since is left alone.
   A field that was `sent`, `unconfirmed`, `partial` or `unknown`
   gets the old value even where the device still shows it.
+  What a device showed before a send that was `confirmed`
+  is a later value like any other,
+  and a day left in part is judged by the halves of the run's day too.
 
 Both judge by what the devices show, the C line,
 for the key lock and the display the list's entry,
@@ -6933,7 +6936,10 @@ A field cut off, or sent and not yet seen, is decided only once its device
 has been read, after the run has started (`why` `reading`);
 the plan counts it as to be sent.
 The answer is a plan as above, `old` what the device shows,
-with `changed`, like `equal`, naming what is left alone.
+with `changed`, like `equal`, naming what is left alone,
+in an Undo also a field whose old value the Cube did not say.
+Until the Cube has been read in full since the server started,
+both answer `503 cube_not_connected_yet`.
 An `of` that is not the Cube's run answers `404 config_run_unknown`,
 a run that is still going `409 config_run_running`,
 and `400 config_nothing_to_send` where nothing is left.

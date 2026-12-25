@@ -75,6 +75,10 @@ and the server filters what a user may see.
 - `force` now means: sent although the device shows the value, or the Cube
   holds it as written, already.
   It does not pass a later change: a third value is left alone.
+  `partial` ends with `confirmed`; what the device showed before the send
+  counts only for a value never seen to arrive.
+- A Retry of one room marks the other rooms' open values as sent again
+  already, so that a restart does not send them.
 - A forced value the Cube was not seen to accept is not confirmed by what
   the device shows already: after a cut and after a restart it is sent
   once more.

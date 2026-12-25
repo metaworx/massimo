@@ -1019,7 +1019,7 @@ func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	run, err := s.keptOrCurrent(rt)
+	run, err := s.keptOrCurrent(r.Context(), rt)
 	if err != nil {
 		return err
 	}
@@ -1034,14 +1034,27 @@ func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 // keptOrCurrent is the Cube's run, taken from the store where the store
 // could not be read before: neither "none" nor 404 is said of a run that
 // may be stored.
-func (s *Server) keptOrCurrent(rt *runtime) (*configRun, error) {
+func (s *Server) keptOrCurrent(ctx context.Context, rt *runtime) (*configRun, error) {
 	if run := rt.runs.current(); run != nil {
 		return run, nil
 	}
+	// A Cube configured by its address may be connected before the pump
+	// has found its row.
+	s.learnStoreID(ctx, rt)
 	if _, err := s.loadRun(rt); err != nil {
 		return nil, storeFail(err)
 	}
-	return rt.runs.current(), nil
+	run := rt.runs.current()
+	// Where the lock holds for a run that cannot be taken up yet, "none"
+	// is not said.
+	if run == nil && rt.storeID.Load() == 0 {
+		if id, err := s.lockedBy(ctx, rt); err != nil {
+			return nil, storeFail(err)
+		} else if id != "" {
+			return nil, refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+		}
+	}
+	return run, nil
 }
 
 // abortConfigRun handles DELETE /config/run: a room not begun is not
@@ -1051,7 +1064,7 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	run, err := s.keptOrCurrent(rt)
+	run, err := s.keptOrCurrent(r.Context(), rt)
 	if err != nil {
 		return err
 	}

@@ -268,6 +268,10 @@ func (u *roomUnit) resume(readAt time.Time) {
 			f.state, f.cutAt, f.askedAt, f.afterRestart = unitUnknown, readAt.Add(-times.answer), time.Time{}, true
 		case f.state == unitWaiting && shows && !f.force:
 			f.state = unitConfirmed
+			// An Undo of the run covers it.
+			if f.sentAt.IsZero() {
+				f.sentAt = readAt
+			}
 		}
 		u.run.mu.Unlock()
 	}

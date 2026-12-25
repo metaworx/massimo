@@ -64,7 +64,7 @@ func (rt *runtime) judgeAgain(room uint8, rf cube.RFAddress, field string, from,
 	if !known {
 		return againSend, nil
 	}
-	switch judgeRestart(from, was, to, shown, partial) {
+	switch judgeHalves(from, was, to, shown, partial) {
 	case cutConfirmed:
 		if force || onWay && sameValue(coming, from) {
 			return againSend, shown
@@ -74,6 +74,27 @@ func (rt *runtime) judgeAgain(room uint8, rf cube.RFAddress, field string, from,
 		return againSend, shown
 	}
 	return againChanged, shown
+}
+
+// judgeHalves judges a day as judgeRestart does, and one left in part of
+// the long day old also by the halves of that day: what is neither old, new,
+// was nor such a mix of two days was changed. partial alone allows nothing.
+func judgeHalves(old, was, new, shown any, partial bool) cutVerdict {
+	v := judgeRestart(old, was, new, shown, false)
+	if v == cutChanged && partial && isLongDay(old) && judgeRestart(new, was, old, shown, false) != cutChanged {
+		return cutResend
+	}
+	return v
+}
+
+// leftBy is what counts for an Undo of how a field in state was sent: one
+// confirmed arrived whole, so that neither a part of it nor what the device
+// showed before it says anything about a later value.
+func leftBy(state string, partial bool, was any) (bool, any) {
+	if state == unitConfirmed {
+		return false, nil
+	}
+	return partial, was
 }
 
 // againPlan is the plan of a Retry or an Undo of old, and the values of
@@ -91,6 +112,12 @@ type againPlan struct {
 // judge.
 func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint8) (againPlan, error) {
 	p := againPlan{runPlan: runPlan{equal: []equalField{}}, afresh: map[int]bool{}}
+	// Of a Cube not read in full, every field would seem gone.
+	select {
+	case <-rt.client.Ready():
+	default:
+		return p, refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+	}
 	for _, u := range old.units {
 		u.judge()
 	}
@@ -113,14 +140,27 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 			}
 		}
 		from, to, was := decoded[0], decoded[1], decoded[2]
+		if v.State == unitConfirmed {
+			v.Partial = false
+		}
 		// Accepted and not seen, or cut off: decided once the device is read.
 		unseen := v.State == unitSending || v.State == unitSent || v.State == unitUnconfirmed || v.State == unitUnknown ||
 			!v.CutAt.IsZero() || v.Partial && v.State != unitConfirmed
 		if action == actionUndo {
 			// What was never sent, or had no value to go back to, is no part
 			// of it.
-			if v.Attempts == 0 && !v.Partial && v.SentAt.IsZero() || from == nil {
+			if v.Attempts == 0 && !v.Partial && v.SentAt.IsZero() {
 				continue
+			}
+			// The Cube did not say what it had: named, not dropped.
+			if from == nil {
+				if !hidden[rf] {
+					p.changed = append(p.changed, equalField{RFAddress: v.Device, Field: v.Field})
+				}
+				continue
+			}
+			if v.Partial, was = leftBy(v.State, v.Partial, was); was == nil {
+				v.Was = encodeRunValue(nil)
 			}
 			// Accepted before a retry that did not get through counts too.
 			v.Force = v.Partial || v.State == unitSending || v.State == unitSent || v.State == unitUnconfirmed || v.State == unitUnknown ||
@@ -129,6 +169,8 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 			v.Old, v.New = v.New, v.Old
 		} else {
 			if room != 0 && v.Room != room || v.State == unitConfirmed {
+				// Outside this retry: a restart sends none of it again.
+				v.Restarted = v.Restarted || v.State != unitConfirmed
 				v.Pos = len(p.values)
 				p.values = append(p.values, v)
 				continue
@@ -209,10 +251,10 @@ func (p *runPlan) add(room uint8, rf cube.RFAddress, f plannedField) {
 
 // runHeld is the run a Retry or an Undo names: the Cube's one, over.
 func (s *Server) runHeld(r *http.Request, rt *runtime, id string) (*configRun, error) {
-	if _, err := s.loadRun(rt); err != nil {
-		return nil, storeFail(err)
+	old, err := s.keptOrCurrent(r.Context(), rt)
+	if err != nil {
+		return nil, err
 	}
-	old := rt.runs.current()
 	switch {
 	case old == nil || old.id != id:
 		return nil, refuse(http.StatusNotFound, codeConfigRunUnknown, id)
