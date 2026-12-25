@@ -308,6 +308,11 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat()
+	if withCopy && req.RoomID != nil {
+		// From before the change until the copy is sent: the room's
+		// members are on their way (congruence.go).
+		defer rt.holdCopy(uint8(*req.RoomID))()
+	}
 	var at placement
 	if idx < 0 {
 		at, err = s.addDevice(ctx, r, rt, md, c, req.Name, req.RoomID, withCopy)
@@ -444,9 +449,17 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 // Massimo's own setpoint to the room (intend), which keeps the room's
 // hold of the same state. Its error says that the device is in the room
 // and why the copy stopped; what was copied until then is returned with
-// it.
+// it. The copy runs as one of the Cube's configuration writes
+// (lockConfig), built over those still on their way (written), and what
+// it sent is held for the next (noteSent).
 func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddress, typ cube.DeviceType, room uint8, state *cubeio.RoomState) (cubeio.Copied, error) {
-	copied, res, err := rt.writerOf(ctx).CopySettings(ctx, rf, typ, room, rt.hidden(), state)
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		msg := fmt.Sprintf("device %s is in room %d, but the room's settings were not copied: %v", rf, room, err)
+		return cubeio.Copied{Temperatures: []cube.RFAddress{}}, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(err))
+	}
+	defer unlock()
+	copied, res, err := rt.writerOf(ctx).CopySettings(ctx, rf, typ, room, rt.hidden(), state, rt.written)
 	if err != nil {
 		msg := fmt.Sprintf("device %s is in room %d, but the room's settings cannot be copied: %v", rf, room, err)
 		return copied, refuseSaying(http.StatusBadGateway, msg, codeDeviceNotCopied, rf.String(), room, refusalOf(passed(http.StatusBadGateway, err, codeConfigNotEncodable)))
@@ -454,6 +467,7 @@ func (s *Server) copySettings(ctx context.Context, rt *runtime, rf cube.RFAddres
 	if st := copied.State; copied.RoomMode {
 		rt.intend(room, st.Mode, st.Temp, st.Until, s.roomNow()) // the room's intended state (drift.go)
 	}
+	rt.noteSent(copied.Sent)
 	rt.afterWrite(copied.Temperatures...) // with none, the budget's follow-up of the 0x40
 	attrs := []any{"cube", rt.cubeSerial(), "device", rf, "room", room, "mode", copied.State.Mode.String()}
 	if copied.State.Temp != 0 {
@@ -945,13 +959,18 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 	for _, rf := range order {
 		if results[rf].OK {
 			okCount++
-			rt.writer().Reread(ctx, rf)
 			written = append(written, rf)
 		}
 		out = append(out, *results[rf])
 	}
 	if okCount > 0 {
+		// Followed before the C lines are read back one by one, so that no
+		// check between them takes the room half read for the room as it
+		// is (congruence.go).
 		rt.afterWrite(written...)
+		for _, rf := range written {
+			rt.writer().Reread(ctx, rf)
+		}
 	}
 	if okCount == 0 {
 		if err := s.commandError(rt, res, 0); err != nil {
@@ -1154,6 +1173,16 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := writeContext(r, 5*time.Minute)
+	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if now := rt.client.Snapshot().Config(rf); now != nil {
+		c = now // as it is once the write before is through
+	}
 	if before, ok := rt.programOfDevice(rf, c); ok {
 		if err := checkIfMatch(r, before.etag); err != nil {
 			return err
@@ -1163,8 +1192,6 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	ctx, cancel := writeContext(r, 5*time.Minute)
-	defer cancel()
 	res := rt.sendWrite(ctx, engine.Command{Key: "program:" + rf.String(), Target: rf, RoomID: c.RoomID, Wakeup: c.RoomID != 0, Lines: lines}, rf)
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
@@ -1172,6 +1199,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	rt.afterWrite(rf)
 	if prog, _, ok := rt.programOf(rf); ok && !res.Discarded {
 		rt.programs.note(rf, withDays(prog, body))
+		rt.follow.rouse() // to wake when it runs out (nextLapse)
 	}
 	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c) // confirm_config.go
 	after, _ := rt.programOfDevice(rf, c)
@@ -1200,6 +1228,13 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := writeContext(r, 5*time.Minute)
+	defer cancel()
+	unlock, err := rt.lockConfig(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	before, _ := rt.programOfRoom(room.ID)
 	if err := checkIfMatch(r, before.etag); err != nil {
 		return err
@@ -1212,12 +1247,13 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	for _, rf := range append(radiators, walls...) {
 		held[rf] = rt.client.Snapshot().Config(rf)
 	}
-	ctx, cancel := writeContext(r, 5*time.Minute)
-	defer cancel()
-	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
+	res := rt.sendWrite(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines})
 	if err := s.commandError(rt, res, room.ID); err != nil {
 		return err
 	}
+	// Followed, and the programme pending, before the C lines are read
+	// back one by one, so that no check between them takes the room half
+	// read for the room as it is (congruence.go).
 	rt.afterWrite(append(radiators, walls...)...)
 	if !res.Discarded {
 		for _, rf := range append(radiators, walls...) {
@@ -1225,6 +1261,10 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 				rt.programs.note(rf, withDays(prog, body))
 			}
 		}
+		rt.follow.rouse() // to wake when they run out (nextLapse)
+	}
+	for _, rf := range append(radiators, walls...) {
+		rt.writerOf(ctx).Reread(ctx, rf)
 	}
 	// Every thermostat of the room takes the days, confirmed by its own C
 	// line (confirm_config.go).
