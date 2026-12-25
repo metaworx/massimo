@@ -8680,8 +8680,13 @@ so that tries in a row keep one pinned.
 `{"no_backup": true}` (Update without a backup) starts it without one,
 for any holder of `update`, audited as `update.no_backup`.
 
-Needs the API token: without `MASSIMO_API_TOKEN` it answers `403` even though
-the other routes are open.
+A server without users (see "Authentication") answers `403` (`update_open`)
+even though its other routes are open:
+nobody unauthenticated replaces the binary.
+Once there are users, it needs the capability `update`;
+a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
+A server without a store takes its one API token,
+and answers `403` where it has none.
 `403` also when no helper is configured (`serve -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,

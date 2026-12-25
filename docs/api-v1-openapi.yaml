@@ -5088,7 +5088,9 @@ paths:
       summary: Ask the update helper to install the newest release, a backup of the server first
       x-capability: update
       description: |
-        Needs a configured API token even where the other routes are open.
+        A server without users refuses it (403) even where the other routes
+        are open; once there are users it needs the capability update. A
+        server without a store takes its API token.
         The server first takes a backup of itself to its local targets,
         pinned for 30 days, its id in the history's entry; without a key it
         goes on. Where it takes one, 202 comes at once with starting, and
