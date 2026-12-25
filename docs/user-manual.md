@@ -181,8 +181,7 @@ one whose key the app has only taken on trust among them.
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
 and you are sure the server is the right one,
-remove the server in the app and add it again,
-or open it in your home network and trust the box's certificate there.
+remove the server in the app and add it again.
 
 What follows holds only for a server the app has such an authority for.
 A server you trusted by its certificate's fingerprint is not asked,
