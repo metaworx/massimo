@@ -554,6 +554,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     controls stay off until a `core` event gives a status;
   - **Open this phone's server**, beside the state while the core runs:
     opens the saved server whose address is `url`,
+    else the entry of the same server saved at another address
+    ("The server on the phone", "On its own phone"),
     or first adds it through the Add card's own path
     (`probe`, then `save`), named "This phone" in the app's language, and
     opens it as a tap in the list does; no call of its own. It is added with
@@ -1508,6 +1510,9 @@ An unknown `type` is ignored by the page.
   at an address that is not its `lan`, becomes its `lan`
   where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  A `lan` at the phone's own loopback is probed again first,
+  and stays while it answers
+  ("The server on the phone", "On its own phone").
   The move never weakens the server:
   the new address is a private host's;
   an `https://` `lan` never becomes `http://`;
@@ -3457,9 +3462,6 @@ The server the add-on runs is one entry of its own phone's list,
 **This phone** at `http://127.0.0.1:8099/`,
 which **Open this phone's server** adds and opens,
 and it is offered for adding under no other address (AP MobileApp v2.3).
-An entry at its address on the network, pinned to its CA,
-would leave the button nothing to open:
-a server known with a CA is not saved over plain HTTP (`connect.knownPlain`).
 
 - **How the page knows it.**
   Once the status says `running`, the page probes the status's `url`,
@@ -3511,10 +3513,23 @@ a server known with a CA is not saved over plain HTTP (`connect.knownPlain`).
   what is announced with its node is offered,
   since another device may have that node now (a backup restored there),
   and a link or an address is added as any server's.
-- **An entry an earlier app made at its address on the network**
-  is left as it is:
-  a link or an address of the server says that the list has it,
-  as for any saved server.
+- **An entry saved at another address**,
+  as an earlier app made one at the server's address on the network,
+  is what **Open this phone's server**, its link and its address open
+  (AP MobileApp v2.4):
+  its `lan` becomes the loopback address,
+  so that it opens with **Other devices may connect** off,
+  on no network and after the phone's address changed,
+  and its name, sign-in and pin stay.
+  It becomes `https://127.0.0.1:8099/`,
+  where the certificate is checked by the entry's CA or pin,
+  and `http://127.0.0.1:8099/` for an entry kept plain without either,
+  by the rules of a changed LAN address ("Addresses"):
+  the loopback answers with the entry's `node` and passes its pin,
+  and a server known with a CA is never saved over plain HTTP.
+  Where it does not, as for one reached by a public name
+  under a certificate the system trusts,
+  the entry stays as it is and is opened where it answers.
 - **Other devices** add it as any server, and another server on the same phone
   that the add-on does not run, at another port, is added as before.
 
@@ -3557,6 +3572,10 @@ of `lan`, of the app's being in front or of the service.
   and no page at that address is given the session held (`token`),
   a bound login's signature (`proof`) or a login by fingerprint.
   A code or a sign-out meant for it waits, as for a server the app does not reach.
+  Over TLS at the loopback, where an entry saved at another address
+  is brought ("On its own phone"), another app on the port
+  cannot show the certificate the entry's CA or pin asks for,
+  and is sent nothing.
   What this does not cover:
   a page of the server already open when the server stops
   (its reload and its own requests, with the session it was given,

@@ -13,13 +13,15 @@
 
 import { signal } from "@preact/signals";
 import { addServer } from "./add";
+import { hasCA, plainHTTP } from "./addresses";
 import { shownName } from "./list";
 import { probed } from "./login";
-import { askSheet } from "./move";
+import { askSheet, moveableLan } from "./move";
 import { openServer } from "./open";
+import { keepServer, probeServer } from "./probe";
 import { inSheets } from "./queue";
 import { $, conn, say } from "./state";
-import type { CoreCalls, CoreStatus, ProbeResult } from "./types";
+import type { CoreCalls, CoreStatus, ProbeResult, Server } from "./types";
 
 // CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
 // "The server on the phone's status"): off, the app a client only; foreground,
@@ -180,18 +182,18 @@ async function signed<T>(work: Promise<T>): Promise<T> {
 
 /**
  * openOwn is what becomes of a server to add that turns out to be the phone's own, by the node or the CA that one of shows
- * names: it is never added at another address (AP MobileApp v2.3). Null, and the add goes on, where it is not, where the
- * server does not run, and where the list has it at another address alone. Else the user is told why and asked to open it as
- * "This phone" (openCore), and the answer says whether it was opened. turn is told as the question's turn comes; followed says
- * that the add is of a link another app sent, whose wait a message shows (signed).
+ * names: it is never added at another address (AP MobileApp v2.3). Null, and the add goes on, where it is not, and where the
+ * server does not run. Else the user is told why and asked to open it as the list has it, "This phone" where it has not
+ * (openCore), and the answer says whether it was opened. turn is told as the question's turn comes; followed says that the add
+ * is of a link another app sent, whose wait a message shows (signed).
  */
 export async function openOwn(shows: ({ node?: string; ca?: string } | null | undefined)[], { turn, followed }: { turn?: () => void; followed?: boolean } = {}): Promise<boolean | null> {
   const asked = () => (followed ? signed(ownServer()) : ownServer());
   const mine = await asked();
   if (!mine || !shows.some((x) => x?.node === mine.node || (!!mine.ca && x?.ca === mine.ca))) return null;
+  // the entry that openCore opens: at the loopback, else the one of the server's node at another address (ownEntry)
   const url = card.status.peek()!.url;
-  const saved = conn.servers.find((s) => s.lan === url || s.remote === url);
-  if (!saved && conn.servers.some((s) => s.node === mine.node)) return null;
+  const saved = conn.servers.find((s) => s.lan === url || s.remote === url) || conn.servers.find((s) => s.node === mine.node);
   const name = saved ? shownName(saved) : t("connect.coreName");
   const what = { title: t("connect.ownTitle"), text: t("connect.ownText", { name }), yes: t("connect.ownYes"), no: t("action.cancel") };
   const answer = await inSheets("move-dialog", () => {
@@ -352,10 +354,11 @@ export async function coreOpenOnPhone(name: "install" | "setup") {
 }
 
 /**
- * openCore opens the phone's own server in the app: the saved server whose address is the one the core gave, else the server
- * added at it first, as the Add card adds an address typed, named "This phone", with no question about its plain HTTP at the
- * loopback (addServer's own); then opened as a tap in the list opens it. Nothing here the list's own path does not do. It
- * resolves whether the server is in the list and was opened that way. One opening runs at a time, which every ask gets.
+ * openCore opens the phone's own server in the app: the saved server whose address is the one the core gave, else the entry of
+ * that server at another address, brought to the loopback (ownEntry), else the server added at it first, as the Add card adds
+ * an address typed, named "This phone", with no question about its plain HTTP at the loopback (addServer's own); then opened
+ * as a tap in the list opens it. Nothing here the list's own path does not do. It resolves whether the server is in the list
+ * and was opened that way. One opening runs at a time, which every ask gets.
  */
 export function openCore(): Promise<boolean> {
   opening ||= openPhone().finally(() => {
@@ -364,11 +367,35 @@ export function openCore(): Promise<boolean> {
   return opening;
 }
 
+// ownEntry is the entry of the phone's own server kept at another address than the core gives, as one added at its address on
+// the network (v0.20.0-alpha.1 allowed that; AP MobileApp v2.4, D211-A): the one with the node that the loopback answered
+// with. Its LAN address becomes the loopback, so that it is reached on any network or none: over TLS, under its CA or its
+// pinned certificate, plain for one kept plain without either, and only where the rules of a changed LAN address allow it
+// (moveableLan: the same node, the pin held, no plain HTTP for a server with a CA); elsewise it stays as it is. It is probed
+// for the opening. null where there is none.
+async function ownEntry(): Promise<Server | null> {
+  const mine = await ownServer();
+  const url = card.status.peek()?.url;
+  let s = mine && conn.servers.find((x) => x.node === mine.node);
+  if (!s || !url) return null;
+  const plain = !hasCA(s) && !s.fp && plainHTTP(s.lan || s.remote);
+  const to = plain ? url : url.replace("http:", "https:");
+  if (s.lan !== to && (await moveableLan(s, to))) s = keepServer(await conn.bridge!.save(Object.assign({}, s, { lan: to })));
+  await probeServer(s);
+  return s;
+}
+
 // openPhone is openCore's one opening.
 async function openPhone(): Promise<boolean> {
   const url = card.status.peek()?.url;
   if (!url) return false;
-  let s = conn.servers.find((x) => x.lan === url || x.remote === url);
+  let s: Server | null | undefined = conn.servers.find((x) => x.lan === url || x.remote === url);
+  try {
+    s = s || (await ownEntry());
+  } catch (e: any) {
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+    return false;
+  }
   if (!s) {
     if (!(await addServer([url], { name: t("connect.coreName"), own: true }))) return false;
     s = conn.servers.find((x) => x.lan === url || x.remote === url);

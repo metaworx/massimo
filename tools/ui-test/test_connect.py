@@ -2770,6 +2770,9 @@ OWN_IP = "192.168.1.44"
 OWN_LAN = f"https://{OWN_IP}:8099/"
 OWN_PLAIN = f"http://{OWN_IP}:8099/"  # which the phone's server answers to the phone itself in plain HTTP
 OWN_LOOPBACK_TLS = "https://127.0.0.1:8099/"
+OWN_STALE = "https://192.168.1.7:8099/"  # an address the phone had before: nothing answers there
+OWN_STALE_PLAIN = "http://192.168.1.7:8099/"
+OWN_ELSEWHERE = "https://192.168.1.50:8099/"  # the server moved to another box
 OWN_BOX = {"node": CORE_NODE, "fingerprint": "SHA256:" + ":".join(["C3"] * 32), "self_signed": True, "ca": OWN_CA}
 
 
@@ -2803,6 +2806,23 @@ def assert_this_phone_opened(page):
     sid = page.evaluate("window.__fakeBridge.servers[0].id")
     assert bridge_calls(page, "open") == [["open", sid, CORE_URL]]
     assert [c[1]["lan"] for c in bridge_calls(page, "save")] == [CORE_URL], "nothing saved at another address"
+    assert bridge_calls(page, "trust") == [], "no certificate is trusted"
+
+
+def old_entry(lan="", remote="", ca="", fp=""):
+    """An entry of the phone's own server that an earlier app made at an address that is not the loopback's (v0.20.0-alpha.1),
+    under a name of the user's and signed in there."""
+    return dict(server("s1", "Kitchen", CORE_NODE, lan=lan, remote=remote, fp=fp, login="anna", session="anna"), ca_fingerprint=ca)
+
+
+def assert_old_entry_opened(page, at, opens=1):
+    """The entry of before is the one opened, at at, which is its LAN address now, its name and sign-in kept: no second entry is
+    made, and nothing is trusted anew."""
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === {opens}", 5), "opened"
+    got = page.evaluate("window.__fakeBridge.servers.map((s) => [s.id, s.name, s.lan, s.session, s.login])")
+    assert got == [["s1", "Kitchen", at, "anna", "anna"]], f"one entry, moved, signed in as before: {got}"
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", at]
+    assert [(c[1]["id"], c[1]["lan"]) for c in bridge_calls(page, "save")] == [("s1", at)], "the one save is of its address"
     assert bridge_calls(page, "trust") == [], "no certificate is trusted"
 
 
@@ -2988,14 +3008,75 @@ def test_connect_core_server_started_while_the_page_is_open(new_context, case, w
     assert len(loopback_probes(page)) == asked
 
 
-def test_connect_core_server_saved_at_its_network_address_stays(new_context, case, watch, guard):
-    """An entry that an earlier app made at the phone's address on the network is left as it is: a link of the server says that it
-    is in the list already, and nothing is asked or added."""
-    old = dict(server("s1", "Kitchen", CORE_NODE, lan=OWN_LAN), ca_fingerprint=OWN_CA)
-    page = open_connect(new_context, guard, watch, own_config(servers=[old], pending=[own_link()]))
-    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
-    assert page.locator("#move-dialog").is_hidden() and page.locator("#link-dialog").is_hidden()
-    assert bridge_calls(page, "save") == [] and bridge_calls(page, "open") == []
+@pytest.mark.parametrize("old, at", [({"lan": OWN_STALE, "ca": OWN_CA}, OWN_LOOPBACK_TLS),
+                                     ({"lan": OWN_STALE, "fp": OWN_BOX["fingerprint"]}, OWN_LOOPBACK_TLS),
+                                     ({"lan": OWN_STALE_PLAIN}, CORE_URL)], ids=["ca", "pin", "plain"])
+def test_connect_core_server_card_opens_the_entry_of_an_earlier_address(new_context, case, watch, guard, old, at):
+    """The card opens the entry that an earlier app made at the phone's address on the network: brought to the loopback, over TLS
+    under its CA or pin and plain where it was kept plain. So it opens with Other devices may connect off, on no network and after
+    the phone's address changed, as nothing answers at the address saved."""
+    config = own_config(servers=[old_entry(**old)], core=dict(mode="permanent", lan=False, **CORE_RUNS))
+    del config["answers"][OWN_LAN], config["answers"][OWN_PLAIN]
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.locator("#core-open").click()
+    assert_old_entry_opened(page, at)
+    assert wait_until(page, "!document.getElementById('core-open').classList.contains('busy')", 3)
+    page.locator("#core-open").click()
+    assert_old_entry_opened(page, at, opens=2)
+
+
+@pytest.mark.parametrize("way", ["link", "typed"])
+def test_connect_core_server_link_or_address_opens_the_entry_of_an_earlier_address(new_context, case, watch, guard, way):
+    """A link or a typed address of the phone's own server asks to open the entry that an earlier app made of it, under its name,
+    and opens that one, instead of saying that the list has it."""
+    config = own_config(servers=[old_entry(lan=OWN_LAN, ca=OWN_CA)], pending=[own_link()] if way == "link" else [])
+    page = open_connect(new_context, guard, watch, config)
+    if way == "typed":
+        open_add(page)
+        add_typed(page, OWN_LAN)
+    own_sheet(page, name="Kitchen")
+    assert bridge_calls(page, "save") == [], "nothing changed before the user says so"
+    page.locator("#move-yes").click()
+    assert_old_entry_opened(page, OWN_LOOPBACK_TLS)
+    assert page.locator("#link-dialog").is_hidden()
+
+
+def test_connect_core_server_entry_not_proven_at_the_loopback_stays(new_context, case, watch, guard):
+    """An entry that the loopback does not prove itself to, as one reached by a public name under a certificate the system
+    trusts, stays as it is, and the card opens it where it answers: no second entry, and nothing trusted."""
+    config = own_config(servers=[server("s1", "Kitchen", CORE_NODE, remote=HOME_REMOTE)])
+    config["answers"][HOME_REMOTE] = {"node": CORE_NODE, "fingerprint": FP1}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["remote"])
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_REMOTE]]
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    assert page.evaluate("window.__fakeBridge.servers.map((s) => s.id)") == ["s1"]
+
+
+def test_connect_core_server_entry_at_the_loopback_is_not_moved_back(new_context, case, watch, guard):
+    """An entry at the loopback is not moved to the address at which discovery hears the phone's server, though its row was last
+    asked before that server started: it is asked at the loopback first. One that answers there no more, as a server moved to
+    another box, is followed as any saved server."""
+    config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
+    loopback = {url: config["answers"].pop(url) for url in (CORE_URL, OWN_LOOPBACK_TLS)}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    page.evaluate("(more) => Object.assign(window.__fakeBridgeConfig.answers, more)", loopback)
+    before = probes_started(page, OWN_LOOPBACK_TLS)
+    hear(page, "Phone", OWN_IP, CORE_NODE)
+    assert probe_started(page, OWN_LOOPBACK_TLS, before), "asked where it is"
+    assert probes_started(page, OWN_LAN) == 0 and bridge_calls(page, "save") == [], "and left there"
+
+    config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
+    del config["answers"][CORE_URL], config["answers"][OWN_LOOPBACK_TLS]
+    config["answers"][OWN_ELSEWHERE] = OWN_BOX
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Kitchen", STATE[case.lang]["offline"])
+    hear(page, "Phone", "192.168.1.50", CORE_NODE)
+    assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {OWN_ELSEWHERE!r}", 5), "followed to where it answers"
 
 
 def test_connect_core_server_link_as_the_app_comes_back(new_context, case, watch, guard):
