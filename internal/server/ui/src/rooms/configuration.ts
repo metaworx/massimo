@@ -380,9 +380,9 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
   return ok;
 }
 
-/** What a device's Send writes: meta, the name and the room, through PUT /devices/{rf}; cfg, the offset and the display, through its config. */
+/** What a device's Send writes: meta, the name and the room (room_name for a new one, in place of room_id), through PUT /devices/{rf}; cfg, the offset and the display, through its config. */
 export interface DeviceChanges {
-  meta: { name?: string; room_id?: number; copy?: boolean };
+  meta: { name?: string; room_id?: number; room_name?: string; copy?: boolean };
   cfg: { temp_offset?: number; display_actual?: boolean };
 }
 
@@ -424,7 +424,8 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
     }
     if (Object.keys(meta).length) {
       const res = await api<Answer | null>("PUT", devicePath(d), meta);
-      const done = t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
+      const done = meta.room_name !== undefined ? t("cfg.devMovedNew", { name: label, room: meta.room_name })
+        : t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
       lines.push(res && res.budget ? t("cfg.dutySuffix", { text: done, duty: res.budget.duty_cycle_pct ?? "" }) : done);
       if (res && res.confirmation === "pending") lines.push(t("result.structurePending"));
     }
@@ -435,7 +436,8 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   if (!stillSession(n)) return false; // an answer after a sign-out says nothing and reloads nothing
   say(cs, lines.join("\n"), ok);
   if (Object.keys(meta).length) {
-    await loadRooms();
+    // a failed reload is no failed save: sent again, a new room's name would make a second room
+    await loadRooms().catch(() => {});
     if (!stillSession(n)) return false;
     const again = roomOf(room.id);
     if (again && roomUI(again).config) cs.tab = "devices";
