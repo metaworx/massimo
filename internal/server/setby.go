@@ -452,7 +452,8 @@ func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 
 // switchNear is a switch point of w to temp, from another one, near now,
 // other than used, and whether there is one: before and after are the
-// Cube's local times switchWithin before and after now, ahead how far the device's clock is ahead of the Cube's.
+// Cube's local times switchWithin before and after now, ahead how far the
+// device's clock is ahead of the Cube's.
 // Where summer time begins between them, the span from the one to the
 // other holds the hour that is skipped; where it ends, the minutes before
 // and after the hour that runs twice are looked at too.
