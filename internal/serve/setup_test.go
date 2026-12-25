@@ -793,7 +793,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 		t.Fatalf("the start: cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
 	base, logs, _ := runSetup(t, st, su, &ports)
-	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr), listenWait)
+	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr, "row_addr", storedAddr), listenWait)
 	var c listedCube
 	var n int
 	var ok bool

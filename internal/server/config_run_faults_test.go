@@ -395,12 +395,15 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 	// Slots in use for a moment after a send are read again, not split on:
 	// each room takes one wakeup.
 	r = startServer(t, rooms(), quick(func(o *runTimes) { o.slots = 500 * time.Millisecond }))
-	r.fc.OnReceive(func(m cube.Message) {
+	// The fake itself, not r: r is another server's below, and the timer may
+	// come only then.
+	fc := r.fc
+	fc.OnReceive(func(m cube.Message) {
 		if m.Type == 's' {
-			r.fc.SetFreeSlots(22)
+			fc.SetFreeSlots(22)
 			// Built by hand, not through Eventually: the fake Cube's slots come
 			// back by themselves, a moment after the send, before the run's read.
-			time.AfterFunc(20*time.Millisecond, func() { r.fc.SetFreeSlots(50) })
+			time.AfterFunc(20*time.Millisecond, func() { fc.SetFreeSlots(50) })
 		}
 	})
 	from = r.lines.Mark()
@@ -585,8 +588,8 @@ func TestConfigRunAndAValueNeverShown(t *testing.T) {
 					if n++; n != 2 {
 						return false
 					}
-					fc.Drop()
 					fc.ApplyAfter = time.Hour
+					fc.Drop()
 					return true
 				}
 			}))
@@ -626,4 +629,24 @@ func TestConfigRunReportsSendingBeforeTheReply(t *testing.T) {
 	})
 	r.fc.SetSilent(false)
 	r.awaitRun(runDone, "", unitConfirmed)
+}
+
+// A member can fall silent between the run's look at a room (next) and the
+// building of its command (send), as at a reconnect: its commands then go
+// to each thermostat, and the room is waited for all the same.
+func TestConfigRunAndASilenceBeforeTheSend(t *testing.T) {
+	t.Parallel()
+	// A tick of an hour: the run's goroutine sleeps once the ceiling holds
+	// it, so that the test takes the send.
+	r := startServer(t, rooms(), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }),
+		runTimesFor(func(o *runTimes) { o.tick = time.Hour }))
+	r.startRun(changes([3]string{"2", "", `{"program":{"monday":` + longDay(18, 3) + `}}`}))
+	r.awaitRun(runWaiting, whyBudget, unitWaiting)
+	r.kill(0x0a0204)
+	from := r.lines.Mark()
+	sent := r.rt.runs.current().units[0].send(t.Context(), t.Context(),
+		func(runNext) bool { return true }, runHooks{sending: func() error { return nil }, replied: func() {}})
+	if sent.held != whySilent || len(r.sentTo(from)) > 0 {
+		t.Errorf("held %q, sent %v", sent.held, r.sentTo(from))
+	}
 }

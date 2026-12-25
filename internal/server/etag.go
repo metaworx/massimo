@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/roomorder"
 )
 
 // The week programme's tag (docs/api-v1.md, "Week programmes and their
@@ -120,6 +122,10 @@ type roomProgram struct {
 	etag       string
 	pending    bool
 	consistent bool
+	// differing are the days on which the thermostats the Cube holds a
+	// valid state for have different programmes, a written one counted as
+	// written; nil but for a room's (programOfRoom).
+	differing []string
 }
 
 // programTag is the tag of a list of programmes, in their order.
@@ -177,6 +183,18 @@ func (rt *runtime) programOfRoom(room uint8) (roomProgram, bool) {
 		}
 	}
 	rp.etag = programTag(progs)
+	rp.differing = []string{}
+	var reporting []cube.WeekProgram
+	for _, rf := range rp.members {
+		if prog, ok := own[rf]; ok && !roomorder.Dead(snap, rf) {
+			reporting = append(reporting, prog)
+		}
+	}
+	for _, d := range []cube.Weekday{cube.Monday, cube.Tuesday, cube.Wednesday, cube.Thursday, cube.Friday, cube.Saturday, cube.Sunday} {
+		if slices.ContainsFunc(reporting, func(p cube.WeekProgram) bool { return !slices.Equal(p[d], reporting[0][d]) }) {
+			rp.differing = append(rp.differing, strings.ToLower(d.String()))
+		}
+	}
 	return rp, true
 }
 
@@ -208,7 +226,7 @@ func (rt *runtime) programOfDevice(rf cube.RFAddress, c *cube.DeviceConfig) (roo
 	if c.RoomID != 0 {
 		if rp, ok := rt.programOfRoom(c.RoomID); ok {
 			prog, pending, _ := rt.programOf(rf)
-			rp.source, rp.prog, rp.pending = rf, prog, pending
+			rp.source, rp.prog, rp.pending, rp.differing = rf, prog, pending, nil
 			return rp, true
 		}
 	}
@@ -220,8 +238,8 @@ func (rt *runtime) programOfDevice(rf cube.RFAddress, c *cube.DeviceConfig) (roo
 }
 
 // writeProgram answers a GET of a programme: its days, the source, the
-// tag in the body and in the ETag header, pending and
-// program_consistent.
+// tag in the body and in the ETag header, pending, program_consistent and,
+// for a room's, differing_days.
 func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	days, err := json.Marshal(rp.prog)
 	if err != nil {
@@ -233,6 +251,9 @@ func writeProgram(w http.ResponseWriter, rp roomProgram) error {
 	out["etag"] = rp.etag
 	out["pending"] = rp.pending
 	out["program_consistent"] = rp.consistent
+	if rp.differing != nil {
+		out["differing_days"] = rp.differing
+	}
 	w.Header().Set("ETag", quoteTag(rp.etag))
 	writeJSON(w, http.StatusOK, out)
 	return nil

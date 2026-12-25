@@ -39,6 +39,9 @@ type Snapshot struct {
 	// fresh collects the devices it sent a C line for.
 	greeting bool
 	fresh    map[cube.RFAddress]bool
+	// held is set when the client begins to hold a lost connection
+	// (noteHold), until the next device list is applied.
+	held bool
 	// forgotten are the devices Forget dropped: an L line does not bring
 	// one back, a C line for it or a new greeting does.
 	forgotten map[cube.RFAddress]bool
@@ -185,6 +188,15 @@ func (s *Snapshot) beginGreeting() {
 	s.mparts = s.mparts[:0]
 }
 
+// noteHold says that the client holds a lost connection: what the next
+// device list shows may have changed unseen, as what a greeting's does,
+// and a hold that resumes brings no greeting.
+func (s *Snapshot) noteHold() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = true
+}
+
 // endGreetingLocked drops what the greeting did not repeat; listed are
 // the devices of its L line.
 func (s *Snapshot) endGreetingLocked(listed map[cube.RFAddress]bool) {
@@ -298,9 +310,11 @@ func (s *Snapshot) apply(m cube.Message, now time.Time) ([]Event, error) {
 			}
 			s.states[st.RFAddress] = st
 		}
+		// Both marks to here: noteTimesLocked reads them.
 		if s.greeting {
 			s.endGreetingLocked(listed)
 		}
+		s.held = false
 		return evs, nil
 	}
 	return nil, nil

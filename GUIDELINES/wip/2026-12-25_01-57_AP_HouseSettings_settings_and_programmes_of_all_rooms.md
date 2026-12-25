@@ -793,18 +793,10 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    fix(api): A stored settings run holds up against a failing store and a restart
+    merge(HouseSettings/Block-3): Block 2's branch with the silence fix and feat/0.21 into the stored run
 
-    AP HouseSettings v1.8, Block 3. A review found ways a stored run could end wrongly, overwrite a newer value, take the server down or lose an abort.
+    AP HouseSettings v1.8, Block 3. The stored run keeps Block 2's second look for a silent member before a send; its test's hooks take the store's error.
 
-    Key changes:
-    - The end of a run is written again until the store takes it, registration and abort are committed durably without a checkpoint, and a refusing store is said once.
-    - A resume judges a half day whose rows say waiting, waits for no member silent then, counts no idle time while it settles and judges a clock ahead only afterwards.
-    - The update check asks for the run once, a run is taken from the store once, a part-sent day yields to another value, and the tables hold what Block 4 needs.
-
-    Tested against the fake Cube only, not on hardware.
-
-    File-revision-v1: GUIDELINES/wip/2026-12-25_01-57_AP_HouseSettings_settings_and_programmes_of_all_rooms.md::v1.8::2026-12-25::Block 3, Block 4, Change History::Block 3 after its review
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History

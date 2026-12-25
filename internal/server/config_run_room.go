@@ -508,6 +508,12 @@ func (u *roomUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 		u.fail(want, "") // a field no radiogram carries
 		return runSent{}
 	}
+	// The commands come from a later reading of the Cube than next's: a
+	// member that fell silent between the two has them go to each
+	// thermostat, and is to be waited for all the same.
+	if u.waitsForSilent(time.Now()) {
+		return runSent{held: whySilent}
+	}
 	c := commands[0]
 	times := u.s.opts.run.withDefaults()
 	next := runNext{cost: c.cost(), slots: c.slots, ceiling: runCeilingPct, held: times.held}
