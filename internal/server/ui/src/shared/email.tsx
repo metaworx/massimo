@@ -12,7 +12,10 @@
  * takes the current password beside it, which the server asks for on every
  * change of it; another's takes none here, the page's dialog asking for
  * the caller's own. What the requests are is the caller's (save, resend):
- * this part reads no global of the web page but t.
+ * this part reads no global of the web page but t. The fold's content is
+ * drawn while it is open alone, so that a closed one puts no second form
+ * into a user's panel; what is typed in the address stays at the form's
+ * place meanwhile.
  */
 
 import { useRef, useState } from "preact/hooks";
@@ -101,14 +104,14 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   );
   return (
     <Foldable id={id} cls="email-fold" open={open} onToggle={onToggle} summary={summary} summaryProps={{ id: id + "-title" }}>
-      {verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
-      {pending && (
+      {open && verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
+      {open && pending && (
         <div class="email-pending">
           <p class="small">{t("email.pendingLine", { address: pending })}</p>
           <BusyButton cls="email-resend" label={t("email.resend")} run={resend} />
         </div>
       )}
-      {closed ? <p class="muted small email-needs-password">{t("email.needsPassword")}</p> : (
+      {!open ? null : closed ? <p class="muted small email-needs-password">{t("email.needsPassword")}</p> : (
         <form {...form.props} id={id + "-form"} class="email-form" onSubmit={submit}>
           <TextField label={t("email.address")} id={id + "-address"} name="email" type="email" autocomplete="email" inputMode="email" autocapitalize="off"
             maxLength={254} placeholder="user@example.org" draft={address} />

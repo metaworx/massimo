@@ -568,11 +568,17 @@ func TestSecondFactorMarksMigration(t *testing.T) {
 	anna := withFactorRow(t, s, "anna")
 	bert := userRow(t, s, "bert")
 	carl := withFactorRow(t, s, "carl")
-	p, err := s.AddProvider(ctx, AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo", Enabled: true}, 0)
+	// a provider's row as a store before 0309 has it, written past AddProvider, which names a column of 0309
+	res, err := s.db.ExecContext(ctx, `INSERT INTO auth_providers (uuid, key, issuer, client_id, enabled, created_at, updated_at, origin) VALUES (?, 'cloud', 'https://cloud.example.com', 'massimo', 1, ?, ?, ?)`,
+		newUUID(), s.nowText(), s.nowText(), s.nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.LinkIdentity(ctx, carl.ID, p.ID, "sub-carl", IdentityDetails{}); err != nil {
+	providerID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LinkIdentity(ctx, carl.ID, providerID, "sub-carl", IdentityDetails{}); err != nil {
 		t.Fatal(err)
 	}
 	end := clock().Add(time.Hour)
