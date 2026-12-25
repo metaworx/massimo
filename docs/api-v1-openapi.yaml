@@ -8669,7 +8669,7 @@ components:
       description: GET /api/v1/log/alerts' answer
       required: [level, alerts]
       properties:
-        level: {type: string, enum: ["", warn, error], description: "The worst of all the caller's open alerts, listed or not, marked seen or not; empty for none and with pending"}
+        level: {type: string, enum: ["", warn, error], description: "The worst of all the caller's open alerts, listed or not, marked seen or not; empty for none and with pending; warn also where the newest 10,000 open lines of a kind had none of the caller's and older ones follow"}
         more: {type: boolean, description: "True where older alerts follow; absent at the end"}
         next_before: {type: integer, description: "With more: the before of the next page"}
         pending: {type: boolean, description: "True while the server works the alerts out: alerts is empty and says nothing of what is open; absent otherwise"}

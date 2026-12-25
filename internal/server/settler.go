@@ -37,8 +37,7 @@ func settles(alert, later *event) bool {
 		return true
 	}
 	rule := settleRules[alert.Kind]
-	return later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && (belowWarn(later) || rule.any) && slices.Contains(rule.by, later.Kind) &&
-		(rule.match == nil || rule.match(alert, later))
+	return later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && canSettle(rule, later) && (rule.match == nil || rule.match(alert, later))
 }
 
 // ended reports whether an alert has settled by itself by now.
@@ -59,7 +58,9 @@ func timedKinds() []string {
 	return out
 }
 
-// alertSettler is the store's Settler of settleRules.
+// alertSettler is the store's Settler of settleRules. Of a line that can
+// settle no alert, as most of a settling kind, it says so by itself, and
+// the store reads none for it.
 func alertSettler() store.Settler {
 	by := store.Settler{Rules: settleVersion, Kinds: []string{"settled"}, Timed: timedKinds()}
 	settled := map[string][]string{} // the kinds a kind of line may settle
@@ -95,7 +96,7 @@ func alertSettler() store.Settler {
 			return err == nil && settles(&a, &l), err
 		}}
 		for _, kind := range settled[l.Kind] {
-			if rule := settleRules[kind]; belowWarn(&l) || rule.any {
+			if rule := settleRules[kind]; canSettle(rule, &l) {
 				what.Kinds = append(what.Kinds, kind)
 				what.SameDevice = what.SameDevice && rule.device
 			}

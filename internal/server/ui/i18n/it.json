@@ -81,6 +81,7 @@
   "nav.logOpen.one": "Registro: {n} avviso aperto",
   "nav.logOpen.other": "Registro: {n} avvisi aperti",
   "nav.logOpenMore": "Registro: più di {n} avvisi aperti",
+  "nav.logOlder": "Registro: possono esserci avvisi aperti meno recenti",
   "nav.settings": "impostazioni di sistema",
   "nav.settingsTitle": "Impostazioni di sistema",
   "nav.userTitle": "Impostazioni personali",

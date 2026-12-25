@@ -81,6 +81,7 @@
   "nav.logOpen.one": "Journal : {n} alerte ouverte",
   "nav.logOpen.other": "Journal : {n} alertes ouvertes",
   "nav.logOpenMore": "Journal : plus de {n} alertes ouvertes",
+  "nav.logOlder": "Journal : des alertes plus anciennes peuvent être ouvertes",
   "nav.settings": "réglages du système",
   "nav.settingsTitle": "Réglages du système",
   "nav.userTitle": "Paramètres personnels",

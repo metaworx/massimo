@@ -84,8 +84,12 @@ type settleRule struct {
 	// the same Cube (or the server's, for the server's own), below warn
 	// but with any.
 	by []string
-	// match, where set, says whether such a later event settles this
-	// one: the same command, the same user.
+	// when, where set, says of such a later event alone whether it can
+	// settle any: its state, its outcome. It is asked first, so that the
+	// store reads no alert for a line that settles none (alertSettler).
+	when func(later *event) bool
+	// match, where set, says whether an event that can settles this one:
+	// the same command, the same user.
 	match func(alert, later *event) bool
 	// ends, where set, is when it settles by itself.
 	ends func(alert *event) time.Time
@@ -113,7 +117,7 @@ var settleRules = map[string]settleRule{
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
 	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, match: sameCommand, device: true, hand: true},
+	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -127,10 +131,10 @@ var settleRules = map[string]settleRule{
 	// a device's clock off by clock_warn or clock_error at its switch
 	// points: the same device's next clock event, at ok, or at the other
 	// level, which is the alert then (device_clock.go)
-	"clock": {by: []string{"clock"}, match: sameClock, device: true, any: true},
+	"clock": {by: []string{"clock"}, match: ofSameDevice, device: true, any: true},
 	// a C line and the metadata, or the members of a room, that differ:
 	// the check that finds them agree again (congruence.go)
-	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
+	"mismatch": {by: []string{"mismatch"}, when: says("state", "cleared"), match: sameMismatch},
 	// an automatic backup failed: the next one taken
 	"backup": {by: []string{"backup"}},
 	// a restore failed: the next one done
@@ -138,7 +142,7 @@ var settleRules = map[string]settleRule{
 	// a server backup, or its copy to a target, that failed and is not
 	// retried: a later success of its step on the same target
 	// (serverbackups.go)
-	"server_backup": {by: []string{"server_backup"}, match: serverBackupSettles},
+	"server_backup": {by: []string{"server_backup"}, when: says("outcome", "ok"), match: serverBackupSettles},
 	// the proxy refused a client while the Cube was not yet connected
 	"proxy_refused": {by: []string{"connected", "proxy_connected"}},
 	// the proxy saw the original software's pairing go wrong
@@ -157,8 +161,8 @@ var settleRules = map[string]settleRule{
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto
 	// (drift.go)
-	"disagree": {by: []string{"disagree"}, match: roomCheckSettles},
-	"drift":    {by: []string{"drift"}, match: roomCheckSettles},
+	"disagree": {by: []string{"disagree"}, when: says("outcome", "agree"), match: sameRoom},
+	"drift":    {by: []string{"drift"}, when: says("outcome", "follows", "left_auto"), match: ofSameDevice, device: true},
 	// a failed sign-in: a person's settle alone, of who may settle it
 	// (signInRights), and no later sign-in of the name (AP FailedSignIns
 	// v1.0, D1-C)
@@ -186,38 +190,45 @@ var settleRules = map[string]settleRule{
 	// a device's communication error back after its automatic reset, or
 	// a flag set for a day (errorwatch.go): the same flag of the same
 	// device clear again
-	"error_watch": {by: []string{"error_watch"}, match: sameFlagCleared, device: true},
+	"error_watch": {by: []string{"error_watch"}, when: says("what", watchClear), match: sameFlag, device: true},
 	// a room setpoint its members did not show in time, its re-send not
 	// shown either or failed: a later re-send to the same room that every
 	// member shows (resend.go); every write's warning by a person too,
 	// since only a room setpoint is sent again and its re-send may never
 	// come (D15-A)
-	"unconfirmed": {by: []string{"unconfirmed"}, match: resendSettles, hand: true},
+	"unconfirmed": {by: []string{"unconfirmed"}, when: says("outcome", outcomeResendOK), match: resendSettles, hand: true},
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
-	"battery": {by: []string{"battery"}, match: batteryOK, device: true},
+	"battery": {by: []string{"battery"}, when: says("level", string(battery.OK)), match: ofSameDevice, device: true},
 	// a wall thermostat back on another mode after a silence, as after
 	// new batteries (wallreset.go): its room's members agreeing again,
 	// as the room check finds once it found them differ (drift.go), or a
 	// person, since a room put right before that check, or a line
 	// without a room, has no agreement that settles it (D16-A)
-	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
+	"wall_reset": {by: []string{"disagree"}, when: says("outcome", "agree"), match: wallAgreed, hand: true},
 }
 
-// sameClock: a later clock event of the same device.
-func sameClock(alert, later *event) bool {
+// says is a rule's when: a later event whose summary has one of the
+// values at key.
+func says(key string, values ...string) func(later *event) bool {
+	return func(later *event) bool { return slices.Contains(values, summaryText(later, key)) }
+}
+
+// canSettle reports whether a later event can settle an alert of the
+// rule's kind at all, by the event alone.
+func canSettle(rule settleRule, later *event) bool {
+	return (belowWarn(later) || rule.any) && slices.Contains(rule.by, later.Kind) && (rule.when == nil || rule.when(later))
+}
+
+// ofSameDevice: a later event of the same device.
+func ofSameDevice(alert, later *event) bool {
 	return later.Device == alert.Device
 }
 
-// batteryOK: a later battery event of the same device whose level is ok.
-func batteryOK(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "level") == string(battery.OK)
-}
-
-// resendSettles: a later re-send of a setpoint to the same room that
+// resendSettles: a later re-send of a setpoint to the same room, which
 // every member shows.
 func resendSettles(alert, later *event) bool {
-	return summaryText(later, "outcome") == outcomeResendOK && summaryText(later, "target") == summaryText(alert, "target") &&
+	return summaryText(later, "target") == summaryText(alert, "target") &&
 		summaryText(alert, "write") == writeSetpoint && summaryText(alert, "room") != ""
 }
 
@@ -270,9 +281,9 @@ func settledBy(alert, later *event) bool {
 	return later.Kind == "settled" && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
-// sameCommand: a later command acknowledged for the same device and key.
+// sameCommand: a later command, acknowledged, for the same device and key.
 func sameCommand(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key") && summaryText(later, "state") == "acknowledged"
+	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not
@@ -287,10 +298,9 @@ func pairingSettles(alert, later *event) bool {
 	return false
 }
 
-// sameFlagCleared: a later error_watch clear of the same device's same
-// flag.
-func sameFlagCleared(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "what") == watchClear && summaryText(later, "flag") == summaryText(alert, "flag")
+// sameFlag: a later error_watch, a clear, of the same device's same flag.
+func sameFlag(alert, later *event) bool {
+	return later.Device == alert.Device && summaryText(later, "flag") == summaryText(alert, "flag")
 }
 
 // holdEnds is when a hold ends: the duty cycle's reset, or the wait for
@@ -343,7 +353,8 @@ type logAlert struct {
 // logAlertsView is GET /api/v1/log/alerts' answer.
 type logAlertsView struct {
 	// Level is the worst of all the reader's open alerts, whatever the
-	// page and the marks: error, warn, or "" for none.
+	// page and the marks: error, warn, or "" for none; warn also where
+	// older ones may be the reader's that no read reached (alertLevel).
 	Level  string     `json:"level"`
 	Alerts []logAlert `json:"alerts"` // newest first
 	// More says that older ones follow, which before=NextBefore asks for.
@@ -589,7 +600,9 @@ func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader,
 // a page and the flags among them: of the rows the reader sees whole by
 // the store's aggregate, the kinds that end by their time and a manager's
 // failed sign-ins, which it cannot tell apart, read beside it. Those are
-// all warnings, so that they are read only where nothing else is open.
+// all warnings, so that they are read only where nothing else is open;
+// and where alertPageReads ends that read before one is found, the level
+// is warn, since an older one may be the reader's.
 func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReader, page, flags []logAlert) (string, error) {
 	worst, err := st.OpenLevel(ctx, slices.Sorted(maps.Keys(rd.cubes)), rd.audit, timedKinds())
 	if err != nil {
@@ -603,10 +616,10 @@ func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReade
 	if worst < store.LevelWarn {
 		kinds = append(kinds, rd.named...)
 	}
-	now := time.Now()
+	now, cut := time.Now(), false
 	for _, kind := range kinds {
 		var before int64
-		for range alertPageReads {
+		for n := range alertPageReads {
 			rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, kind: kind, minLevel: max(worst+1, store.LevelWarn), beforeID: before, audit: rd.audit, auditKinds: rd.named, limit: maxAlertPage})
 			if err != nil {
 				return "", err
@@ -624,7 +637,11 @@ func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReade
 				break
 			}
 			before = rows[len(rows)-1].ID
+			cut = cut || n == alertPageReads-1
 		}
+	}
+	if cut {
+		worst = max(worst, store.LevelWarn)
 	}
 	if worst < store.LevelWarn {
 		return "", nil

@@ -3742,8 +3742,12 @@ class AlertsStub:
     of all of them. With limit, a page holds that many, those before the
     request's before, and says more and next_before where others follow;
     with pending set to True the answer is the server's while it works the
-    alerts out, none and pending (AP AlertsStored, D4-A, D7-A). A settle of an alert with settle takes it out of
-    alerts and answers {"ok": true}; one without settle answers 409, an
+    alerts out, none and pending (AP AlertsStored, D4-A, D7-A); with
+    unread set to True the first page lists none and says that older ones
+    follow, as where the server read as far as it does without finding one.
+    An alert with a flag, a device's, is on the first page alone, beside
+    the limit, in its place by the id. A settle of an alert with settle
+    takes it out of alerts and answers {"ok": true}; one without settle answers 409, an
     id not listed 404, each with its code, its params and the server's
     English error, as the server refuses them (errcodes_cubes.go).
     The test changes alerts as it goes, and the page shows it at its
@@ -3752,7 +3756,7 @@ class AlertsStub:
 
     def __init__(self, page, alerts, limit=None):
         self.page, self.alerts, self.limit = page, alerts, limit
-        self.pending = False
+        self.pending = self.unread = False
         self.asked = []
         self.settled = []
         self.routed = safe_route(page, LOG_ALERTS, self.answer)
@@ -3777,7 +3781,7 @@ class AlertsStub:
         out = []
         for a in self.alerts:
             seen = bool(a.get("seen"))
-            if seen and not with_seen or before and a["id"] >= before:
+            if seen and not with_seen or before and (a["id"] >= before or a.get("flag")):
                 continue
             entry = {k: v for k, v in a.items() if k not in ("seen", "line")}
             if with_seen:
@@ -3786,9 +3790,12 @@ class AlertsStub:
                 entry["line"] = a["line"]
             out.append(entry)
         level = "error" if any(a["level"] == "error" for a in self.alerts) else ("warn" if self.alerts else "")
-        body = {"level": level, "alerts": out[:self.limit]}
-        if self.limit and len(out) > self.limit:
-            body.update(more=True, next_before=out[self.limit - 1]["id"])
+        lines, flags = [a for a in out if not a.get("flag")], [a for a in out if a.get("flag")]
+        body = {"level": level, "alerts": sorted(lines[:self.limit] + flags, key=lambda a: -a["id"])}
+        if self.unread and not before:
+            body.update(alerts=[], more=True, next_before=max(a["id"] for a in self.alerts) + 1)
+        elif self.limit and len(lines) > self.limit:
+            body.update(more=True, next_before=lines[self.limit - 1]["id"])
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     def _settle(self, route, id):

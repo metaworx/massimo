@@ -2464,6 +2464,9 @@ The page reads the newest 1000; where older ones follow, the number has a "+",
 "1000+", said "more than 1000",
 the unseen are counted among those read,
 and the colour is still the worst of them all.
+Where the server found none to list as far as it reads at once
+and older ones follow, the count is "0+", in the warning's colour,
+said "Log: older alerts may be open".
 On ☰ the count stands in its badge, straight after the sign,
 a number above 99 as "99+";
 at the Log entry, after its label, whole.

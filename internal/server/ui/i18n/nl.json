@@ -80,6 +80,7 @@
   "nav.logOpen.one": "Logboek: {n} open waarschuwing",
   "nav.logOpen.other": "Logboek: {n} open waarschuwingen",
   "nav.logOpenMore": "Logboek: meer dan {n} open waarschuwingen",
+  "nav.logOlder": "Logboek: er kunnen oudere waarschuwingen openstaan",
   "nav.settings": "systeeminstellingen",
   "nav.settingsTitle": "Systeeminstellingen",
   "nav.userTitle": "Persoonlijke instellingen",

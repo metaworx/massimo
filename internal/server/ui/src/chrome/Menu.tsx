@@ -72,12 +72,12 @@ const BADGE_MOST = 99;
 
 /**
  * LogCount is the log's open alerts as ☰ and its Log entry show them, "2/5" while some are unseen, "5" once all are seen,
- * in their tone; nothing once none is open. With cap, for ☰'s badge, a number above BADGE_MOST reads "99+" (AP
- * FailedSignIns, D15-A); the entry shows it whole. With more, older ones follow those counted: "1000+", and the unseen
- * are those among the counted. Its words are the name of what shows it (logWords), which says it whole.
+ * in their tone; nothing once none is open and no older ones follow. With cap, for ☰'s badge, a number above BADGE_MOST reads "99+" (AP
+ * FailedSignIns, D15-A); the entry shows it whole. With more, older ones follow those counted: "1000+", "0+" where the
+ * server read none to list so far, and the unseen are those among the counted. Its words are the name of what shows it (logWords), which says it whole.
  */
 function LogCount({ unseen, open, tone, more, cap }: { unseen: number; open: number; tone: "" | "warn" | "bad"; more: boolean; cap?: boolean }) {
-  if (!open) return null;
+  if (!open && !more) return null;
   const number = (n: number, over: boolean) => (cap && n > BADGE_MOST ? BADGE_MOST + "+" : n + (over ? "+" : ""));
   return (
     <span class={"menu-count" + (tone ? " tone-" + tone : "")} aria-hidden="true">
@@ -86,9 +86,9 @@ function LogCount({ unseen, open, tone, more, cap }: { unseen: number; open: num
   );
 }
 
-/** logWords says the log's open alerts for a screen reader: "Log: 2 unseen of 5 open alerts", "Log: 5 open alerts", "Log: more than 1000 open alerts" with more, "" for none. */
+/** logWords says the log's open alerts for a screen reader: "Log: 2 unseen of 5 open alerts", "Log: 5 open alerts", "Log: more than 1000 open alerts" with more, "Log: older alerts may be open" with more and none counted, "" for none. */
 function logWords(unseen: number, open: number, more: boolean): string {
-  if (!open) return "";
+  if (!open) return more ? t("nav.logOlder") : "";
   if (more) return unseen ? t("nav.logUnseenMore", { unseen, n: open }) : t("nav.logOpenMore", { n: open });
   return unseen ? tn("nav.logUnseen", open, { unseen }) : tn("nav.logOpen", open);
 }
@@ -103,7 +103,7 @@ function Menu({ view }: { view: string }) {
   const tone = worse(log.tone, forms);
   const words = logWords(log.unseen, log.open, log.more);
   // ☰'s badge: its mark, the worse of the log's and the forms', then the log's count (AP FailedSignIns, D3-A)
-  const badge = !!tone || log.open > 0;
+  const badge = !!tone || log.open > 0 || log.more;
   const extra = [words, forms ? t("problem.unsaved") : ""].filter(Boolean);
   const label = [t("nav.more"), ...extra].join(", ");
   const title = [t("nav.moreTitle"), ...extra].join(" · ");

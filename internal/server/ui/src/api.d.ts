@@ -2867,7 +2867,8 @@ export interface FailedRadiogram {
 export interface LogAlerts {
   /**
    * The worst of all the caller's open alerts, listed or not, marked seen or
-   * not; empty for none and with pending
+   * not; empty for none and with pending; warn also where the newest 10,000
+   * open lines of a kind had none of the caller's and older ones follow
    */
   level: "" | "warn" | "error";
   /** True where older alerts follow; absent at the end */

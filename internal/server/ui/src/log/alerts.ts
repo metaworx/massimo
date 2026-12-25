@@ -17,7 +17,8 @@
  * opening the log marks nothing. An alert of a kind that only a person
  * settles is settled with its line's Settle, for everyone (D10-B). The
  * server answers a page of them, the newest: where older ones follow, the
- * counts say so ("1000+") and Open alerts offers them (loadOlderAlerts);
+ * counts say so ("1000+"; "0+" where the server found none to list as far
+ * as it read) and Open alerts offers them (loadOlderAlerts);
  * while it works them out, after an update or a restore, what was read
  * before stays and Open alerts says so (AP AlertsStored, D4-A, D7-A). The
  * marks follow a signed-in user with the capability preferences (the
@@ -191,7 +192,7 @@ let taken = 0;
 /** How many pages of the open alerts are read: one more with each loadOlderAlerts, one again once the log shows them no more. */
 let pages = 1;
 
-/** readPages asks for the open alerts' pages, one after the other, as many as pages says: one answer of them all, pending where any is. */
+/** readPages asks for the open alerts' pages, one after the other, as many as pages says: one answer of them all, newest first, since the first page has the devices' flags whatever their age, pending where any is. */
 async function readPages(lines: boolean): Promise<LogAlerts> {
   const url = "api/v1/log/alerts?seen=true" + (lines ? "&lines=true" : "");
   const all: LogAlerts = { level: "", alerts: [] };
@@ -204,6 +205,7 @@ async function readPages(lines: boolean): Promise<LogAlerts> {
     all.next_before = a?.next_before;
     if (!all.more || !all.next_before) break;
   }
+  all.alerts.sort((x, y) => y.id - x.id);
   return all;
 }
 
@@ -276,14 +278,14 @@ function sameLevels(a: Map<number, string>, b: Map<number, string>): boolean {
   return [...a].join() === [...b].join();
 }
 
-/** setLogAlerts takes the open alerts read and the worst level of all, the list's where none is given; the lines whose level or Settle changed are drawn again, alone. */
+/** setLogAlerts takes the open alerts read and the worst level of all, the list's where none is given, warn where older ones follow; the lines whose level or Settle changed are drawn again, alone. */
 function setLogAlerts(list: OpenAlert[], level: LogAlerts["level"]): void {
   const levels = new Map(list.filter((x) => !x.seen).map((x) => [x.id, x.level]));
   const settles = new Set(list.filter((x) => x.settle).map((x) => x.id));
   logAlerts.list = list;
   if (!sameLevels(levels, logAlerts.levels)) logAlerts.levels = levels;
   if ([...settles].join() !== [...logAlerts.settles].join()) logAlerts.settles = settles;
-  logAlerts.level = level || (list.some((x) => x.level === "error") ? "error" : list.length ? "warn" : "");
+  logAlerts.level = level || (list.some((x) => x.level === "error") ? "error" : list.length || logAlerts.more ? "warn" : "");
   renderLogSign();
 }
 

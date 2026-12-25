@@ -79,6 +79,7 @@
   "nav.logOpen.one": "Protokoll: {n} offene Warnung",
   "nav.logOpen.other": "Protokoll: {n} offene Warnungen",
   "nav.logOpenMore": "Protokoll: mehr als {n} offene Warnungen",
+  "nav.logOlder": "Protokoll: ältere Warnungen können offen sein",
   "nav.settings": "Systemeinstellungen",
   "nav.settingsTitle": "Systemeinstellungen",
   "nav.userTitle": "Persönliche Einstellungen",
