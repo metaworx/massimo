@@ -1,28 +1,29 @@
-# AP MobileApp v2.2: the Android and iOS apps
+# AP MobileApp v2.3: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.2 records the server as an add-on app, Blocks 23 and 24 as done,
-and which release takes what.
+v2.3 records Blocks 1 and 7 as done, and that the phone's own server is never
+offered for adding on its own phone (D211-D).
 
 - on `main`: the Android client, its login bound to the phone, a signed APK on every
   release, our own F-Droid repositories
-- built, on branches: the core (1) and the server on the phone (7),
-  both for 0.20 with AP AppPages; AP Apartments in 0.22 (D210-D)
+- in `v0.20.0-alpha.1`, with AP AppPages: the core (1) and the server on the
+  phone (7); AP Apartments in 0.22 (D210-D)
 - that server → an add-on app, "Massimo Server" (D204-J):
   off (default), while the app is open, or always
 - its owner made and passwords reset in the app (D205-C, D206-C)
 - its certificate follows the phone's LAN address (D207-A, D208-A)
-- next: Block 1's pull request, then Block 7's
+- now: that server is offered for adding on no phone of its own (D211-D)
+- next: the phone checks of Blocks 1 and 7
 - then: F-Droid's own (5), Play (6), push (11)
 - iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
 
 ### Blocks
 
 1. Core: `app/core` bound by gomobile, the Makefile targets, a test
-   (built; for 0.20)
+   (done)
 2. Connect: the connect page and the bridge contract (done)
 3. Shell: the Android app in client mode (done)
 4. Release: the CI job, reproducibility, signing, the version file (done)
@@ -30,7 +31,7 @@ and which release takes what.
    the owner's developer verification
 6. Play: the listing, Data safety, the signing key, the closed test
 7. Local: the server on the phone, as the add-on app "Massimo Server"
-   (built, not merged; for 0.20)
+   (done)
 8. Login: the login by fingerprint (done)
 9. iOS: the Swift shell, the same bridge, the App Store (item 17)
 10. Documents: the README's section on the apps, `docs/app.md` complete
@@ -84,6 +85,17 @@ GUIDELINES/shared/tools/plans.sh show MobileApp v1.7
 ```
 
 How the built app behaves is `docs/app.md`'s, not this plan's.
+
+### Decided with v2.3
+
+- **D211-D** (2026-12-25). The phone's own server is never offered for adding on
+  its own phone: "On this network" leaves it out, and its link or its address
+  typed there leads to "This phone" at the loopback.
+  Other devices add it as any server.
+  An entry under its LAN address made the card's button try the loopback,
+  which is refused, as a server known with a CA is not saved over plain HTTP.
+  Not taken: the button opening the saved entry (A), a second entry at the
+  loopback (B), leaving it (C), an entry that is there by itself (E).
 
 ### Decided with v2.1
 
@@ -224,7 +236,7 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D211.
+The next free number is D212.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -570,8 +582,9 @@ To do, each with its place:
 - the phone checks of the repositories: the link and the QR code,
   an update of a phone installed from GitHub, NeoStore and Droid-ify (Block 23),
   and the rolling repository (Block 24);
-- the add-on's card and dialogs are rebuilt on the connect page's TSX,
-  AP AppPages being on `main` since #902 (Block 7);
+- whether the card's button also opens an entry of the phone's own server saved
+  under its LAN address with `v0.20.0-alpha.1`, which D211-D leaves as it is
+  (D211-A would): asked;
 - the privacy page's new paragraphs and the add-on's store texts are read by the
   owner before a release carries them;
 - whether the announcement's retry and its joining of a later interface,
@@ -1127,8 +1140,8 @@ production approved.
 
 ### Block 7: Local
 
-Built on `claude/mobile-local`, not merged, as the owner's words of 2026-12-21
-and D204-J to D208-A have it; for 0.20 (D210-D).
+Merged into `main` for 0.20 (#907), as the owner's words of 2026-12-21
+and D204-J to D208-A have it.
 How it behaves is `docs/app.md`, "The server on the phone".
 
 1. `app/android/server`, the add-on "Massimo Server", and `app/android/link`,
@@ -1140,10 +1153,9 @@ How it behaves is `docs/app.md`, "The server on the phone".
 4. Other devices: TLS with the phone's own CA, the link,
    a certificate that follows the address (D207-A, D208-A).
 5. The add-on's APK on the releases and in both F-Droid repositories.
-6. Still to do: the card and the dialogs on AP AppPages' page;
-   the pull request, after Block 1's.
-
-The changelog fragments are on the branch, `CHANGELOG.d/0.20/`.
+6. The card and the dialogs on AP AppPages' connect page.
+7. The phone's own server is never offered for adding on its own phone
+   (D211-D).
 
 **Verification:**
 the Gradle tasks and CI's emulator tests;
@@ -1277,17 +1289,19 @@ with a key of its own, the nightly suggested and a devel app at every push to
 
 ## Proposed commit message
 
-The revision's registration, a commit of its own in Block 1's pull request:
+The revision's registration, a commit of its own in the pull request of D211-D:
 
 ```
-chore(aps): +MobileApp v2.2
+chore(aps): +MobileApp v2.3
 
-AP MobileApp v2.2 records the owner's release plan: 0.20 takes AP AppPages, the core (Block 1) and the server add-on (Block 7), and AP Apartments follows in 0.22 (D210-D, replacing D209-A).
+AP MobileApp v2.3 records Blocks 1 and 7 as done, and D211-D: the phone's own server is never offered for adding on its own phone.
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.2: D210-D; Blocks 1 and 7 for 0.20, AP Apartments in 0.22; AP AppPages on main.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.3: D211-D; Blocks 1 and 7 done; what is left open brought up to date.
 
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.2::2026-12-25::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::which release takes what
+An entry of the phone's own server under its LAN address made the card's button refuse, since a server known with a CA is not saved over plain HTTP.
+
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.3::2026-12-25::TL;DR, Discussion, Implementation Plan, Proposed commit message, Change History::Blocks 1 and 7 done, D211-D
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1301,6 +1315,10 @@ Blocks 1 and 7 are committed on their branches;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.3 (2026-12-25): after the owner's `EXEC D211-D`, the card's button having
+  been found to refuse for a server added under its LAN address.
+  Blocks 1 and 7 are done. No NOTE to fold.
 
 - v2.2 (2026-12-25): after the owner's `EXEC`, "add-on in 0.21", corrected the
   same night by the owner: "i meant 0.20".
